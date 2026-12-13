@@ -368,17 +368,18 @@ struct Agenda: View {
             ForEach(["Overdue", "Schedule", "Anytime", "Unscheduled", "Completed"], id: \.self) { name in
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
-                    Button {
-                        folded.toggle()
-                    } label: {
-                        HStack {
-                            Text(name).font(.headline)
-                            Text("\(tasks.count)").font(.subheadline)
-                            if collapsible {
-                                Image(systemName: "chevron.down").rotationEffect(.degrees(folded ? -90 : 0))
-                            }
-                        }.foregroundStyle(.secondary).padding(.vertical, 6)
-                    }.buttonStyle(.plain).disabled(!collapsible)
+                    let header = HStack {
+                        Text(name).font(.headline)
+                        Text("\(tasks.count)").font(.subheadline)
+                        if collapsible {
+                            Image(systemName: "chevron.down").rotationEffect(.degrees(folded ? -90 : 0))
+                        }
+                    }.foregroundStyle(Color.primary.opacity(0.72)).padding(.vertical, 6)
+                    if collapsible {
+                        Button { folded.toggle() } label: { header }.buttonStyle(Press())
+                    } else {
+                        header.accessibilityAddTraits(.isHeader)
+                    }
                     if !collapsible || !folded {
                         ForEach(tasks) { task in
                             TaskRow(

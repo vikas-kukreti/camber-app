@@ -134,13 +134,27 @@ struct QuickEntry: View {
 }
 
 private struct Horizon: View {
+    // This is a shared PNG file, not an asset-catalog image.
+    private static let landscape: Image? = {
+        guard let url = Bundle.main.url(forResource: "horizon", withExtension: "png") else { return nil }
+        #if os(macOS)
+            guard let bitmap = NSImage(contentsOf: url) else { return nil }
+            return Image(nsImage: bitmap)
+        #else
+            guard let bitmap = UIImage(contentsOfFile: url.path) else { return nil }
+            return Image(uiImage: bitmap)
+        #endif
+    }()
+
     var body: some View {
         GeometryReader { geo in
             let edge = Color(red: 12 / 255, green: 74 / 255, blue: 64 / 255)
             let width = geo.size.height * 480 / 216
             edge.overlay(alignment: .trailing) {
-                Image("horizon").resizable().frame(width: width, height: geo.size.height)
-                    .offset(x: max(0, width * 0.275 - geo.size.width * 0.21))
+                if let landscape = Self.landscape {
+                    landscape.renderingMode(.original).resizable().frame(width: width, height: geo.size.height)
+                        .offset(x: max(0, width * 0.275 - geo.size.width * 0.21))
+                }
             }.overlay {
                 LinearGradient(
                     stops: [
@@ -216,6 +230,29 @@ struct TimerCard: View {
     let expanded: Bool
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
+    private var controls: some View {
+        let running = session.pause == nil
+        return HStack(spacing: 10) {
+            Button {
+                store.send(running ? "pause" : "resume", ["target": session.id])
+            } label: {
+                Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
+                    .foregroundStyle(forest).padding(.horizontal, 18).frame(minHeight: 44)
+                    .background(lime, in: Capsule())
+            }
+            Button {
+                store.send("stop", ["target": session.id])
+            } label: {
+                Text(session.resting ? "Skip break" : "Stop").padding(.horizontal, 18).frame(minHeight: 44)
+                    .background(.black.opacity(0.32), in: Capsule())
+            }
+        }.buttonStyle(Press()).font(.headline)
+    }
+
+    private var clock: some View {
+        Clock(session: session, end: store.plan.end(session))
+            .font(.system(size: expanded ? 72 : 40, weight: .semibold, design: .rounded))
+    }
     @ViewBuilder private var progress: some View {
         let duration = Double(session.end - session.start) / 1000
         if let pause = session.pause {
@@ -249,27 +286,25 @@ struct TimerCard: View {
             Text(session.title).font(expanded ? .largeTitle.bold() : .title3.bold()).lineLimit(2)
                 .padding(.trailing, expanded ? 0 : 64)
                 .multilineTextAlignment(expanded ? .center : .leading)
-            Clock(session: session, end: store.plan.end(session))
-                .font(.system(size: expanded ? 72 : 40, weight: .semibold, design: .rounded))
-            progress.progressViewStyle(.linear).tint(lime).frame(maxWidth: expanded ? 330 : 200)
-                .padding(.bottom, 5).accessibilityLabel("Session progress")
-            HStack(spacing: 10) {
-                Button {
-                    store.send(running ? "pause" : "resume", ["target": session.id])
-                } label: {
-                    Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
-                        .foregroundStyle(forest).padding(.horizontal, 18).frame(minHeight: 44)
-                        .background(lime, in: Capsule())
+            let bar = progress.progressViewStyle(.linear).tint(lime)
+                .frame(maxWidth: expanded ? 330 : 200).accessibilityLabel("Session progress")
+            if expanded {
+                clock
+                bar
+                controls
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) {
+                        clock
+                        controls
+                    }.fixedSize().padding(.trailing, 54)
+                    VStack(alignment: .leading, spacing: 12) {
+                        clock
+                        controls
+                    }
                 }
-                Button {
-                    store.send("stop", ["target": session.id])
-                } label: {
-                    Text(session.resting ? "Skip break" : "Stop").padding(.horizontal, 18).frame(
-                        minHeight: 44
-                    )
-                    .background(.black.opacity(0.24), in: Capsule())
-                }
-            }.buttonStyle(Press()).font(.headline)
+                bar
+            }
         }.frame(maxWidth: .infinity, alignment: expanded ? .center : .leading)
             .foregroundStyle(.white).padding(20)
             .background { if !expanded { Horizon().overlay(.black.opacity(0.18)) } }
