@@ -30,27 +30,31 @@ struct Editor: View {
             Section(item.id.isEmpty ? "New task" : "Edit task") {
                 TextField("What needs doing?", text: $item.title).focused($enteringTitle).font(.headline)
                 HStack {
-                    ForEach([15, 25, 45, 60], id: \.self) { length in
+                    ForEach(Design.presets, id: \.self) { length in
                         Button {
                             item.minutes = length
                         } label: {
                             Text("\(length)m").font(.body.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
                                 .foregroundStyle(item.minutes == length ? Color.white : Color.primary)
                                 .background(
                                     item.minutes == length ? forest : Color.secondary.opacity(0.1),
                                     in: Capsule())
                         }.buttonStyle(Press())
+                            .accessibilityLabel("\(length) minutes")
                             .accessibilityAddTraits(item.minutes == length ? .isSelected : [])
                     }
                 }
-                LabeledContent("Focus minutes") {
-                    TextField("Minutes", value: $item.minutes, format: .number)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing).frame(maxWidth: 90)
-                        #if os(iOS)
-                            .keyboardType(.numberPad)
-                        #endif
+                LabeledContent(Design.focusDuration) {
+                    HStack(spacing: 4) {
+                        TextField("Minutes", value: $item.minutes, format: .number)
+                            .labelsHidden().accessibilityLabel("Minutes")
+                            .multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                            #if os(iOS)
+                                .keyboardType(.numberPad)
+                            #endif
+                        Text("min").foregroundStyle(.secondary)
+                    }
                 }
             }
             Section {
@@ -69,13 +73,16 @@ struct Editor: View {
                     DatePicker("Day", selection: day, displayedComponents: .date)
                     Toggle(
                         "Time slot",
-                        isOn: Binding(get: { item.minute != nil }, set: { item.minute = $0 ? 540 : nil }))
+                        isOn: Binding(get: { item.minute != nil }, set: { item.minute = $0 ? 540 : nil })
+                    )
                     if item.minute != nil {
                         DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
                     }
                     Picker("Repeat", selection: $item.repeat) {
-                        ForEach(["none", "daily", "weekdays", "weekly", "monthly", "yearly"], id: \.self) {
-                            Text($0.capitalized)
+                        ForEach(
+                            ["none", "daily", "weekdays", "weekly", "monthly", "yearly"], id: \.self
+                        ) {
+                            Text($0 == "none" ? "Doesn’t repeat" : $0.capitalized)
                         }
                     }
                 }
@@ -85,7 +92,7 @@ struct Editor: View {
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
             HStack {
                 if !item.id.isEmpty {
-                    Button("Delete", role: .destructive) { confirmDelete = true }
+                    Button("Delete task", role: .destructive) { confirmDelete = true }
                         .confirmationDialog(
                             "Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible
                         ) {
@@ -132,7 +139,7 @@ struct Preferences: View {
     var body: some View {
         Form {
             Picker("Break after focus", selection: $rest) {
-                Text("None").tag(0)
+                Text("No break").tag(0)
                 Text("5 minutes").tag(5)
                 Text("10 minutes").tag(10)
             }
@@ -160,7 +167,7 @@ struct Preferences: View {
                     } else {
                         save()
                     }
-                }.keyboardShortcut(.defaultAction)
+                }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
             }.buttonStyle(.bordered)
         }.formStyle(.grouped)
             #if os(macOS)

@@ -14,7 +14,7 @@ struct Item: Codable, Identifiable {
     var title = ""
     var day = ""
     var minute: Int?
-    var minutes = 25
+    var minutes = Design.defaultMinutes
     var `repeat` = "none"
     var done = false
     var version = ""
@@ -25,8 +25,8 @@ struct Item: Codable, Identifiable {
             func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
             parts.append("\(clock(minute))–\(clock(minute+minutes))")
         }
-        parts.append("\(minutes)m")
-        if self.repeat != "none" { parts.append(self.repeat) }
+        parts.append("\(minutes) min")
+        if self.repeat != "none" { parts.append(self.repeat.capitalized) }
         return parts.joined(separator: "   ·   ")
     }
 }

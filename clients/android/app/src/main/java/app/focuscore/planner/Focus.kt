@@ -97,7 +97,13 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
                     12,
                 )
                 square(
-                    iconButton(R.drawable.expand, "Expand timer", 0x76000000, Color.WHITE, expand),
+                    iconButton(
+                        R.drawable.expand,
+                        Design.expandTimer,
+                        0x76000000,
+                        Color.WHITE,
+                        expand,
+                    ),
                     48,
                 )
             }
@@ -121,7 +127,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                 gravity = Gravity.CENTER
                 pad(26, 22)
                 add(
-                    button("Back to plan", Color.TRANSPARENT, Color.WHITE, dismiss).apply {
+                    button(Design.backToPlan, Color.TRANSPARENT, Color.WHITE, dismiss).apply {
                         leading(R.drawable.chevron, Color.WHITE)
                         gravity = Gravity.CENTER_VERTICAL
                         pad(0, 8)
@@ -177,7 +183,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                     val task = state.tasks().find { it.getString("id") == s.getString("task") }
                     if (task != null)
                         add(
-                            button("Finish task", Color.TRANSPARENT, Color.WHITE) {
+                            button(Design.finishTask, Color.TRANSPARENT, Color.WHITE) {
                                 complete(task)
                             },
                             gap = 10,

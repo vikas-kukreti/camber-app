@@ -44,13 +44,19 @@ struct WeekStrip: View {
                         VStack(spacing: 4) {
                             Text(value, format: .dateTime.weekday(.abbreviated))
                                 .font(.caption.weight(.medium)).opacity(active ? 0.9 : 0.75)
-                            Text(value, format: .dateTime.day()).font(.system(size: 17, weight: .semibold))
+                            Text(value, format: .dateTime.day()).font(
+                                .system(size: 17, weight: .semibold))
                             Circle().fill(active ? lime : accent).frame(width: 4, height: 4).opacity(
                                 dot ? 1 : 0)
                         }.lineLimit(1).minimumScaleFactor(0.7).padding(.top, 9).padding(.bottom, 6)
                             .frame(maxWidth: .infinity)
-                            .foregroundStyle(active ? Color.white : (today ? accent : Color.primary))
-                            .background(active ? forest : .clear, in: RoundedRectangle(cornerRadius: 15))
+                            .foregroundStyle(
+                                active ? Color.white : (today ? accent : Design.ink(scheme))
+                            )
+                            .background(
+                                active ? forest : .clear,
+                                in: RoundedRectangle(cornerRadius: Design.dayRadius)
+                            )
                             .contentShape(Rectangle())
                     }.buttonStyle(Press()).accessibilityLabel(
                         value.formatted(date: .complete, time: .omitted)
@@ -81,7 +87,7 @@ struct WeekStrip: View {
 @Observable
 final class Draft {
     var title = ""
-    var minutes = 25
+    var minutes = Design.defaultMinutes
 }
 
 struct QuickEntry: View {
@@ -105,29 +111,46 @@ struct QuickEntry: View {
     }
     var body: some View {
         HStack(spacing: 10) {
-            TextField("Quick add a task…", text: $draft.title).textFieldStyle(.plain)
-                .font(.system(size: 16)).focused($focused).onSubmit(save).submitLabel(.done)
+            TextField(Design.quickAdd, text: $draft.title).textFieldStyle(.plain)
+                .font(.system(size: Design.taskTitle)).focused($focused).onSubmit(save).submitLabel(
+                    .done)
+            // A Picker inside a Menu becomes another submenu on macOS.
             Menu {
-                Picker("Focus length", selection: $draft.minutes) {
-                    ForEach([5, 10, 15, 25, 30, 45, 60, 90], id: \.self) { Text("\($0) min").tag($0) }
+                ForEach(Design.quickMinutes, id: \.self) { minutes in
+                    let selected = draft.minutes == minutes
+                    Button {
+                        draft.minutes = minutes
+                        focused = true
+                    } label: {
+                        if selected {
+                            Label("\(minutes) min", systemImage: "checkmark")
+                        } else {
+                            Text("\(minutes) min")
+                        }
+                    }.accessibilityAddTraits(selected ? .isSelected : [])
                 }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "timer")
-                    Text("\(draft.minutes)m").monospacedDigit()
-                }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-            }
-            #if os(macOS)
-                .menuStyle(.borderlessButton)
-            #endif
-            .fixedSize().accessibilityLabel("Focus length, \(draft.minutes) minutes")
+                    Text("\(draft.minutes) min").monospacedDigit()
+                }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
+            }.menuOrder(.fixed)
+                #if os(macOS)
+                    .menuStyle(.borderlessButton)
+                #endif
+                .fixedSize().accessibilityLabel(Design.focusDuration)
+                .accessibilityValue("\(draft.minutes) minutes").help(Design.focusDuration)
             Button(action: save) {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).frame(
-                    width: 44, height: 44)
-            }.buttonStyle(Press()).disabled(!valid).opacity(valid ? 1 : 0.35).foregroundStyle(.tint)
+                Image(systemName: "arrow.up").font(.headline).foregroundStyle(.white)
+                    .frame(width: 36, height: 36).background(forest, in: Circle())
+                    .frame(width: Design.desktopTarget, height: Design.desktopTarget)
+            }.buttonStyle(Press()).disabled(!valid).opacity(valid ? 1 : 0.38)
                 .accessibilityLabel("Save task")
         }.padding(.leading, 19).padding(.trailing, 8).padding(.vertical, 8)
-            .background(Color.primary.opacity(focused ? 0.035 : 0))
+            .overlay {
+                RoundedRectangle(cornerRadius: Design.cardRadius)
+                    .strokeBorder(.tint.opacity(focused ? 1 : 0)).allowsHitTesting(false)
+            }
             .animation(reduced ? nil : .easeOut(duration: 0.15), value: focused)
             .onChange(of: store.error) { _, error in if !error.isEmpty { saving = false } }
     }
@@ -172,21 +195,18 @@ private struct Horizon: View {
 
 struct OpenDay: View {
     private static let meadow = artwork("meadow")
+    @Environment(\.colorScheme) private var scheme
     let inbox: Bool
-    let add: () -> Void
     var body: some View {
         VStack(spacing: 10) {
             if let meadow = Self.meadow {
                 meadow.renderingMode(.original).resizable().scaledToFit()
                     .frame(maxWidth: 248, maxHeight: 154).accessibilityHidden(true)
             }
-            Text(inbox ? "Your inbox is clear" : "Your day is open").font(.title.bold())
-            Text(inbox ? "Capture a thought and plan it later." : "What would you like to get done?")
-                .font(.body).foregroundStyle(.secondary)
-            Button(action: add) {
-                Label("Add a task", systemImage: "plus").font(.headline).foregroundStyle(.white)
-                    .padding(.horizontal, 22).frame(minHeight: 44).background(forest, in: Capsule())
-            }.buttonStyle(Press()).padding(.top, 10)
+            Text(inbox ? Design.emptyInbox : Design.emptyDay)
+                .font(.system(size: Design.emptyTitle, weight: .bold, design: .rounded))
+            Text(inbox ? Design.inboxHint : Design.dayHint)
+                .font(.body).foregroundStyle(Design.muted(scheme))
         }.multilineTextAlignment(.center).padding(.vertical, 22).frame(maxWidth: .infinity)
     }
 }
@@ -217,16 +237,18 @@ struct Overview: View {
     var body: some View {
         let fraction = Double(count) / Double(max(total, 1))
         HStack(spacing: 16) {
-            Dial(fraction: fraction, weight: 5).frame(width: 64, height: 64)
-                .animation(reduced ? nil : .easeOut(duration: 0.28), value: fraction)
-                .overlay {
-                    Text(fraction, format: .percent.precision(.fractionLength(0))).font(
-                        .headline.monospacedDigit()
-                    ).minimumScaleFactor(0.7)
-                }
+            Dial(fraction: fraction, weight: 5).frame(
+                width: Design.summaryDial, height: Design.summaryDial
+            )
+            .animation(reduced ? nil : .easeOut(duration: 0.28), value: fraction)
+            .overlay {
+                Text(fraction, format: .percent.precision(.fractionLength(0))).font(
+                    .headline.monospacedDigit()
+                ).minimumScaleFactor(0.7)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 Text(count == total ? "All caught up" : "\(count) of \(total) done")
-                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                    .font(.system(size: Design.summaryTitle, weight: .bold, design: .rounded))
                 Text(count == total ? "No tasks left" : "\(duration) left").foregroundStyle(lime).font(
                     .callout)
             }
@@ -282,8 +304,10 @@ struct TimerCard: View {
             Button {
                 store.send("stop", ["target": session.id])
             } label: {
-                Text(session.resting ? "Skip break" : "Stop").padding(.horizontal, 18).frame(minHeight: 44)
-                    .background(.black.opacity(0.32), in: Capsule())
+                Text(session.resting ? "Skip break" : "Stop").padding(.horizontal, 18).frame(
+                    minHeight: 44
+                )
+                .background(.black.opacity(0.32), in: Capsule())
             }
         }.buttonStyle(Press()).font(.headline)
     }
@@ -313,15 +337,19 @@ struct TimerCard: View {
                         .foregroundStyle(lime).font(.headline)
                 }
                 if let expand {
-                    Spacer()
+                    if !expanded { Spacer() }
                     Button(action: expand) {
                         if expanded {
-                            Label("Back to plan", systemImage: "chevron.down").frame(minHeight: 38)
+                            Label(Design.backToPlan, systemImage: "chevron.down").frame(
+                                minHeight: Design.desktopTarget)
                         } else {
                             Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .frame(width: 38, height: 38).background(.black.opacity(0.25), in: Circle())
+                                .frame(width: 38, height: 38).background(
+                                    .black.opacity(0.25), in: Circle())
                         }
-                    }.buttonStyle(Press()).accessibilityLabel(expanded ? "Back to plan" : "Expand")
+                    }.buttonStyle(Press()).accessibilityLabel(
+                        expanded ? Design.backToPlan : Design.expandTimer)
+                    if expanded { Spacer() }
                 }
             }
             Text(session.title).font(expanded ? .largeTitle.bold() : .title3.bold()).lineLimit(2)
@@ -337,8 +365,9 @@ struct TimerCard: View {
                     }
                 }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
                 controls
-                if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
-                    Button("Finish task") { store.act("done", task) }.buttonStyle(Press()).frame(
+                if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task })
+                {
+                    Button(Design.finishTask) { store.act("done", task) }.buttonStyle(Press()).frame(
                         minHeight: 40)
                 }
             } else {
@@ -369,6 +398,7 @@ struct TaskRow: View {
     let edit: () -> Void
     let act: (String) -> Void
     @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         let active = session?.task == task.id && session?.resting == false
@@ -381,10 +411,11 @@ struct TaskRow: View {
             }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             Button(action: edit) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(task.title).font(.system(size: 16, weight: .semibold)).strikethrough(task.done)
-                        .foregroundStyle(task.done ? Color.secondary : Color.primary)
+                    Text(task.title).font(.system(size: Design.taskTitle, weight: .semibold))
+                        .strikethrough(task.done)
+                        .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                     Text((overdue ? task.day + "   ·   " : "") + task.details)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.system(size: Design.metadata)).foregroundStyle(Design.muted(scheme))
                 }.multilineTextAlignment(.leading).frame(
                     maxWidth: .infinity, minHeight: 44, alignment: .leading
                 )
@@ -395,7 +426,7 @@ struct TaskRow: View {
                     act("start")
                 } label: {
                     Image(systemName: "play.fill").frame(width: 38, height: 38)
-                        .background(.tint.opacity(0.11), in: Circle()).foregroundStyle(.tint)
+                        .background(Design.selection(scheme), in: Circle()).foregroundStyle(.tint)
                         .frame(width: 44, height: 44)
                 }.accessibilityLabel("Start \(task.title)").help("Start focus")
             } else if active {
@@ -403,7 +434,8 @@ struct TaskRow: View {
             }
         }.buttonStyle(Press()).padding(10)
             .background(
-                .tint.opacity(active ? 0.1 : hovered ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 16)
+                Design.selection(scheme).opacity(active ? 1 : hovered ? 0.5 : 0),
+                in: RoundedRectangle(cornerRadius: Design.cardRadius)
             )
             .onHover { hovered = $0 }.animation(reduced ? nil : .easeOut(duration: 0.14), value: hovered)
     }

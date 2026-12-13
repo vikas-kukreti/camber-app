@@ -8,6 +8,7 @@ from xml.sax.saxutils import escape
 
 from PIL import Image
 from resvg_py import svg_to_bytes
+from design import generate
 
 brand = Path(__file__).resolve().parent
 root = brand.parent
@@ -192,6 +193,7 @@ static class Brand
     raster(icon(23), 1024).save(windows / "App.ico", sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
 
 
+generate()
 public_assets()
 android_assets()
 meadow()

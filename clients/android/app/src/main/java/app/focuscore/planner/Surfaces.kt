@@ -28,18 +28,16 @@ abstract class Surfaces : Activity() {
             Configuration.UI_MODE_NIGHT_YES
     }
 
-    fun shade(light: String, night: String) = Color.parseColor(if (dark) night else light)
-
-    val ink by lazy { shade("#162F29", "#F3F5ED") }
-    val muted by lazy { shade("#566E65", "#ACC1B8") }
-    val paper by lazy { shade("#F6F8F4", "#101815") }
-    val card by lazy { shade("#FFFFFF", "#1C2824") }
-    val stroke by lazy { shade("#E2EAE3", "#31413B") }
-    val mint by lazy { shade("#E2F1E8", "#244439") }
+    val ink by lazy { Design.ink(dark) }
+    val muted by lazy { Design.muted(dark) }
+    val paper by lazy { Design.canvas(dark) }
+    val card by lazy { Design.surface(dark) }
+    val stroke by lazy { Design.divider(dark) }
+    val mint by lazy { Design.selection(dark) }
     val accent by lazy { if (dark) lime else forest }
     val forest by lazy { getColor(R.color.primary) }
     val lime by lazy { getColor(R.color.highlight) }
-    val danger by lazy { shade("#AC4330", "#FFB7A9") }
+    val danger by lazy { Design.danger(dark) }
 
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
 
@@ -115,8 +113,8 @@ abstract class Surfaces : Activity() {
     fun button(value: String, bg: Int = mint, fg: Int = accent, action: () -> Unit) =
         label(value, 15, fg, true).apply {
             gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
+            minHeight = dp(Design.mobileTarget)
+            minWidth = dp(Design.mobileTarget)
             pad(14, 8)
             feedback(bg)
             isFocusable = true
@@ -134,8 +132,8 @@ abstract class Surfaces : Activity() {
         ImageButton(this).apply {
             setImageDrawable(icon(id, fg))
             contentDescription = description
-            minimumHeight = dp(48)
-            minimumWidth = dp(48)
+            minimumHeight = dp(Design.mobileTarget)
+            minimumWidth = dp(Design.mobileTarget)
             pad(0)
             feedback(bg)
             setOnClickListener { action() }

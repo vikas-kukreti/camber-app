@@ -63,3 +63,4 @@ opencode.json
 
 # Local build scratch
 .build/
+__pycache__/

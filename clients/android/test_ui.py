@@ -124,7 +124,7 @@ def scenario():
     tap("Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
-    tap("Add a task")
+    tap("Add task")
     find("Date: Inbox")
     type_title("Plan summer trip")
     tap("Save")

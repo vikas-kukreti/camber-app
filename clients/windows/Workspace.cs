@@ -28,7 +28,7 @@ sealed partial class Agenda
     readonly BitmapImage meadow = new(new Uri("pack://application:,,,/meadow.png"));
     readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Forest,
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
-        Margin = new Thickness(32, 6, 32, 0) };
+        Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
     bool folded, saving;
 
@@ -40,7 +40,7 @@ sealed partial class Agenda
 
     static Button NavButton(string glyph, string title, Action action, bool active)
     {
-        var text = active ? Accent : Ink;
+        var text = active ? Accent : Muted;
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(Glyph(glyph, text));
         var label = Text(title, 15, text, active);
@@ -48,7 +48,7 @@ sealed partial class Agenda
         panel.Children.Add(label);
         var button = Btn(panel, action, active ? Mint : Brushes.Transparent);
         button.HorizontalContentAlignment = HorizontalAlignment.Left;
-        button.MinHeight = 44;
+        button.MinHeight = Design.DesktopTarget;
         AutomationProperties.SetName(button, title);
         return button;
     }
@@ -123,7 +123,7 @@ sealed partial class Agenda
         body.VerticalAlignment = VerticalAlignment.Center;
         frame.Children.Add(body);
         frame.SizeChanged += (_, e) => frame.Clip = new RectangleGeometry(
-            new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 20, 20);
+            new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), Design.BannerRadius, Design.BannerRadius);
         return frame;
     }
 
@@ -132,30 +132,27 @@ sealed partial class Agenda
         bool inbox = page == "Inbox";
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 30, 0, 12) };
         body.Children.Add(new Image { Source = meadow, Width = 248, Height = 154 });
-        var title = Text(inbox ? "Your inbox is clear" : "Your day is open", 24, Ink, true);
+        var title = Text(inbox ? Design.EmptyInbox : Design.EmptyDay, Design.EmptyTitle, Ink, true);
         title.TextAlignment = TextAlignment.Center;
         title.Margin = new Thickness(0, 10, 0, 6);
         body.Children.Add(title);
-        var hint = Text(inbox ? "Capture a thought and plan it later." : "What would you like to get done?", 15, Muted);
+        var hint = Text(inbox ? Design.InboxHint : Design.DayHint, 15, Muted);
         hint.TextAlignment = TextAlignment.Center;
         body.Children.Add(hint);
-        var add = Btn("+  Add a task", () => Editor(null), Forest, White);
-        add.HorizontalAlignment = HorizontalAlignment.Center;
-        add.Margin = new Thickness(0, 20, 0, 0);
-        body.Children.Add(add);
         return body;
     }
 
     FrameworkElement QuickEntry()
     {
-        int minutes = 25;
+        int minutes = Design.DefaultMinutes;
         var panel = new DockPanel();
-        var placeholder = Text("Quick add a task…", 16, Muted);
+        var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
         placeholder.IsHitTestVisible = false;
         var field = new Grid { Margin = new Thickness(6, 0, 6, 0) };
         field.Children.Add(placeholder);
         field.Children.Add(input);
         var submit = Btn(Glyph("\uE74A", White), null, Forest, White);
+        submit.Width = submit.Height = 38;
         submit.Click += (_, _) => _ = Submit();
         submit.ToolTip = "Save task (Enter)";
         submit.Padding = new Thickness(8);
@@ -185,14 +182,29 @@ sealed partial class Agenda
         };
         Docked(panel, submit, Dock.Right);
         var lengths = new ContextMenu();
-        var length = Btn("25m  ⌄", () => lengths.IsOpen = true, Surface);
+        var caption = new StackPanel { Orientation = Orientation.Horizontal };
+        var value = Text($"{minutes} min", 14, Accent, true);
+        value.Margin = new Thickness(6, 0, 6, 0);
+        caption.Children.Add(Glyph("\uE91E", Accent));
+        caption.Children.Add(value);
+        caption.Children.Add(Glyph("\uE70D", Accent));
+        var length = Btn(caption, () => lengths.IsOpen = true, Surface);
         lengths.PlacementTarget = length;
         lengths.Placement = PlacementMode.Bottom;
-        length.ToolTip = "Focus length";
-        foreach (var n in new[] { 5, 10, 15, 25, 30, 45, 60, 90 })
+        length.ToolTip = Design.FocusDuration;
+        length.Padding = new Thickness(6);
+        AutomationProperties.SetName(length, $"{Design.FocusDuration}, {minutes} minutes");
+        foreach (var n in Design.QuickMinutes)
         {
-            var option = new MenuItem { Header = $"{n} min" };
-            option.Click += (_, _) => { minutes = n; length.Content = $"{n}m  ⌄"; input.Focus(); };
+            var option = new MenuItem { Header = $"{n} min", IsChecked = n == minutes };
+            option.Click += (_, _) =>
+            {
+                minutes = n;
+                value.Text = $"{n} min";
+                AutomationProperties.SetName(length, $"{Design.FocusDuration}, {n} minutes");
+                foreach (MenuItem item in lengths.Items) item.IsChecked = item == option;
+                input.Focus();
+            };
             lengths.Items.Add(option);
         }
         Docked(panel, length, Dock.Right);
@@ -201,16 +213,16 @@ sealed partial class Agenda
         var outer = new Border
         {
             Child = panel, Padding = new Thickness(12, 7, 8, 7), Background = Surface,
-            CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1),
-            Margin = new Thickness(32, 12, 32, 16), MaxWidth = 790
+            CornerRadius = new CornerRadius(Design.CardRadius), BorderThickness = new Thickness(1),
+            Margin = new Thickness(Design.DesktopGutter, 12, Design.DesktopGutter, 16), MaxWidth = Design.DesktopWidth
         };
         input.IsKeyboardFocusedChanged += (_, _) => outer.BorderBrush = input.IsKeyboardFocused ? Accent : null;
         return outer;
     }
 
-    static TextBlock SectionLabel(string name)
+    static TextBlock SectionLabel(string name, int count)
     {
-        var label = Text(name, 16, Ink, true);
+        var label = Text($"{name}   {count}", Design.TaskTitle, name == "Overdue" ? Danger : Ink, true);
         label.Margin = new Thickness(0, 19, 0, 9);
         return label;
     }
@@ -252,13 +264,13 @@ sealed partial class Agenda
     {
         var panel = new DockPanel();
         var fraction = (double)done / total;
-        var ring = new Dial(66, 5) { Fraction = fraction, Margin = new Thickness(0, 0, 18, 0) };
+        var ring = new Dial(Design.SummaryDial, 5) { Fraction = fraction, Margin = new Thickness(0, 0, 16, 0) };
         var percentage = Text($"{Math.Round(fraction * 100)}%", 15, White, true);
         percentage.TextAlignment = TextAlignment.Center;
         ring.Children.Add(percentage);
         Docked(panel, ring, Dock.Left);
         var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 94, 0) };
-        copy.Children.Add(Text(done == total ? "All caught up" : $"{done} of {total} done", 22, White, true));
+        copy.Children.Add(Text(done == total ? "All caught up" : $"{done} of {total} done", Design.SummaryTitle, White, true));
         var time = minutes < 60 ? $"{minutes} min" :
             $"{minutes / 60} hr" + (minutes % 60 > 0 ? $" {minutes % 60} min" : "");
         copy.Children.Add(Text(done == total ? "No tasks left" : time + " left", 15, Lime));

@@ -60,7 +60,7 @@ fun Agenda.taskSheet(
             }
     var day = saved?.getString("day") ?: task?.getString("day") ?: selected
     var minute = saved?.getInt("minute") ?: task?.optInt("minute", -1) ?: -1
-    var duration = saved?.getInt("duration") ?: task?.getInt("minutes") ?: 25
+    var duration = saved?.getInt("duration") ?: task?.getInt("minutes") ?: Design.defaultMinutes
     val rules = listOf("none", "daily", "weekdays", "weekly", "monthly", "yearly")
     val options = listOf("Doesn’t repeat", "Daily", "Weekdays", "Weekly", "Monthly", "Yearly")
     var repeat =
@@ -140,7 +140,7 @@ fun Agenda.taskSheet(
             1f,
             10,
         )
-        val presets = listOf(15, 25, 45, 60)
+        val presets = Design.presets
         for (length in presets + 0) {
             val active = if (length == 0) duration !in presets else duration == length
             val value = if (length != 0) "${length}m" else if (active) "${duration}m" else "···"
@@ -157,7 +157,7 @@ fun Agenda.taskSheet(
                                 }
                             val custom =
                                 AlertDialog.Builder(this)
-                                    .setTitle("Focus minutes")
+                                    .setTitle(Design.focusDuration)
                                     .setView(
                                         column().apply {
                                             pad(22, 10)
@@ -184,10 +184,12 @@ fun Agenda.taskSheet(
                         textSize = 14f
                         minWidth = 0
                         pad(0, 6)
-                        if (length == 0) contentDescription = "Custom duration, $duration minutes"
+                        contentDescription =
+                            if (length == 0) "Custom duration, $duration minutes"
+                            else "$length minutes"
                     },
                 1f,
-                if (length == 15) 0 else 5,
+                if (length == presets.first()) 0 else 5,
             )
         }
         repetition.add(
@@ -218,7 +220,7 @@ fun Agenda.taskSheet(
         column().apply {
             add(title)
             add(schedule, gap = 10)
-            add(label("Focus duration", 14, muted, true), gap = 18)
+            add(label(Design.focusDuration, 14, muted, true), gap = 18)
             add(lengths, gap = 10)
             add(repetition, gap = 14)
         }

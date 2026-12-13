@@ -27,7 +27,7 @@ struct PlannerApp: App {
                     #if FOCUS_SMOKE_TEST
                         .task { await checkFocusRestart(store) }
                     #endif
-            }.defaultSize(width: 940, height: 740)
+            }.defaultSize(width: 940, height: 740).windowStyle(.hiddenTitleBar)
                 .commands {
                     CommandGroup(after: .appInfo) {
                         Button("Check for Updates…") { updates.checkForUpdates(nil) }
@@ -72,20 +72,23 @@ struct PlannerApp: App {
                     TimerCard(store: store, session: s, expanded: false)
                 } else {
                     let today = Date.now.day
-                    let tasks = store.plan.tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+                    let tasks = store.plan.tasks.filter {
+                        !$0.done && !$0.day.isEmpty && $0.day <= today
+                    }
                     Text("Today").font(.title2.bold())
                     if tasks.isEmpty {
-                        Text("Your day is clear").foregroundStyle(.secondary)
+                        Text(Design.emptyDay).foregroundStyle(.secondary)
                     }
                     ForEach(tasks.prefix(5)) { t in
                         Button {
                             store.act("start", t)
                         } label: {
                             HStack {
-                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.tint)
+                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(
+                                    .tint)
                                 Text(t.title).lineLimit(1)
                                 Spacer()
-                                Text("\(t.minutes)m").foregroundStyle(.secondary)
+                                Text("\(t.minutes) min").foregroundStyle(.secondary)
                             }.contentShape(Rectangle())
                         }.buttonStyle(Press()).help("Start \(t.title)")
                     }
@@ -138,9 +141,8 @@ struct Agenda: View {
     private var selected: Date { page == .today ? .now : date }
     private var day: String { page == .inbox ? "" : selected.day }
     private var accent: Color { scheme == .dark ? lime : forest }
-    private var surface: Color {
-        scheme == .dark ? Color(red: 0.11, green: 0.15, blue: 0.14) : .white
-    }
+    private var surface: Color { Design.surface(scheme) }
+    private var muted: Color { Design.muted(scheme) }
     private var motion: Animation? { reduceMotion ? nil : .snappy(duration: 0.23) }
 
     private func choose(_ value: Date) {
@@ -150,8 +152,7 @@ struct Agenda: View {
 
     var body: some View {
         ZStack {
-            (scheme == .dark ? Color(red: 0.06, green: 0.09, blue: 0.08) : Color("BrandPaper"))
-                .ignoresSafeArea()
+            Design.canvas(scheme).ignoresSafeArea()
             if expanded, let session = store.plan.session {
                 forest.ignoresSafeArea()
                 ScrollView {
@@ -196,16 +197,23 @@ struct Agenda: View {
                         }
                         if desktop {
                             QuickEntry(store: store, day: day, draft: draft)
-                                .background(surface, in: RoundedRectangle(cornerRadius: 18))
-                                .frame(maxWidth: 776).padding(.horizontal, 32).padding(.vertical, 14)
+                                .background(
+                                    surface, in: RoundedRectangle(cornerRadius: Design.cardRadius)
+                                )
+                                .frame(maxWidth: Design.desktopWidth).padding(
+                                    .horizontal, Design.desktopGutter
+                                ).padding(.vertical, 14)
                         }
                         if !desktop {
                             Divider()
-                            HStack { navigation }.padding(.horizontal, 12).padding(.vertical, 6)
+                            HStack(spacing: 4) {
+                                navigation
+                                addTask.padding(.leading, 8)
+                            }.padding(.horizontal, 12).padding(.vertical, 10)
                                 .background(surface.ignoresSafeArea())
                         }
                     }
-                }.tint(accent)
+                }.tint(accent).foregroundStyle(Design.ink(scheme))
             }
         }
         .animation(motion, value: expanded)
@@ -234,7 +242,8 @@ struct Agenda: View {
         .alert(
             appName,
             isPresented: Binding(
-                get: { !store.error.isEmpty && editing == nil && !settings }, set: { _ in store.error = "" }
+                get: { !store.error.isEmpty && editing == nil && !settings },
+                set: { _ in store.error = "" }
             )
         ) {
             Button("OK") { store.error = "" }
@@ -247,7 +256,8 @@ struct Agenda: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Image("BrandMark").renderingMode(.template).foregroundStyle(lime)
-                    .frame(width: 34, height: 34).background(forest, in: RoundedRectangle(cornerRadius: 10))
+                    .frame(width: 34, height: 34).background(
+                        forest, in: RoundedRectangle(cornerRadius: 10))
                 Text(appName).font(.system(size: 21, weight: .bold, design: .rounded))
             }.padding(.leading, 10).padding(.bottom, 26)
             navigation
@@ -260,14 +270,14 @@ struct Agenda: View {
                     Image(systemName: "gearshape").font(.title3)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Settings").font(.headline)
-                        Text(store.plan.status).foregroundStyle(.secondary).font(.subheadline)
+                        Text(store.plan.status).foregroundStyle(muted).font(.subheadline)
                     }
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                 }.padding(10).contentShape(Rectangle())
             }.buttonStyle(Press()).keyboardShortcut(",")
         }.padding(.horizontal, 14).padding(.top, 28).padding(.bottom, 14)
-            .frame(width: 194).background(surface.opacity(0.76).ignoresSafeArea())
+            .frame(width: Design.sidebarWidth).background(surface.ignoresSafeArea())
     }
 
     private var navigation: some View {
@@ -277,10 +287,12 @@ struct Agenda: View {
                 if p == .plan && page != .plan { date = .now }
                 page = p
             } label: {
-                HStack(spacing: 9) {
+                let layout =
+                    desktop ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(spacing: 4))
+                layout {
                     Image(systemName: p.icon).frame(width: 21).font(.body.weight(.medium))
                     Text(p.rawValue).font(
-                        .system(size: desktop ? 15 : 14, weight: active ? .semibold : .medium))
+                        .system(size: desktop ? 15 : 12, weight: active ? .semibold : .medium))
                     if desktop {
                         Spacer()
                         if p == .inbox {
@@ -290,44 +302,67 @@ struct Agenda: View {
                             }
                         }
                     }
-                }.padding(.horizontal, desktop ? 12 : 0).frame(maxWidth: .infinity, minHeight: 44)
+                }.padding(.horizontal, desktop ? 12 : 0)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: desktop ? Design.desktopTarget : Design.mobileTarget
+                    )
                     .contentShape(Rectangle())
-                    .foregroundStyle(active ? accent : .secondary)
-                    .background(accent.opacity(active ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 13))
+                    .foregroundStyle(active ? accent : muted)
+                    .background(
+                        active ? Design.selection(scheme) : .clear,
+                        in: RoundedRectangle(
+                            cornerRadius: desktop ? Design.dayRadius : Design.cardRadius)
+                    )
                     .animation(motion, value: active)
             }.buttonStyle(Press()).accessibilityAddTraits(active ? .isSelected : [])
         }
     }
 
+    private var addTask: some View {
+        Button {
+            editing = Item(day: day)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "plus")
+                if desktop { Text(Design.addTask) }
+            }.font(.headline).foregroundStyle(.white).padding(.horizontal, desktop ? 18 : 0)
+                .frame(
+                    minWidth: desktop ? Design.desktopTarget : 54,
+                    minHeight: desktop ? Design.desktopTarget : 54
+                )
+                .background(
+                    forest,
+                    in: RoundedRectangle(cornerRadius: desktop ? Design.bannerRadius : Design.cardRadius)
+                )
+        }.buttonStyle(Press()).accessibilityLabel(Design.addTask).keyboardShortcut("n")
+            .help("Add a task with details")
+    }
+
     private var heading: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(page.rawValue).font(.system(size: 33, weight: .bold, design: .rounded))
+                Text(page.rawValue).font(
+                    .system(size: Design.pageTitle, weight: .bold, design: .rounded))
                 if page == .inbox {
-                    Text("Tasks without a date").foregroundStyle(.secondary)
+                    Text("Tasks without a date").foregroundStyle(muted)
                 } else {
                     Text(selected, format: .dateTime.weekday(.wide).month(.wide).day())
-                        .foregroundStyle(.secondary).font(.callout)
+                        .foregroundStyle(muted).font(.callout)
                 }
             }.layoutPriority(1)
             Spacer()
-            if !desktop {
+            if desktop {
+                addTask
+            } else {
                 Button {
                     settings = true
                 } label: {
-                    Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+                    Image(systemName: "gearshape").font(.title3)
+                        .frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                        .background(surface, in: Circle())
                 }.accessibilityLabel("Settings, \(store.plan.status)").buttonStyle(Press())
             }
-            Button {
-                editing = Item(day: day)
-            } label: {
-                HStack(spacing: 7) {
-                    Image(systemName: "plus")
-                    if desktop { Text("Add task") }
-                }.font(.headline).foregroundStyle(.white).padding(.horizontal, desktop ? 18 : 0)
-                    .frame(minWidth: 44, minHeight: 44).background(forest, in: Capsule())
-            }.buttonStyle(Press()).accessibilityLabel("Add task").keyboardShortcut("n")
-                .help("Add a task with details")
         }
     }
 
@@ -357,17 +392,21 @@ struct Agenda: View {
                         } else if !items.isEmpty {
                             Overview(count: count, total: items.count, remaining: remaining)
                         }
-                    }.clipShape(RoundedRectangle(cornerRadius: 22))
+                    }.clipShape(RoundedRectangle(cornerRadius: Design.bannerRadius))
                         .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
                         .animation(motion, value: store.plan.session?.id)
                     if items.isEmpty && store.plan.session == nil {
-                        OpenDay(inbox: page == .inbox) { editing = Item(day: key) }
+                        OpenDay(inbox: page == .inbox)
                     } else {
                         taskList(items, key: key)
                     }
-                }.padding(.horizontal, desktop ? 32 : 16).padding(.top, desktop ? 26 : 16).padding(
+                }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
+                    .top, desktop ? 26 : 16
+                ).padding(
                     .bottom, 12
-                ).frame(maxWidth: 840).frame(maxWidth: .infinity).id("top")
+                ).frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter).frame(
+                    maxWidth: .infinity
+                ).id("top")
             }.onChange(of: page) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: store.plan.session?.id) { _, id in
                     if id != nil { withAnimation(motion) { proxy.scrollTo("top", anchor: .top) } }
@@ -387,12 +426,15 @@ struct Agenda: View {
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {
-                        Text(name).font(.system(size: 16, weight: .semibold))
-                        Text("\(tasks.count)").font(.subheadline)
+                        Text(name).font(.system(size: Design.taskTitle, weight: .semibold))
+                            .foregroundStyle(
+                                name == "Overdue" ? Design.danger(scheme) : Design.ink(scheme))
+                        Text("\(tasks.count)").font(.subheadline).foregroundStyle(muted)
                         if collapsible {
+                            Spacer()
                             Image(systemName: "chevron.down").rotationEffect(.degrees(folded ? -90 : 0))
                         }
-                    }.foregroundStyle(Color.primary.opacity(0.86)).padding(.vertical, 10)
+                    }.padding(.vertical, 10).contentShape(Rectangle())
                     if collapsible {
                         Button {
                             folded.toggle()
@@ -413,10 +455,16 @@ struct Agenda: View {
                             .background(
                                 surface,
                                 in: UnevenRoundedRectangle(
-                                    topLeadingRadius: first ? 18 : 0, bottomLeadingRadius: last ? 18 : 0,
-                                    bottomTrailingRadius: last ? 18 : 0, topTrailingRadius: first ? 18 : 0)
+                                    topLeadingRadius: first ? Design.cardRadius : 0,
+                                    bottomLeadingRadius: last ? Design.cardRadius : 0,
+                                    bottomTrailingRadius: last ? Design.cardRadius : 0,
+                                    topTrailingRadius: first ? Design.cardRadius : 0)
                             )
-                            .overlay(alignment: .bottom) { if !last { Divider().padding(.leading, 58) } }
+                            .overlay(alignment: .bottom) {
+                                if !last {
+                                    Design.divider(scheme).frame(height: 1).padding(.leading, 58)
+                                }
+                            }
                             .transition(.opacity)
                         }
                         Color.clear.frame(height: 10)

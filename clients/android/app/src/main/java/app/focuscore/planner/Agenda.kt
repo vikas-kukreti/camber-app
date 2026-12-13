@@ -142,7 +142,7 @@ class Agenda : Surfaces() {
             scroll.isFillViewport = true
             scroll.addView(
                 column().apply {
-                    pad(18, 18)
+                    pad(Design.mobileGutter)
                     add(headingArea)
                     add(update, gap = 10)
                     add(scene, 1f, gap = 16)
@@ -199,15 +199,15 @@ class Agenda : Surfaces() {
                         compoundDrawablePadding = dp(4)
                         textSize = 12f
                         pad(2, 5)
-                        if (active) feedback(mint, 18)
+                        if (active) feedback(mint, Design.cardRadius)
                     }
             tabs.add(tab, 1f)
             if (active) tab.arrive()
         }
         tabs.square(
-            iconButton(R.drawable.add, "Add task", forest, Color.WHITE) { edit() }
+            iconButton(R.drawable.add, Design.addTask, forest, Color.WHITE) { edit() }
                 .apply {
-                    feedback(forest, 18)
+                    feedback(forest, Design.cardRadius)
                     elevation = dp(3).toFloat()
                 },
             54,
@@ -228,7 +228,7 @@ class Agenda : Surfaces() {
                 val tint = if (selected) Color.WHITE else ink
                 add(
                     column().apply {
-                        feedback(if (selected) forest else paper, 19)
+                        feedback(if (selected) forest else paper, Design.dayRadius)
                         pad(0, 7)
                         contentDescription = d.format(full)
                         isSelected = selected
@@ -269,7 +269,7 @@ class Agenda : Surfaces() {
             row().apply {
                 add(
                     column().apply {
-                        add(label(page, 32, ink, true))
+                        add(label(page, Design.pageTitle, ink, true))
                         if (page == "Inbox") add(label("Tasks without a date", 14, muted), gap = 4)
                         else {
                             val text = value.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
@@ -373,7 +373,7 @@ class Agenda : Surfaces() {
         else
             scene.addView(
                 Horizon(this).apply {
-                    background = shape(forest, 24)
+                    background = shape(forest, Design.bannerRadius)
                     clipToOutline = true
                     if (s != null)
                         addView(
@@ -407,18 +407,11 @@ class Agenda : Surfaces() {
             )
             val inbox = page == "Inbox"
             add(
-                label(if (inbox) "Your inbox is clear" else "Your day is open", 24, ink, true)
-                    .apply {
-                        gravity = Gravity.CENTER
-                    },
-                gap = 8,
-            )
-            add(
                 label(
-                        if (inbox) "Capture a thought and plan it later."
-                        else "What would you like to get done?",
-                        15,
-                        muted,
+                        if (inbox) Design.emptyInbox else Design.emptyDay,
+                        Design.emptyTitle,
+                        ink,
+                        true,
                     )
                     .apply {
                         gravity = Gravity.CENTER
@@ -426,17 +419,10 @@ class Agenda : Surfaces() {
                 gap = 8,
             )
             add(
-                row().apply {
+                label(if (inbox) Design.inboxHint else Design.dayHint, 15, muted).apply {
                     gravity = Gravity.CENTER
-                    add(
-                        button("Add a task", forest, Color.WHITE) { edit() }
-                            .apply {
-                                leading(R.drawable.add, Color.WHITE)
-                                pad(20, 12)
-                            }
-                    )
                 },
-                gap = 24,
+                gap = 8,
             )
         }
 
@@ -461,7 +447,7 @@ class Agenda : Surfaces() {
                     start()
                 }
             }
-            square(ring, 62)
+            square(ring, Design.summaryDial)
             val remaining = open.sumOf { it.getInt("minutes") }
             add(
                 column().apply {
@@ -470,7 +456,7 @@ class Agenda : Surfaces() {
                         label(
                             if (open.isEmpty()) "All caught up"
                             else "${total-open.size} of $total done",
-                            20,
+                            Design.summaryTitle,
                             Color.WHITE,
                             true,
                         )
@@ -541,7 +527,7 @@ class Agenda : Surfaces() {
             if (completed && folded) continue
             val group =
                 column().apply {
-                    background = shape(card, 20)
+                    background = shape(card, Design.cardRadius)
                     clipToOutline = true
                 }
             for ((index, task) in items.withIndex()) {
@@ -599,7 +585,7 @@ class Agenda : Surfaces() {
                     gravity = Gravity.CENTER_VERTICAL
                     setOnClickListener { edit(t) }
                     add(
-                        label(title, 16, if (done) muted else ink, true).apply {
+                        label(title, Design.taskTitle, if (done) muted else ink, true).apply {
                             maxLines = 3
                             ellipsize = TextUtils.TruncateAt.END
                             if (done)
@@ -614,12 +600,13 @@ class Agenda : Surfaces() {
                                 .format(DateTimeFormatter.ofPattern("MMM d"))
                     if (!t.isNull("minute")) {
                         val start = LocalTime.ofSecondOfDay(t.getLong("minute") * 60)
-                        info += clockText(start)
+                        info +=
+                            "${clockText(start)}–${clockText(start.plusMinutes(t.getLong("minutes")))}"
                     }
-                    info += durationText(t.getInt("minutes"))
+                    info += "${t.getInt("minutes")} min"
                     if (t.getString("repeat") != "none")
                         info += t.getString("repeat").replaceFirstChar(Char::uppercase)
-                    add(label(info.joinToString("  ·  "), 13, muted), gap = 5)
+                    add(label(info.joinToString("  ·  "), Design.metadata, muted), gap = 5)
                 },
                 1f,
             )
