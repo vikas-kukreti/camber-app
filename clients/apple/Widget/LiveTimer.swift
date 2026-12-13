@@ -41,7 +41,8 @@ struct LiveTimer: Widget {
         if let seconds = state.paused {
             Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
         } else {
-            Text(timerInterval: Date.distantPast...state.end, countsDown: true, showsHours: false)
+            let start = min(Date.now, state.end)
+            Text(timerInterval: start...state.end, countsDown: true, showsHours: false)
         }
     }
 }

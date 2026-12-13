@@ -227,6 +227,22 @@ jobs:
           else
             ditto -c -k --keepParent "$app" "$name.zip"
           fi
+      - name: Start a Pomodoro and reopen with the timer running
+        if: matrix.sdk == 'macosx'
+        working-directory: clients/apple
+        run: |
+          # The DMG above contains the production build. Compile the test entry point separately.
+          xcodebuild -quiet -project Planner.xcodeproj -scheme Desktop -configuration Release -sdk macosx \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build
+          name=$(jq -r .name ../../brand/brand.json)
+          app="build/Build/Products/Release/$name.app"
+          codesign --force --deep --sign - "$app"
+          export TEST_PLAN="$(mktemp -d)"
+          python3 - "$app/Contents/MacOS/$name" <<'PY'
+          import subprocess, sys
+          for args in ([], ["--restart"]):
+              subprocess.run([sys.argv[1], *args], check=True, timeout=25)
+          PY
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}

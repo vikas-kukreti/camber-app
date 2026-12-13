@@ -79,10 +79,14 @@ final class Store: ObservableObject {
     init() {
         let fm = FileManager.default
         do {
-            let directory = try fm.url(
-                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-            )
-            .appendingPathComponent("app.focuscore.planner")
+            #if FOCUS_SMOKE_TEST
+                let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TEST_PLAN"]!)
+            #else
+                let directory = try fm.url(
+                    for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+                )
+                .appendingPathComponent("app.focuscore.planner")
+            #endif
             try fm.createDirectory(at: directory, withIntermediateDirectories: true)
             Thread.detachNewThread { [weak self] in
                 var next: [String: Any] = [
@@ -96,7 +100,9 @@ final class Store: ObservableObject {
                 }
             }
         } catch { self.error = error.localizedDescription }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        #if !FOCUS_SMOKE_TEST
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        #endif
     }
 
     private static func call(_ input: [String: Any]) -> Result<Plan, Error> {

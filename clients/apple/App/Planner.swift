@@ -24,6 +24,9 @@ struct PlannerApp: App {
         #if os(macOS)
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
+                    #if FOCUS_SMOKE_TEST
+                        .task { await checkFocusRestart(store) }
+                    #endif
             }.defaultSize(width: 940, height: 740)
                 .commands {
                     CommandGroup(after: .appInfo) {

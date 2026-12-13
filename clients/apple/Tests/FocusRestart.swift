@@ -1,0 +1,39 @@
+#if FOCUS_SMOKE_TEST
+    import Foundation
+
+    // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
+    // parent process also detects a main thread that can no longer service its own timers.
+    @MainActor
+    func checkFocusRestart(_ store: Store) async {
+        func waitFor(_ condition: () -> Bool) async {
+            let deadline = Date().addingTimeInterval(5)
+            while !condition() && Date() < deadline {
+                try! await Task.sleep(for: .milliseconds(50))
+            }
+            precondition(condition(), "Focus operation failed: \(store.error)")
+        }
+        await waitFor { store.plan.serial > 0 }
+        let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
+        if !restarting {
+            store.save(Item(title: "First task", day: Date.now.day)) {}
+            await waitFor { store.plan.tasks.count == 1 }
+            store.act("start", store.plan.tasks[0])
+        }
+        await waitFor { store.plan.session != nil }
+        let id = store.plan.session!.id
+        precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
+        try! await Task.sleep(for: .seconds(3))
+        store.send("pause", ["target": id])
+        await waitFor { store.plan.session?.pause != nil }
+        store.send("resume", ["target": id])
+        await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
+        if restarting {
+            store.act("done", store.plan.tasks[0])
+            await waitFor { store.plan.session == nil && store.notice?.undo != nil }
+            store.act("done", store.notice!.undo!)
+            await waitFor { !store.plan.tasks[0].done }
+        }
+        print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
+        exit(0)
+    }
+#endif

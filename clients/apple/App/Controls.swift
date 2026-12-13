@@ -235,16 +235,31 @@ struct Overview: View {
     }
 }
 
+// Keep the one-second refresh local to the clock or progress indicator. No ticks while paused.
+private struct SessionTime<Content: View>: View {
+    let session: Session
+    let end: Date
+    @ViewBuilder let content: (TimeInterval) -> Content
+
+    var body: some View {
+        if let pause = session.pause {
+            content(max(0, Double(session.end - pause) / 1000))
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                content(max(0, end.timeIntervalSince(context.date)))
+            }
+        }
+    }
+}
+
 struct Clock: View {
     let session: Session
     let end: Date
+
     var body: some View {
-        Group {
-            if let n = session.frozen {
-                Text(String(format: "%02d:%02d", n / 60, n % 60))
-            } else {
-                Text(timerInterval: Date.distantPast...end, countsDown: true, showsHours: false)
-            }
+        SessionTime(session: session, end: end) { remaining in
+            let n = Int(ceil(remaining))
+            Text(verbatim: String(format: "%02d:%02d", n / 60, n % 60))
         }.monospacedDigit().fixedSize()
     }
 }
@@ -278,16 +293,15 @@ struct TimerCard: View {
         Clock(session: session, end: store.plan.end(session))
             .font(.system(size: expanded ? 60 : 38, weight: .semibold, design: .rounded))
     }
-    @ViewBuilder private var progress: some View {
-        let duration = Double(session.end - session.start) / 1000
-        if let pause = session.pause {
-            ProgressView(value: Double(pause - session.start) / 1000, total: duration)
-        } else {
-            let end = store.plan.end(session)
-            ProgressView(timerInterval: end.addingTimeInterval(-duration)...end, countsDown: false) {
-                EmptyView()
-            } currentValueLabel: {
-                EmptyView()
+    private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
+    private var progress: some View {
+        SessionTime(session: session, end: store.plan.end(session)) { remaining in
+            let fraction = max(0, 1 - remaining / duration)
+            if expanded {
+                Dial(fraction: fraction, weight: 8)
+            } else {
+                ProgressView(value: fraction).progressViewStyle(.linear).tint(lime)
+                    .frame(maxWidth: 200).accessibilityLabel("Session progress")
             }
         }
     }
@@ -314,20 +328,9 @@ struct TimerCard: View {
             Text(session.title).font(expanded ? .largeTitle.bold() : .title3.bold()).lineLimit(2)
                 .padding(.trailing, expanded ? 0 : 64)
                 .multilineTextAlignment(expanded ? .center : .leading)
-            let bar = progress.progressViewStyle(.linear).tint(lime)
-                .frame(maxWidth: expanded ? 330 : 200).accessibilityLabel("Session progress")
             if expanded {
                 ZStack {
-                    let duration = max(1, Double(session.end - session.start) / 1000)
-                    if let pause = session.pause {
-                        Dial(fraction: Double(pause - session.start) / 1000 / duration, weight: 8)
-                    } else {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Dial(
-                                fraction: 1 - store.plan.end(session).timeIntervalSince(context.date)
-                                    / duration, weight: 8)
-                        }
-                    }
+                    progress
                     VStack(spacing: 10) {
                         Text(session.phase).foregroundStyle(lime).font(.headline)
                         clock.frame(maxWidth: 236).minimumScaleFactor(0.65)
@@ -350,7 +353,7 @@ struct TimerCard: View {
                         controls
                     }
                 }
-                bar
+                progress
             }
         }.frame(maxWidth: .infinity, alignment: expanded ? .center : .leading)
             .foregroundStyle(.white).padding(20)
