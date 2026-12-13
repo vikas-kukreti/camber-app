@@ -1,0 +1,378 @@
+package app.focuscore.planner
+
+import android.app.AlertDialog
+import android.app.TimePickerDialog
+import android.graphics.Color
+import android.graphics.Typeface
+import android.os.Bundle
+import android.text.InputType
+import android.text.format.DateFormat
+import android.view.*
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.*
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import org.json.JSONObject
+
+fun Agenda.clockText(value: LocalTime): String =
+    value.format(
+        DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a")
+    )
+
+private fun Agenda.pick(title: String, options: List<String>, current: Int, select: (Int) -> Unit) {
+    AlertDialog.Builder(this)
+        .setTitle(title)
+        .setSingleChoiceItems(options.toTypedArray(), current) { dialog, index ->
+            dialog.dismiss()
+            select(index)
+        }
+        .setNegativeButton("Cancel", null)
+        .show()
+}
+
+private fun Agenda.option(symbol: Int, action: () -> Unit) =
+    button("", paper, ink, action).apply {
+        feedback(paper, 14)
+        leading(symbol, accent)
+        textSize = 14f
+        pad(10, 8)
+    }
+
+/** A single entry path for quick capture, dated work and routines. */
+fun Agenda.taskSheet(
+    task: JSONObject?,
+    selected: String,
+    saved: Bundle?,
+    dismissed: () -> Unit,
+): () -> Bundle {
+    val title =
+        field("What needs doing?", saved?.getString("title") ?: task?.getString("title") ?: "")
+            .apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                typeface = Typeface.DEFAULT_BOLD
+                textSize = 19f
+                background = null
+                pad(2, 8)
+                setSelection(text.length)
+                imeOptions = EditorInfo.IME_ACTION_DONE
+            }
+    var day = saved?.getString("day") ?: task?.getString("day") ?: selected
+    var minute = saved?.getInt("minute") ?: task?.optInt("minute", -1) ?: -1
+    var duration = saved?.getInt("duration") ?: task?.getInt("minutes") ?: 25
+    val rules = listOf("none", "daily", "weekdays", "weekly", "monthly", "yearly")
+    val options = listOf("Doesn’t repeat", "Daily", "Weekdays", "Weekly", "Monthly", "Yearly")
+    var repeat =
+        saved?.getInt("repeat")
+            ?: rules.indexOf(task?.getString("repeat") ?: "none").coerceAtLeast(0)
+    val schedule = row()
+    val lengths = row()
+    val repetition = row()
+    fun refresh() {
+        schedule.removeAllViews()
+        lengths.removeAllViews()
+        repetition.removeAllViews()
+        val today = LocalDate.now()
+        val dayLabel =
+            when (day) {
+                "" -> "Inbox"
+                today.toString() -> "Today"
+                today.plusDays(1).toString() -> "Tomorrow"
+                else -> LocalDate.parse(day).format(DateTimeFormatter.ofPattern("MMM d"))
+            }
+        schedule.add(
+            option(R.drawable.calendar) {
+                    val dates = listOf("Today", "Tomorrow", "Choose date…", "Inbox")
+                    pick("Schedule", dates, dates.indexOf(dayLabel)) {
+                        when (it) {
+                            0 -> day = today.toString()
+                            1 -> day = today.plusDays(1).toString()
+                            2 ->
+                                chooseDate(if (day.isEmpty()) today else LocalDate.parse(day)) { d
+                                    ->
+                                    day = d.toString()
+                                    refresh()
+                                }
+                            3 -> {
+                                day = ""
+                                minute = -1
+                                repeat = 0
+                            }
+                        }
+                        refresh()
+                    }
+                }
+                .apply {
+                    text = dayLabel
+                    contentDescription = "Date: $dayLabel"
+                },
+            1f,
+        )
+        val timeLabel =
+            if (minute < 0) "Anytime" else clockText(LocalTime.ofSecondOfDay(minute * 60L))
+        schedule.add(
+            option(R.drawable.clock) {
+                    val start = if (minute < 0) 540 else minute
+                    TimePickerDialog(
+                            this,
+                            { _, h, m ->
+                                minute = h * 60 + m
+                                if (day.isBlank()) day = today.toString()
+                                refresh()
+                            },
+                            start / 60,
+                            start % 60,
+                            DateFormat.is24HourFormat(this),
+                        )
+                        .apply {
+                            setButton(TimePickerDialog.BUTTON_NEUTRAL, "Anytime") { _, _ ->
+                                minute = -1
+                                refresh()
+                            }
+                            show()
+                        }
+                }
+                .apply {
+                    text = timeLabel
+                    contentDescription = "Time: $timeLabel"
+                },
+            1f,
+            10,
+        )
+        val presets = listOf(15, 25, 45, 60)
+        for (length in presets + 0) {
+            val active = if (length == 0) duration !in presets else duration == length
+            val value = if (length != 0) "${length}m" else if (active) "${duration}m" else "···"
+            lengths.add(
+                button(value, if (active) forest else paper, if (active) Color.WHITE else ink) {
+                        if (length > 0) {
+                            duration = length
+                            refresh()
+                        } else {
+                            val minutes =
+                                field("Minutes", duration.toString()).apply {
+                                    inputType = InputType.TYPE_CLASS_NUMBER
+                                    selectAll()
+                                }
+                            val custom =
+                                AlertDialog.Builder(this)
+                                    .setTitle("Focus minutes")
+                                    .setView(
+                                        column().apply {
+                                            pad(22, 10)
+                                            add(minutes)
+                                        }
+                                    )
+                                    .setNegativeButton("Cancel", null)
+                                    .setPositiveButton("Set", null)
+                                    .show()
+                            minutes.requestFocus()
+                            custom.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                                val number = minutes.text.toString().toIntOrNull() ?: 0
+                                if (number !in 1..1440) minutes.error = "Enter 1 to 1,440 minutes"
+                                else {
+                                    duration = number
+                                    refresh()
+                                    custom.dismiss()
+                                }
+                            }
+                        }
+                    }
+                    .apply {
+                        isSelected = active
+                        textSize = 14f
+                        minWidth = 0
+                        pad(0, 6)
+                        if (length == 0) contentDescription = "Custom duration, $duration minutes"
+                    },
+                1f,
+                if (length == 15) 0 else 5,
+            )
+        }
+        repetition.add(
+            option(R.drawable.repeat) {
+                    pick("Repeat", options, repeat) {
+                        repeat = it
+                        if (repeat != 0 && day.isEmpty()) day = today.toString()
+                        refresh()
+                    }
+                }
+                .apply {
+                    text = options[repeat]
+                    contentDescription = "Repeat: ${options[repeat]}"
+                    gravity = Gravity.CENTER_VERTICAL
+                    setCompoundDrawablesWithIntrinsicBounds(
+                        icon(R.drawable.repeat, accent),
+                        null,
+                        icon(R.drawable.chevron, muted),
+                        null,
+                    )
+                    pad(14, 8)
+                },
+            1f,
+        )
+    }
+    refresh()
+    val body =
+        column().apply {
+            add(title)
+            add(schedule, gap = 10)
+            add(label("Focus duration", 14, muted, true), gap = 18)
+            add(lengths, gap = 10)
+            add(repetition, gap = 14)
+        }
+    val dialog =
+        sheet(if (task == null) "New task" else "Edit task", body) { sheet, save ->
+            if (title.text.isBlank()) {
+                title.error = "Enter a task name"
+                title.requestFocus()
+                return@sheet
+            }
+            val item =
+                JSONObject(task?.toString() ?: "{}")
+                    .put("title", title.text.toString().trim())
+                    .put("day", day)
+                    .put("minute", if (minute < 0) JSONObject.NULL else minute)
+                    .put("minutes", duration)
+                    .put("repeat", rules[repeat])
+            save.isEnabled = false
+            app.send(command("save").put("task", item), failure = { save.isEnabled = true }) {
+                sheet.dismiss()
+            }
+        }
+    dialog.setOnDismissListener { dismissed() }
+    if (task != null)
+        body.add(
+            button("Delete task", card, danger) {
+                AlertDialog.Builder(this)
+                    .setMessage("Delete this task?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ ->
+                        taskAction("delete", task) { dialog.dismiss() }
+                    }
+                    .show()
+            },
+            gap = 8,
+        )
+    title.setOnEditorActionListener { _, action, event ->
+        if (
+            action == EditorInfo.IME_ACTION_DONE ||
+                event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+        ) {
+            val save = dialog.window?.decorView?.findViewWithTag<View>("save")
+            if (save?.isEnabled == true) save.performClick()
+            true
+        } else false
+    }
+    if (task == null) {
+        title.requestFocus()
+        dialog.window?.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        title.post {
+            if (dialog.isShowing)
+                getSystemService(InputMethodManager::class.java).showSoftInput(title, 0)
+        }
+    }
+    return {
+        Bundle().apply {
+            putString("task", task?.toString())
+            putString("title", title.text.toString())
+            putString("day", day)
+            putInt("minute", minute)
+            putInt("duration", duration)
+            putInt("repeat", repeat)
+        }
+    }
+}
+
+fun Agenda.settings(state: JSONObject) {
+    val rests = listOf(0, 5, 10)
+    val names = listOf("No break", "5 minutes", "10 minutes")
+    var rest = rests.indexOf(state.getInt("rest")).coerceAtLeast(0)
+    val breaks = row()
+    fun showBreaks() {
+        breaks.removeAllViews()
+        names.forEachIndexed { index, name ->
+            val selected = index == rest
+            breaks.add(
+                button(name, if (selected) forest else paper, if (selected) Color.WHITE else ink) {
+                        rest = index
+                        showBreaks()
+                    }
+                    .apply {
+                        isSelected = selected
+                        textSize = 14f
+                        pad(3, 8)
+                    },
+                1f,
+                if (index > 0) 6 else 0,
+            )
+        }
+    }
+    showBreaks()
+    val url =
+        field("Server URL", state.getString("url")).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+    val token =
+        field("Pairing token").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+    val listen =
+        Switch(this).apply {
+            text = "Listen for sessions in the background"
+            setTextColor(ink)
+            textSize = 15f
+            isChecked = app.companionEnabled
+            minimumHeight = dp(56)
+            switchPadding = dp(14)
+        }
+    val body =
+        column().apply {
+            add(label("Break after focus", 15, ink, true))
+            add(breaks, gap = 12)
+            add(
+                row().apply {
+                    add(label("Sync devices", 15, ink, true), 1f)
+                    add(label(state.getString("status"), 13, accent, true))
+                },
+                gap = 24,
+            )
+            add(url, gap = 12)
+            add(token, gap = 8)
+            add(listen, gap = 8)
+            if (Updates.enabled(this@settings))
+                add(
+                    button("Check for updates") {
+                        Updates.check(this@settings, manual = true) {
+                            showUpdate(it)
+                            if (it != null) Updates.install(this@settings)
+                        }
+                    },
+                    gap = 12,
+                )
+        }
+    sheet("Settings", body) { dialog, save ->
+        save.isEnabled = false
+        val failed = { save.isEnabled = true }
+        fun finish() {
+            app.companionEnabled = listen.isChecked
+            app.send(command("rest").put("minutes", rests[rest]), failure = failed) {
+                dialog.dismiss()
+            }
+        }
+        if (url.text.toString() == state.getString("url") && token.text.isBlank()) finish()
+        else
+            app.send(
+                command("connect")
+                    .put("url", url.text.toString().trim())
+                    .put("token", token.text.toString()),
+                failure = failed,
+            ) {
+                finish()
+            }
+    }
+}

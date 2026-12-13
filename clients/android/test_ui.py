@@ -4,6 +4,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+import uiautomator2 as u2
 
 package = "app.focuscore.planner"
 out = Path("screenshots")
@@ -19,7 +20,7 @@ def shell(*args):
 
 
 def capture(name):
-    time.sleep(0.45)  # Include the end of the window/keyboard transition.
+    time.sleep(1)  # Include the end of the window/keyboard transition.
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
@@ -27,8 +28,7 @@ def find(label):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
-            shell("uiautomator", "dump", "/sdcard/camber.xml")
-            tree = shell("cat", "/sdcard/camber.xml")
+            tree = device.dump_hierarchy()
             (out / "latest.xml").write_text(tree)
             for elem in ET.fromstring(tree).iter("node"):
                 if elem.get("package") != package:
@@ -36,8 +36,9 @@ def find(label):
                 if any(re.fullmatch(label, elem.get(field, ""), re.I)
                        for field in ("text", "content-desc")):
                     return [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
-        except (ET.ParseError, subprocess.CalledProcessError):
-            continue
+        except ET.ParseError:
+            pass
+        time.sleep(.25)
     raise AssertionError("Missing control: " + label)
 
 
@@ -45,6 +46,7 @@ def tap(label):
     print("Tap:", label, flush=True)
     left, top, right, bottom = find(label)
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    time.sleep(.45)
 
 
 def type_title(title):
@@ -58,17 +60,18 @@ def scenario():
     tap("Add task")
     find("Save")
     capture("02-editor")
-    tap("What needs doing.*")
     type_title("Write project brief")
+    tap("45m")
     capture("03-keyboard")
     tap("Save")
     find("Start Write project brief")
     for title in ["Review design notes", "Water the plants"]:
-        tap("Quick add.*")
+        tap("Add task")
+        find("Save")
         type_title(title)
-        tap("Save task")
-        if "mInputShown=true" in shell("dumpsys", "input_method"):
-            shell("input", "keyevent", "BACK")
+        shell("input", "keyevent", "ENTER")
+        find("Start " + title)
+    find("1 hr 35 min left")
     capture("04-plan")
     tap("Start Write project brief")
     find("Pause")
@@ -77,19 +80,30 @@ def scenario():
     find("Back to plan")
     capture("06-fullscreen")
     tap("Pause")
+    find("Resume")
+    capture("06-paused")
     tap("Back to plan")
     tap("Resume")
+    find("Pause")
     tap("Stop")
     tap("Complete Write project brief")
     find("Reopen Write project brief")
     capture("07-done")
-    tap("Reopen Write project brief")
+    tap("Undo")
+    find("Start Write project brief")
     tap("Plan")
     tap("Next week")
     capture("08-week")
     tap("Inbox")
+    find("Your inbox is clear")
     capture("09-inbox")
+    tap("Add a task")
+    find("Date: Inbox")
+    type_title("Plan summer trip")
+    tap("Save")
+    find("Complete Plan summer trip")
     tap("Today")
+    find("Start Write project brief")
     shell("cmd", "uimode", "night", "yes")
     find("Add task")
     capture("10-night")
@@ -106,6 +120,10 @@ def scenario():
 if __name__ == "__main__":
     if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
         raise RuntimeError("Use a disposable emulator")
+    device = u2.connect()
+    # A running Chronometer emits accessibility changes every second. Never wait
+    # for a completely idle window; instead wait for each specific control.
+    device.jsonrpc.setConfigurator({"waitForIdleTimeout": 100})
     try:
         scenario()
     except Exception:

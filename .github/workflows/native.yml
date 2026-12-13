@@ -83,7 +83,9 @@ jobs:
         with:
           name: android-debug
       - name: Enable KVM on the ephemeral runner
-        run: sudo chown "$USER" /dev/kvm
+        run: |
+          sudo chown "$USER" /dev/kvm
+          python3 -m pip install uiautomator2==3.11.1
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 35

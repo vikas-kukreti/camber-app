@@ -1,21 +1,10 @@
 package app.focuscore.planner
 
 import android.animation.ValueAnimator
-import android.app.*
-import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.*
-import android.text.Editable
-import android.text.InputType
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.view.*
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import java.time.LocalDate
 import java.time.LocalTime
@@ -24,33 +13,18 @@ import java.time.temporal.WeekFields
 import java.util.Locale
 import org.json.JSONObject
 
-class Agenda : Activity() {
-    private val app
+class Agenda : Surfaces() {
+    val app
         get() = application as DayApp
 
-    private val dark by lazy {
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-    }
-
-    private fun shade(light: String, night: String) = Color.parseColor(if (dark) night else light)
-
-    private val ink by lazy { shade("#162F29", "#F3F5ED") }
-    private val muted by lazy { shade("#586D65", "#ABBFB6") }
-    private val paper by lazy { if (dark) Color.parseColor("#101614") else getColor(R.color.paper) }
-    private val card by lazy { shade("#FFFFFF", "#1D2824") }
-    private val mint by lazy { shade("#DDEEE5", "#244439") }
-    private val accent by lazy { if (dark) lime else forest }
-    private val forest by lazy { getColor(R.color.primary) }
-    private val lime by lazy { getColor(R.color.highlight) }
     private var page = "Today"
     private var date = LocalDate.now()
     private var immersive = false
-    private var lastSession: JSONObject? = null
     private var folded = false
-    private var minutes = 25
-    private var submitting = false
-    private val input by lazy { field("Quick add a task…") }
+    private var lastPage = ""
+    private var lastDay = ""
+    private var lastSession: String? = null
+    private var progress = 0f
     private val headingArea by lazy { column() }
     private val update by lazy {
         button("Install update") { Updates.install(this) }.apply { visibility = View.GONE }
@@ -61,75 +35,10 @@ class Agenda : Activity() {
     private val tabs by lazy { row() }
     private val scroll by lazy { ScrollView(this) }
     private val rowCache = mutableMapOf<String, View>()
-    private var lastPage = ""
-    private var lastDay = ""
-    private var fullScreen = false
-
-    private fun dp(n: Int) = (resources.displayMetrics.density * n).toInt()
-
-    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-    private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-
-    private fun View.pad(x: Int, y: Int = x) = setPadding(dp(x), dp(y), dp(x), dp(y))
-
-    private fun View.round(fill: Int, radius: Int = 18) {
-        background =
-            GradientDrawable().apply {
-                setColor(fill)
-                cornerRadius = dp(radius).toFloat()
-            }
-    }
-
-    private fun View.feedback(fill: Int, radius: Int) {
-        round(fill, radius)
-        background =
-            RippleDrawable(
-                ColorStateList.valueOf(if (dark || fill == forest) 0x30ffffff else 0x200c4a40),
-                background,
-                background.constantState?.newDrawable()?.mutate()?.apply { setTint(Color.WHITE) },
-            )
-    }
-
-    private fun View.arrive() {
-        if (!ValueAnimator.areAnimatorsEnabled()) return
-        alpha = 0.55f
-        translationY = dp(6).toFloat()
-        animate().alpha(1f).translationY(0f).setDuration(185).start()
-    }
-
-    private fun LinearLayout.add(v: View, weight: Float = 0f, gap: Int = 0) {
-        val w = if (orientation == LinearLayout.VERTICAL) -1 else if (weight > 0f) 0 else -2
-        addView(v, LinearLayout.LayoutParams(w, -2, weight).apply { topMargin = dp(gap) })
-    }
-
-    private fun label(value: String, size: Int = 15, color: Int = ink, bold: Boolean = false) =
-        TextView(this).apply {
-            text = value
-            textSize = size.toFloat()
-            setTextColor(color)
-            if (bold) typeface = Typeface.DEFAULT_BOLD
-        }
-
-    private fun button(value: String, bg: Int = mint, fg: Int = accent, action: () -> Unit) =
-        label(value, 15, fg, true).apply {
-            gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
-            pad(12, 8)
-            feedback(bg, 24)
-            isFocusable = true
-            setOnClickListener { action() }
-        }
-
-    private fun icon(id: Int, color: Int) = getDrawable(id)!!.mutate().apply { setTint(color) }
-
-    private fun iconButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
-        button("", bg, fg, action).apply {
-            setCompoundDrawablesWithIntrinsicBounds(icon(id, fg), null, null, null)
-            pad(if (id == R.drawable.submit) 12 else 13, 0)
-            contentDescription = description
-        }
+    private val undo by lazy { row().apply { visibility = View.GONE } }
+    private val dismissUndo = Runnable { undo.visibility = View.GONE }
+    private var draft: (() -> Bundle)? = null
+    private var pending: Bundle? = null
 
     private fun selectedDay() =
         when (page) {
@@ -143,39 +52,42 @@ class Agenda : Activity() {
         super.onCreate(saved)
         page = saved?.getString("page") ?: page
         date = saved?.getString("date")?.let(LocalDate::parse) ?: date
-        minutes = saved?.getInt("length", 25) ?: 25
         immersive = saved?.getBoolean("immersive") ?: false
-        input.setText(saved?.getString("draft").orEmpty())
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        folded = saved?.getBoolean("folded") ?: false
+        pending = saved?.getBundle("draft")
         setContentView(root)
-        if (
-            Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0
-        ) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
-        if (Build.VERSION.SDK_INT >= 30)
-            window.insetsController?.setSystemBarsAppearance(
-                if (dark) 0 else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-            )
+        systemBars()
         if (Build.VERSION.SDK_INT >= 33)
             onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
+    }
+
+    private fun systemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val flags =
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(
+                if (dark || immersive) 0 else flags,
+                flags,
+            )
+        }
     }
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putString("page", page)
         out.putString("date", date.toString())
-        out.putString("draft", input.text.toString())
-        out.putInt("length", minutes)
         out.putBoolean("immersive", immersive)
+        out.putBoolean("folded", folded)
+        out.putBundle("draft", draft?.invoke() ?: pending)
     }
 
     private fun back() {
         if (immersive) {
             immersive = false
             draw()
+        } else if (page != "Today") {
+            move("Today")
         } else moveTaskToBack(true)
     }
 
@@ -189,7 +101,7 @@ class Agenda : Activity() {
         Updates.check(this, ready = ::showUpdate)
     }
 
-    private fun showUpdate(version: String?) {
+    fun showUpdate(version: String?) {
         update.visibility = if (version == null) View.GONE else View.VISIBLE
         update.text = "Install update · $version"
     }
@@ -202,132 +114,53 @@ class Agenda : Activity() {
 
     private fun planner() =
         column().apply {
-            pad(16, 6)
             setBackgroundColor(paper)
-            isFocusableInTouchMode = true
-            requestFocus()
             setOnApplyWindowInsetsListener { v, i ->
-                val gutter = maxOf(dp(16), (v.width - dp(680)) / 2)
+                val gutter = maxOf(0, (v.width - dp(680)) / 2)
                 @Suppress("DEPRECATION")
                 v.setPadding(
                     gutter + i.systemWindowInsetLeft,
-                    i.systemWindowInsetTop + dp(6),
+                    i.systemWindowInsetTop,
                     gutter + i.systemWindowInsetRight,
-                    i.systemWindowInsetBottom + dp(6),
+                    i.systemWindowInsetBottom,
                 )
                 i
             }
             scroll.isVerticalScrollBarEnabled = false
+            scroll.isFillViewport = true
             scroll.addView(
                 column().apply {
-                    pad(0, 12)
+                    pad(18, 18)
                     add(headingArea)
                     add(update, gap = 10)
-                    add(
-                        column().apply {
-                            round(card, 22)
-                            clipToOutline = true
-                            elevation = dp(2).toFloat()
-                            add(scene)
-                            add(quickEntry())
-                        },
-                        gap = 16,
-                    )
+                    add(scene, 1f, gap = 16)
                     add(list)
                 }
             )
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            add(tabs, gap = 5)
+            add(undo)
+            add(tabs)
         }
 
-    private fun quickEntry() =
-        row().apply {
-            pad(8, 6)
-            val submit =
-                iconButton(R.drawable.submit, "Save task", forest, Color.WHITE) {
-                    val title = input.text.toString().trim()
-                    if (title.isEmpty() || submitting) return@iconButton
-                    submitting = true
-                    val task =
-                        JSONObject()
-                            .put("title", title)
-                            .put("day", selectedDay())
-                            .put("minutes", minutes)
-                            .put("repeat", "none")
-                    app.send(command("save").put("task", task), failure = { submitting = false }) {
-                        submitting = false
-                        if (input.text.toString().trim() == title) input.text.clear()
-                    }
-                }
-            input.apply {
-                background = null
-                setTextColor(ink)
-                setHintTextColor(muted)
-                pad(10, 0)
-                textSize = 16f
-                minHeight = dp(48)
-                imeOptions = EditorInfo.IME_ACTION_DONE
-                setOnEditorActionListener { _, action, event ->
-                    if (
-                        action == EditorInfo.IME_ACTION_DONE ||
-                            (event?.keyCode == KeyEvent.KEYCODE_ENTER &&
-                                event.action == KeyEvent.ACTION_DOWN)
-                    )
-                        submit.performClick()
-                    else false
-                }
-                fun update() {
-                    submit.isEnabled = text.isNotBlank()
-                    submit.alpha = if (submit.isEnabled) 1f else .36f
-                }
-                addTextChangedListener(
-                    object : TextWatcher {
-                        override fun afterTextChanged(s: Editable?) = update()
-
-                        override fun beforeTextChanged(
-                            s: CharSequence?,
-                            start: Int,
-                            count: Int,
-                            after: Int,
-                        ) {}
-
-                        override fun onTextChanged(
-                            s: CharSequence?,
-                            start: Int,
-                            before: Int,
-                            count: Int,
-                        ) {}
-                    }
-                )
-                update()
-            }
-            add(input, 1f)
-            val length = button("${minutes}m ⌄", card) {}
-            length.contentDescription = "Focus length, $minutes minutes"
-            length.setOnClickListener {
-                PopupMenu(this@Agenda, length).apply {
-                    for (n in listOf(5, 10, 15, 25, 30, 45, 60, 90)) menu.add(0, n, n, "$n min")
-                    setOnMenuItemClickListener {
-                        minutes = it.itemId
-                        length.text = "${minutes}m ⌄"
-                        length.contentDescription = "Focus length, $minutes minutes"
-                        true
-                    }
-                    show()
-                }
-            }
-            add(length)
-            add(submit)
-        }
+    private fun move(to: String, day: LocalDate = LocalDate.now()) {
+        page = to
+        date = day
+        draw()
+        scroll.scrollTo(0, 0)
+    }
 
     private fun select(value: LocalDate) {
-        date = value
-        page = if (value == LocalDate.now()) "Today" else "Plan"
-        draw()
+        move(if (value == LocalDate.now()) "Today" else "Plan", value)
+    }
+
+    private fun edit(task: JSONObject? = null, restore: Bundle? = null) {
+        draft = taskSheet(task, selectedDay(), restore) { draft = null }
     }
 
     private fun navigation() {
         tabs.removeAllViews()
+        tabs.setBackgroundColor(card)
+        tabs.pad(12, 10)
         for ((name, symbol) in
             listOf(
                 "Today" to R.drawable.sun,
@@ -337,12 +170,7 @@ class Agenda : Activity() {
             val active = page == name
             val tint = if (active) accent else muted
             val tab =
-                button(name, if (active) mint else paper, tint) {
-                        if (name == "Plan" && page != name) date = LocalDate.now()
-                        page = name
-                        draw()
-                        scroll.smoothScrollTo(0, 0)
-                    }
+                button(name, card, tint) { move(name, if (page == name) date else LocalDate.now()) }
                     .apply {
                         isSelected = active
                         setCompoundDrawablesWithIntrinsicBounds(
@@ -351,13 +179,23 @@ class Agenda : Activity() {
                             null,
                             null,
                         )
-                        compoundDrawablePadding = dp(3)
-                        textSize = 13f
-                        pad(2, 7)
+                        compoundDrawablePadding = dp(4)
+                        textSize = 12f
+                        pad(2, 5)
+                        if (active) feedback(mint, 18)
                     }
             tabs.add(tab, 1f)
             if (active) tab.arrive()
         }
+        tabs.square(
+            iconButton(R.drawable.add, "Add task", forest, Color.WHITE) { edit() }
+                .apply {
+                    feedback(forest, 18)
+                    elevation = dp(3).toFloat()
+                },
+            54,
+            12,
+        )
     }
 
     private fun week(value: LocalDate, tasks: List<JSONObject>) =
@@ -366,15 +204,16 @@ class Agenda : Activity() {
             val upcoming =
                 tasks.filterNot { it.getBoolean("done") }.mapTo(hashSetOf()) { it.getString("day") }
             val short = DateTimeFormatter.ofPattern("EEE")
+            val full = DateTimeFormatter.ofPattern("EEEE, MMMM d")
             for (n in 0L..6L) {
                 val d = start.plusDays(n)
                 val selected = d == value
                 val tint = if (selected) Color.WHITE else ink
                 add(
                     column().apply {
-                        feedback(if (selected) forest else paper, 15)
-                        pad(0, 6)
-                        contentDescription = d.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+                        feedback(if (selected) forest else paper, 19)
+                        pad(0, 7)
+                        contentDescription = d.format(full)
                         isSelected = selected
                         isFocusable = true
                         setOnClickListener { select(d) }
@@ -388,11 +227,11 @@ class Agenda : Activity() {
                             label("${d.dayOfMonth}", 17, tint, true).apply {
                                 gravity = Gravity.CENTER
                             },
-                            gap = 2,
+                            gap = 4,
                         )
                         addView(
                             View(this@Agenda).apply {
-                                round(if (selected) lime else accent)
+                                background = shape(if (selected) lime else accent, 2)
                                 visibility =
                                     if (d.toString() in upcoming) View.VISIBLE else View.INVISIBLE
                             },
@@ -407,48 +246,89 @@ class Agenda : Activity() {
             }
         }
 
+    private fun header(state: JSONObject, value: LocalDate, all: List<JSONObject>) {
+        headingArea.removeAllViews()
+        headingArea.add(
+            row().apply {
+                add(
+                    column().apply {
+                        add(label(page, 32, ink, true))
+                        if (page == "Inbox") add(label("Tasks without a date", 14, muted), gap = 4)
+                        else {
+                            val text = value.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+                            add(
+                                row().apply {
+                                    add(
+                                        label(text, 14, muted).apply {
+                                            setCompoundDrawablesWithIntrinsicBounds(
+                                                null,
+                                                null,
+                                                icon(R.drawable.chevron, muted),
+                                                null,
+                                            )
+                                            compoundDrawablePadding = dp(3)
+                                        }
+                                    )
+                                },
+                                gap = 3,
+                            )
+                            feedback(paper, 12)
+                            contentDescription = "Choose date, $text"
+                            isFocusable = true
+                            setOnClickListener { chooseDate(value, ::select) }
+                        }
+                    },
+                    1f,
+                )
+                if (page == "Plan") {
+                    square(
+                        iconButton(R.drawable.back, "Previous week", paper, accent) {
+                            move("Plan", date.minusWeeks(1))
+                        },
+                        48,
+                    )
+                    square(
+                        iconButton(R.drawable.back, "Next week", paper, accent) {
+                                move("Plan", date.plusWeeks(1))
+                            }
+                            .apply { rotation = 180f },
+                        48,
+                    )
+                }
+                square(
+                    iconButton(
+                        R.drawable.settings,
+                        "Settings · ${state.getString("status")}",
+                        card,
+                        ink,
+                    ) {
+                        settings(state)
+                    },
+                    48,
+                )
+            }
+        )
+        if (page != "Inbox") headingArea.add(week(value, all), gap = 18)
+    }
+
     private fun draw() {
         val state = app.view ?: return
         val s = state.optJSONObject("session")
-        val changed = lastSession?.getString("id") != s?.getString("id")
-        lastSession = s
+        val changed = lastSession != s?.getString("id")
+        lastSession = s?.getString("id")
         if (s == null) immersive = false
-        val switching = immersive != fullScreen
-        fullScreen = immersive
+        val switching = immersive != (scroll.visibility == View.GONE)
         if (switching) {
-            input.clearFocus()
-            getSystemService(InputMethodManager::class.java)
-                .hideSoftInputFromWindow(input.windowToken, 0)
             root.setBackgroundColor(if (immersive) forest else paper)
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
             tabs.visibility = scroll.visibility
-            if (Build.VERSION.SDK_INT >= 30)
-                window.insetsController?.setSystemBarsAppearance(
-                    if (dark || immersive) 0
-                    else WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
-                )
+            undo.visibility = View.GONE
+            systemBars()
         }
-        if (root.childCount > 2) root.removeViewAt(2)
+        if (root.childCount > 3) root.removeViewAt(3)
         scene.removeAllViews()
         if (immersive && s != null) {
-            val focus =
-                ScrollView(this).apply {
-                    isFillViewport = true
-                    addView(
-                        column().apply {
-                            gravity = Gravity.CENTER
-                            add(timer(state, s, true))
-                            add(
-                                button("Back to plan", forest, Color.WHITE) {
-                                    immersive = false
-                                    draw()
-                                },
-                                gap = 16,
-                            )
-                        }
-                    )
-                }
+            val focus = focusScreen(state, s) { back() }
             root.addView(focus, LinearLayout.LayoutParams(-1, -1))
             if (switching || changed) focus.arrive()
             return
@@ -463,620 +343,317 @@ class Agenda : Activity() {
         val open = tasks.filterNot { it.getBoolean("done") }
         val moved = lastPage != page || lastDay != day
         if (lastPage != page) navigation()
+        if (moved) undo.visibility = View.GONE
         lastPage = page
         lastDay = day
-        headingArea.removeAllViews()
-        headingArea.add(
-            row().apply {
-                add(
-                    column().apply {
-                        add(label(page, 32, ink, true))
-                        val subtitle =
-                            if (day.isEmpty()) "Tasks without a date"
-                            else value.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
-                        add(label(subtitle, 14, muted))
-                    },
-                    1f,
-                )
-                add(
-                    iconButton(
-                        R.drawable.settings,
-                        "Settings · ${state.getString("status")}",
-                        paper,
-                        accent,
-                    ) {
-                        settings(state)
-                    }
-                )
-                add(
-                    button("+", forest, Color.WHITE) { editor(null) }
-                        .apply {
-                            textSize = 24f
-                            contentDescription = "Add task"
-                        }
-                )
-            }
-        )
-        if (page == "Plan")
-            headingArea.add(
-                row().apply {
-                    add(
-                        button("‹") { select(date.minusWeeks(1)) }
-                            .apply { contentDescription = "Previous week" }
-                    )
-                    add(button("Jump to date", paper) { chooseDate(date, ::select) }, 1f)
-                    add(
-                        button("›") { select(date.plusWeeks(1)) }
-                            .apply { contentDescription = "Next week" }
-                    )
-                },
-                gap = 10,
-            )
-        if (day.isNotEmpty()) headingArea.add(week(value, all), gap = 12)
-        val banner = Horizon(this)
-        if (s != null) banner.addView(timer(state, s, false))
-        else banner.addView(overview(open.firstOrNull(), tasks.isNotEmpty()))
-        scene.addView(banner)
-        if (changed || switching || moved) {
-            scene.arrive()
-            if (!input.hasFocus()) scroll.scrollTo(0, 0)
-        }
-        list.removeAllViews()
-        if (tasks.isEmpty()) {
-            list.add(label("Quick actions", 14, muted, true), gap = 22)
-            for ((title, id) in
-                listOf(
-                    "Schedule a task" to R.drawable.calendar,
-                    "Create a routine" to R.drawable.repeat,
-                )) {
-                list.add(
-                    button(title, paper) {
-                            editor(null, routine = id == R.drawable.repeat, scheduled = true)
-                        }
-                        .apply {
-                            gravity = Gravity.CENTER_VERTICAL
-                            setCompoundDrawablesWithIntrinsicBounds(
-                                icon(id, accent),
-                                null,
-                                null,
-                                null,
-                            )
-                            compoundDrawablePadding = dp(14)
-                        },
-                    gap = 6,
-                )
-            }
-        } else {
-            list.add(
-                row().apply {
-                    add(
-                        label("${tasks.size - open.size} of ${tasks.size} done", 14, muted, true),
-                        1f,
-                    )
-                    add(label("${open.sumOf { it.getInt("minutes") }} min left", 14, muted))
-                },
-                gap = 16,
-            )
-            list.add(
-                ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = tasks.size
-                    progressTintList = ColorStateList.valueOf(accent)
-                    progress = tasks.size - open.size
-                }
-            )
-        }
-        var section = ""
-        val keys = hashSetOf<String>()
-        for (t in tasks) {
-            val heading =
-                when {
-                    t.getBoolean("done") -> "Completed"
-                    t.getString("day") < day -> "Overdue"
-                    page == "Inbox" -> "Unscheduled"
-                    t.isNull("minute") -> "Anytime"
-                    else -> "Schedule"
-                }
-            if (heading != section) {
-                section = heading
-                if (section == "Completed") {
-                    list.add(
-                        button(if (folded) "Completed   ›" else "Completed   ⌄", paper, muted) {
-                                folded = !folded
-                                draw()
-                            }
-                            .apply {
-                                gravity = Gravity.CENTER_VERTICAL
-                                pad(0)
-                            },
-                        gap = 8,
-                    )
-                } else list.add(label(section, 15, muted, true), gap = 14)
-            }
-            if (heading == "Completed" && folded) continue
-            val key = "${t.getString("version")}:$heading:${s?.getString("task")}"
-            keys.add(key)
-            val row =
-                rowCache.getOrPut(key) {
-                    taskRow(t, s).also { if (!moved && !changed && !switching) it.arrive() }
-                }
-            list.add(row, gap = 7)
-        }
-        rowCache.keys.retainAll(keys)
-    }
-
-    private fun overview(next: JSONObject?, complete: Boolean) =
-        column().apply {
-            minimumHeight = dp(154)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(18), dp(80), dp(18))
-            if (next != null) {
-                add(
-                    label(
-                        if (selectedDay() > LocalDate.now().toString()) "Planned" else "Up next",
-                        14,
-                        lime,
-                        true,
-                    )
-                )
-                add(
-                    label(next.getString("title"), 22, Color.WHITE, true).apply {
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
-                    },
-                    gap = 5,
-                )
-                add(
-                    row().apply {
-                        add(
-                            button("Start · ${next.getInt("minutes")} min", lime, forest) {
-                                    taskAction("start", next)
-                                }
-                                .apply {
-                                    setCompoundDrawablesWithIntrinsicBounds(
-                                        icon(R.drawable.play, forest),
-                                        null,
-                                        null,
-                                        null,
-                                    )
-                                    compoundDrawablePadding = dp(5)
-                                }
-                        )
-                    },
-                    gap = 12,
-                )
-            } else {
-                val inbox = page == "Inbox"
-                addView(
-                    ImageView(this@Agenda).apply {
-                        setImageDrawable(
-                            icon(if (inbox) R.drawable.inbox else R.drawable.sun, lime)
-                        )
-                    },
-                    LinearLayout.LayoutParams(dp(24), dp(24)),
-                )
-                add(
-                    label(
-                        if (complete) "All caught up"
-                        else if (inbox) "Inbox clear" else "Your day is open",
-                        22,
-                        Color.WHITE,
-                        true,
-                    ),
-                    gap = 8,
-                )
-                add(
-                    label(
-                        if (complete) "All tasks complete."
-                        else if (inbox) "Capture a task now. Plan it later."
-                        else "Add a task below to get started.",
-                        15,
-                        Color.WHITE,
-                    ),
-                    gap = 5,
-                )
-            }
-        }
-
-    private fun timer(state: JSONObject, s: JSONObject, large: Boolean) =
-        column().apply {
-            if (!large) setBackgroundColor(0x33000000)
-            pad(18)
-            val running = s.isNull("pause")
-            add(
-                row().apply {
-                    add(label(s.phase(), 14, lime, true), 1f)
-                    if (!large)
-                        add(
-                            iconButton(R.drawable.expand, "Expand timer", 0x55000000, Color.WHITE) {
+        header(state, value, all)
+        val empty = tasks.isEmpty() && s == null
+        val params = scene.layoutParams as LinearLayout.LayoutParams
+        params.weight = if (empty) 1f else 0f
+        scene.layoutParams = params
+        val ratio = if (tasks.isEmpty()) 0f else 1f - open.size.toFloat() / tasks.size
+        if (empty) scene.addView(emptyState())
+        else
+            scene.addView(
+                Horizon(this).apply {
+                    background = shape(forest, 24)
+                    clipToOutline = true
+                    if (s != null)
+                        addView(
+                            timer(state, s) {
                                 immersive = true
                                 draw()
                             }
                         )
+                    else addView(summary(open, tasks.size, ratio, moved))
                 }
             )
-            add(
-                label(s.getString("title"), if (large) 28 else 18, Color.WHITE, true).apply {
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    if (!large) setPadding(0, 0, dp(62), 0)
-                },
-                gap = 4,
+        progress = ratio
+        if (changed || switching || moved) {
+            scene.arrive()
+            scroll.scrollTo(0, 0)
+        }
+        showList(tasks, s, !moved && !switching && !changed)
+        pending?.let {
+            pending = null
+            edit(it.getString("task")?.let(::JSONObject), it)
+        }
+    }
+
+    private fun emptyState() =
+        column().apply {
+            gravity = Gravity.CENTER
+            pad(0, 22)
+            addView(
+                ImageView(this@Agenda).apply { setImageResource(R.drawable.meadow) },
+                LinearLayout.LayoutParams(-1, dp(156)),
             )
-            val ms = state.remaining(s)
-            val duration = s.getLong("end") - s.getLong("start")
-            val progress =
-                ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = duration.toInt()
-                    progressTintList = ColorStateList.valueOf(lime)
-                    progressBackgroundTintList = ColorStateList.valueOf(0x55ffffff)
-                    progress = (duration - ms).toInt()
-                    contentDescription = "Session progress"
-                }
-            val clock =
-                Chronometer(this@Agenda).apply {
-                    isCountDown = true
-                    textSize = if (large) 60f else 38f
-                    fontFeatureSettings = "tnum"
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.WHITE)
-                    base = SystemClock.elapsedRealtime() + ms
-                    setOnChronometerTickListener {
-                        progress.progress = (duration - state.remaining(s)).toInt()
-                    }
-                    if (running) start()
-                    else text = "%02d:%02d".format((ms + 999) / 60000, ((ms + 999) / 1000) % 60)
-                }
-            add(clock, gap = 6)
-            add(progress)
-            fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
+            val inbox = page == "Inbox"
             add(
-                row().apply {
-                    add(
-                        button(if (running) "Pause" else "Resume", lime, forest) {
-                            act(if (running) "pause" else "resume")
-                        },
-                        1f,
-                    )
-                    addView(Space(this@Agenda), LinearLayout.LayoutParams(dp(10), 1))
-                    add(
-                        button(
-                            if (s.getBoolean("resting")) "Skip" else "Stop",
-                            0x66000000,
-                            Color.WHITE,
-                        ) {
-                            act("stop")
-                        },
-                        1f,
-                    )
-                },
+                label(if (inbox) "Your inbox is clear" else "Your day is open", 24, ink, true)
+                    .apply {
+                        gravity = Gravity.CENTER
+                    },
                 gap = 8,
             )
+            add(
+                label(
+                        if (inbox) "Capture a thought and plan it later."
+                        else "What would you like to get done?",
+                        15,
+                        muted,
+                    )
+                    .apply {
+                        gravity = Gravity.CENTER
+                    },
+                gap = 8,
+            )
+            add(
+                row().apply {
+                    gravity = Gravity.CENTER
+                    add(
+                        button("Add a task", forest, Color.WHITE) { edit() }
+                            .apply {
+                                leading(R.drawable.add, Color.WHITE)
+                                pad(20, 12)
+                            }
+                    )
+                },
+                gap = 24,
+            )
         }
+
+    private fun summary(open: List<JSONObject>, total: Int, ratio: Float, moved: Boolean) =
+        row().apply {
+            pad(18, 20)
+            minimumHeight = dp(108)
+            val ring =
+                ProgressRing(this@Agenda, lime, 5).apply {
+                    fraction = ratio
+                    addView(
+                        label("${Math.round(ratio*100)}%", 14, Color.WHITE, true).apply {
+                            gravity = Gravity.CENTER
+                        },
+                        FrameLayout.LayoutParams(-1, -1),
+                    )
+                }
+            if (!moved && progress != ratio && ValueAnimator.areAnimatorsEnabled()) {
+                ValueAnimator.ofFloat(progress, ratio).apply {
+                    duration = 280
+                    addUpdateListener { ring.fraction = it.animatedValue as Float }
+                    start()
+                }
+            }
+            square(ring, 62)
+            val remaining = open.sumOf { it.getInt("minutes") }
+            add(
+                column().apply {
+                    setPadding(0, 0, dp(30), 0)
+                    add(
+                        label(
+                            if (open.isEmpty()) "All caught up"
+                            else "${total-open.size} of $total done",
+                            20,
+                            Color.WHITE,
+                            true,
+                        )
+                    )
+                    add(
+                        label(
+                            if (open.isEmpty()) "No tasks left"
+                            else "${durationText(remaining)} left",
+                            14,
+                            lime,
+                        ),
+                        gap = 5,
+                    )
+                },
+                1f,
+                14,
+            )
+        }
+
+    private fun durationText(minutes: Int) =
+        when {
+            minutes < 60 -> "$minutes min"
+            minutes % 60 == 0 -> "${minutes/60} hr"
+            else -> "${minutes/60} hr ${minutes%60} min"
+        }
+
+    private fun showList(tasks: List<JSONObject>, session: JSONObject?, animate: Boolean) {
+        list.removeAllViews()
+        val keys = hashSetOf<String>()
+        val day = selectedDay()
+        val groups = tasks.groupBy {
+            when {
+                it.getBoolean("done") -> "Completed"
+                it.getString("day") < day -> "Overdue"
+                page == "Inbox" -> "Unscheduled"
+                it.isNull("minute") -> "Anytime"
+                else -> "Schedule"
+            }
+        }
+        for ((heading, items) in groups) {
+            val completed = heading == "Completed"
+            list.add(
+                row().apply {
+                    add(label(heading, 17, if (heading == "Overdue") danger else ink, true))
+                    add(label("${items.size}", 14, muted), gap = 8)
+                    if (completed) {
+                        minimumHeight = dp(48)
+                        feedback(paper, 12)
+                        addView(Space(this@Agenda), LinearLayout.LayoutParams(0, 1, 1f))
+                        square(
+                            ImageView(this@Agenda).apply {
+                                setImageDrawable(icon(R.drawable.chevron, muted))
+                                rotation = if (folded) -90f else 0f
+                            },
+                            24,
+                        )
+                        isFocusable = true
+                        contentDescription =
+                            if (folded) "Show completed tasks" else "Hide completed tasks"
+                        setOnClickListener {
+                            folded = !folded
+                            draw()
+                        }
+                    }
+                },
+                gap = if (completed) 8 else 22,
+            )
+            if (completed && folded) continue
+            val group =
+                column().apply {
+                    background = shape(card, 20)
+                    clipToOutline = true
+                }
+            for ((index, task) in items.withIndex()) {
+                if (index > 0) group.divider(52)
+                val key = "${task.getString("version")}:$heading:${session?.getString("task")}"
+                keys.add(key)
+                val item =
+                    rowCache.getOrPut(key) {
+                        taskRow(task, session).also { if (animate) it.arrive() }
+                    }
+                (item.parent as? ViewGroup)?.removeView(item)
+                group.add(item)
+            }
+            list.add(group, gap = if (completed) 0 else 10)
+        }
+        rowCache.keys.retainAll(keys)
+    }
 
     private fun taskRow(t: JSONObject, s: JSONObject?) =
         row().apply {
             val done = t.getBoolean("done")
-            round(if (s?.getString("task") == t.getString("id") && !done) mint else card)
-            pad(6, 8)
             val title = t.getString("title")
-            add(
-                CheckBox(this@Agenda).apply {
-                    isChecked = done
+            val active = s?.getString("task") == t.getString("id") && !done
+            if (active) setBackgroundColor(mint)
+            pad(4, 8)
+            val toggle =
+                FrameLayout(this@Agenda).apply {
+                    feedback(Color.TRANSPARENT)
+                    isFocusable = true
                     contentDescription = if (done) "Reopen $title" else "Complete $title"
-                    minWidth = dp(46)
-                    minHeight = dp(48)
-                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    addView(
+                        ImageView(this@Agenda).apply {
+                            background =
+                                shape(
+                                    if (done) forest else Color.TRANSPARENT,
+                                    14,
+                                    if (done) 0 else muted,
+                                )
+                            if (done) setImageDrawable(icon(R.drawable.check, Color.WHITE))
+                        },
+                        FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
+                    )
                     setOnClickListener {
-                        isChecked = done
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        taskAction("done", t)
+                        complete(t)
                     }
                 }
-            )
+            square(toggle, 48)
             add(
                 column().apply {
                     feedback(Color.TRANSPARENT, 12)
                     isFocusable = true
-                    minimumHeight = dp(48)
+                    minimumHeight = dp(56)
+                    setPadding(0, dp(6), dp(4), dp(6))
                     gravity = Gravity.CENTER_VERTICAL
-                    setOnClickListener { editor(t) }
+                    setOnClickListener { edit(t) }
                     add(
                         label(title, 16, if (done) muted else ink, true).apply {
+                            maxLines = 3
+                            ellipsize = TextUtils.TruncateAt.END
                             if (done)
                                 paintFlags =
                                     paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
                         }
                     )
                     val info = mutableListOf<String>()
-                    if (t.getString("day") < selectedDay()) info += t.getString("day")
-                    val minutes = t.getInt("minutes")
+                    if (t.getString("day") < selectedDay())
+                        info +=
+                            LocalDate.parse(t.getString("day"))
+                                .format(DateTimeFormatter.ofPattern("MMM d"))
                     if (!t.isNull("minute")) {
                         val start = LocalTime.ofSecondOfDay(t.getLong("minute") * 60)
-                        info += "$start–${start.plusMinutes(minutes.toLong())}"
+                        info += clockText(start)
                     }
-                    info += "${minutes}m"
-                    if (t.getString("repeat") != "none") info += t.getString("repeat")
-                    add(label(info.joinToString("  ·  "), 13, muted), gap = 3)
+                    info += durationText(t.getInt("minutes"))
+                    if (t.getString("repeat") != "none")
+                        info += t.getString("repeat").replaceFirstChar(Char::uppercase)
+                    add(label(info.joinToString("  ·  "), 13, muted), gap = 5)
                 },
                 1f,
             )
             if (!done && s == null)
-                add(
+                square(
                     iconButton(R.drawable.play, "Start $title", mint, accent) {
-                        taskAction("start", t)
-                    }
-                )
-        }
-
-    private fun taskAction(op: String, t: JSONObject) =
-        app.send(
-            command(op).put("target", t.getString("id")).put("version", t.getString("version"))
-        )
-
-    private fun chooseDate(d: LocalDate, change: (LocalDate) -> Unit) =
-        DatePickerDialog(
-                this,
-                { _, y, m, n -> change(LocalDate.of(y, m + 1, n)) },
-                d.year,
-                d.monthValue - 1,
-                d.dayOfMonth,
-            )
-            .show()
-
-    private fun field(h: String, value: String = "") =
-        EditText(this).apply {
-            hint = h
-            setText(value)
-            setSingleLine()
-            setTextColor(ink)
-            setHintTextColor(muted)
-            backgroundTintList = ColorStateList.valueOf(accent)
-            minimumHeight = dp(48)
-        }
-
-    private fun choices(options: List<String>, index: Int) =
-        Spinner(this).apply {
-            adapter =
-                ArrayAdapter(this@Agenda, android.R.layout.simple_spinner_dropdown_item, options)
-            setSelection(index.coerceAtLeast(0))
-            minimumHeight = dp(48)
-        }
-
-    private fun dialog(
-        title: String,
-        body: LinearLayout,
-        action: String,
-        save: (AlertDialog) -> Unit,
-    ): AlertDialog {
-        body.pad(22, 12)
-        val d =
-            AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(ScrollView(this).apply { addView(body) })
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton(action, null)
-                .show()
-        d.window?.setBackgroundDrawable(
-            GradientDrawable().apply {
-                setColor(card)
-                cornerRadius = dp(24).toFloat()
-            }
-        )
-        d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(muted)
-        d.getButton(AlertDialog.BUTTON_POSITIVE).apply {
-            setTextColor(accent)
-            setOnClickListener { save(d) }
-        }
-        return d
-    }
-
-    private fun editor(t: JSONObject?, routine: Boolean = false, scheduled: Boolean = false) {
-        val title =
-            field("What needs doing?", t?.getString("title") ?: "").apply {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                typeface = Typeface.DEFAULT_BOLD
-            }
-        var day = t?.getString("day") ?: selectedDay()
-        var minute = t?.takeUnless { it.isNull("minute") }?.getInt("minute")
-        if (scheduled && day.isEmpty()) day = LocalDate.now().toString()
-        if (scheduled && !routine) minute = 540
-        val duration =
-            field("Minutes", (t?.getInt("minutes") ?: 25).toString()).apply {
-                inputType = InputType.TYPE_CLASS_NUMBER
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-                setSelectAllOnFocus(true)
-            }
-        val rules = listOf("none", "daily", "weekdays", "weekly", "monthly", "yearly")
-        val repeat =
-            choices(
-                rules.map { it.replaceFirstChar(Char::uppercase) },
-                if (routine) 1 else rules.indexOf(t?.optString("repeat") ?: "none"),
-            )
-        val schedule = row()
-        val slot = row()
-        fun refresh() {
-            repeat.isEnabled = day.isNotEmpty()
-            schedule.removeAllViews()
-            slot.removeAllViews()
-            schedule.add(
-                button(
-                    if (day.isEmpty()) "Choose day"
-                    else LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
-                ) {
-                    chooseDate(if (day.isBlank()) LocalDate.now() else LocalDate.parse(day)) {
-                        day = it.toString()
-                        refresh()
-                    }
-                },
-                1f,
-            )
-            schedule.add(
-                button("Inbox", card) {
-                    day = ""
-                    minute = null
-                    repeat.setSelection(0)
-                    refresh()
-                }
-            )
-            slot.add(
-                button(
-                    minute?.let { "Start  ${LocalTime.ofSecondOfDay(it*60L)}" } ?: "Choose time"
-                ) {
-                    val m = minute ?: 540
-                    TimePickerDialog(
-                            this,
-                            { _, h, n ->
-                                minute = h * 60 + n
-                                if (day == "") day = LocalDate.now().toString()
-                                refresh()
-                            },
-                            m / 60,
-                            m % 60,
-                            true,
-                        )
-                        .show()
-                },
-                1f,
-            )
-            slot.add(
-                button("Anytime", card) {
-                    minute = null
-                    refresh()
-                }
-            )
-        }
-        refresh()
-        val body =
-            column().apply {
-                add(title)
-                add(schedule, gap = 12)
-                add(slot, gap = 8)
-                add(
-                    row().apply {
-                        add(label("Focus minutes", 15, ink), 1f)
-                        add(duration, 1f)
-                    },
-                    gap = 12,
-                )
-                add(
-                    row().apply {
-                        for (length in listOf(15, 25, 45, 60)) {
-                            add(
-                                button("${length}m", card) {
-                                        duration.setText(length.toString())
-                                    }
-                                    .apply { pad(2, 6) },
-                                1f,
-                            )
+                            taskAction("start", t) { requestAlerts() }
                         }
-                    }
-                )
-                add(
-                    row().apply {
-                        add(label("Repeat", 15, ink), 1f)
-                        add(repeat, 1f)
-                    }
-                )
-            }
-        val form =
-            dialog(
-                if (routine) "New routine" else if (t == null) "New task" else "Edit task",
-                body,
-                "Save",
-            ) { d ->
-                if (title.text.isBlank()) {
-                    title.error = "Enter a task name"
-                    title.requestFocus()
-                    return@dialog
-                }
-                if ((duration.text.toString().toIntOrNull() ?: 0) !in 1..1440) {
-                    duration.error = "Enter 1 to 1,440 minutes"
-                    duration.requestFocus()
-                    return@dialog
-                }
-                val item =
-                    JSONObject(t?.toString() ?: "{}")
-                        .put("title", title.text.toString())
-                        .put("day", day)
-                        .put("minute", minute ?: JSONObject.NULL)
-                        .put("minutes", duration.text.toString().toIntOrNull() ?: 0)
-                        .put("repeat", rules[repeat.selectedItemPosition])
-                val save = d.getButton(AlertDialog.BUTTON_POSITIVE)
-                save.isEnabled = false
-                app.send(command("save").put("task", item), failure = { save.isEnabled = true }) {
-                    d.dismiss()
-                }
-            }
-        title.requestFocus()
-        if (t != null)
-            body.add(
-                button("Delete task", card, shade("#AA3A32", "#FFB7A9")) {
-                    AlertDialog.Builder(this)
-                        .setMessage("Delete this task?")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ ->
-                            taskAction("delete", t)
-                            form.dismiss()
-                        }
-                        .show()
-                },
-                gap = 8,
-            )
-    }
-
-    private fun settings(state: JSONObject) {
-        val rests = listOf(0, 5, 10)
-        val rest =
-            choices(
-                listOf("No break", "5 minutes", "10 minutes"),
-                rests.indexOf(state.getInt("rest")),
-            )
-        val url = field("Server URL", state.getString("url"))
-        val token =
-            field("Pairing token").apply {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            }
-        val listen =
-            CheckBox(this).apply {
-                text = "Listen for sessions in the background"
-                isChecked = app.companionEnabled
-            }
-        val body =
-            column().apply {
-                add(label("After focus", 15, ink, true))
-                add(rest)
-                add(label("Sync devices · ${state.getString("status")}", 15, ink, true), gap = 12)
-                add(url)
-                add(token)
-                add(listen)
-                if (Updates.enabled(this@Agenda))
-                    add(
-                        button("Check for updates") {
-                            Updates.check(this@Agenda, manual = true) { version ->
-                                showUpdate(version)
-                                if (version != null) Updates.install(this@Agenda)
-                            }
+                        .apply {
+                            background = android.graphics.drawable.InsetDrawable(background, dp(5))
                         },
-                        gap = 12,
-                    )
-            }
-        dialog("Settings", body, "Save") { d ->
-            fun finishSettings() {
-                app.companionEnabled = listen.isChecked
-                app.send(command("rest").put("minutes", rests[rest.selectedItemPosition])) {
-                    d.dismiss()
-                }
-            }
-            if (url.text.toString() == state.getString("url") && token.text.isBlank())
-                finishSettings()
-            else
-                app.send(
-                    command("connect")
-                        .put("url", url.text.toString())
-                        .put("token", token.text.toString())
-                ) {
-                    finishSettings()
-                }
+                    48,
+                    4,
+                )
+        }
+
+    private fun requestAlerts() {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0 &&
+                !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
+        ) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
+
+    private fun complete(t: JSONObject) {
+        val done = t.getBoolean("done")
+        undo.visibility = View.GONE
+        taskAction("done", t) {
+            if (done || immersive || t.getString("repeat") != "none") return@taskAction
+            val updated =
+                app.view?.tasks()?.find {
+                    it.getString("id") == t.getString("id") && it.getBoolean("done")
+                } ?: return@taskAction
+            undo.removeCallbacks(dismissUndo)
+            undo.removeAllViews()
+            undo.background = shape(getColor(R.color.deep), 18)
+            undo.pad(16, 4)
+            undo.add(label("Task completed", 15, Color.WHITE), 1f)
+            undo.add(button("Undo", Color.TRANSPARENT, lime) { complete(updated) })
+            undo.visibility = View.VISIBLE
+            undo.arrive()
+            undo.postDelayed(dismissUndo, 5000)
+        }
+    }
+
+    fun taskAction(op: String, t: JSONObject, success: (() -> Unit)? = null) =
+        app.send(
+            command(op).put("target", t.getString("id")).put("version", t.getString("version")),
+            success = success,
+        )
 }

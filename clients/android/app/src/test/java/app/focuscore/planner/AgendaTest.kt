@@ -43,13 +43,17 @@ class AgendaTest {
         control("Add task")!!.performClick()
         val form = ShadowDialog.getLatestDialog().window!!.decorView
         form.tree().filterIsInstance<EditText>().first().setText("Review")
-        form.tree().filterIsInstance<TextView>().first { it.text.toString() == "45m" }.performClick()
+        form
+            .tree()
+            .filterIsInstance<TextView>()
+            .first { it.text.toString() == "45m" }
+            .performClick()
         form
             .tree()
             .filterIsInstance<TextView>()
             .first { it.text.toString() == "Save" }
             .performClick()
-        until { text("Start · 45 min") != null }
+        until { text("45 min left") != null }
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
         until { text("Pause") != null }
         control("Expand timer")!!.performClick()
@@ -62,17 +66,26 @@ class AgendaTest {
         text("Stop")!!.performClick()
         until { text("Pause") == null }
         assertTrue(text("Review") != null)
-        val draft = root.tree().filterIsInstance<EditText>().first()
-        draft.setText("Inbox idea")
         text("Inbox")!!.performClick()
-        assertTrue(draft.text.toString() == "Inbox idea")
-        control("Save task")!!.performClick()
-        until { control("Complete Inbox idea") != null && draft.text.isEmpty() }
+        control("Add task")!!.performClick()
+        val inbox = ShadowDialog.getLatestDialog().window!!.decorView
+        assertTrue(inbox.tree().any { it.contentDescription == "Date: Inbox" })
+        val draft = inbox.tree().filterIsInstance<EditText>().first()
+        draft.setText("Inbox idea")
+        draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+        until { control("Complete Inbox idea") != null }
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
         until { control("Reopen Review") != null }
         assertTrue(text("All caught up") != null)
+        text("Undo")!!.performClick()
+        until { control("Start Review") != null }
+        control("Complete Review")!!.performClick()
+        until { control("Reopen Review") != null }
+        control("Hide completed tasks")!!.performClick()
+        assertTrue(control("Reopen Review") == null)
+        control("Show completed tasks")!!.performClick()
         control("Reopen Review")!!.performClick()
         until { control("Start Review") != null }
         controller.pause().stop().destroy()
