@@ -89,11 +89,11 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          target: google_apis
+          target: default
           profile: pixel_6
           enable-hw-keyboard: false
           disable-linux-hw-accel: false
-          emulator-options: -accel on -cores 2 -memory 3072 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -accel on -cores 2 -memory 3072 -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: |
             "$ANDROID_HOME/emulator/emulator" -accel-check

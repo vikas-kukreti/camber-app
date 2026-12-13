@@ -24,7 +24,7 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label):
+def find(label, fields=("text", "content-desc")):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
@@ -38,8 +38,7 @@ def find(label):
             for elem in nodes:
                 if elem.get("package") != package:
                     continue
-                if any(re.fullmatch(label, elem.get(field, ""), re.I)
-                       for field in ("text", "content-desc")):
+                if any(re.fullmatch(label, elem.get(field, ""), re.I) for field in fields):
                     return [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
         except ET.ParseError:
             pass
@@ -96,12 +95,18 @@ def scenario():
     capture("07-done")
     tap("Undo")
     find("Start Write project brief")
+    tap("Start Write project brief")
+    tap("Expand timer")
+    tap("Finish task")
+    find("Task completed")
+    tap("Undo")
+    find("Start Write project brief")
     tap("Plan")
     tap("Next week")
     find("Your day is open")
     capture("08-week")
     # Swipe back a week using real day-cell bounds, so the test also works at other densities.
-    day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*")
+    day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
@@ -125,6 +130,12 @@ def scenario():
     tap("Save")
     tap("View")
     find("Complete Plan summer trip")
+    find("Start Write project brief")
+    tap("Complete Plan summer trip")
+    find("Next: .*")
+    tap("View")
+    find("Complete Plan summer trip")
+    tap("Today")
     find("Start Write project brief")
     shell("cmd", "uimode", "night", "yes")
     find("Add task")

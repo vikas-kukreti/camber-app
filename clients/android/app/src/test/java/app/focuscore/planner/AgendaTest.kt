@@ -5,6 +5,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -12,6 +14,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
@@ -95,6 +98,47 @@ class AgendaTest {
         until { control("Reopen Review") != null && text("Pause") == null }
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
+        verifyRecurringDraft(controller)
         controller.pause().stop().destroy()
+    }
+
+    private fun verifyRecurringDraft(
+        controller: org.robolectric.android.controller.ActivityController<Agenda>
+    ) {
+        fun root() = controller.get().window.decorView
+        fun form() = ShadowDialog.getLatestDialog().window!!.decorView
+        fun View.button(name: String) =
+            tree().first {
+                it.contentDescription == name || (it is TextView && it.text.toString() == name)
+            }
+        fun choose(index: Int) {
+            shadowOf(ShadowAlertDialog.getLatestAlertDialog()).clickOnItem(index)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val today = LocalDate.now()
+        val app = controller.get().application as DayApp
+        fun review() = app.view!!.tasks().find { it.getString("title") == "Weekly review" }
+        root().button("Add task").performClick()
+        form().tree().filterIsInstance<EditText>().first().setText("Weekly review")
+        form().button("45m").performClick()
+        controller.recreate()
+        shadowOf(Looper.getMainLooper()).idle()
+        val sheet = form()
+        assertTrue(sheet.button("45m").isSelected)
+        assertEquals(
+            "Weekly review",
+            sheet.tree().filterIsInstance<EditText>().first().text.toString(),
+        )
+        sheet.button("Date: Today").performClick()
+        choose(1) // Tomorrow
+        sheet.button("Repeat: Doesn’t repeat").performClick()
+        choose(3) // Weekly
+        sheet.button("Save").performClick()
+        until { review() != null }
+        assertEquals(45, review()!!.getInt("minutes"))
+        assertEquals(today.plusDays(1).toString(), review()!!.getString("day"))
+        root().button("View").performClick()
+        root().button("Complete Weekly review").performClick()
+        until { review()?.getString("day") == today.plusDays(8).toString() }
     }
 }
