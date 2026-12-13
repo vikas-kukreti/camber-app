@@ -1,0 +1,10 @@
+{
+  "name": "FocusCore",
+  "tagline": "One day. One task at a time.",
+  "colors": {
+    "primary": "#125C4F",
+    "deep": "#073B35",
+    "highlight": "#DEFAAC",
+    "paper": "#F6F6F0"
+  }
+}

@@ -1,0 +1,12 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+    android:orientation="vertical" android:background="@color/primary" android:padding="16dp">
+    <TextView android:id="@+id/phase" android:text="Today" android:textColor="@color/highlight" android:textStyle="bold"
+        android:drawableStart="@drawable/status_mark" android:drawableTint="@color/highlight"
+        android:drawablePadding="6dp" android:gravity="center_vertical"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <TextView android:id="@+id/title" android:textColor="#FFFFFF" android:textSize="18sp" android:maxLines="1"
+        android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    <Chronometer android:id="@+id/timer" android:textColor="@color/highlight" android:countDown="true"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
+</LinearLayout>

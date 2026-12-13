@@ -1,0 +1,194 @@
+import Foundation
+import SwiftUI
+import UserNotifications
+
+#if os(iOS)
+    import ActivityKit
+#endif
+
+@_silgen_name("day_call") private func dayCall(_ json: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>
+@_silgen_name("day_free") private func dayFree(_ ptr: UnsafeMutablePointer<CChar>)
+
+struct Item: Codable, Identifiable {
+    var id = ""
+    var title = ""
+    var day = ""
+    var minute: Int?
+    var minutes = 25
+    var `repeat` = "none"
+    var done = false
+    var version = ""
+
+    var details: String {
+        var parts = [String]()
+        if let minute {
+            func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
+            parts.append("\(clock(minute))–\(clock(minute+minutes))")
+        }
+        parts.append("\(minutes)m")
+        if self.repeat != "none" { parts.append(self.repeat) }
+        return parts.joined(separator: "   ·   ")
+    }
+}
+
+struct Session: Decodable, Identifiable {
+    let id, title, task: String
+    let start, end: Int64
+    let pause: Int64?
+    let resting: Bool
+    let rest: Int
+    var phase: String { pause != nil ? "Paused" : resting ? "Break" : "Focusing" }
+    var frozen: Int? { pause.map { Int(max(0, end - $0 + 999) / 1000) } }
+}
+
+struct Plan: Decodable {
+    var tasks = [Item]()
+    var session: Session?
+    var serial: Int64 = 0
+    var offset: Int64 = 0
+    var url = ""
+    var status = "On device"
+    var issue = ""
+    var rest = 5
+    func end(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.end - offset) / 1000) }
+}
+
+extension Date {
+    static let localDay: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+    var day: String { Date.localDay.string(from: self) }
+}
+
+final class Store: ObservableObject {
+    @Published private(set) var plan = Plan()
+    @Published var error = ""
+    @Published var moment = ""
+    private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
+
+    init() {
+        let fm = FileManager.default
+        do {
+            let directory = try fm.url(
+                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+            .appendingPathComponent("app.focuscore.planner")
+            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+            Thread.detachNewThread { [weak self] in
+                var next: [String: Any] = [
+                    "op": "open", "path": directory.appendingPathComponent("plan.json").path,
+                ]
+                while self != nil {
+                    let result = autoreleasepool { Store.call(next) }
+                    DispatchQueue.main.async { [weak self] in self?.accept(result) }
+                    guard case .success(let view) = result else { break }
+                    next = ["op": "wait", "serial": view.serial]
+                }
+            }
+        } catch { self.error = error.localizedDescription }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    private static func call(_ input: [String: Any]) -> Result<Plan, Error> {
+        Result {
+            let bytes = try JSONSerialization.data(withJSONObject: input)
+            let ptr = String(decoding: bytes, as: UTF8.self).withCString { dayCall($0) }
+            defer { dayFree(ptr) }
+            let data = Data(String(cString: ptr).utf8)
+            if let message = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["error"] {
+                throw NSError(domain: "Plan", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+            }
+            return try JSONDecoder().decode(Plan.self, from: data)
+        }
+    }
+
+    func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {
+        let payload = fields.merging(["op": op, "today": Date.now.day]) { _, new in new }
+        commands.async {
+            let result = Store.call(payload)
+            DispatchQueue.main.async {
+                self.accept(result)
+                if case .success = result { success?() }
+            }
+        }
+    }
+    func act(_ op: String, _ t: Item) { send(op, ["target": t.id, "version": t.version]) }
+    func save(_ task: Item, done: @escaping () -> Void) {
+        do {
+            let item = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task))
+            send("save", ["task": item], success: done)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func accept(_ result: Result<Plan, Error>) {
+        switch result {
+        case .failure(let failure): error = failure.localizedDescription
+        case .success(let update):
+            guard update.serial > plan.serial else { return }
+            let old = plan
+            plan = update
+            if update.issue != old.issue { error = update.issue }
+            if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
+                || old.serial == 0
+            {
+                if let previous = old.session, previous.pause == nil,
+                    old.end(previous).timeIntervalSinceNow < 1,
+                    update.session == nil
+                {
+                    moment = previous.resting ? "Break complete" : "Focus complete"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.moment = "" }
+                }
+                scheduleAlerts()
+                #if os(iOS)
+                    updateActivity()
+                #endif
+            }
+        }
+    }
+    private func scheduleAlerts() {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ["work", "rest"])
+        guard let s = plan.session, s.pause == nil else { return }
+        func notify(_ id: String, _ title: String, _ time: Date) {
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = s.title
+            content.sound = .default
+            center.add(
+                UNNotificationRequest(
+                    identifier: id, content: content,
+                    trigger: UNTimeIntervalNotificationTrigger(
+                        timeInterval: max(1, time.timeIntervalSinceNow), repeats: false)))
+        }
+        if !s.resting { notify("work", s.rest > 0 ? "Time for a break" : "Focus complete", plan.end(s)) }
+        if s.resting || s.rest > 0 {
+            notify(
+                "rest", "Break complete", plan.end(s).addingTimeInterval(s.resting ? 0 : Double(60 * s.rest)))
+        }
+    }
+    #if os(iOS)
+        private func updateActivity() {
+            let current = plan
+            Task { @MainActor in
+                for activity in Activity<Countdown>.activities
+                where activity.attributes.session != current.session?.id {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                }
+                guard let s = current.session, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+                let content = ActivityContent(
+                    state: Countdown.ContentState(
+                        title: s.title, end: current.end(s),
+                        paused: s.frozen, resting: s.resting), staleDate: s.pause == nil ? current.end(s) : nil)
+                if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.id }) {
+                    await active.update(content)
+                } else {
+                    _ = try? Activity.request(attributes: Countdown(session: s.id), content: content)
+                }
+            }
+        }
+    #endif
+}

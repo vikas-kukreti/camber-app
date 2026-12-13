@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="Brand.props"/>
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <StartupObject>Planner.Program</StartupObject>
+    <ApplicationIcon>App.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="App.ico" LogicalName="Planner.App.ico"/>
+    <Content Include="../../engine/target/release/planner_engine.dll" Link="planner_engine.dll"
+      CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../engine/target/release/planner_engine.dll')"/>
+  </ItemGroup>
+</Project>

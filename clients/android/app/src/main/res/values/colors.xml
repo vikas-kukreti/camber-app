@@ -1,8 +1,0 @@
-<resources>
-    <color name="focuscore_primary">#4A63B8</color>
-    <color name="focuscore_background">#F6F5F2</color>
-    <color name="focuscore_surface">#FFFFFF</color>
-    <color name="focuscore_on_background">#1C1D20</color>
-    <color name="focuscore_on_surface_variant">#6B6D76</color>
-    <color name="focuscore_icon_background">#5B5BD6</color>
-</resources>

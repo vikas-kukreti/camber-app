@@ -12,6 +12,12 @@ target/
 build/
 out/
 bin/
+!engine/src/bin/
+relay.json
+*.pending
+*.xcodeproj/
+clients/apple/lib/
+clients/apple/Widget/Info.plist
 obj/
 *.pdb
 *.idb

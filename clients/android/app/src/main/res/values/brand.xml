@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">FocusCore</string>
+    <color name="primary">#125C4F</color>
+    <color name="deep">#073B35</color>
+    <color name="highlight">#DEFAAC</color>
+    <color name="paper">#F6F6F0</color>
+</resources>

@@ -1,0 +1,59 @@
+name: Planner
+configFiles:
+  Debug: Brand.xcconfig
+  Release: Brand.xcconfig
+options:
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "0.1"
+    GENERATE_INFOPLIST_FILE: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targetTemplates:
+  Client:
+    type: application
+    sources: [App, Symbols.xcassets]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner
+        PRODUCT_NAME: $(PLANNER_NAME)
+        INFOPLIST_KEY_CFBundleDisplayName: $(PLANNER_NAME)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS: $(inherited) -lplanner_engine -framework Security -framework SystemConfiguration
+        LIBRARY_SEARCH_PATHS: $(inherited) "$(SRCROOT)/lib/$(PLATFORM_NAME)"
+targets:
+  Desktop:
+    templates: [Client]
+    platform: macOS
+    scheme: {}
+    settings:
+      INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+  Phone:
+    templates: [Client]
+    platform: iOS
+    scheme: {}
+    sources: [Shared]
+    settings:
+      INFOPLIST_KEY_NSSupportsLiveActivities: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    dependencies:
+      - target: LiveTimer
+        embed: true
+  LiveTimer:
+    platform: iOS
+    type: app-extension
+    sources: [Shared, Widget, Symbols.xcassets]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner.live
+      SKIP_INSTALL: YES
+    info:
+      path: Widget/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        CFBundleDisplayName: $(PLANNER_NAME)

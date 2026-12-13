@@ -1,22 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#6F6CF2"/>
-      <stop offset="1" stop-color="#403DB4"/>
-    </linearGradient>
-    <linearGradient id="ring" x1="212" y1="212" x2="812" y2="812" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#E4E2FF"/>
-    </linearGradient>
-  </defs>
-
-  <!-- Rounded-square app tile -->
-  <rect x="0" y="0" width="1024" height="1024" rx="228" fill="url(#bg)"/>
-
-  <!-- Focus ring: three-quarter arc with a rounded cap -->
-  <circle cx="512" cy="512" r="292" fill="none" stroke="url(#ring)" stroke-width="64"
-          stroke-linecap="round" stroke-dasharray="1377 458" transform="rotate(-90 512 512)"/>
-
-  <!-- Focused dot in the middle -->
-  <circle cx="512" cy="512" r="92" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
+<linearGradient id="tile" x2="0.7" y2="1">
+  <stop stop-color="#125C4F"/>
+  <stop offset="1" stop-color="#073B35"/>
+</linearGradient>
+<rect width="100" height="100" rx="23" fill="url(#tile)"/>
+<path fill="#F6F6F0" d="M88 50 A38 38 0 1 1 50 12 A6 6 0 0 1 50 24 A26 26 0 1 0 76 50 A6 6 0 0 1 88 50 Z"/>
+<path fill="#DEFAAC" d="M43.35 40.01 L69.95 22.42 A5.5 5.5 0 0 1 77.58 30.05 L59.99 56.65 A12 12 0 1 1 43.35 40.01 Z"/>
 </svg>

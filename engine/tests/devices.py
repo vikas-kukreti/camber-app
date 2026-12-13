@@ -1,0 +1,78 @@
+"""Exercise the actual C boundary in separate processes against a disposable relay."""
+import ctypes
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+
+target = Path(__file__).resolve().parents[1] / "target/debug"
+
+if len(sys.argv) == 2:
+    lib = ctypes.CDLL(str(target / "libplanner_engine.so"))
+    lib.day_call.restype = ctypes.c_void_p
+    lib.day_free.argtypes = [ctypes.c_void_p]
+    for line in sys.stdin:
+        result = lib.day_call(line.encode())
+        print(ctypes.string_at(result).decode(), flush=True)
+        lib.day_free(result)
+    sys.exit()
+
+def send(client, op="read", **fields):
+    client.stdin.write(json.dumps(dict(op=op, **fields)) + "\n")
+    client.stdin.flush()
+    state = json.loads(client.stdout.readline())
+    assert "error" not in state, state
+    return state
+
+def expect(client, test):
+    limit = time.monotonic() + 6
+    while time.monotonic() < limit:
+        state = send(client)
+        if test(state):
+            return state
+        time.sleep(.03)
+    raise AssertionError(state)
+
+with tempfile.TemporaryDirectory() as folder:
+    token = secrets.token_hex(24)
+    relay = subprocess.Popen([target / "relay"], cwd=folder, stdout=subprocess.PIPE, text=True,
+                             env=dict(os.environ, DAY_BIND="127.0.0.1:0", DAY_TOKEN=token))
+    def launch(name):
+        child = subprocess.Popen([sys.executable, __file__, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        send(child, "open", path=f"{folder}/{name}.json")
+        return child
+
+    a, b = launch("a"), launch("b")
+    try:
+        url = "http://" + relay.stdout.readline().split()[-1]
+        send(a, "save", task=dict(title="Before pairing", day="", minutes=10, repeat="none"))
+        for device in [a, b]:
+            send(device, "connect", url=url, token=token)
+            expect(device, lambda s: s["status"] == "Live")
+        assert expect(b, lambda s: len(s["tasks"]) == 1)["tasks"][0]["title"] == "Before pairing"
+        send(a, "save", task=dict(title="Review", day="2026-12-13", minutes=12, minute=550, repeat="daily"))
+        task = expect(b, lambda s: len(s["tasks"]) == 2)["tasks"][0]
+        send(b, "start", target=task["id"], version=task["version"])
+        session = expect(a, lambda s: s["session"])["session"]
+        send(a, "pause", target=session["id"])
+        expect(b, lambda s: s["session"]["pause"])
+        send(b, "resume", target=session["id"])
+        expect(a, lambda s: not s["session"]["pause"])
+        send(a, "stop", target=session["id"])
+        expect(b, lambda s: not s["session"])
+        send(b, "visible", value=False)
+        send(b, "done", target=task["id"], version=task["version"], today=task["day"])
+        b.terminate()
+        b.wait()
+        b = launch("b")
+        expect(a, lambda s: s["tasks"][0]["day"] == "2026-12-14")
+        assert len(send(b)["tasks"]) == 2
+        print("Two devices: create, start, pause, resume, stop, offline repeat + restart passed")
+    finally:
+        for p in (a, b, relay):
+            p.terminate()
+            p.wait()

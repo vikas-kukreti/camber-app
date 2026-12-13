@@ -1,0 +1,344 @@
+use crate::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    ffi::{c_char, CStr, CString},
+    fs,
+    path::PathBuf,
+    sync::{Condvar, Mutex, Once, OnceLock},
+    thread,
+    time::Duration,
+};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Disk {
+    device: String,
+    board: Board,
+    pending: Vec<Event>,
+    #[serde(default)]
+    seed: Option<Board>,
+    #[serde(default)]
+    paired: bool,
+    seq: u64,
+    url: String,
+    token: String,
+    revision: String,
+    offset: i64,
+    rest: u16,
+}
+
+struct Runtime {
+    path: PathBuf,
+    disk: Disk,
+    visible: bool,
+    online: bool,
+    issue: String,
+    serial: u64,
+}
+struct Client {
+    state: Mutex<Runtime>,
+    changed: Condvar,
+}
+static CLIENT: OnceLock<Client> = OnceLock::new();
+static NETWORK: Once = Once::new();
+
+impl Runtime {
+    fn clock(&self) -> i64 {
+        now() + self.disk.offset
+    }
+    fn view(&self) -> Value {
+        let d = &self.disk;
+        let mut tasks: Vec<_> = d.board.tasks.values().collect();
+        tasks.sort_by_key(|t| {
+            (
+                t.done,
+                t.day.is_empty(),
+                &t.day,
+                t.minute.unwrap_or(1440),
+                &t.title,
+            )
+        });
+        json!({"tasks":tasks,"session":d.board.session,"serial":self.serial,"offset":d.offset,
+            "url":d.url,"rest":d.rest,"issue":self.issue,
+            "status":if d.url.is_empty() {"On device"} else if !self.online {"Offline"} else if !d.pending.is_empty() {"Sending"} else {"Live"}})
+    }
+    fn commit(&mut self, disk: Disk) -> Result<(), String> {
+        persist(&self.path, &disk)?;
+        self.disk = disk;
+        self.serial += 1;
+        Ok(())
+    }
+    fn edit(&mut self, input: Value) -> Result<(), String> {
+        let mut d = self.disk.clone();
+        match input["op"].as_str().unwrap_or("") {
+            "connect" => {
+                let url = input["url"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .trim_end_matches('/');
+                let token = input["token"].as_str().unwrap_or("").trim();
+                if !url.is_empty()
+                    && (!(url.starts_with("https://") || url.starts_with("http://"))
+                        || token.is_empty())
+                {
+                    return Err("Enter a full server URL and pairing token.".into());
+                }
+                if !d.url.is_empty() && d.url != url && !url.is_empty() {
+                    return Err("Disconnect before changing servers.".into());
+                }
+                // Import the current local plan once, not a lifetime of past
+                // sessions. New edits queue behind this immutable snapshot.
+                if !url.is_empty() && !d.paired {
+                    d.paired = true;
+                    d.seed = Some(d.board.clone());
+                }
+                d.url = url.into();
+                d.token = if url.is_empty() {
+                    String::new()
+                } else {
+                    token.into()
+                };
+                d.revision.clear();
+                self.online = false;
+            }
+            "rest" => {
+                d.rest = match input["minutes"].as_u64() {
+                    Some(n @ (0 | 5 | 10)) => n as u16,
+                    _ => return Err("Invalid break".into()),
+                };
+            }
+            _ => {
+                let mut command: Command =
+                    serde_json::from_value(input).map_err(|e| e.to_string())?;
+                command.rest = d.rest;
+                let event = Event {
+                    command,
+                    at: self.clock(),
+                    seq: d.seq + 1,
+                    key: id(),
+                };
+                d.board.apply(&event)?;
+                if d.paired {
+                    d.seq = event.seq;
+                    d.pending.push(event);
+                }
+            }
+        }
+        self.commit(d)?;
+        self.issue.clear();
+        Ok(())
+    }
+    fn merge(&mut self, reply: Reply) -> Result<(), String> {
+        let mut d = self.disk.clone();
+        if reply.ack < d.seq - d.pending.len() as u64 || reply.ack > d.seq {
+            return Err("Relay history does not match this device".into());
+        }
+        d.seed = None;
+        d.board = reply.board;
+        d.offset = reply.now - now();
+        d.revision = reply.revision;
+        d.pending.retain(|e| e.seq > reply.ack);
+        for e in &d.pending {
+            let _ = d.board.apply(e);
+        }
+        d.board.advance(reply.now);
+        self.commit(d)?;
+        if reply.conflict {
+            self.issue = "An action conflicted with a more recent change. Review your plan.".into()
+        }
+        Ok(())
+    }
+}
+
+// A held request for inbound changes and a separate lane for outgoing actions.
+// Neither owns the state lock during DNS, TLS or a network wait.
+fn network(client: &Client, writer: bool) {
+    let agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .timeout_connect(Some(Duration::from_secs(6)))
+        .timeout_global(Some(Duration::from_secs(if writer { 15 } else { 260 })))
+        .build()
+        .new_agent();
+    let mut delay = 1;
+    loop {
+        let mut rt = client.state.lock().unwrap();
+        while !rt.visible
+            || rt.disk.url.is_empty()
+            || writer == (rt.disk.pending.is_empty() && rt.disk.seed.is_none())
+        {
+            rt = client.changed.wait(rt).unwrap();
+        }
+        let d = &rt.disk;
+        let (url, token) = (d.url.clone(), d.token.clone());
+        let revision = d.revision.clone();
+        let req = Request {
+            device: d.device.clone(),
+            revision: if rt.online {
+                revision.clone()
+            } else {
+                String::new()
+            },
+            events: d.pending.iter().take(200).cloned().collect(),
+            seed: d.seed.clone(),
+        };
+        drop(rt);
+        let exchange = || -> Result<Option<Reply>, String> {
+            let res = agent
+                .post(format!("{url}/sync"))
+                .header("Authorization", format!("Bearer {token}"))
+                .send_json(&req)
+                .map_err(|e| e.to_string())?;
+            if res.status() == 204 {
+                return Ok(None);
+            }
+            res.into_body()
+                .into_with_config()
+                .limit(16 << 20)
+                .read_json()
+                .map(Some)
+                .map_err(|e| e.to_string())
+        };
+        let result = exchange();
+        let mut rt = client.state.lock().unwrap();
+        if rt.disk.url != url || rt.disk.token != token || rt.disk.revision != revision {
+            continue;
+        }
+        // The long poll can race the reply to our own write. Only the
+        // writer knows whether its operation conflicted.
+        if !writer && !rt.disk.pending.is_empty() {
+            continue;
+        }
+        let result = result.and_then(|reply| {
+            if let Some(r) = reply {
+                rt.merge(r)
+            } else {
+                Ok(())
+            }
+        });
+        if rt.online != result.is_ok() {
+            rt.online = result.is_ok();
+            rt.serial += 1
+        }
+        client.changed.notify_all();
+        if result.is_err() {
+            let _guard = client
+                .changed
+                .wait_timeout(rt, Duration::from_secs(delay))
+                .unwrap();
+            delay = (delay * 2).min(60);
+        } else {
+            delay = 1;
+        }
+    }
+}
+
+fn dispatch(input: &str) -> Result<Value, String> {
+    let v: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let op = v["op"].as_str().unwrap_or("");
+    if op == "open" && CLIENT.get().is_none() {
+        let path = PathBuf::from(v["path"].as_str().ok_or("Missing path")?);
+        let disk = if path.try_exists().map_err(|e| e.to_string())? {
+            serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?
+        } else {
+            Disk {
+                device: id(),
+                rest: 5,
+                ..Default::default()
+            }
+        };
+        let rt = Runtime {
+            path,
+            disk,
+            visible: true,
+            online: false,
+            issue: String::new(),
+            serial: 1,
+        };
+        let _ = CLIENT.set(Client {
+            state: Mutex::new(rt),
+            changed: Condvar::new(),
+        });
+    }
+    let client = CLIENT.get().ok_or("Open the local store first")?;
+    let mut rt = client.state.lock().unwrap();
+    if op == "wait" {
+        while Some(rt.serial) == v["serial"].as_u64() {
+            if let Some(end) = rt.disk.board.deadline() {
+                let delay = end - rt.clock();
+                if delay <= 0 {
+                    break;
+                }
+                rt = client
+                    .changed
+                    .wait_timeout(rt, Duration::from_millis(delay as u64))
+                    .unwrap()
+                    .0;
+            } else {
+                rt = client.changed.wait(rt).unwrap();
+            }
+        }
+    }
+    if rt.disk.board.deadline().is_some_and(|t| t <= rt.clock()) {
+        let mut d = rt.disk.clone();
+        d.board.advance(rt.clock());
+        rt.commit(d)?;
+        client.changed.notify_all();
+    }
+    match op {
+        "open" | "read" | "wait" => {}
+        "visible" => {
+            let visible = v["value"] == true;
+            if rt.visible != visible {
+                rt.visible = visible;
+                client.changed.notify_all();
+            }
+        }
+        _ => {
+            rt.edit(v)?;
+            client.changed.notify_all();
+        }
+    }
+    if !rt.disk.url.is_empty() {
+        NETWORK.call_once(|| {
+            for writer in [false, true] {
+                thread::spawn(move || network(client, writer));
+            }
+        });
+    }
+    Ok(rt.view())
+}
+
+fn call(s: &str) -> String {
+    dispatch(s)
+        .unwrap_or_else(|error| json!({"error":error}))
+        .to_string()
+}
+
+/// # Safety
+/// `input` must be a live, nul-terminated UTF-8 string for this call.
+#[no_mangle]
+pub unsafe extern "C" fn day_call(input: *const c_char) -> *mut c_char {
+    CString::new(call(CStr::from_ptr(input).to_str().unwrap_or("")))
+        .unwrap()
+        .into_raw()
+}
+
+/// # Safety
+/// Pass exactly once the pointer returned by day_call.
+#[no_mangle]
+pub unsafe extern "C" fn day_free(ptr: *mut c_char) {
+    drop(CString::from_raw(ptr));
+}
+
+#[cfg(any(target_os = "android", feature = "android-test"))]
+#[no_mangle]
+pub extern "system" fn Java_app_focuscore_planner_Engine_call(
+    mut env: jni::JNIEnv,
+    _: jni::objects::JObject,
+    input: jni::objects::JString,
+) -> jni::sys::jstring {
+    let text: String = env.get_string(&input).unwrap().into();
+    env.new_string(call(&text)).unwrap().into_raw()
+}
