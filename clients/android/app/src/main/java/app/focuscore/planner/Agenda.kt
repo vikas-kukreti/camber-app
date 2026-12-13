@@ -52,6 +52,9 @@ class Agenda : Activity() {
     private var submitting = false
     private val input by lazy { field("Quick add a task…") }
     private val headingArea by lazy { column() }
+    private val update by lazy {
+        button("Install update") { Updates.install(this) }.apply { visibility = View.GONE }
+    }
     private val root by lazy { planner() }
     private val scene by lazy { FrameLayout(this) }
     private val list by lazy { column() }
@@ -183,6 +186,12 @@ class Agenda : Activity() {
         app.listener = { draw() }
         app.reconcile()
         draw()
+        Updates.check(this, ready = ::showUpdate)
+    }
+
+    private fun showUpdate(version: String?) {
+        update.visibility = if (version == null) View.GONE else View.VISIBLE
+        update.text = "Install update · $version"
     }
 
     override fun onStop() {
@@ -213,6 +222,7 @@ class Agenda : Activity() {
                 column().apply {
                     pad(0, 12)
                     add(headingArea)
+                    add(update, gap = 10)
                     add(
                         column().apply {
                             round(card, 22)
@@ -1039,6 +1049,16 @@ class Agenda : Activity() {
                 add(url)
                 add(token)
                 add(listen)
+                if (Updates.enabled(this@Agenda))
+                    add(
+                        button("Check for updates") {
+                            Updates.check(this@Agenda, manual = true) { version ->
+                                showUpdate(version)
+                                if (version != null) Updates.install(this@Agenda)
+                            }
+                        },
+                        gap = 12,
+                    )
             }
         dialog("Settings", body, "Save") { d ->
             fun finishSettings() {

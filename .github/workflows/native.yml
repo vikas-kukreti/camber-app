@@ -82,6 +82,8 @@ jobs:
         with:
           dotnet-version: 11.0.x
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
       - name: Publish and verify desktop package
         run: |
           dotnet publish clients/windows -c Release -r win-x64 --self-contained true -o build
@@ -106,6 +108,8 @@ jobs:
             if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "build\$file").Hash) { throw "Bad install: $file" }
           }
           if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk")) { throw "Missing shortcut" }
+          $lib = [System.Runtime.InteropServices.NativeLibrary]::Load("$dir\planner_engine.dll")
+          [System.Runtime.InteropServices.NativeLibrary]::Free($lib)
           RunSetup "$dir\unins000.exe"
           if (Test-Path "$dir\$name.Desktop.exe") { throw "Failed to uninstall" }
       - uses: actions/upload-artifact@v7
@@ -148,6 +152,8 @@ jobs:
             test -f "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
             test "$(plutil -extract SUAutomaticallyUpdate raw "$app/Contents/Info.plist")" = true
             test "$(plutil -extract SUEnableAutomaticChecks raw "$app/Contents/Info.plist")" = true
+            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$(sed -n 's/^version = "\(.*\)"/\1/p' engine/Cargo.toml)"
+            test "$(plutil -extract SUFeedURL raw "$app/Contents/Info.plist")" = "https://github.com/vikas-kukreti/camber-app/releases/latest/download/appcast.xml"
             test -n "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")"
             # Xcode can leave universal binaries in embedded updater helpers.
             while IFS= read -r -d '' binary; do

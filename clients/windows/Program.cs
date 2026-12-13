@@ -21,15 +21,16 @@ static class Program
     [STAThread]
     static void Main()
     {
-        using var owner = new Mutex(true, "Local\\app.focuscore.planner", out bool first);
-        if (!first) return;
-        // WPF marks the code equivalent of XAML's ThemeMode="System" experimental.
+        using (var owner = new Mutex(true, "Local\\app.focuscore.planner", out bool first))
+        {
+            if (!first) return;
+            // WPF marks the code equivalent of XAML's ThemeMode="System" experimental.
 #pragma warning disable WPF0001
-        var app = new Application { ThemeMode = ThemeMode.System };
+            var app = new Application { ThemeMode = ThemeMode.System };
 #pragma warning restore WPF0001
-        app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") });
-        app.Run(new Agenda());
-        owner.Dispose();
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") });
+            app.Run(new Agenda());
+        }
         Updates.InstallOnExit();
     }
 }

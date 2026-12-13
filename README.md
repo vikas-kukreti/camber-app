@@ -51,14 +51,20 @@ app is active. A suspended app won't receive remote starts or timer changes.
 
 | Download | Requirements |
 | --- | --- |
-| [macOS ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-macOS-arm64.zip) | macOS 14 or later on Apple silicon. Ad-hoc signed, not notarized. |
-| [Windows ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-windows-x64.zip) | Windows x64 with the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0). Extract the folder and run `Camber.Desktop.exe`. |
+| [macOS DMG](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-macOS-arm64.dmg) | macOS 14 or later on Apple silicon. Drag Camber to Applications, then open it there. Ad-hoc signed, not notarized. |
+| [Windows installer](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-windows-x64.exe) | Windows x64. Installs in `%LOCALAPPDATA%\Programs\Camber` and adds a Start menu shortcut. Includes .NET. |
 | [Android APK](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-android.apk) | Android 8 or later, ARM64 or x86-64 |
 | [Linux sync server](https://github.com/vikas-kukreti/camber-app/releases/latest/download/camber-relay-linux-x64.tar.gz) | Linux x64 |
 
 The [latest release](https://github.com/vikas-kukreti/camber-app/releases/latest)
 also includes SHA-256 checksums and two iOS previews: an Apple silicon simulator app and an
 unsigned device build that requires Apple signing.
+
+Starting with v0.5.0, Camber checks GitHub Releases and downloads updates
+automatically. On Mac, quit Camber to finish installing. On Windows, choose
+**Quit** from the tray menu. Closing the window leaves Camber running.
+On Android, tap **Install update** and confirm in the system installer.
+The iOS preview links to new builds in Settings.
 
 Camber uses a separate database and sync protocol
 from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag/v0.3.16).
