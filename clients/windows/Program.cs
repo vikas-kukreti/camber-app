@@ -29,6 +29,8 @@ static class Program
 #pragma warning restore WPF0001
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") });
         app.Run(new Agenda());
+        owner.Dispose();
+        Updates.InstallOnExit();
     }
 }
 
@@ -167,6 +169,11 @@ sealed partial class Agenda : Window
         };
         tray.ContextMenuStrip = new Forms.ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("Open plan", null, (_, _) => Restore());
+        if (Updates.Installed)
+            tray.ContextMenuStrip.Items.Add("Check for updates", null, async (_, _) =>
+            {
+                if (await Updates.Check() is { } message) NotifyUpdate(message);
+            });
         tray.ContextMenuStrip.Items.Add("Pause / Resume", null, (_, _) =>
         {
             if (session is { } s) Control(s["pause"] == null ? "pause" : "resume", s);
@@ -199,8 +206,10 @@ sealed partial class Agenda : Window
             })
             { IsBackground = true };
             thread.Start();
+            _ = Updates.Schedule(NotifyUpdate);
         };
     }
+    void NotifyUpdate(string message) => tray.ShowBalloonTip(5000, Brand.Name, message, Forms.ToolTipIcon.Info);
     void Restore() { Show(); WindowState = WindowState.Normal; Activate(); }
     async Task<bool> Send(object input) => Accept(await Task.Run(() => Call(input)));
     void Control(string op, JsonNode s) => _ = Send(new { op, target = s["id"] });

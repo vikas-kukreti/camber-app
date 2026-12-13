@@ -18,6 +18,7 @@ relay.json
 *.xcodeproj/
 clients/apple/lib/
 clients/apple/Widget/Info.plist
+clients/apple/Desktop/Info.plist
 obj/
 *.pdb
 *.idb

@@ -1,4 +1,8 @@
 name: Planner
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 configFiles:
   Debug: Brand.xcconfig
   Release: Brand.xcconfig
@@ -10,8 +14,8 @@ settings:
   base:
     ARCHS: arm64
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 21
-    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: 22
+    MARKETING_VERSION: "0.5.0"
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 targetTemplates:
@@ -31,7 +35,20 @@ targets:
     templates: [Client]
     platform: macOS
     scheme: {}
+    dependencies:
+      - package: Sparkle
+    info:
+      path: Desktop/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SUFeedURL: https://github.com/vikas-kukreti/camber-app/releases/latest/download/appcast.xml
+        SUPublicEDKey: "/8Q+joFm9ljyKOb+zXR8ie77nm0ZpGClrzboP+/4/BE="
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
+        SUVerifyUpdateBeforeExtraction: true
     settings:
+      LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/../Frameworks
       INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
   Phone:
     templates: [Client]

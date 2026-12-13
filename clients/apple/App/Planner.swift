@@ -2,6 +2,7 @@ import SwiftUI
 
 #if os(macOS)
     import AppKit
+    import Sparkle
 #endif
 
 let forest = Color("BrandPrimary")
@@ -14,12 +15,21 @@ let appName =
 struct PlannerApp: App {
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
+    #if os(macOS)
+        private let updates = SPUStandardUpdaterController(
+            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    #endif
 
     var body: some Scene {
         #if os(macOS)
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
             }.defaultSize(width: 940, height: 740)
+                .commands {
+                    CommandGroup(after: .appInfo) {
+                        Button("Check for Updates…") { updates.checkForUpdates(nil) }
+                    }
+                }
             MenuBarExtra {
                 QuickPlan(store: store).frame(width: 344).padding(14)
             } label: {
@@ -30,10 +40,13 @@ struct PlannerApp: App {
                 }
             }.menuBarExtraStyle(.window)
         #else
-            WindowGroup { Agenda(store: store) }
+            WindowGroup { Agenda(store: store).task { await PreviewUpdates.check() } }
                 .onChange(of: phase) { _, newPhase in
                     store.send("visible", ["value": newPhase != .background])
-                    if newPhase == .active { store.send("read") }
+                    if newPhase == .active {
+                        store.send("read")
+                        Task { await PreviewUpdates.check() }
+                    }
                 }
         #endif
     }

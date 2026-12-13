@@ -84,14 +84,34 @@ jobs:
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
       - name: Publish and verify desktop package
         run: |
-          dotnet publish clients/windows -c Release -r win-x64 --self-contained false -o build
+          dotnet publish clients/windows -c Release -r win-x64 --self-contained true -o build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path build/planner_engine.dll)) { throw "Missing engine" }
           if (!(Test-Path build/*.Desktop.exe)) { throw "Missing executable" }
+      - name: Build and exercise per-user installer
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup --no-progress -y }
+          & $compiler /Q clients/windows/Installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $name = (Get-Content brand/brand.json | ConvertFrom-Json).name
+          $dir = "$env:LOCALAPPDATA\Programs\$name"
+          function RunSetup($exe) {
+            $process = Start-Process $exe -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-' -Wait -PassThru
+            if ($process.ExitCode) { throw "$exe exited with $($process.ExitCode)" }
+          }
+          RunSetup "installer\$name-windows-x64.exe"
+          RunSetup "installer\$name-windows-x64.exe"
+          foreach ($file in @("$name.Desktop.exe", "planner_engine.dll", "coreclr.dll", "PresentationFramework.dll")) {
+            if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "build\$file").Hash) { throw "Bad install: $file" }
+          }
+          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk")) { throw "Missing shortcut" }
+          RunSetup "$dir\unins000.exe"
+          if (Test-Path "$dir\$name.Desktop.exe") { throw "Failed to uninstall" }
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-windows
-          path: build
+          path: installer/*.exe
           if-no-files-found: error
   apple:
     name: ${{ matrix.label }}
@@ -125,6 +145,19 @@ jobs:
           if [[ "$SDK" == macosx ]]; then
             app="$products/$name.app"
             executable="$app/Contents/MacOS/$name"
+            test -f "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
+            test "$(plutil -extract SUAutomaticallyUpdate raw "$app/Contents/Info.plist")" = true
+            test "$(plutil -extract SUEnableAutomaticChecks raw "$app/Contents/Info.plist")" = true
+            test -n "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")"
+            # Xcode can leave universal binaries in embedded updater helpers.
+            while IFS= read -r -d '' binary; do
+              if file "$binary" | grep -q 'Mach-O'; then
+                if [[ "$(lipo -archs "$binary")" != arm64 ]]; then
+                  lipo "$binary" -thin arm64 -output "$binary"
+                fi
+                test "$(lipo -archs "$binary")" = arm64
+              fi
+            done < <(find "$app/Contents/Frameworks" -type f -print0)
           else
             app="$products-$SDK/$name.app"
             executable="$app/$name"
@@ -137,9 +170,23 @@ jobs:
             codesign --force --deep --sign - "$app"
             codesign --verify --deep --strict "$app"
           fi
-          ditto -c -k --keepParent "$app" "$name.zip"
+          if [[ "$SDK" == macosx ]]; then
+            python3 -m venv "$RUNNER_TEMP/dmg"
+            "$RUNNER_TEMP/dmg/bin/pip" install dmgbuild==1.6.7
+            "$RUNNER_TEMP/dmg/bin/dmgbuild" -s clients/apple/dmg.py -D app="$app" "$name" "$name-macOS-arm64.dmg"
+            hdiutil verify "$name-macOS-arm64.dmg"
+            mount="$RUNNER_TEMP/installed"
+            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$name-macOS-arm64.dmg"
+            test "$(readlink "$mount/Applications")" = /Applications
+            codesign --verify --deep --strict "$mount/$name.app"
+            hdiutil detach "$mount"
+          else
+            ditto -c -k --keepParent "$app" "$name.zip"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
-          path: "*.zip"
+          path: |
+            *.zip
+            *.dmg
           if-no-files-found: error

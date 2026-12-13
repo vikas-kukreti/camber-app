@@ -109,6 +109,9 @@ struct Editor: View {
 }
 
 struct Preferences: View {
+    #if os(iOS)
+        @AppStorage("previewBuild") private var previewBuild = 0
+    #endif
     @ObservedObject var store: Store
     @State var url: String
     @State var rest: Int
@@ -126,6 +129,14 @@ struct Preferences: View {
                 SecureField("Pairing token", text: $token)
                 Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
             }
+            #if os(iOS)
+                if previewBuild > PreviewUpdates.installed {
+                    Section("Update available") {
+                        Link("View the new iOS preview", destination: PreviewUpdates.release)
+                        Text("Device previews require Apple signing.").foregroundStyle(.secondary)
+                    }
+                }
+            #endif
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
             HStack {
                 Button("Cancel") { dismiss() }
