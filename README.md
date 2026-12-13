@@ -50,7 +50,7 @@ app is active. A suspended app won't receive remote starts or timer changes.
 ## Download Camber
 
 Sign in to GitHub and open the latest successful
-[Native clients build on `main`](https://github.com/vikas-kukreti/focuscore/actions/workflows/native.yml?query=branch%3Amain+status%3Asuccess).
+[Native clients build on `main`](https://github.com/vikas-kukreti/camber-app/actions/workflows/native.yml?query=branch%3Amain+status%3Asuccess).
 Scroll to **Artifacts** and download the ZIP for your platform.
 
 | Artifact | Contents |
@@ -63,7 +63,7 @@ Scroll to **Artifacts** and download the ZIP for your platform.
 | `ios-unsigned` | Device build that requires Apple signing |
 
 These are development builds. Camber uses a separate database and sync protocol
-from [the previous app](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.16).
+from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag/v0.3.16).
 
 ## Pair devices
 
