@@ -101,7 +101,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: macOS
+          - label: macOS (Apple silicon)
             sdk: macosx
             artifact: desktop-macos
           - label: iOS Simulator
@@ -124,13 +124,15 @@ jobs:
           products=clients/apple/build/Build/Products/Release
           if [[ "$SDK" == macosx ]]; then
             app="$products/$name.app"
-            test -x "$app/Contents/MacOS/$name"
-            lipo "$app/Contents/MacOS/$name" -verify_arch arm64 x86_64
+            executable="$app/Contents/MacOS/$name"
           else
             app="$products-$SDK/$name.app"
-            test -x "$app/$name"
+            executable="$app/$name"
             test -x "$app/PlugIns/LiveTimer.appex/LiveTimer"
+            test "$(lipo -archs "$app/PlugIns/LiveTimer.appex/LiveTimer")" = arm64
           fi
+          test -x "$executable"
+          test "$(lipo -archs "$executable")" = arm64
           if [[ "$SDK" != iphoneos ]]; then
             codesign --force --deep --sign - "$app"
             codesign --verify --deep --strict "$app"

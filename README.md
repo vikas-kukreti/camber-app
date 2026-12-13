@@ -51,13 +51,13 @@ app is active. A suspended app won't receive remote starts or timer changes.
 
 | Download | Requirements |
 | --- | --- |
-| [macOS ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-macOS.zip) | macOS 14 or later, Apple silicon or Intel. Ad-hoc signed, not notarized. |
+| [macOS ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-macOS-arm64.zip) | macOS 14 or later on Apple silicon. Ad-hoc signed, not notarized. |
 | [Windows ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-windows-x64.zip) | Windows x64 with the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0). Extract the folder and run `Camber.Desktop.exe`. |
 | [Android APK](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-android.apk) | Android 8 or later, ARM64 or x86-64 |
 | [Linux sync server](https://github.com/vikas-kukreti/camber-app/releases/latest/download/camber-relay-linux-x64.tar.gz) | Linux x64 |
 
 The [latest release](https://github.com/vikas-kukreti/camber-app/releases/latest)
-also includes SHA-256 checksums and two iOS previews: a simulator app and an
+also includes SHA-256 checksums and two iOS previews: an Apple silicon simulator app and an
 unsigned device build that requires Apple signing.
 
 Camber uses a separate database and sync protocol
@@ -114,7 +114,7 @@ cargo build --locked --release --manifest-path engine/Cargo.toml
 dotnet publish clients/windows -c Release -o build
 ```
 
-**Apple**: use Xcode and XcodeGen (`brew install xcodegen`). Select `macosx`,
+**Apple**: use Xcode and XcodeGen (`brew install xcodegen`) on a Mac with Apple silicon. Select `macosx`,
 `iphonesimulator`, or `iphoneos`. For a physical phone, set a signing team for
 the app and LiveTimer extension in the generated Xcode project.
 
