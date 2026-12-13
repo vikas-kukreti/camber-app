@@ -2,7 +2,6 @@ import SwiftUI
 
 #if os(macOS)
     import AppKit
-    import Sparkle
 #endif
 
 let forest = Color("BrandPrimary")
@@ -16,21 +15,26 @@ struct PlannerApp: App {
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
     #if os(macOS)
-        private let updates = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        @StateObject private var updates = MacUpdates()
     #endif
 
     var body: some Scene {
         #if os(macOS)
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
+                    .environmentObject(updates)
                     #if FOCUS_SMOKE_TEST
                         .task { await checkFocusRestart(store) }
                     #endif
             }.defaultSize(width: 940, height: 740).windowStyle(.hiddenTitleBar)
                 .commands {
                     CommandGroup(after: .appInfo) {
-                        Button("Check for Updates…") { updates.checkForUpdates(nil) }
+                        if case .ready = updates.phase {
+                            Button("Restart to Update", action: updates.restart)
+                        } else {
+                            Button("Check for Updates…", action: updates.check)
+                                .disabled(!updates.canCheck)
+                        }
                     }
                 }
             MenuBarExtra {
@@ -262,6 +266,9 @@ struct Agenda: View {
             }.padding(.leading, 10).padding(.bottom, 26)
             navigation
             Spacer()
+            #if os(macOS)
+                UpdateNotice()
+            #endif
             Divider().padding(.bottom, 8)
             Button {
                 settings = true

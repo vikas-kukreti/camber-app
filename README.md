@@ -60,9 +60,12 @@ The [latest release](https://github.com/vikas-kukreti/camber-app/releases/latest
 also includes SHA-256 checksums and two iOS previews: an Apple silicon simulator app and an
 unsigned device build that requires Apple signing.
 
-Starting with v0.5.0, Camber checks GitHub Releases and downloads updates
-automatically. On Mac, quit Camber to finish installing. On Windows, choose
-**Quit** from the tray menu. Closing the window leaves Camber running.
+Camber checks GitHub Releases and downloads updates automatically.
+On Mac, look above **Settings** in the sidebar for download status.
+Click **Restart to update** when you're ready, or let Camber install the
+update the next time you quit. In older versions, choose **Camber → Check for Updates…**.
+
+On Windows, choose **Quit** from the tray menu. Closing the window leaves Camber running.
 On Android, tap **Install update** and confirm in the system installer.
 The iOS preview links to new builds in Settings.
 

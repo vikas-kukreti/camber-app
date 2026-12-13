@@ -243,7 +243,7 @@ jobs:
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys
           for args in ([], ["--restart"]):
-              subprocess.run([sys.argv[1], *args], check=True, timeout=25)
+              subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args], check=True, timeout=25)
           PY
       - uses: actions/upload-artifact@v7
         with:
