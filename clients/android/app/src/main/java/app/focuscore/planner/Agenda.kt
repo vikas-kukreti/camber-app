@@ -693,6 +693,15 @@ class Agenda : Activity() {
                 gap = 4,
             )
             val ms = state.remaining(s)
+            val duration = s.getLong("end") - s.getLong("start")
+            val progress =
+                ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = duration.toInt()
+                    progressTintList = ColorStateList.valueOf(lime)
+                    progressBackgroundTintList = ColorStateList.valueOf(0x55ffffff)
+                    progress = (duration - ms).toInt()
+                    contentDescription = "Session progress"
+                }
             val clock =
                 Chronometer(this@Agenda).apply {
                     isCountDown = true
@@ -701,10 +710,14 @@ class Agenda : Activity() {
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
                     base = SystemClock.elapsedRealtime() + ms
+                    setOnChronometerTickListener {
+                        progress.progress = (duration - state.remaining(s)).toInt()
+                    }
                     if (running) start()
                     else text = "%02d:%02d".format((ms + 999) / 60000, ((ms + 999) / 1000) % 60)
                 }
             add(clock, gap = 6)
+            add(progress)
             fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
             add(
                 row().apply {

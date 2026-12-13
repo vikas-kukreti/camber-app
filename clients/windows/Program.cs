@@ -58,8 +58,11 @@ sealed partial class Agenda : Window
     readonly StackPanel nav = new();
     readonly TextBlock clock = Text("", 36, White, true);
     readonly TextBlock largeClock = Text("", 84, White, true);
+    readonly Border elapsed = ElapsedBar(), largeElapsed = ElapsedBar();
     readonly TextBlock status = Text("", 13, Muted);
     Window? overlay;
+    bool needsDraw;
+    bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null;
     JsonNode? state;
     JsonNode? session => state?["session"];
     string page = "Today";
@@ -223,10 +226,11 @@ sealed partial class Agenda : Window
             }
             if (session == null) overlay?.Close();
         }
-        Draw();
-        if (change) { Appear(scene); if (!input.IsKeyboardFocused) viewport.ScrollToTop(); }
+        // Tray updates shouldn't create controls that no one can see.
+        needsDraw = true;
         if (overlay != null && session != null) { overlay.Content = null; overlay.Content = TimerCard(session, true); }
         TimerVisibility();
+        if (change && plannerVisible) { Appear(scene); if (!input.IsKeyboardFocused) viewport.ScrollToTop(); }
         return true;
     }
     static string Phase(JsonNode s) => s["pause"] != null ? "Paused" : (bool)s["resting"]! ? "Break" : "Focusing";
@@ -234,14 +238,20 @@ sealed partial class Agenda : Window
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!);
     void TimerVisibility()
     {
-        tick.IsEnabled = session != null && session["pause"] == null && ((IsVisible && WindowState != WindowState.Minimized) || overlay != null);
+        if (needsDraw && plannerVisible) Draw();
+        tick.IsEnabled = session != null && session["pause"] == null && (plannerVisible || overlay != null);
         UpdateClock();
     }
     void UpdateClock()
     {
         if (session == null) return;
-        long seconds = Math.Max(0, (Remaining(session) + 999) / 1000);
-        largeClock.Text = clock.Text = $"{seconds / 60:00}:{seconds % 60:00}";
+        var remaining = Remaining(session);
+        var duration = (long)session["end"]! - (long)session["start"]!;
+        long seconds = Math.Max(0, (remaining + 999) / 1000);
+        var label = $"{seconds / 60:00}:{seconds % 60:00}";
+        var fraction = Math.Clamp(1 - (double)remaining / Math.Max(1, duration), 0, 1);
+        if (overlay != null) { largeClock.Text = label; largeElapsed.Width = 320 * fraction; }
+        else { clock.Text = label; elapsed.Width = 200 * fraction; }
     }
     void Expand()
     {
@@ -256,7 +266,7 @@ sealed partial class Agenda : Window
         };
         overlay.KeyDown += (_, e) => { if (e.Key == Key.Escape) overlay?.Close(); };
         overlay.Closed += (_, _) => { overlay = null; TimerVisibility(); };
-        overlay.Show(); Appear(overlay);
+        overlay.Show(); TimerVisibility(); Appear(overlay);
     }
     FrameworkElement TimerCard(JsonNode s, bool expanded)
     {
@@ -279,12 +289,26 @@ sealed partial class Agenda : Window
         back.HorizontalAlignment = HorizontalAlignment.Right;
         line.Children.Add(back);
         stack.Children.Add(line);
+        var progress = expanded ? largeElapsed : elapsed;
+        if (progress.Parent is Border track) track.Child = null;
+        stack.Children.Add(new Border
+        {
+            Child = progress, Background = Color("#4DFFFFFF"), CornerRadius = new CornerRadius(3),
+            Margin = new Thickness(0, 11, 0, 4), Height = 5, Width = expanded ? 320 : 200,
+            HorizontalAlignment = HorizontalAlignment.Left
+        });
         return expanded ? Card(stack, Forest) : Horizon(stack);
     }
+
+    static Border ElapsedBar() => new()
+    {
+        Width = 0, CornerRadius = new CornerRadius(3), Background = Lime, HorizontalAlignment = HorizontalAlignment.Left
+    };
 
     void Draw()
     {
         if (state == null) return;
+        needsDraw = false;
         nav.Children.Clear(); header.Children.Clear(); rows.Children.Clear();
         foreach (var (p, glyph) in new[] { ("Today", "\uE706"), ("Plan", "\uE787"), ("Inbox", "\uE715") })
             nav.Children.Add(NavButton(glyph, p, () => Navigate(p, DateTime.Today), p == page));

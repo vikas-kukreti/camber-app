@@ -104,8 +104,7 @@ struct Agenda: View {
     @State private var settings = false
     @State private var expanded = false
     @State private var folded = false
-    @State private var draft = ""
-    @State private var minutes = 25
+    @State private var draft = Draft()
     #if os(macOS)
         @State private var expandedWindow: NSWindow?
         private let desktop = true
@@ -305,7 +304,7 @@ struct Agenda: View {
                                 future: key > Date.now.day
                             ) { store.act("start", $0) }
                         }
-                        QuickEntry(store: store, day: key, title: $draft, minutes: $minutes)
+                        QuickEntry(store: store, day: key, draft: draft)
                     }.background(surface).clipShape(RoundedRectangle(cornerRadius: 22))
                         .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
                         .animation(motion, value: store.plan.session?.id)

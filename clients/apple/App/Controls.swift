@@ -78,44 +78,49 @@ struct WeekStrip: View {
     }
 }
 
+@Observable
+final class Draft {
+    var title = ""
+    var minutes = 25
+}
+
 struct QuickEntry: View {
     @ObservedObject var store: Store
     let day: String
-    @Binding var title: String
-    @Binding var minutes: Int
+    @Bindable var draft: Draft
     @State private var saving = false
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var valid: Bool {
-        !saving && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !saving && !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     private func save() {
         guard valid else { return }
         saving = true
-        let submitted = title
-        store.save(Item(title: submitted, day: day, minutes: minutes)) {
-            if title == submitted { title = "" }
+        let submitted = draft.title
+        store.save(Item(title: submitted, day: day, minutes: draft.minutes)) {
+            if draft.title == submitted { draft.title = "" }
             saving = false
         }
     }
     var body: some View {
         HStack(spacing: 10) {
-            TextField("Quick add a task…", text: $title).textFieldStyle(.plain)
+            TextField("Quick add a task…", text: $draft.title).textFieldStyle(.plain)
                 .font(.system(size: 16)).focused($focused).onSubmit(save).submitLabel(.done)
             Menu {
-                Picker("Focus length", selection: $minutes) {
+                Picker("Focus length", selection: $draft.minutes) {
                     ForEach([5, 10, 15, 25, 30, 45, 60, 90], id: \.self) { Text("\($0) min").tag($0) }
                 }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "timer")
-                    Text("\(minutes)m").monospacedDigit()
+                    Text("\(draft.minutes)m").monospacedDigit()
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             }
             #if os(macOS)
                 .menuStyle(.borderlessButton)
             #endif
-            .fixedSize().accessibilityLabel("Focus length, \(minutes) minutes")
+            .fixedSize().accessibilityLabel("Focus length, \(draft.minutes) minutes")
             Button(action: save) {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 30)).frame(
                     width: 44, height: 44)
@@ -211,6 +216,19 @@ struct TimerCard: View {
     let expanded: Bool
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @ViewBuilder private var progress: some View {
+        let duration = Double(session.end - session.start) / 1000
+        if let pause = session.pause {
+            ProgressView(value: Double(pause - session.start) / 1000, total: duration)
+        } else {
+            let end = store.plan.end(session)
+            ProgressView(timerInterval: end.addingTimeInterval(-duration)...end, countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                EmptyView()
+            }
+        }
+    }
     var body: some View {
         let running = session.pause == nil
         VStack(alignment: expanded ? .center : .leading, spacing: 10) {
@@ -229,9 +247,12 @@ struct TimerCard: View {
                 }
             }
             Text(session.title).font(expanded ? .largeTitle.bold() : .title3.bold()).lineLimit(2)
+                .padding(.trailing, expanded ? 0 : 64)
                 .multilineTextAlignment(expanded ? .center : .leading)
             Clock(session: session, end: store.plan.end(session))
                 .font(.system(size: expanded ? 72 : 40, weight: .semibold, design: .rounded))
+            progress.progressViewStyle(.linear).tint(lime).frame(maxWidth: expanded ? 330 : 200)
+                .padding(.bottom, 5).accessibilityLabel("Session progress")
             HStack(spacing: 10) {
                 Button {
                     store.send(running ? "pause" : "resume", ["target": session.id])
