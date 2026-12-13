@@ -30,7 +30,12 @@ def find(label):
         try:
             tree = device.dump_hierarchy()
             (out / "latest.xml").write_text(tree)
-            for elem in ET.fromstring(tree).iter("node"):
+            nodes = list(ET.fromstring(tree).iter("node"))
+            if any(el.get("package") == "android" and
+                   el.get("text", "").startswith("Pixel Launcher isn") for el in nodes):
+                device(resourceId="android:id/aerr_close").click(timeout=3)
+                continue
+            for elem in nodes:
                 if elem.get("package") != package:
                     continue
                 if any(re.fullmatch(label, elem.get(field, ""), re.I)
