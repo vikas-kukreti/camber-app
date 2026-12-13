@@ -31,8 +31,11 @@ def find(label, fields=("text", "content-desc")):
             tree = device.dump_hierarchy(root_in_active=True)
             (out / "latest.xml").write_text(tree)
             nodes = list(ET.fromstring(tree).iter("node"))
+            # The emulator's launcher can time out during its first boot. Only
+            # dismiss launcher ANRs; any app or system failure must fail the run.
             if any(el.get("package") == "android" and
-                   el.get("text", "").startswith("Pixel Launcher isn") for el in nodes):
+                   el.get("text", "").startswith(("Pixel Launcher isn", "Quickstep isn"))
+                   for el in nodes):
                 device(resourceId="android:id/aerr_close").click(timeout=3)
                 continue
             for elem in nodes:
