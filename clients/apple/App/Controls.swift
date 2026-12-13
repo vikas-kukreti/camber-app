@@ -133,18 +133,19 @@ struct QuickEntry: View {
     }
 }
 
+private func artwork(_ name: String) -> Image? {
+    guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
+    #if os(macOS)
+        guard let bitmap = NSImage(contentsOf: url) else { return nil }
+        return Image(nsImage: bitmap)
+    #else
+        guard let bitmap = UIImage(contentsOfFile: url.path) else { return nil }
+        return Image(uiImage: bitmap)
+    #endif
+}
+
 private struct Horizon: View {
-    // This is a shared PNG file, not an asset-catalog image.
-    private static let landscape: Image? = {
-        guard let url = Bundle.main.url(forResource: "horizon", withExtension: "png") else { return nil }
-        #if os(macOS)
-            guard let bitmap = NSImage(contentsOf: url) else { return nil }
-            return Image(nsImage: bitmap)
-        #else
-            guard let bitmap = UIImage(contentsOfFile: url.path) else { return nil }
-            return Image(uiImage: bitmap)
-        #endif
-    }()
+    private static let landscape = artwork("horizon")
 
     var body: some View {
         GeometryReader { geo in
@@ -152,8 +153,10 @@ private struct Horizon: View {
             let width = geo.size.height * 480 / 216
             edge.overlay(alignment: .trailing) {
                 if let landscape = Self.landscape {
-                    landscape.renderingMode(.original).resizable().frame(width: width, height: geo.size.height)
-                        .offset(x: max(0, width * 0.275 - geo.size.width * 0.21))
+                    landscape.renderingMode(.original).resizable().frame(
+                        width: width, height: geo.size.height
+                    )
+                    .offset(x: max(0, width * 0.275 - geo.size.width * 0.21))
                 }
             }.overlay {
                 LinearGradient(
@@ -167,46 +170,68 @@ private struct Horizon: View {
     }
 }
 
-struct Overview: View {
-    let next: Item?
-    let count: Int
+struct OpenDay: View {
+    private static let meadow = artwork("meadow")
     let inbox: Bool
-    let future: Bool
-    let start: (Item) -> Void
-    private var headline: String {
-        if let next { return next.title }
-        if count > 0 { return "All caught up" }
-        return inbox ? "Inbox clear" : "Your day is open"
-    }
+    let add: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            if next != nil {
-                Label(future ? "Planned" : "Up next", systemImage: "timer").foregroundStyle(lime)
-                    .font(.subheadline.bold())
-            } else {
-                Image(systemName: count > 0 ? "checkmark.circle" : (inbox ? "tray" : "sun.horizon"))
-                    .foregroundStyle(lime).font(.title2)
+        VStack(spacing: 10) {
+            if let meadow = Self.meadow {
+                meadow.renderingMode(.original).resizable().scaledToFit()
+                    .frame(maxWidth: 248, maxHeight: 154).accessibilityHidden(true)
             }
-            Text(headline).font(.system(size: 23, weight: .bold, design: .rounded)).lineLimit(2)
-                .shadow(color: .black.opacity(0.16), radius: 1, y: 1)
-            if let next {
-                Button {
-                    start(next)
-                } label: {
-                    Label("Start · \(next.minutes) min", systemImage: "play.fill")
-                        .font(.subheadline.bold()).padding(.horizontal, 15).frame(minHeight: 40)
-                        .foregroundStyle(forest).background(lime, in: Capsule())
-                }.buttonStyle(Press()).help("Start \(next.title)")
-            } else {
-                Text(
-                    count > 0
-                        ? "All tasks complete."
-                        : (inbox ? "Capture a task now. Plan it later." : "Add a task below to get started.")
-                )
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(inbox ? "Your inbox is clear" : "Your day is open").font(.title.bold())
+            Text(inbox ? "Capture a thought and plan it later." : "What would you like to get done?")
+                .font(.body).foregroundStyle(.secondary)
+            Button(action: add) {
+                Label("Add a task", systemImage: "plus").font(.headline).foregroundStyle(.white)
+                    .padding(.horizontal, 22).frame(minHeight: 44).background(forest, in: Capsule())
+            }.buttonStyle(Press()).padding(.top, 10)
+        }.multilineTextAlignment(.center).padding(.vertical, 22).frame(maxWidth: .infinity)
+    }
+}
+
+private struct Dial: View {
+    let fraction: Double
+    let weight: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().strokeBorder(lime.opacity(0.21), lineWidth: weight)
+            Circle().inset(by: weight / 2).trim(from: 0, to: CGFloat(max(0, min(fraction, 1))))
+                .stroke(lime, style: StrokeStyle(lineWidth: weight, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }.accessibilityHidden(true)
+    }
+}
+
+struct Overview: View {
+    let count: Int
+    let total: Int
+    let remaining: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var duration: String {
+        if remaining < 60 { return "\(remaining) min" }
+        return "\(remaining / 60) hr" + (remaining % 60 == 0 ? "" : " \(remaining % 60) min")
+    }
+
+    var body: some View {
+        let fraction = Double(count) / Double(max(total, 1))
+        HStack(spacing: 16) {
+            Dial(fraction: fraction, weight: 5).frame(width: 64, height: 64)
+                .animation(reduced ? nil : .easeOut(duration: 0.28), value: fraction)
+                .overlay {
+                    Text(fraction, format: .percent.precision(.fractionLength(0))).font(
+                        .headline.monospacedDigit()
+                    ).minimumScaleFactor(0.7)
+                }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(count == total ? "All caught up" : "\(count) of \(total) done")
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                Text(count == total ? "No tasks left" : "\(duration) left").foregroundStyle(lime).font(
+                    .callout)
             }
-        }.foregroundStyle(.white).padding(.trailing, 86).padding(21)
-            .frame(maxWidth: .infinity, minHeight: 152, alignment: .leading).background(Horizon())
+        }.padding(20).padding(.trailing, 38).foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading).background(Horizon())
     }
 }
 
@@ -251,7 +276,7 @@ struct TimerCard: View {
 
     private var clock: some View {
         Clock(session: session, end: store.plan.end(session))
-            .font(.system(size: expanded ? 72 : 40, weight: .semibold, design: .rounded))
+            .font(.system(size: expanded ? 60 : 38, weight: .semibold, design: .rounded))
     }
     @ViewBuilder private var progress: some View {
         let duration = Double(session.end - session.start) / 1000
@@ -270,16 +295,19 @@ struct TimerCard: View {
         let running = session.pause == nil
         VStack(alignment: expanded ? .center : .leading, spacing: 10) {
             HStack {
-                Label(session.phase, systemImage: session.resting ? "cup.and.saucer.fill" : "timer")
-                    .foregroundStyle(lime).font(.headline)
+                if !expanded {
+                    Label(session.phase, systemImage: session.resting ? "cup.and.saucer.fill" : "timer")
+                        .foregroundStyle(lime).font(.headline)
+                }
                 if let expand {
                     Spacer()
                     Button(action: expand) {
-                        Image(
-                            systemName: expanded
-                                ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
-                        )
-                        .frame(width: 38, height: 38).background(.black.opacity(0.25), in: Circle())
+                        if expanded {
+                            Label("Back to plan", systemImage: "chevron.down").frame(minHeight: 38)
+                        } else {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .frame(width: 38, height: 38).background(.black.opacity(0.25), in: Circle())
+                        }
                     }.buttonStyle(Press()).accessibilityLabel(expanded ? "Back to plan" : "Expand")
                 }
             }
@@ -289,9 +317,28 @@ struct TimerCard: View {
             let bar = progress.progressViewStyle(.linear).tint(lime)
                 .frame(maxWidth: expanded ? 330 : 200).accessibilityLabel("Session progress")
             if expanded {
-                clock
-                bar
+                ZStack {
+                    let duration = max(1, Double(session.end - session.start) / 1000)
+                    if let pause = session.pause {
+                        Dial(fraction: Double(pause - session.start) / 1000 / duration, weight: 8)
+                    } else {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Dial(
+                                fraction: 1 - store.plan.end(session).timeIntervalSince(context.date)
+                                    / duration, weight: 8)
+                        }
+                    }
+                    VStack(spacing: 10) {
+                        Text(session.phase).foregroundStyle(lime).font(.headline)
+                        clock.frame(maxWidth: 236).minimumScaleFactor(0.65)
+                        Text("\(Int(duration / 60)) min").font(.callout)
+                    }
+                }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
                 controls
+                if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
+                    Button("Finish task") { store.act("done", task) }.buttonStyle(Press()).frame(
+                        minHeight: 40)
+                }
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 20) {

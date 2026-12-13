@@ -25,6 +25,11 @@ sealed partial class Agenda
         BorderThickness = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center
     };
     readonly BitmapImage landscape = new(new Uri("pack://application:,,,/horizon.png"));
+    readonly BitmapImage meadow = new(new Uri("pack://application:,,,/meadow.png"));
+    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Forest,
+        CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
+        Margin = new Thickness(32, 6, 32, 0) };
+    readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
     bool folded, saving;
 
     static TextBlock Glyph(string symbol, Brush color) => new()
@@ -50,6 +55,7 @@ sealed partial class Agenda
 
     void Navigate(string target, DateTime date)
     {
+        DismissNotice();
         page = target;
         plan = date.Date;
         Draw();
@@ -100,9 +106,9 @@ sealed partial class Agenda
         return panel;
     }
 
-    FrameworkElement Horizon(StackPanel body)
+    FrameworkElement Horizon(FrameworkElement body)
     {
-        var frame = new Grid { MinHeight = 150, Background = Color("#0C4A40") };
+        var frame = new Grid { MinHeight = 110, Background = Color("#0C4A40") };
         // A brush does not contribute a desired size to the scrollable layout.
         frame.Children.Add(new Border
         {
@@ -117,37 +123,27 @@ sealed partial class Agenda
         body.VerticalAlignment = VerticalAlignment.Center;
         frame.Children.Add(body);
         frame.SizeChanged += (_, e) => frame.Clip = new RectangleGeometry(
-            new Rect(0, 0, e.NewSize.Width, e.NewSize.Height + 20), 20, 20);
+            new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 20, 20);
         return frame;
     }
 
-    FrameworkElement Overview(JsonNode? next, bool complete)
+    FrameworkElement OpenDay()
     {
-        var body = new StackPanel();
-        if (next != null)
-        {
-            body.Children.Add(Text(string.CompareOrdinal(day, Today) > 0 ? "Planned" : "Up next", 14, Lime, true));
-            var title = Text(next["title"]!.ToString(), 23, White, true);
-            title.Margin = new Thickness(0, 4, 150, 9);
-            title.MaxHeight = 64;
-            title.TextTrimming = TextTrimming.CharacterEllipsis;
-            body.Children.Add(title);
-            var start = Btn($"▶   Start · {next["minutes"]} min", () => Act("start", next), Lime);
-            start.HorizontalAlignment = HorizontalAlignment.Left;
-            start.Margin = new Thickness(0);
-            body.Children.Add(start);
-        }
-        else
-        {
-            bool inbox = page == "Inbox";
-            body.Children.Add(Glyph(complete ? "\uE73E" : inbox ? "\uE715" : "\uE706", Lime));
-            var title = Text(complete ? "All caught up" : inbox ? "Inbox clear" : "Your day is open", 23, White, true);
-            title.Margin = new Thickness(0, 9, 0, 5);
-            body.Children.Add(title);
-            body.Children.Add(Text(complete ? "All tasks complete." : inbox ? "Capture a task now. Plan it later." :
-                "Add a task below to get started.", 15, White));
-        }
-        return Horizon(body);
+        bool inbox = page == "Inbox";
+        var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 30, 0, 12) };
+        body.Children.Add(new Image { Source = meadow, Width = 248, Height = 154 });
+        var title = Text(inbox ? "Your inbox is clear" : "Your day is open", 24, Ink, true);
+        title.TextAlignment = TextAlignment.Center;
+        title.Margin = new Thickness(0, 10, 0, 6);
+        body.Children.Add(title);
+        var hint = Text(inbox ? "Capture a thought and plan it later." : "What would you like to get done?", 15, Muted);
+        hint.TextAlignment = TextAlignment.Center;
+        body.Children.Add(hint);
+        var add = Btn("+  Add a task", () => Editor(null), Forest, White);
+        add.HorizontalAlignment = HorizontalAlignment.Center;
+        add.Margin = new Thickness(0, 20, 0, 0);
+        body.Children.Add(add);
+        return body;
     }
 
     FrameworkElement QuickEntry()
@@ -205,7 +201,8 @@ sealed partial class Agenda
         var outer = new Border
         {
             Child = panel, Padding = new Thickness(12, 7, 8, 7), Background = Surface,
-            CornerRadius = new CornerRadius(0, 0, 20, 20), BorderThickness = new Thickness(1)
+            CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1),
+            Margin = new Thickness(32, 12, 32, 16), MaxWidth = 790
         };
         input.IsKeyboardFocusedChanged += (_, _) => outer.BorderBrush = input.IsKeyboardFocused ? Accent : null;
         return outer;
@@ -213,32 +210,98 @@ sealed partial class Agenda
 
     static TextBlock SectionLabel(string name)
     {
-        var label = Text(name, 14, Muted, true);
-        label.Margin = new Thickness(0, 17, 0, 6);
+        var label = Text(name, 16, Ink, true);
+        label.Margin = new Thickness(0, 19, 0, 9);
         return label;
     }
 
-    void Shortcuts()
+    sealed class Dial : Grid
     {
-        rows.Children.Add(SectionLabel("Quick actions"));
-        rows.Children.Add(NavButton("\uE787", "Schedule a task", () => Editor(null, scheduled: true), false));
-        rows.Children.Add(NavButton("\uE8EE", "Create a routine", () => Editor(null, routine: true), false));
+        readonly Pen track, arc;
+        double value;
+        public double Fraction
+        {
+            set { if (this.value != value) { this.value = value; InvalidateVisual(); } }
+        }
+        public Dial(int size, int stroke)
+        {
+            Width = Height = size;
+            track = new Pen(Color("#36DEFAAC"), stroke);
+            arc = new Pen(Lime, stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        }
+        protected override void OnRender(DrawingContext dc)
+        {
+            var c = Width / 2;
+            var r = c - arc.Thickness / 2;
+            dc.DrawEllipse(null, value >= 1 ? arc : track, new Point(c, c), r, r);
+            if (value <= 0 || value >= 1) return;
+            var path = new StreamGeometry();
+            using (var context = path.Open())
+            {
+                context.BeginFigure(new Point(c, c - r), false, false);
+                var angle = value * Math.Tau;
+                context.ArcTo(new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle)),
+                    new Size(r, r), 0, value > .5, SweepDirection.Clockwise, true, false);
+            }
+            dc.DrawGeometry(null, arc, path);
+        }
     }
 
-    static FrameworkElement Progress(int total, int done, int minutes)
+    FrameworkElement Progress(int total, int done, int minutes)
     {
-        var panel = new DockPanel { Margin = new Thickness(0, 18, 0, 0) };
-        Docked(panel, Text($"{done} of {total} done", 14, Muted, true), Dock.Left);
-        Docked(panel, Text($"{minutes} min left", 14, Muted), Dock.Right);
-        var track = new Grid { MaxWidth = 150, Height = 5, HorizontalAlignment = HorizontalAlignment.Left,
-            Width = 130, Margin = new Thickness(14, 0, 0, 0) };
-        track.Children.Add(new Border { CornerRadius = new CornerRadius(3), Background = Mint });
-        track.Children.Add(new Border
-        {
-            CornerRadius = new CornerRadius(3), Background = Accent, Width = track.Width * done / total,
-            HorizontalAlignment = HorizontalAlignment.Left
-        });
-        panel.Children.Add(track);
-        return panel;
+        var panel = new DockPanel();
+        var fraction = (double)done / total;
+        var ring = new Dial(66, 5) { Fraction = fraction, Margin = new Thickness(0, 0, 18, 0) };
+        var percentage = Text($"{Math.Round(fraction * 100)}%", 15, White, true);
+        percentage.TextAlignment = TextAlignment.Center;
+        ring.Children.Add(percentage);
+        Docked(panel, ring, Dock.Left);
+        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 94, 0) };
+        copy.Children.Add(Text(done == total ? "All caught up" : $"{done} of {total} done", 22, White, true));
+        var time = minutes < 60 ? $"{minutes} min" :
+            $"{minutes / 60} hr" + (minutes % 60 > 0 ? $" {minutes % 60} min" : "");
+        copy.Children.Add(Text(done == total ? "No tasks left" : time + " left", 15, Lime));
+        panel.Children.Add(copy);
+        return Horizon(panel);
+    }
+
+    void DismissNotice()
+    {
+        clearNotice.Stop();
+        notice.Visibility = Visibility.Collapsed;
+        notice.Child = null;
+    }
+
+    void ShowNotice(string message, string label, Action action)
+    {
+        DismissNotice();
+        var panel = new DockPanel();
+        Docked(panel, Btn(label, () => { DismissNotice(); action(); }, Forest, Lime), Dock.Right);
+        panel.Children.Add(Text(message, 15, White));
+        notice.Child = panel;
+        notice.Visibility = Visibility.Visible;
+        Appear(notice);
+        clearNotice.Start();
+    }
+
+    void Destination(string target, bool recurring = false)
+    {
+        bool inbox = target.Length == 0;
+        var date = inbox ? DateTime.Today : DateTime.ParseExact(target, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string name = inbox ? "Inbox" : date.ToString("ddd, MMM d");
+        ShowNotice((recurring ? "Next: " : "Saved to ") + name, "View",
+            () => Navigate(inbox ? "Inbox" : date == DateTime.Today ? "Today" : "Plan", date));
+    }
+
+    async void Complete(JsonNode task)
+    {
+        DismissNotice();
+        var id = task["id"]!.ToString();
+        if (!await Send(new { op = "done", target = id, version = task["version"], today = Today })) return;
+        if ((bool)task["done"]!) return;
+        var updated = state!["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t => t["id"]!.ToString() == id);
+        if (updated == null) return;
+        if ((bool)updated["done"]!) ShowNotice("Task completed", "Undo", () => Complete(updated));
+        else if (task["repeat"]!.ToString() != "none") Destination(updated["day"]!.ToString(), true);
     }
 }

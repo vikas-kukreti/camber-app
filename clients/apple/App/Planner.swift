@@ -157,6 +157,38 @@ struct Agenda: View {
                     }
                     VStack(spacing: 0) {
                         agenda
+                        if let notice = store.notice {
+                            HStack {
+                                Label(notice.message, systemImage: "checkmark.circle.fill")
+                                Spacer()
+                                if let task = notice.undo {
+                                    Button("Undo") {
+                                        store.notice = nil
+                                        store.act("done", task)
+                                    }
+                                    .keyboardShortcut("z")
+                                } else if let destination = notice.destination {
+                                    Button("View") {
+                                        if let d = Date.localDay.date(from: destination) {
+                                            choose(d)
+                                        } else {
+                                            page = .inbox
+                                        }
+                                        store.notice = nil
+                                    }
+                                }
+                            }.buttonStyle(Press()).font(.headline).foregroundStyle(.white)
+                                .padding(.horizontal, 18).frame(maxWidth: 680, minHeight: 48)
+                                .background(forest, in: RoundedRectangle(cornerRadius: 16)).padding(
+                                    .horizontal, 16
+                                )
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                        if desktop {
+                            QuickEntry(store: store, day: day, draft: draft)
+                                .background(surface, in: RoundedRectangle(cornerRadius: 18))
+                                .frame(maxWidth: 776).padding(.horizontal, 32).padding(.vertical, 14)
+                        }
                         if !desktop {
                             Divider()
                             HStack { navigation }.padding(.horizontal, 12).padding(.vertical, 6)
@@ -167,6 +199,7 @@ struct Agenda: View {
             }
         }
         .animation(motion, value: expanded)
+        .animation(motion, value: store.notice?.id)
         .onChange(of: store.plan.session?.id) { _, id in if id == nil { expanded = false } }
         #if os(macOS)
             .onExitCommand { expanded = false }
@@ -184,7 +217,7 @@ struct Agenda: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             store.objectWillChange.send()
         }
-        .sheet(item: $editing) { Editor(store: store, item: $0).tint(accent) }
+        .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: day).tint(accent) }
         .sheet(isPresented: $settings) {
             Preferences(store: store, url: store.plan.url, rest: store.plan.rest).tint(accent)
         }
@@ -311,63 +344,25 @@ struct Agenda: View {
                         if let s = store.plan.session {
                             TimerCard(store: store, session: s, expanded: false) { expanded = true }
                                 .id(s.id).transition(.opacity)
-                        } else {
-                            Overview(
-                                next: open.first, count: count, inbox: page == .inbox,
-                                future: key > Date.now.day
-                            ) { store.act("start", $0) }
+                        } else if !items.isEmpty {
+                            Overview(count: count, total: items.count, remaining: remaining)
                         }
-                        QuickEntry(store: store, day: key, draft: draft)
-                    }.background(surface).clipShape(RoundedRectangle(cornerRadius: 22))
+                    }.clipShape(RoundedRectangle(cornerRadius: 22))
                         .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
                         .animation(motion, value: store.plan.session?.id)
-                    if !store.moment.isEmpty {
-                        Label(store.moment, systemImage: "checkmark.circle.fill").foregroundStyle(accent)
-                    }
-                    if items.isEmpty {
-                        shortcuts
+                    if items.isEmpty && store.plan.session == nil {
+                        OpenDay(inbox: page == .inbox) { editing = Item(day: key) }
                     } else {
-                        HStack(spacing: 12) {
-                            Text("\(count) of \(items.count) done")
-                            ProgressView(value: Double(count), total: Double(items.count)).frame(
-                                maxWidth: 130)
-                            Spacer()
-                            Text("\(remaining) min left")
-                        }.foregroundStyle(.secondary).font(.subheadline.weight(.medium))
-                            .animation(motion, value: count)
                         taskList(items, key: key)
                     }
-                }.padding(desktop ? 32 : 16).frame(maxWidth: 840).frame(maxWidth: .infinity).id("top")
+                }.padding(.horizontal, desktop ? 32 : 16).padding(.top, desktop ? 26 : 16).padding(
+                    .bottom, 12
+                ).frame(maxWidth: 840).frame(maxWidth: .infinity).id("top")
             }.onChange(of: page) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: store.plan.session?.id) { _, id in
                     if id != nil { withAnimation(motion) { proxy.scrollTo("top", anchor: .top) } }
                 }
         }
-    }
-
-    private var shortcuts: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Quick actions").font(.subheadline.bold()).foregroundStyle(.secondary).padding(
-                .bottom, 5)
-            let scheduled = day.isEmpty ? Date.now.day : day
-            shortcut("Schedule a task", "calendar.badge.clock", Item(day: scheduled, minute: 540))
-            shortcut("Create a routine", "repeat", Item(day: scheduled, repeat: "daily"))
-        }
-    }
-
-    private func shortcut(_ title: String, _ symbol: String, _ item: Item) -> some View {
-        Button {
-            editing = item
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: symbol).frame(width: 36, height: 36)
-                    .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
-                Text(title).font(.body.weight(.medium))
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption)
-            }.foregroundStyle(accent).frame(minHeight: 48).padding(.horizontal, 4).contentShape(
-                Rectangle())
-        }.buttonStyle(Press())
     }
 
     private func taskList(_ items: [Item], key: String) -> some View {
@@ -377,31 +372,44 @@ struct Agenda: View {
             if t.day < key { return "Overdue" }
             return t.minute == nil ? "Anytime" : "Schedule"
         }
-        return LazyVStack(alignment: .leading, spacing: 8) {
+        return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(["Overdue", "Schedule", "Anytime", "Unscheduled", "Completed"], id: \.self) { name in
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {
-                        Text(name).font(.headline)
+                        Text(name).font(.system(size: 16, weight: .semibold))
                         Text("\(tasks.count)").font(.subheadline)
                         if collapsible {
                             Image(systemName: "chevron.down").rotationEffect(.degrees(folded ? -90 : 0))
                         }
-                    }.foregroundStyle(Color.primary.opacity(0.72)).padding(.vertical, 6)
+                    }.foregroundStyle(Color.primary.opacity(0.86)).padding(.vertical, 10)
                     if collapsible {
-                        Button { folded.toggle() } label: { header }.buttonStyle(Press())
+                        Button {
+                            folded.toggle()
+                        } label: {
+                            header
+                        }.buttonStyle(Press())
                     } else {
                         header.accessibilityAddTraits(.isHeader)
                     }
                     if !collapsible || !folded {
                         ForEach(tasks) { task in
+                            let first = tasks.first?.id == task.id
+                            let last = tasks.last?.id == task.id
                             TaskRow(
                                 task: task, overdue: task.day < key, session: store.plan.session,
                                 edit: { editing = task }, act: { store.act($0, task) }
                             )
-                            .background(surface, in: RoundedRectangle(cornerRadius: 16))
+                            .background(
+                                surface,
+                                in: UnevenRoundedRectangle(
+                                    topLeadingRadius: first ? 18 : 0, bottomLeadingRadius: last ? 18 : 0,
+                                    bottomTrailingRadius: last ? 18 : 0, topTrailingRadius: first ? 18 : 0)
+                            )
+                            .overlay(alignment: .bottom) { if !last { Divider().padding(.leading, 58) } }
                             .transition(.opacity)
                         }
+                        Color.clear.frame(height: 10)
                     }
                 }
             }

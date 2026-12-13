@@ -67,7 +67,13 @@ extension Date {
 final class Store: ObservableObject {
     @Published private(set) var plan = Plan()
     @Published var error = ""
-    @Published var moment = ""
+    struct Notice: Identifiable {
+        let id = UUID()
+        let message: String
+        var undo: Item?
+        var destination: String?
+    }
+    @Published var notice: Notice?
     private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
 
     init() {
@@ -116,7 +122,31 @@ final class Store: ObservableObject {
             }
         }
     }
-    func act(_ op: String, _ t: Item) { send(op, ["target": t.id, "version": t.version]) }
+    func show(_ value: Notice) {
+        notice = value
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            if self?.notice?.id == value.id { self?.notice = nil }
+        }
+    }
+
+    func destination(_ day: String, recurring: Bool = false) {
+        let date = Date.localDay.date(from: day)
+        let label = date?.formatted(.dateTime.weekday().month().day()) ?? "Inbox"
+        show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, destination: day))
+    }
+
+    func act(_ op: String, _ t: Item) {
+        send(op, ["target": t.id, "version": t.version]) {
+            guard op == "done" else { return }
+            self.notice = nil
+            guard !t.done, let updated = self.plan.tasks.first(where: { $0.id == t.id }) else { return }
+            if updated.done {
+                self.show(Notice(message: "Task completed", undo: updated))
+            } else if t.repeat != "none" {
+                self.destination(updated.day, recurring: true)
+            }
+        }
+    }
     func save(_ task: Item, done: @escaping () -> Void) {
         do {
             let item = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task))
@@ -139,8 +169,7 @@ final class Store: ObservableObject {
                     old.end(previous).timeIntervalSinceNow < 1,
                     update.session == nil
                 {
-                    moment = previous.resting ? "Break complete" : "Focus complete"
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.moment = "" }
+                    show(Notice(message: previous.resting ? "Break complete" : "Focus complete"))
                 }
                 scheduleAlerts()
                 #if os(iOS)
@@ -178,12 +207,16 @@ final class Store: ObservableObject {
                 where activity.attributes.session != current.session?.id {
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
-                guard let s = current.session, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+                guard let s = current.session, ActivityAuthorizationInfo().areActivitiesEnabled else {
+                    return
+                }
                 let content = ActivityContent(
                     state: Countdown.ContentState(
                         title: s.title, end: current.end(s),
-                        paused: s.frozen, resting: s.resting), staleDate: s.pause == nil ? current.end(s) : nil)
-                if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.id }) {
+                        paused: s.frozen, resting: s.resting),
+                    staleDate: s.pause == nil ? current.end(s) : nil)
+                if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.id })
+                {
                     await active.update(content)
                 } else {
                     _ = try? Activity.request(attributes: Countdown(session: s.id), content: content)

@@ -3,6 +3,7 @@ import SwiftUI
 struct Editor: View {
     @ObservedObject var store: Store
     @State var item: Item
+    let sourceDay: String
     @FocusState private var enteringTitle: Bool
     @State private var confirmDelete = false
     @State private var saving = false
@@ -30,10 +31,16 @@ struct Editor: View {
                 TextField("What needs doing?", text: $item.title).focused($enteringTitle).font(.headline)
                 HStack {
                     ForEach([15, 25, 45, 60], id: \.self) { length in
-                        Button("\(length)m") { item.minutes = length }
-                            .buttonStyle(.bordered).tint(
-                                item.minutes == length ? Color.accentColor : .secondary
-                            )
+                        Button {
+                            item.minutes = length
+                        } label: {
+                            Text("\(length)m").font(.body.weight(.semibold))
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .foregroundStyle(item.minutes == length ? Color.white : Color.primary)
+                                .background(
+                                    item.minutes == length ? forest : Color.secondary.opacity(0.1),
+                                    in: Capsule())
+                        }.buttonStyle(Press())
                             .accessibilityAddTraits(item.minutes == length ? .isSelected : [])
                     }
                 }
@@ -91,7 +98,11 @@ struct Editor: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
                     saving = true
-                    store.save(item) { dismiss() }
+                    let previous = store.plan.tasks.first { $0.id == item.id }?.day
+                    store.save(item) {
+                        if item.day != sourceDay && item.day != previous { store.destination(item.day) }
+                        dismiss()
+                    }
                 }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
                     .disabled(
                         saving || item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

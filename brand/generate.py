@@ -157,6 +157,18 @@ def apple_assets():
         raster(svg, 18 * scale).save(symbol / f"mark-{scale}.png")
 
 
+def meadow():
+    # Android draws the vector directly. Rasterize the same paths once for SwiftUI/WPF.
+    paths = ElementTree.parse(android / "drawable/meadow.xml").getroot()
+    ns = "{http://schemas.android.com/apk/res/android}"
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 254 158" fill="none" stroke-linecap="round" stroke-linejoin="round">'
+    for path in paths:
+        attrs = {"d": "pathData", "fill": "fillColor", "stroke": "strokeColor", "stroke-width": "strokeWidth"}
+        svg += "<path" + "".join(f' {k}="{path.get(ns + v)}"' for k, v in attrs.items() if ns + v in path.attrib) + "/>"
+    png = svg_to_bytes(svg_string=svg + "</svg>", width=762, height=474)
+    (root / "clients/shared/meadow.png").write_bytes(png)
+
+
 def windows_assets():
     write(windows / "Brand.props", f"""
 <Project>
@@ -182,5 +194,6 @@ static class Brand
 
 public_assets()
 android_assets()
+meadow()
 apple_assets()
 windows_assets()
