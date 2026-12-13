@@ -28,7 +28,7 @@ def find(label, fields=("text", "content-desc")):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
-            tree = device.dump_hierarchy()
+            tree = device.dump_hierarchy(root_in_active=True)
             (out / "latest.xml").write_text(tree)
             nodes = list(ET.fromstring(tree).iter("node"))
             if any(el.get("package") == "android" and
