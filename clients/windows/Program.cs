@@ -317,7 +317,7 @@ sealed partial class Agenda : Window
             var active = state!["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString());
             if (!(bool)s["resting"]! && active != null)
                 stack.Children.Add(Btn("Finish task", () => Complete(active), Forest, White));
-            return new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            return new ScrollViewer { Content = stack, Background = Forest, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         }
         if (elapsed.Parent is Border track) track.Child = null;
         stack.Children.Add(new Border
@@ -446,7 +446,7 @@ sealed partial class Agenda : Window
             Width = 410,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+            Content = new ScrollViewer { Content = body, Background = Paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             MaxHeight = SystemParameters.WorkArea.Height * .92,
             Background = Paper,
             FontSize = 16

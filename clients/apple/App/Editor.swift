@@ -46,6 +46,7 @@ struct Editor: View {
                 }
                 LabeledContent("Focus minutes") {
                     TextField("Minutes", value: $item.minutes, format: .number)
+                        .labelsHidden()
                         .multilineTextAlignment(.trailing).frame(maxWidth: 90)
                         #if os(iOS)
                             .keyboardType(.numberPad)

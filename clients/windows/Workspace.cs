@@ -234,7 +234,8 @@ sealed partial class Agenda
             var c = Width / 2;
             var r = c - arc.Thickness / 2;
             dc.DrawEllipse(null, value >= 1 ? arc : track, new Point(c, c), r, r);
-            if (value <= 0 || value >= 1) return;
+            // Subpixel arcs can round back to their starting point in WPF.
+            if (value * Math.Tau * r < 1 || value >= 1) return;
             var path = new StreamGeometry();
             using (var context = path.Open())
             {
