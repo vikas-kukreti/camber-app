@@ -1,9 +1,13 @@
 import SwiftUI
 
 struct Press: ButtonStyle {
+    var radius: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            #if os(macOS)
+                .modifier(MacHover(radius: radius))
+            #endif
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
             .animation(reduced ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
@@ -58,7 +62,7 @@ struct WeekStrip: View {
                                 in: RoundedRectangle(cornerRadius: Design.dayRadius)
                             )
                             .contentShape(Rectangle())
-                    }.buttonStyle(Press()).accessibilityLabel(
+                    }.buttonStyle(Press(radius: Design.dayRadius)).accessibilityLabel(
                         value.formatted(date: .complete, time: .omitted)
                     )
                     .accessibilityAddTraits(active ? .isSelected : [])
@@ -137,6 +141,7 @@ struct QuickEntry: View {
             }.menuOrder(.fixed)
                 #if os(macOS)
                     .menuStyle(.borderlessButton)
+                    .modifier(MacHover())
                 #endif
                 .fixedSize().accessibilityLabel(Design.focusDuration)
                 .accessibilityValue("\(draft.minutes) minutes").help(Design.focusDuration)
@@ -144,7 +149,7 @@ struct QuickEntry: View {
                 Image(systemName: "arrow.up").font(.headline).foregroundStyle(.white)
                     .frame(width: 36, height: 36).background(forest, in: Circle())
                     .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-            }.buttonStyle(Press()).disabled(!valid).opacity(valid ? 1 : 0.38)
+            }.buttonStyle(Press(radius: 22)).disabled(!valid).opacity(valid ? 1 : 0.38)
                 .accessibilityLabel("Save task")
         }.padding(.leading, 19).padding(.trailing, 8).padding(.vertical, 8)
             .overlay {
@@ -309,7 +314,7 @@ struct TimerCard: View {
                 )
                 .background(.black.opacity(0.32), in: Capsule())
             }
-        }.buttonStyle(Press()).font(.headline)
+        }.buttonStyle(Press(radius: 22)).font(.headline)
     }
 
     private var clock: some View {
@@ -347,7 +352,7 @@ struct TimerCard: View {
                                 .frame(width: 38, height: 38).background(
                                     .black.opacity(0.25), in: Circle())
                         }
-                    }.buttonStyle(Press()).accessibilityLabel(
+                    }.buttonStyle(Press(radius: 19)).accessibilityLabel(
                         expanded ? Design.backToPlan : Design.expandTimer)
                     if expanded { Spacer() }
                 }
@@ -408,7 +413,7 @@ struct TaskRow: View {
             } label: {
                 Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                     .font(.title2).foregroundStyle(.tint).frame(width: 44, height: 44)
-            }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+            }.buttonStyle(Press(radius: 22)).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             Button(action: edit) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(task.title).font(.system(size: Design.taskTitle, weight: .semibold))
@@ -428,7 +433,7 @@ struct TaskRow: View {
                     Image(systemName: "play.fill").frame(width: 38, height: 38)
                         .background(Design.selection(scheme), in: Circle()).foregroundStyle(.tint)
                         .frame(width: 44, height: 44)
-                }.accessibilityLabel("Start \(task.title)").help("Start focus")
+                }.buttonStyle(Press(radius: 22)).accessibilityLabel("Start \(task.title)").help("Start focus")
             } else if active {
                 Image(systemName: "timer").foregroundStyle(.tint).padding(.trailing, 12)
             }

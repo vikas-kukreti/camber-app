@@ -82,7 +82,7 @@ struct Editor: View {
                                 .background(
                                     item.minutes == length ? forest : Color.secondary.opacity(0.1),
                                     in: Capsule())
-                        }.buttonStyle(Press())
+                        }.buttonStyle(Press(radius: 22))
                             .accessibilityLabel("\(length) minutes")
                             .accessibilityAddTraits(item.minutes == length ? .isSelected : [])
                     }
@@ -116,7 +116,11 @@ struct Editor: View {
                             }
                         }))
                 if !item.day.isEmpty {
-                    DatePicker("Day", selection: day, displayedComponents: .date)
+                    #if os(macOS)
+                        LabeledContent("Day") { MacDayPicker(selection: day) }
+                    #else
+                        DatePicker("Day", selection: day, displayedComponents: .date)
+                    #endif
                     Toggle(
                         "Time slot",
                         isOn: Binding(get: { item.minute != nil }, set: { item.minute = $0 ? 540 : nil })

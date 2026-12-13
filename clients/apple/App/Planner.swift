@@ -37,15 +37,16 @@ struct PlannerApp: App {
                         }
                     }
                 }
+            // Native menu tracking consumes the dismissing click, including on the wallpaper.
             MenuBarExtra {
-                QuickPlan(store: store).frame(width: 344).padding(14)
+                QuickPlan(store: store)
             } label: {
                 if store.plan.session != nil {
                     MenuTime(clock: store.menuClock)
                 } else {
                     Image("BrandMark").accessibilityLabel(Text(appName))
                 }
-            }.menuBarExtraStyle(.window)
+            }.menuBarExtraStyle(.menu)
         #else
             WindowGroup { Agenda(store: store).task { await PreviewUpdates.check() } }
                 .onChange(of: phase) { _, newPhase in
@@ -71,42 +72,36 @@ struct PlannerApp: App {
         @ObservedObject var store: Store
         @Environment(\.openWindow) private var openWindow
         var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                if let s = store.plan.session {
-                    TimerCard(store: store, session: s, expanded: false)
-                } else {
-                    let today = Date.now.day
-                    let tasks = store.plan.tasks.filter {
-                        !$0.done && !$0.day.isEmpty && $0.day <= today
-                    }
-                    Text("Today").font(.title2.bold())
-                    if tasks.isEmpty {
-                        Text(Design.emptyDay).foregroundStyle(.secondary)
-                    }
-                    ForEach(tasks.prefix(5)) { t in
-                        Button {
-                            store.act("start", t)
-                        } label: {
-                            HStack {
-                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(
-                                    .tint)
-                                Text(t.title).lineLimit(1)
-                                Spacer()
-                                Text("\(t.minutes) min").foregroundStyle(.secondary)
-                            }.contentShape(Rectangle())
-                        }.buttonStyle(Press()).help("Start \(t.title)")
-                    }
+            if let session = store.plan.session {
+                let running = session.pause == nil
+                Text("\(session.phase) · \(session.title)")
+                Button(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill") {
+                    store.send(running ? "pause" : "resume", ["target": session.id])
                 }
-                Divider()
-                HStack {
-                    Button("Open plan") {
-                        openWindow(id: "plan")
-                        NSApp.activate(ignoringOtherApps: true)
+                if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
+                    Button(Design.finishTask, systemImage: "checkmark.circle") { store.act("done", task) }
+                }
+                Button(session.resting ? "Skip break" : "Stop", systemImage: "stop.fill") {
+                    store.send("stop", ["target": session.id])
+                }
+            } else {
+                let today = Date.now.day
+                let tasks = store.plan.tasks.filter {
+                    !$0.done && !$0.day.isEmpty && $0.day <= today
+                }
+                Text(tasks.isEmpty ? Design.emptyDay : "Today")
+                ForEach(tasks.prefix(5)) { task in
+                    Button("\(task.title) · \(task.minutes) min", systemImage: "play.circle") {
+                        store.act("start", task)
                     }
-                    Spacer()
-                    Button("Quit") { NSApp.terminate(nil) }
                 }
             }
+            Divider()
+            Button("Open plan", systemImage: "calendar") {
+                openWindow(id: "plan")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            Button("Quit \(appName)") { NSApp.terminate(nil) }
         }
     }
 #endif
@@ -168,7 +163,7 @@ struct Agenda: View {
                 HStack(spacing: 0) {
                     if desktop {
                         sidebar
-                        Divider()
+                        Design.divider(scheme).frame(width: 1).ignoresSafeArea(edges: .vertical)
                     }
                     VStack(spacing: 0) {
                         agenda
@@ -322,7 +317,7 @@ struct Agenda: View {
                             cornerRadius: desktop ? Design.dayRadius : Design.cardRadius)
                     )
                     .animation(motion, value: active)
-            }.buttonStyle(Press()).accessibilityAddTraits(active ? .isSelected : [])
+            }.buttonStyle(Press(radius: Design.dayRadius)).accessibilityAddTraits(active ? .isSelected : [])
         }
     }
 
@@ -342,7 +337,7 @@ struct Agenda: View {
                     forest,
                     in: RoundedRectangle(cornerRadius: desktop ? Design.bannerRadius : Design.cardRadius)
                 )
-        }.buttonStyle(Press()).accessibilityLabel(Design.addTask).keyboardShortcut("n")
+        }.buttonStyle(Press(radius: Design.bannerRadius)).accessibilityLabel(Design.addTask).keyboardShortcut("n")
             .help("Add a task with details")
     }
 
@@ -354,8 +349,12 @@ struct Agenda: View {
                 if page == .inbox {
                     Text("Tasks without a date").foregroundStyle(muted)
                 } else {
-                    Text(selected, format: .dateTime.weekday(.wide).month(.wide).day())
-                        .foregroundStyle(muted).font(.callout)
+                    #if os(macOS)
+                        MacDayPicker(selection: Binding(get: { selected }, set: choose), inHeader: true)
+                    #else
+                        Text(selected, format: .dateTime.weekday(.wide).month(.wide).day())
+                            .foregroundStyle(muted).font(.callout)
+                    #endif
                 }
             }.layoutPriority(1)
             Spacer()
@@ -385,10 +384,12 @@ struct Agenda: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
                     heading
-                    if page == .plan {
-                        DatePicker("Jump to date", selection: $date, displayedComponents: .date)
-                            .font(.headline)
-                    }
+                    #if os(iOS)
+                        if page == .plan {
+                            DatePicker("Jump to date", selection: $date, displayedComponents: .date)
+                                .font(.headline)
+                        }
+                    #endif
                     if page != .inbox {
                         WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
                     }
