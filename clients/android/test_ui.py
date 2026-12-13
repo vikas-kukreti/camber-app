@@ -36,7 +36,9 @@ def find(label, fields=("text", "content-desc")):
             if any(el.get("package") == "android" and
                    el.get("text", "").startswith(("Pixel Launcher isn", "Quickstep isn"))
                    for el in nodes):
+                print("Dismissing launcher timeout", flush=True)
                 device(resourceId="android:id/aerr_close").click(timeout=3)
+                time.sleep(1)
                 continue
             for elem in nodes:
                 if elem.get("package") != package:
@@ -50,8 +52,8 @@ def find(label, fields=("text", "content-desc")):
 
 
 def tap(label):
-    print("Tap:", label, flush=True)
     left, top, right, bottom = find(label)
+    print("Tap:", label, left, top, right, bottom, flush=True)
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     time.sleep(.45)
 
@@ -63,6 +65,9 @@ def type_title(title):
 def scenario():
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
+    # Let the launcher settle after the emulator's initial display resize.
+    time.sleep(3)
+    find("Add task")
     capture("01-empty")
     tap("Add task")
     find("Save")
@@ -73,8 +78,10 @@ def scenario():
     tap("Save")
     find("Start Write project brief")
     for title in ["Review design notes", "Water the plants"]:
+        time.sleep(1)  # Let the previous keyboard finish closing.
         tap("Add task")
         find("Save")
+        time.sleep(1)
         type_title(title)
         shell("input", "keyevent", "ENTER")
         find("Start " + title)

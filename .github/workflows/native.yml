@@ -87,15 +87,13 @@ jobs:
           python3 -m pip install uiautomator2==3.11.1
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          api-level: 35
-          # 37.3.10 drops the emulator process on repeated keyboard transitions.
-          emulator-build: 12414864
+          api-level: 34
           arch: x86_64
           target: default
           profile: pixel_6
           enable-hw-keyboard: false
           disable-linux-hw-accel: false
-          emulator-options: -accel on -cores 2 -memory 3072 -no-window -gpu swiftshader_indirect -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -accel on -cores 2 -memory 3072 -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
           disable-animations: false
           script: |
             "$ANDROID_HOME/emulator/emulator" -accel-check

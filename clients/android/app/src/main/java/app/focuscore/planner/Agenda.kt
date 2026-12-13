@@ -61,15 +61,27 @@ class Agenda : Surfaces() {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
     }
 
+    @Suppress("DEPRECATION")
     private fun systemBars() {
+        val light = !dark && !immersive
+        // Before edge-to-edge enforcement, the platform can leave black bars
+        // behind dark system icons, especially with three-button navigation.
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = if (immersive) forest else paper
+            window.navigationBarColor = if (immersive) forest else card
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             val flags =
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(
-                if (dark || immersive) 0 else flags,
-                flags,
-            )
+            window.insetsController?.setSystemBarsAppearance(if (light) flags else 0, flags)
+        } else {
+            val flags =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val decor = window.decorView
+            decor.systemUiVisibility =
+                if (light) decor.systemUiVisibility or flags
+                else decor.systemUiVisibility and flags.inv()
         }
     }
 
