@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f6f0">
+  <title>Camber | Daily planner and Pomodoro timer</title>
+  <meta name="description" content="Keep your schedule, to-dos, and Pomodoro timer in one place. Camber syncs your tasks and running timers across macOS, Windows, and Android.">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <header>
+    <a class="wordmark" href="#top"><img src="assets/icon.svg" width="36" height="36" alt="">Camber</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#sync">Sync</a>
+      <a href="https://github.com/vikas-kukreti/focuscore">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+  <main id="top">
+    <section class="hero">
+      <h1>Keep your schedule, to-dos, and Pomodoro timer <em>in one place.</em></h1>
+      <p>Camber runs natively on macOS, Windows, and Android.
+        Your tasks and running timers sync in real time across every connected device.</p>
+      <a class="button" href="#download">
+        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+        </svg>
+        Download Camber
+      </a>
+      <img class="preview" src="assets/preview.svg" width="1080" height="604"
+        alt="The desktop planner and Android notification show the same task, Write project brief, with 17:42 left.">
+    </section>
+
+    <section class="split" id="features">
+      <div>
+        <h2>One schedule, one task list, one focus timer.</h2>
+        <p>Most people split their workday across a calendar, a to-do app, and a separate Pomodoro timer. In Camber, you pick a task on your schedule and press play.</p>
+      </div>
+      <div>
+        <h3>Unified day view</h3>
+        <p>Place tasks on your schedule so you know what comes next. Leave flexible tasks under Anytime and see what you’ve finished under Completed.</p>
+        <h3>Built-in Pomodoro timer</h3>
+        <p>Start a 25-minute focus block straight from a task or set your own duration. When time’s up, Camber checks off the task and starts your break.</p>
+      </div>
+    </section>
+
+    <section class="split" id="sync">
+      <h2>Real-time sync for your tasks and active timers.</h2>
+      <div>
+        <p>Start a timer at your desk and pause it from your phone. Both devices show the same time remaining. Edit your list on either one and the other updates right away.</p>
+        <p>Camber works offline without an account. For real-time updates, connect your devices to a sync server you run. On Android, turn on background listening to receive new sessions while the app is closed.</p>
+        <a class="link" href="https://github.com/vikas-kukreti/focuscore#pair-devices">Set up sync <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+
+    <section class="platforms">
+      <h2>Zero web wrappers. Just your day in order.</h2>
+      <p>Camber shares one Rust sync engine across all three apps. Each uses its platform’s native controls.</p>
+      <div class="systems">
+        <div>
+          <h3>macOS</h3>
+          <p>Start a session from the menu bar. Press <kbd>⌘</kbd> <kbd>N</kbd> in the app to add a task.</p>
+        </div>
+        <div>
+          <h3>Windows</h3>
+          <p>Close the window and keep working. Pause from the system tray and get a desktop notification when it’s time for a break.</p>
+        </div>
+        <div>
+          <h3>Android</h3>
+          <p>See your next task on the home screen widget. Use the timer notification to pause or resume without opening the app.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="split">
+      <div>
+        <h2>Download Camber</h2>
+        <p>Native apps for macOS, Windows, and Android.</p>
+        <a class="button" href="https://github.com/vikas-kukreti/focuscore/actions/workflows/native.yml?query=branch%3Amain+status%3Asuccess">View GitHub builds <span aria-hidden="true">↗</span></a>
+      </div>
+      <div>
+        <p>These are development builds. Sign in to GitHub, open the latest successful run, and scroll to <strong>Artifacts</strong>. Choose your download:</p>
+        <dl>
+          <div><dt>macOS</dt><dd>desktop-macos</dd></div>
+          <div><dt>Windows x64</dt><dd>desktop-windows</dd></div>
+          <div><dt>Android APK</dt><dd>android-debug</dd></div>
+        </dl>
+        <a class="link" href="https://github.com/vikas-kukreti/focuscore#download-camber">Requirements, iOS preview, and sync server <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

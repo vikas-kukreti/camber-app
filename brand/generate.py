@@ -58,6 +58,7 @@ def public_assets():
     write(assets / "icon.svg", icon(23))
     raster(icon(23), 512).save(assets / "icon.png")
     raster(icon(0), 512).convert("RGB").save(assets / "play-store.png")
+    tagline_size = min(30, 995 // max(1, len(config["tagline"])))
     write(assets / "banner.svg", f"""
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img">
   <title>{name} — {escape(config["tagline"])}</title>
@@ -66,7 +67,7 @@ def public_assets():
     <stop offset="1" stop-color="{colors['primary']}"/>
   </linearGradient>
   <rect width="1200" height="320" rx="28" fill="url(#sky)"/>
-  <g fill="none" stroke="{colors['highlight']}" transform="translate(1010 232)">
+  <g fill="none" stroke="{colors['highlight']}" transform="translate(1090 232)">
     <g opacity=".12" stroke-width="2">
       <circle r="106"/><circle r="158"/><circle r="216"/><circle r="278"/><circle r="344"/>
     </g>
@@ -78,7 +79,7 @@ def public_assets():
   <g font-family="system-ui, sans-serif">
     <text x="266" y="169" font-weight="700" font-size="{min(88, 750 // len(name))}" letter-spacing="-3"
           fill="{colors['paper']}">{name}</text>
-    <text x="270" y="222" font-size="30" fill="{colors['highlight']}">{escape(config["tagline"])}</text>
+    <text x="270" y="218" font-size="{tagline_size}" fill="{colors['highlight']}">{escape(config["tagline"])}</text>
   </g>
 </svg>""")
     readme = root / "README.md"

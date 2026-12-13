@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">FocusCore</string>
+    <string name="app_name">Camber</string>
     <color name="primary">#125C4F</color>
     <color name="deep">#073B35</color>
     <color name="highlight">#DEFAAC</color>

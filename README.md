@@ -1,28 +1,75 @@
-# ![FocusCore — One day. One task at a time.](assets/banner.svg)
+# ![Camber — One schedule, one task list, one focus timer.](assets/banner.svg)
 
-Plan your day, start a Pomodoro from any task, and pick up the same timer on
-another device. Your plan works offline. Sync is optional and self-hosted.
+**Keep your schedule, to-dos, and Pomodoro timer in one place.**
 
-**Windows · macOS · Android · iOS** — native clients with a shared Rust engine.
+Camber runs natively on macOS, Windows, and Android. Your plan works offline
+without an account. Connect your devices to a personal server to sync your
+tasks and running timers in real time.
 
-This rebuild uses separate local storage and a new relay protocol. For the
-previous app and its database, see `v0.3.16`.
+[**Download Camber**](#download-camber) · [Set up sync](#pair-devices) · [Build from source](#build-locally)
 
-## Daily flow
+![The same focus session on a Mac and an Android phone, with 17 minutes and 42 seconds left.](assets/preview.svg)
 
-- **Today** shows overdue work, chronological time slots, flexible tasks, and completed items.
-- **Plan** selects another day. **Inbox** holds tasks without a date.
-- Add a title and press Save for a 25-minute task. Change the minutes, pick an optional
-  start time, or repeat daily, on weekdays, weekly, monthly, or yearly.
-- Press play on a task. Expand for a quiet timer, or go back to the list without stopping.
-  Finishing the planned duration checks off the task or advances the recurring occurrence.
-  Stopping early leaves the task open. Choose a 0, 5 or 10 minute break in Settings.
+## Plan your day
+
+If you keep your schedule in a calendar, your tasks in a to-do app, and your
+timer somewhere else, starting work means switching apps. In Camber, each task
+has its own timer.
+
+- **Unified day view.** Give a task a time slot or leave it under **Anytime**.
+  Use **Plan** for another day and **Inbox** for tasks without a date.
+- **Built-in Pomodoro timer.** Press play on a task to start a 25-minute focus
+  block, or set your own duration. Leaving full screen keeps the timer running.
+- **Real-time sync.** Start a timer at your desk and pause it on your phone.
+  Connected devices show the same task and time remaining.
+- **Native system integration.** Control a session from the macOS menu bar,
+  Windows system tray, or Android notification.
+
+When the timer ends, Camber checks off the task or moves a recurring task to
+its next date. Stopping early leaves it open. In Settings, choose a 5- or
+10-minute break or turn breaks off.
+
+## Zero web wrappers. Just your day in order.
+
+One Rust engine handles scheduling, timers, and sync. Each app uses its
+platform's native controls instead of embedding Electron or a WebView.
+
+| Platform | Native controls |
+| --- | --- |
+| macOS | SwiftUI menu bar timer, quick starts, and **Command-N** to add a task |
+| Windows | WPF desktop app, system tray controls, and session notifications |
+| Android | Kotlin views, a live countdown notification, and a **Today** home screen widget |
+
+On Android, turn on **Listen for sessions in the background** to receive remote
+starts while the app is closed. Android may delay delivery in Doze mode. After
+a force-stop, reopen the app to reconnect.
+
+The iOS preview includes Live Activities and local alerts. It syncs while the
+app is active. A suspended app won't receive remote starts or timer changes.
+
+## Download Camber
+
+Sign in to GitHub and open the latest successful
+[Native clients build on `main`](https://github.com/vikas-kukreti/focuscore/actions/workflows/native.yml?query=branch%3Amain+status%3Asuccess).
+Scroll to **Artifacts** and download the ZIP for your platform.
+
+| Artifact | Contents |
+| --- | --- |
+| `desktop-macos` | Ad-hoc signed macOS app |
+| `desktop-windows` | Windows x64 app and engine. Install the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0) first. |
+| `android-debug` | Debug APK for ARM64 and x86-64 |
+| `relay-linux` | Linux sync server |
+| `ios-simulator` | App and Live Activity extension for the iOS Simulator |
+| `ios-unsigned` | Device build that requires Apple signing |
+
+These are development builds. Camber uses a separate database and sync protocol
+from [the previous app](https://github.com/vikas-kukreti/focuscore/releases/tag/v0.3.16).
 
 ## Pair devices
 
-Local use needs no account. To sync, run a personal relay on a machine reachable
-by the devices. Use the same server URL and token in each client's settings.
-On Android, tap the connection status in the upper right.
+Run the sync server (the relay) on a machine your devices can reach.
+If you downloaded `relay-linux`, run `./relay` from the extracted folder with
+the environment variables below. To build it from source, run:
 
 ```sh
 cargo build --locked --release --manifest-path engine/Cargo.toml --features server --bin relay
@@ -31,45 +78,22 @@ export DAY_FILE="$HOME/planner-relay.json"
 engine/target/release/relay
 ```
 
-Save the generated `DAY_TOKEN` for pairing and reuse it when restarting the relay.
+Save the generated `DAY_TOKEN` and reuse it when you restart the relay.
+Enter the same server URL and token in Settings on each device. On Android,
+tap the connection status in the upper right to open Settings.
+
 The relay listens on `127.0.0.1:5123` by default. Use an HTTPS reverse proxy for
 remote access or set `DAY_BIND` to a private VPN address and port. The relay
 itself speaks HTTP. Allow held POSTs to `/sync` for at least 240 seconds.
 One file and token represent one private plan. Each client stores the token in
 its local plan file.
 
-The first connection imports the current local plan. Paired clients persist
-offline edits and retry them in order. The relay acknowledges per-device sequence
-numbers, checks task versions and session IDs, and sends the winning plan to
-connected clients. Concurrent conflicting actions may be rejected. A timer is a
-deadline, not a stream of ticks: clients sleep until a change or phase boundary.
-The relay saves on changes, and also handles expired phases on the next connection.
+The first connection imports your local plan. Each device saves offline edits
+and sends them in order when it reconnects. The relay checks sequence numbers,
+task versions, and session IDs. It can reject conflicting edits. Devices share
+a timer deadline, so they don't have to send an update every second.
 
-- Windows runs in the tray after closing the window. Quit from the tray menu.
-- macOS has a menu bar timer and quick starts.
-- Android uses a foreground countdown with native actions, a Today widget and
-  optional **Listen for sessions in the background**. This opt-in keeps a
-  notification present to receive remote starts when the app is not visible.
-  Android 14+ can allow dismissal, and Doze or force-stop can delay updates.
-- iOS uses ActivityKit, WidgetKit and local phase alerts. Live sync runs while
-  the process is active. Starting or changing a Live Activity remotely while
-  suspended requires an APNs integration, which is not included.
-
-## Build
-
-Download builds from a successful [Native clients run](https://github.com/vikas-kukreti/focuscore/actions/workflows/native.yml)
-on `main`. Each push builds the following GitHub Actions artifacts:
-
-| Artifact | Contents |
-| --- | --- |
-| `android-debug` | Debug APK for ARM64 and x86-64 |
-| `desktop-windows` | Windows x64 app and engine; requires the .NET 11 Desktop Runtime |
-| `desktop-macos` | Ad-hoc signed macOS app in a ZIP |
-| `ios-simulator` | App and Live Activity extension for the iOS Simulator |
-| `ios-unsigned` | Device build for signing with an Apple development team |
-| `relay-linux` | Linux sync server |
-
-### Build locally
+## Build locally
 
 Use stable Rust with Cargo and run these commands from the repository root.
 
@@ -122,7 +146,11 @@ python -m pip install -r brand/requirements.txt
 python brand/generate.py
 ```
 
-Review and commit the generated assets and platform settings with the source
-changes. Regular builds use these files directly. Leave `app.focuscore.planner`,
+Review the copy in this README, [`index.html`](index.html), and the
+[product illustration](assets/preview.svg) when you change the name. The landing
+page is static. Open `index.html` in a browser to preview it.
+
+Commit the generated assets and platform settings with the source changes.
+Regular builds use these files directly. Leave `app.focuscore.planner`,
 the storage paths and `planner_engine` unchanged during a rename so app updates
 keep existing plans, pairing and native bindings.

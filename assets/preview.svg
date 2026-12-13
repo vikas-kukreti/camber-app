@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="604" viewBox="0 0 1080 604" role="img">
+  <title>One focus session on two devices</title>
+  <desc>A desktop planner and an Android notification both show 17:42 remaining on the task Write project brief.</desc>
+  <defs>
+    <linearGradient id="wall" x2=".8" y2="1">
+      <stop stop-color="#dbeddb"/>
+      <stop offset="1" stop-color="#abcebd"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".2" y2="1">
+      <stop stop-color="#e0f2c7"/>
+      <stop offset="1" stop-color="#6eac97"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1080" height="604" rx="32"/></clipPath>
+    <clipPath id="phone"><rect x="775" y="93" width="254" height="482" rx="35"/></clipPath>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dy="14" stdDeviation="16" flood-color="#123b30" flood-opacity=".2"/>
+      <feDropShadow dy="2" stdDeviation="2" flood-color="#123b30" flood-opacity=".12"/>
+    </filter>
+    <style>
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; fill: #162f29; font-size: 17px; font-weight: 600 }
+      .caption { font-size: 15px; font-weight: 500; fill: #536b62 }
+      .light { fill: #fff }
+      .accent { fill: #defaac }
+      .large { font-size: 34px; font-weight: 700; letter-spacing: -1px }
+    </style>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1080" height="604" fill="url(#wall)"/>
+    <g fill="none" stroke="#faffdb" stroke-opacity=".55" stroke-width="1.5">
+      <circle cx="1050" cy="560" r="465"/>
+      <circle cx="1050" cy="560" r="520"/>
+      <circle cx="1050" cy="560" r="575"/>
+      <circle cx="1050" cy="560" r="630"/>
+    </g>
+    <rect x="57" y="40" width="801" height="518" rx="20" fill="#f6f6f0" stroke="#fff" filter="url(#shadow)"/>
+    <circle cx="86" cy="64" r="6" fill="#fa685f"/>
+    <circle cx="107" cy="64" r="6" fill="#f7bd49"/>
+    <circle cx="128" cy="64" r="6" fill="#50c465"/>
+    <text x="445" y="70" text-anchor="middle" class="caption">Camber</text>
+    <text x="96" y="113" class="large">Today</text>
+    <circle cx="683" cy="104" r="4" fill="#268369"/>
+    <text x="728" y="110" text-anchor="end" class="caption">Live</text>
+    <rect x="96" y="130" width="632" height="36" rx="10" fill="#e7e9e3"/>
+    <rect x="99" y="133" width="208" height="30" rx="8" fill="#fff"/>
+    <g text-anchor="middle">
+      <text x="203" y="154">Today</text>
+      <text x="412" y="154" class="caption">Plan</text>
+      <text x="623" y="154" class="caption">Inbox</text>
+    </g>
+    <text x="96" y="195" class="caption">Tuesday, June 9</text>
+    <text x="728" y="195" class="caption" text-anchor="end">55 min planned</text>
+    <rect x="96" y="212" width="632" height="141" rx="20" fill="#125c4f"/>
+    <circle cx="125" cy="241" r="7.5" fill="none" stroke="#defaac" stroke-width="2"/>
+    <path d="M125 237v5l3 1m-6-13h6" fill="none" stroke="#defaac" stroke-width="2" stroke-linecap="round"/>
+    <text x="143" y="247" class="accent">Focusing</text>
+    <text x="118" y="282" class="light" style="font-size:24px">Write project brief</text>
+    <text x="116" y="333" class="large light" style="font-size:46px">17:42</text>
+    <path d="M684 240l9-9m-7 0h7v7m-5 8-9 9m7 0h-7v-7" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="509" y="291" width="98" height="40" rx="20" fill="#defaac"/>
+    <rect x="618" y="291" width="86" height="40" rx="20" fill="#317266"/>
+    <text x="558" y="317" text-anchor="middle">Pause</text>
+    <text x="661" y="317" text-anchor="middle" class="light">Stop</text>
+    <text x="96" y="384" class="caption">Schedule</text>
+    <rect x="96" y="396" width="632" height="62" rx="15" fill="#fff"/>
+    <rect x="96" y="466" width="632" height="62" rx="15" fill="#fff"/>
+    <g fill="none" stroke="#125c4f" stroke-width="2">
+      <circle cx="128" cy="427" r="10"/><circle cx="128" cy="497" r="10"/>
+    </g>
+    <text x="155" y="424">Write project brief</text>
+    <text x="155" y="446" class="caption">10:00–10:25 · 25m</text>
+    <text x="155" y="494">Review design notes</text>
+    <text x="155" y="516" class="caption">10:30–11:00 · 30m</text>
+    <rect x="767" y="85" width="270" height="498" rx="43" fill="#172722" stroke="#4d6158" stroke-width="2" filter="url(#shadow)"/>
+    <g clip-path="url(#phone)">
+      <rect x="775" y="93" width="254" height="482" fill="url(#screen)"/>
+      <path d="M765 545Q810 262 1040 170V600H765Z" fill="#fff" opacity=".22"/>
+      <path d="M754 546Q909 535 1044 287V600H754Z" fill="#519481"/>
+      <path d="M752 601Q986 420 1063 436V600Z" fill="#286a5b"/>
+      <path d="M778 605Q901 561 1046 488V602Z" fill="#114b41"/>
+    </g>
+    <circle cx="902" cy="111" r="6" fill="#172722"/>
+    <text x="902" y="164" text-anchor="middle" class="caption">Tue, Jun 9</text>
+    <text x="902" y="228" text-anchor="middle" style="font-size:64px;font-weight:500;letter-spacing:-3px">10:07</text>
+    <rect x="785" y="259" width="234" height="148" rx="23" fill="#f6faf1"/>
+    <g transform="translate(798 273) scale(.27)" fill="#125c4f">
+      <path d="M88 50 A38 38 0 1 1 50 12 A6 6 0 0 1 50 24 A26 26 0 1 0 76 50 A6 6 0 0 1 88 50 Z"/>
+      <path d="M43.35 40.01 L69.95 22.42 A5.5 5.5 0 0 1 77.58 30.05 L59.99 56.65 A12 12 0 1 1 43.35 40.01 Z"/>
+    </g>
+    <text x="832" y="292" class="caption">Camber</text>
+    <text x="1002" y="292" text-anchor="end">17:42</text>
+    <text x="803" y="327">Write project brief</text>
+    <text x="803" y="350" class="caption">Focusing</text>
+    <text x="803" y="387" style="fill:#125c4f">Pause</text>
+    <text x="879" y="387" style="fill:#125c4f">Stop</text>
+    <rect x="857" y="560" width="90" height="5" rx="2.5" fill="#fff"/>
+  </g>
+</svg>

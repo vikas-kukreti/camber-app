@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <Product>FocusCore</Product>
-    <AssemblyTitle>FocusCore</AssemblyTitle>
-    <AssemblyName>FocusCore.Desktop</AssemblyName>
+    <Product>Camber</Product>
+    <AssemblyTitle>Camber</AssemblyTitle>
+    <AssemblyName>Camber.Desktop</AssemblyName>
   </PropertyGroup>
 </Project>

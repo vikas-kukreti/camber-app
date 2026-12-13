@@ -3,7 +3,7 @@ namespace Planner;
 
 static class Brand
 {
-    public const string Name = "FocusCore";
+    public const string Name = "Camber";
     public const string Primary = "#125C4F";
     public const string Highlight = "#DEFAAC";
     public const string Paper = "#F6F6F0";
