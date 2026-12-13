@@ -17,7 +17,7 @@ settings:
 targetTemplates:
   Client:
     type: application
-    sources: [App, Symbols.xcassets]
+    sources: [App, Symbols.xcassets, ../shared/drawable-nodpi/horizon.png]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner

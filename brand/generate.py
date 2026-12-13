@@ -55,6 +55,11 @@ def raster(svg, size):
 
 
 def public_assets():
+    # One shared, pre-rendered illustration keeps the UI free of vector renderers.
+    horizon = root / "clients/shared/drawable-nodpi/horizon.png"
+    horizon.parent.mkdir(parents=True, exist_ok=True)
+    image = svg_to_bytes(svg_path=str(brand / "horizon.svg"), width=1440, height=648)
+    Image.open(BytesIO(image)).convert("RGB").resize((960, 432), Image.Resampling.LANCZOS).save(horizon)
     write(assets / "icon.svg", icon(23))
     raster(icon(23), 512).save(assets / "icon.png")
     raster(icon(0), 512).convert("RGB").save(assets / "play-store.png")

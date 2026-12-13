@@ -1,11 +1,13 @@
 import SwiftUI
+
 #if os(macOS)
     import AppKit
 #endif
 
-private let forest = Color("BrandPrimary")
-private let lime = Color("BrandHighlight")
-private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+let forest = Color("BrandPrimary")
+let lime = Color("BrandHighlight")
+let appName =
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
     ?? ProcessInfo.processInfo.processName
 
 @main
@@ -16,10 +18,10 @@ struct PlannerApp: App {
     var body: some Scene {
         #if os(macOS)
             Window(appName, id: "plan") {
-                Agenda(store: store).frame(minWidth: 600, minHeight: 490)
-            }.defaultSize(width: 820, height: 720)
+                Agenda(store: store).frame(minWidth: 720, minHeight: 510)
+            }.defaultSize(width: 940, height: 740)
             MenuBarExtra {
-                QuickPlan(store: store).frame(width: 330).padding(16)
+                QuickPlan(store: store).frame(width: 344).padding(14)
             } label: {
                 if let session = store.plan.session {
                     Clock(session: session, end: store.plan.end(session))
@@ -38,7 +40,7 @@ struct PlannerApp: App {
 }
 
 #if os(macOS)
-    struct QuickPlan: View {
+    private struct QuickPlan: View {
         @ObservedObject var store: Store
         @Environment(\.openWindow) private var openWindow
         var body: some View {
@@ -46,21 +48,23 @@ struct PlannerApp: App {
                 if let s = store.plan.session {
                     TimerCard(store: store, session: s, expanded: false)
                 } else {
-                    Text("Today").font(.headline)
-                    ForEach(
-                        store.plan.tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= Date.now.day }
-                            .prefix(4)
-                    ) { t in
+                    let today = Date.now.day
+                    let tasks = store.plan.tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+                    Text("Today").font(.title2.bold())
+                    if tasks.isEmpty {
+                        Text("Your day is clear").foregroundStyle(.secondary)
+                    }
+                    ForEach(tasks.prefix(5)) { t in
                         Button {
                             store.act("start", t)
                         } label: {
                             HStack {
-                                Image(systemName: "play.circle.fill").foregroundStyle(.tint)
+                                Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.tint)
                                 Text(t.title).lineLimit(1)
                                 Spacer()
                                 Text("\(t.minutes)m").foregroundStyle(.secondary)
-                            }
-                        }.buttonStyle(.plain)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(Press()).help("Start \(t.title)")
                     }
                 }
                 Divider()
@@ -77,54 +81,16 @@ struct PlannerApp: App {
     }
 #endif
 
-struct Clock: View {
-    let session: Session
-    let end: Date
-    var body: some View {
-        Group {
-            if let n = session.frozen {
-                Text(String(format: "%02d:%02d", n / 60, n % 60))
-            } else {
-                Text(timerInterval: Date.distantPast...end, countsDown: true, showsHours: false)
-            }
-        }.monospacedDigit().fixedSize()
-    }
-}
-
-struct TimerCard: View {
-    @ObservedObject var store: Store
-    let session: Session
-    let expanded: Bool
-    var expand: (() -> Void)?
-    var body: some View {
-        VStack(alignment: expanded ? .center : .leading, spacing: 12) {
-            HStack {
-                Label(session.phase, systemImage: session.resting ? "cup.and.saucer.fill" : "timer")
-                    .foregroundStyle(lime).font(.headline)
-                if let expand {
-                    Spacer()
-                    Button(action: expand) {
-                        Image(
-                            systemName: expanded
-                                ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    }
-                    .buttonStyle(.plain).accessibilityLabel(expanded ? "Back to plan" : "Expand")
-                }
-            }
-            Text(session.title).font(expanded ? .largeTitle.bold() : .title3.bold()).lineLimit(2)
-            Clock(session: session, end: store.plan.end(session))
-                .font(.system(size: expanded ? 68 : 36, weight: .medium, design: .rounded))
-            HStack(spacing: 16) {
-                Button(session.pause == nil ? "Pause" : "Resume") {
-                    store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
-                }.buttonStyle(.borderedProminent).tint(lime).foregroundStyle(forest)
-                Button(session.resting ? "Skip break" : "Stop") {
-                    store.send("stop", ["target": session.id])
-                }.buttonStyle(.bordered)
-            }.controlSize(.large)
+private enum Page: String, CaseIterable {
+    case today = "Today"
+    case plan = "Plan"
+    case inbox = "Inbox"
+    var icon: String {
+        switch self {
+        case .today: "sun.max"
+        case .plan: "calendar"
+        case .inbox: "tray"
         }
-        .frame(maxWidth: .infinity, alignment: expanded ? .center : .leading)
-        .foregroundStyle(.white).padding(20).background(forest, in: RoundedRectangle(cornerRadius: 22))
     }
 }
 
@@ -132,79 +98,61 @@ struct Agenda: View {
     @ObservedObject var store: Store
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page = "Today"
+    @State private var page = Page.today
     @State private var date = Date.now
     @State private var editing: Item?
     @State private var settings = false
     @State private var expanded = false
+    @State private var folded = false
     #if os(macOS)
         @State private var expandedWindow: NSWindow?
+        private let desktop = true
+    #else
+        @Environment(\.horizontalSizeClass) private var size
+        private var desktop: Bool { size == .regular }
     #endif
-    private var day: String { page == "Inbox" ? "" : page == "Today" ? Date.now.day : date.day }
-    private var items: [Item] {
-        store.plan.tasks.filter {
-            $0.day == day || (page == "Today" && !$0.day.isEmpty && $0.day < day && !$0.done)
-        }
-    }
-    private func group(_ t: Item) -> String {
-        if t.done { return "Completed" }
-        if t.day.isEmpty { return "Unscheduled" }
-        if t.day < day { return "Overdue" }
-        return t.minute == nil ? "Anytime" : "Schedule"
-    }
+    private var selected: Date { page == .today ? .now : date }
+    private var day: String { page == .inbox ? "" : selected.day }
     private var accent: Color { scheme == .dark ? lime : forest }
+    private var surface: Color {
+        scheme == .dark ? Color(red: 0.11, green: 0.15, blue: 0.14) : .white
+    }
+    private var motion: Animation? { reduceMotion ? nil : .snappy(duration: 0.23) }
+
+    private func choose(_ value: Date) {
+        date = value
+        page = Calendar.current.isDateInToday(value) ? .today : .plan
+    }
+
     var body: some View {
         ZStack {
-            (scheme == .dark ? Color.black : Color("BrandPaper")).ignoresSafeArea()
-            VStack(spacing: 14) {
-                HStack {
-                    Text(page).font(.largeTitle.bold())
-                    Spacer()
-                    Button {
-                        settings = true
-                    } label: {
-                        Label(store.plan.status, systemImage: "slider.horizontal.3")
-                    }.buttonStyle(.plain).foregroundStyle(accent)
-                }
-                Picker("View", selection: $page) {
-                    ForEach(["Today", "Plan", "Inbox"], id: \.self) { Text($0) }
-                }.pickerStyle(.segmented).labelsHidden()
-                HStack {
-                    if page == "Plan" {
-                        DatePicker("Day", selection: $date, displayedComponents: .date).labelsHidden()
-                    } else if page == "Today" {
-                        Text(Date.now.formatted(.dateTime.weekday().month().day()))
-                    }
-                    Spacer()
-                    Text("\(items.filter { !$0.done }.reduce(0) { $0 + $1.minutes }) min planned")
-                }.font(.subheadline).foregroundStyle(.secondary)
-                if let s = store.plan.session, !expanded {
-                    TimerCard(store: store, session: s, expanded: false) { expanded = true }
-                        .id(s.id).transition(.move(edge: .top).combined(with: .opacity))
-                }
-                if !store.moment.isEmpty {
-                    Label(store.moment, systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(
-                        accent
-                    )
-                    .transition(.scale.combined(with: .opacity))
-                }
-                taskList
-                Button {
-                    editing = Item(day: day)
-                } label: {
-                    Label("Add task", systemImage: "plus").font(.headline).frame(maxWidth: .infinity).padding(
-                        .vertical, 6)
-                }.buttonStyle(.borderedProminent).tint(forest).controlSize(.large).keyboardShortcut("n")
-            }.frame(maxWidth: 720).padding(20)
-            if expanded, let s = store.plan.session {
+            (scheme == .dark ? Color(red: 0.06, green: 0.09, blue: 0.08) : Color("BrandPaper"))
+                .ignoresSafeArea()
+            if expanded, let session = store.plan.session {
                 forest.ignoresSafeArea()
-                TimerCard(store: store, session: s, expanded: true) { expanded = false }.frame(maxWidth: 540)
-                    .id(s.id).transition(.scale.combined(with: .opacity))
+                ScrollView {
+                    TimerCard(store: store, session: session, expanded: true) { expanded = false }
+                        .frame(maxWidth: 570).padding()
+                }.defaultScrollAnchor(.center)
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97)))
+            } else {
+                HStack(spacing: 0) {
+                    if desktop {
+                        sidebar
+                        Divider()
+                    }
+                    VStack(spacing: 0) {
+                        agenda
+                        if !desktop {
+                            Divider()
+                            HStack { navigation }.padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(surface.ignoresSafeArea())
+                        }
+                    }
+                }.tint(accent)
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.28), value: store.plan.session?.id)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: expanded)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: store.moment)
+        .animation(motion, value: expanded)
         .onChange(of: store.plan.session?.id) { _, id in if id == nil { expanded = false } }
         #if os(macOS)
             .onExitCommand { expanded = false }
@@ -222,66 +170,226 @@ struct Agenda: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             store.objectWillChange.send()
         }
-        .sheet(item: $editing) { Editor(store: store, item: $0) }
-        .sheet(isPresented: $settings) { Preferences(store: store, url: store.plan.url, rest: store.plan.rest) }
+        .sheet(item: $editing) { Editor(store: store, item: $0).tint(accent) }
+        .sheet(isPresented: $settings) {
+            Preferences(store: store, url: store.plan.url, rest: store.plan.rest).tint(accent)
+        }
         .alert(
             appName,
             isPresented: Binding(
-                get: { !store.error.isEmpty && editing == nil && !settings }, set: { _ in store.error = "" })
+                get: { !store.error.isEmpty && editing == nil && !settings }, set: { _ in store.error = "" }
+            )
         ) {
             Button("OK") { store.error = "" }
         } message: {
             Text(store.error)
         }
     }
-    private var taskList: some View {
-        let groups = Dictionary(grouping: items, by: group)
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                if items.isEmpty {
-                    ContentUnavailableView(
-                        "Nothing planned", systemImage: "sun.horizon",
-                        description: Text("Add a time slot or keep a task flexible."))
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Image("BrandMark").renderingMode(.template).foregroundStyle(lime)
+                    .frame(width: 34, height: 34).background(forest, in: RoundedRectangle(cornerRadius: 10))
+                Text(appName).font(.system(size: 21, weight: .bold, design: .rounded))
+            }.padding(.leading, 10).padding(.bottom, 26)
+            navigation
+            Spacer()
+            Divider().padding(.bottom, 8)
+            Button {
+                settings = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "gearshape").font(.title3)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Settings").font(.headline)
+                        Text(store.plan.status).foregroundStyle(.secondary).font(.subheadline)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }.padding(10).contentShape(Rectangle())
+            }.buttonStyle(Press()).keyboardShortcut(",")
+        }.padding(.horizontal, 14).padding(.top, 28).padding(.bottom, 14)
+            .frame(width: 194).background(surface.opacity(0.76).ignoresSafeArea())
+    }
+
+    private var navigation: some View {
+        ForEach(Page.allCases, id: \.self) { p in
+            let active = p == page
+            Button {
+                if p == .plan && page != .plan { date = .now }
+                page = p
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: p.icon).frame(width: 21).font(.body.weight(.medium))
+                    Text(p.rawValue).font(
+                        .system(size: desktop ? 15 : 14, weight: active ? .semibold : .medium))
+                    if desktop {
+                        Spacer()
+                        if p == .inbox {
+                            let count = store.plan.tasks.filter { !$0.done && $0.day.isEmpty }.count
+                            if count > 0 {
+                                Text("\(count)").font(.caption.bold()).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }.padding(.horizontal, desktop ? 12 : 0).frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .foregroundStyle(active ? accent : .secondary)
+                    .background(accent.opacity(active ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 13))
+                    .animation(motion, value: active)
+            }.buttonStyle(Press()).accessibilityAddTraits(active ? .isSelected : [])
+        }
+    }
+
+    private var heading: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(page.rawValue).font(.system(size: 33, weight: .bold, design: .rounded))
+                if page == .inbox {
+                    Text("Tasks without a date").foregroundStyle(.secondary)
+                } else {
+                    Text(selected, format: .dateTime.weekday(.wide).month(.wide).day())
+                        .foregroundStyle(.secondary).font(.callout)
                 }
-                ForEach(["Overdue", "Schedule", "Anytime", "Unscheduled", "Completed"], id: \.self) { name in
-                    if let tasks = groups[name] {
-                        Text(name).font(.subheadline.bold()).foregroundStyle(.secondary).padding(.top, 10)
+            }.layoutPriority(1)
+            Spacer()
+            if !desktop {
+                Button {
+                    settings = true
+                } label: {
+                    Image(systemName: "gearshape").font(.title3).frame(width: 44, height: 44)
+                }.accessibilityLabel("Settings, \(store.plan.status)").buttonStyle(Press())
+            }
+            Button {
+                editing = Item(day: day)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "plus")
+                    if desktop { Text("Add task") }
+                }.font(.headline).foregroundStyle(.white).padding(.horizontal, desktop ? 18 : 0)
+                    .frame(minWidth: 44, minHeight: 44).background(forest, in: Capsule())
+            }.buttonStyle(Press()).accessibilityLabel("Add task").keyboardShortcut("n")
+                .help("Add a task with details")
+        }
+    }
+
+    private var agenda: some View {
+        let key = day
+        let items = store.plan.tasks.filter {
+            $0.day == key || (page == .today && !$0.day.isEmpty && $0.day < key && !$0.done)
+        }
+        let open = items.filter { !$0.done }
+        let remaining = open.reduce(0) { $0 + $1.minutes }
+        let count = items.count - open.count
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
+                    heading.id("top")
+                    if page == .plan {
+                        DatePicker("Jump to date", selection: $date, displayedComponents: .date)
+                            .font(.headline)
+                    }
+                    if page != .inbox {
+                        WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
+                    }
+                    VStack(spacing: 0) {
+                        if let s = store.plan.session {
+                            TimerCard(store: store, session: s, expanded: false) { expanded = true }
+                                .id(s.id).transition(.opacity)
+                        } else {
+                            Overview(
+                                next: open.first, count: count, inbox: page == .inbox,
+                                future: key > Date.now.day
+                            ) { store.act("start", $0) }
+                        }
+                        QuickEntry(store: store, day: key)
+                    }.background(surface).clipShape(RoundedRectangle(cornerRadius: 22))
+                        .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
+                        .animation(motion, value: store.plan.session?.id)
+                    if !store.moment.isEmpty {
+                        Label(store.moment, systemImage: "checkmark.circle.fill").foregroundStyle(accent)
+                    }
+                    if items.isEmpty {
+                        shortcuts
+                    } else {
+                        HStack(spacing: 12) {
+                            Text("\(count) of \(items.count) done")
+                            ProgressView(value: Double(count), total: Double(items.count)).frame(
+                                maxWidth: 130)
+                            Spacer()
+                            Text("\(remaining) min left")
+                        }.foregroundStyle(.secondary).font(.subheadline.weight(.medium))
+                            .animation(motion, value: count)
+                        taskList(items, key: key)
+                    }
+                }.padding(desktop ? 32 : 16).frame(maxWidth: 840).frame(maxWidth: .infinity)
+            }.onChange(of: page) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: store.plan.session?.id) { _, id in
+                    if id != nil { withAnimation(motion) { proxy.scrollTo("top", anchor: .top) } }
+                }
+        }
+    }
+
+    private var shortcuts: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Quick actions").font(.subheadline.bold()).foregroundStyle(.secondary).padding(
+                .bottom, 5)
+            let scheduled = day.isEmpty ? Date.now.day : day
+            shortcut("Schedule a task", "calendar.badge.clock", Item(day: scheduled, minute: 540))
+            shortcut("Create a routine", "repeat", Item(day: scheduled, repeat: "daily"))
+        }
+    }
+
+    private func shortcut(_ title: String, _ symbol: String, _ item: Item) -> some View {
+        Button {
+            editing = item
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 36, height: 36)
+                    .background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 11))
+                Text(title).font(.body.weight(.medium))
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption)
+            }.foregroundStyle(accent).frame(minHeight: 48).padding(.horizontal, 4).contentShape(
+                Rectangle())
+        }.buttonStyle(Press())
+    }
+
+    private func taskList(_ items: [Item], key: String) -> some View {
+        let groups = Dictionary(grouping: items) { t in
+            if t.done { return "Completed" }
+            if t.day.isEmpty { return "Unscheduled" }
+            if t.day < key { return "Overdue" }
+            return t.minute == nil ? "Anytime" : "Schedule"
+        }
+        return LazyVStack(alignment: .leading, spacing: 8) {
+            ForEach(["Overdue", "Schedule", "Anytime", "Unscheduled", "Completed"], id: \.self) { name in
+                if let tasks = groups[name] {
+                    let collapsible = name == "Completed"
+                    Button {
+                        folded.toggle()
+                    } label: {
+                        HStack {
+                            Text(name).font(.headline)
+                            Text("\(tasks.count)").font(.subheadline)
+                            if collapsible {
+                                Image(systemName: "chevron.down").rotationEffect(.degrees(folded ? -90 : 0))
+                            }
+                        }.foregroundStyle(.secondary).padding(.vertical, 6)
+                    }.buttonStyle(.plain).disabled(!collapsible)
+                    if !collapsible || !folded {
                         ForEach(tasks) { task in
-                            HStack(spacing: 12) {
-                                Button {
-                                    store.act("done", task)
-                                } label: {
-                                    Image(systemName: task.done ? "checkmark.circle.fill" : "circle").font(
-                                        .title2)
-                                }.accessibilityLabel(task.done ? "Reopen" : "Complete").foregroundStyle(accent)
-                                Button {
-                                    editing = task
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(task.title).font(.headline).strikethrough(task.done)
-                                            .multilineTextAlignment(.leading)
-                                        Text((task.day < day ? task.day + "   ·   " : "") + task.details).font(
-                                            .subheadline
-                                        ).foregroundStyle(.secondary)
-                                    }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                                }
-                                if !task.done && store.plan.session == nil {
-                                    Button {
-                                        store.act("start", task)
-                                    } label: {
-                                        Image(systemName: "play.fill").frame(width: 40, height: 40)
-                                            .foregroundStyle(accent).background(
-                                                accent.opacity(0.12), in: Circle())
-                                    }.accessibilityLabel("Start \(task.title)")
-                                }
-                            }.buttonStyle(.plain).padding(14)
-                                .background(
-                                    scheme == .dark ? Color(white: 0.12) : .white,
-                                    in: RoundedRectangle(cornerRadius: 16))
+                            TaskRow(
+                                task: task, overdue: task.day < key, session: store.plan.session,
+                                edit: { editing = task }, act: { store.act($0, task) }
+                            )
+                            .background(surface, in: RoundedRectangle(cornerRadius: 16))
+                            .transition(.opacity)
                         }
                     }
                 }
             }
-        }
+        }.animation(motion, value: folded).animation(motion, value: groups["Completed"]?.count)
     }
 }

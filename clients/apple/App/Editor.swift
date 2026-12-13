@@ -3,6 +3,10 @@ import SwiftUI
 struct Editor: View {
     @ObservedObject var store: Store
     @State var item: Item
+    @FocusState private var enteringTitle: Bool
+    @State private var confirmDelete = false
+    @State private var saving = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
     private var day: Binding<Date> {
         Binding(get: { Date.localDay.date(from: item.day) ?? .now }, set: { item.day = $0.day })
@@ -22,51 +26,84 @@ struct Editor: View {
     }
     var body: some View {
         Form {
-            TextField("Task", text: $item.title)
-            Toggle(
-                "Schedule",
-                isOn: Binding(
-                    get: { !item.day.isEmpty },
-                    set: {
-                        item.day = $0 ? Date.now.day : ""
-                        if !$0 {
-                            item.minute = nil
-                            item.repeat = "none"
-                        }
-                    }))
-            if !item.day.isEmpty {
-                DatePicker("Day", selection: day, displayedComponents: .date)
-                Toggle(
-                    "Time slot",
-                    isOn: Binding(get: { item.minute != nil }, set: { item.minute = $0 ? 540 : nil }))
-                if item.minute != nil {
-                    DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
-                }
-                Picker("Repeat", selection: $item.repeat) {
-                    ForEach(["none", "daily", "weekdays", "weekly", "monthly", "yearly"], id: \.self) {
-                        Text($0.capitalized)
+            Section(item.id.isEmpty ? "New task" : "Edit task") {
+                TextField("What needs doing?", text: $item.title).focused($enteringTitle).font(.headline)
+                HStack {
+                    ForEach([15, 25, 45, 60], id: \.self) { length in
+                        Button("\(length)m") { item.minutes = length }
+                            .buttonStyle(.bordered).tint(
+                                item.minutes == length ? Color.accentColor : .secondary
+                            )
+                            .accessibilityAddTraits(item.minutes == length ? .isSelected : [])
                     }
                 }
+                LabeledContent("Focus minutes") {
+                    TextField("Minutes", value: $item.minutes, format: .number)
+                        .multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                        #if os(iOS)
+                            .keyboardType(.numberPad)
+                        #endif
+                }
             }
-            TextField("Focus minutes", value: $item.minutes, format: .number)
+            Section {
+                Toggle(
+                    "Schedule for a day",
+                    isOn: Binding(
+                        get: { !item.day.isEmpty },
+                        set: {
+                            item.day = $0 ? Date.now.day : ""
+                            if !$0 {
+                                item.minute = nil
+                                item.repeat = "none"
+                            }
+                        }))
+                if !item.day.isEmpty {
+                    DatePicker("Day", selection: day, displayedComponents: .date)
+                    Toggle(
+                        "Time slot",
+                        isOn: Binding(get: { item.minute != nil }, set: { item.minute = $0 ? 540 : nil }))
+                    if item.minute != nil {
+                        DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
+                    }
+                    Picker("Repeat", selection: $item.repeat) {
+                        ForEach(["none", "daily", "weekdays", "weekly", "monthly", "yearly"], id: \.self) {
+                            Text($0.capitalized)
+                        }
+                    }
+                }
+            } footer: {
+                if item.day.isEmpty { Text("This task will go to your Inbox.") }
+            }
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
             HStack {
                 if !item.id.isEmpty {
-                    Button("Delete", role: .destructive) {
-                        store.act("delete", item)
-                        dismiss()
-                    }
+                    Button("Delete", role: .destructive) { confirmDelete = true }
+                        .confirmationDialog(
+                            "Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible
+                        ) {
+                            Button("Delete task", role: .destructive) {
+                                store.act("delete", item)
+                                dismiss()
+                            }
+                        }
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { store.save(item) { dismiss() } }.keyboardShortcut(.defaultAction)
+                Button("Save") {
+                    saving = true
+                    store.save(item) { dismiss() }
+                }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
                     .disabled(
-                        item.title.trimmingCharacters(in: .whitespaces).isEmpty
+                        saving || item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || !(1...1440).contains(item.minutes))
             }.buttonStyle(.bordered)
         }.formStyle(.grouped)
+            .onAppear { enteringTitle = item.id.isEmpty }
+            .onChange(of: store.error) { _, error in if !error.isEmpty { saving = false } }
+            .animation(reduced ? nil : .snappy(duration: 0.2), value: item.minute == nil)
+            .animation(reduced ? nil : .snappy(duration: 0.2), value: item.day.isEmpty)
             #if os(macOS)
-                .frame(width: 440, height: 460)
+                .frame(width: 460, height: 540)
             #endif
     }
 }
