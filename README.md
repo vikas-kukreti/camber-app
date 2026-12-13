@@ -57,6 +57,20 @@ The relay saves on changes, and also handles expired phases on the next connecti
 
 ## Build
 
+Download builds from a successful [Native clients run](https://github.com/vikas-kukreti/focuscore/actions/workflows/native.yml)
+on `main`. Each push builds the following GitHub Actions artifacts:
+
+| Artifact | Contents |
+| --- | --- |
+| `android-debug` | Debug APK for ARM64 and x86-64 |
+| `desktop-windows` | Windows x64 app and engine; requires the .NET 11 Desktop Runtime |
+| `desktop-macos` | Ad-hoc signed macOS app in a ZIP |
+| `ios-simulator` | App and Live Activity extension for the iOS Simulator |
+| `ios-unsigned` | Device build for signing with an Apple development team |
+| `relay-linux` | Linux sync server |
+
+### Build locally
+
 Use stable Rust with Cargo and run these commands from the repository root.
 
 **Android** (API 26+, ARM64 or x86-64): set `ANDROID_HOME`, use JDK 25,

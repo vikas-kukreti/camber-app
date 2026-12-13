@@ -8,10 +8,17 @@ case "$platform" in
     iphonesimulator) targets=(aarch64-apple-ios-sim x86_64-apple-ios); scheme=Phone ;;
     *) exit 2 ;;
 esac
+# Match Xcode's deployment targets for both Rust and its native dependencies.
+if [[ "$platform" == macosx ]]; then
+    export MACOSX_DEPLOYMENT_TARGET=14.0
+else
+    export IPHONEOS_DEPLOYMENT_TARGET=17.0
+fi
 libs=()
 for target in "${targets[@]}"; do
     rustup target add "$target"
-    cargo build --manifest-path ../../engine/Cargo.toml --release --locked --target "$target"
+    cargo rustc --manifest-path ../../engine/Cargo.toml --lib --crate-type staticlib \
+        --release --locked --target "$target"
     libs+=("../../engine/target/$target/release/libplanner_engine.a")
 done
 mkdir -p "lib/$platform"
