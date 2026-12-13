@@ -258,8 +258,7 @@ struct Clock: View {
 
     var body: some View {
         SessionTime(session: session, end: end) { remaining in
-            let n = Int(ceil(remaining))
-            Text(verbatim: String(format: "%02d:%02d", n / 60, n % 60))
+            Text(verbatim: Session.clockText(Int(ceil(remaining))))
         }.monospacedDigit().fixedSize()
     }
 }

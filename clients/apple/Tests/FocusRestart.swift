@@ -22,9 +22,15 @@
         await waitFor { store.plan.session != nil }
         let id = store.plan.session!.id
         precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
+        let initial = store.menuClock.label
+        precondition(!initial.isEmpty)
         try! await Task.sleep(for: .seconds(3))
+        precondition(store.menuClock.label != initial)
         store.send("pause", ["target": id])
         await waitFor { store.plan.session?.pause != nil }
+        let paused = store.menuClock.label
+        try! await Task.sleep(for: .milliseconds(1300))
+        precondition(store.menuClock.label == paused)
         store.send("resume", ["target": id])
         await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
         if restarting {

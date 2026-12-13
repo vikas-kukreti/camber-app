@@ -39,7 +39,40 @@ struct Session: Decodable, Identifiable {
     let rest: Int
     var phase: String { pause != nil ? "Paused" : resting ? "Break" : "Focusing" }
     var frozen: Int? { pause.map { Int(max(0, end - $0 + 999) / 1000) } }
+    static func clockText(_ seconds: Int) -> String {
+        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
 }
+
+#if os(macOS)
+    final class MenuClock: ObservableObject {
+        @Published private(set) var label = ""
+        private var timer: Timer?
+
+        func update(_ plan: Plan) {
+            timer?.invalidate()
+            timer = nil
+            guard let session = plan.session else { return }
+            if let seconds = session.frozen {
+                label = Session.clockText(seconds)
+                return
+            }
+            let end = plan.end(session)
+            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
+                let seconds = max(0, Int(ceil(end.timeIntervalSinceNow)))
+                let text = Session.clockText(seconds)
+                if self?.label != text { self?.label = text }
+                if seconds == 0 || self == nil { timer.invalidate() }
+            }
+            timer.tolerance = 0.1
+            self.timer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            timer.fire()
+        }
+
+        deinit { timer?.invalidate() }
+    }
+#endif
 
 struct Plan: Decodable {
     var tasks = [Item]()
@@ -65,6 +98,9 @@ extension Date {
 }
 
 final class Store: ObservableObject {
+    #if os(macOS)
+        let menuClock = MenuClock()
+    #endif
     @Published private(set) var plan = Plan()
     @Published var error = ""
     struct Notice: Identifiable {
@@ -167,6 +203,13 @@ final class Store: ObservableObject {
             guard update.serial > plan.serial else { return }
             let old = plan
             plan = update
+            #if os(macOS)
+                if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
+                    || old.session?.end != update.session?.end || old.offset != update.offset
+                {
+                    menuClock.update(update)
+                }
+            #endif
             if update.issue != old.issue { error = update.issue }
             if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
                 || old.serial == 0

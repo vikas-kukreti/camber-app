@@ -36,8 +36,8 @@ struct PlannerApp: App {
             MenuBarExtra {
                 QuickPlan(store: store).frame(width: 344).padding(14)
             } label: {
-                if let session = store.plan.session {
-                    Clock(session: session, end: store.plan.end(session))
+                if store.plan.session != nil {
+                    MenuTime(clock: store.menuClock)
                 } else {
                     Image("BrandMark").accessibilityLabel(Text(appName))
                 }
@@ -56,6 +56,13 @@ struct PlannerApp: App {
 }
 
 #if os(macOS)
+    // A live SwiftUI timer in MenuBarExtra can continually invalidate the status button.
+    // Give the host a plain label, independent of the window's render schedule.
+    private struct MenuTime: View {
+        @ObservedObject var clock: MenuClock
+        var body: some View { Text(verbatim: clock.label) }
+    }
+
     private struct QuickPlan: View {
         @ObservedObject var store: Store
         @Environment(\.openWindow) private var openWindow
