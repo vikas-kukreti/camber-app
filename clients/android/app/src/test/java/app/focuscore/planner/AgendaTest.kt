@@ -88,6 +88,13 @@ class AgendaTest {
         control("Show completed tasks")!!.performClick()
         control("Reopen Review")!!.performClick()
         until { control("Start Review") != null }
+        control("Start Review")!!.performClick()
+        until { control("Expand timer") != null }
+        control("Expand timer")!!.performClick()
+        text("Finish task")!!.performClick()
+        until { control("Reopen Review") != null && text("Pause") == null }
+        text("Undo")!!.performClick()
+        until { control("Start Review") != null }
         controller.pause().stop().destroy()
     }
 }

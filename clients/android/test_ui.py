@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 import uiautomator2 as u2
 
-package = "app.focuscore.planner"
+package = "app.focuscore.planner.preview"
 out = Path("screenshots")
 out.mkdir(exist_ok=True)
 
@@ -54,7 +54,7 @@ def type_title(title):
 
 
 def scenario():
-    shell("am", "start", "-W", "-n", package + "/.Agenda")
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
     capture("01-empty")
     tap("Add task")
@@ -93,7 +93,14 @@ def scenario():
     find("Start Write project brief")
     tap("Plan")
     tap("Next week")
+    find("Your day is open")
     capture("08-week")
+    # Swipe back a week using real day-cell bounds, so the test also works at other densities.
+    day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*")
+    width = int(shell("wm", "size").split()[-1].split("x")[0])
+    y = (day[1] + day[3]) // 2
+    shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
+    find("Start Write project brief")
     tap("Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
@@ -102,7 +109,17 @@ def scenario():
     type_title("Plan summer trip")
     tap("Save")
     find("Complete Plan summer trip")
+    tap("Plan summer trip")
+    tap("Date: Inbox")
     tap("Today")
+    find("Date: Today")
+    tap("Repeat: .*")
+    tap("Weekly")
+    find("Repeat: Weekly")
+    capture("09-edit")
+    tap("Save")
+    tap("View")
+    find("Complete Plan summer trip")
     find("Start Write project brief")
     shell("cmd", "uimode", "night", "yes")
     find("Add task")

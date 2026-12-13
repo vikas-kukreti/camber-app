@@ -17,7 +17,6 @@ private fun Agenda.controls(s: JSONObject) =
                     act(if (running) "pause" else "resume")
                 }
                 .apply {
-                    leading(if (running) R.drawable.pause else R.drawable.play, forest, 4)
                     pad(10, 8)
                 },
             1.2f,
@@ -69,12 +68,12 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
                     ImageView(this@timer).apply {
                         setImageDrawable(
                             icon(
-                                if (s.isNull("pause")) R.drawable.status_mark else R.drawable.pause,
+                                if (s.isNull("pause")) R.drawable.clock else R.drawable.pause,
                                 lime,
                             )
                         )
                     },
-                    FrameLayout.LayoutParams(-1, -1),
+                    FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
                 )
                 square(ring, 42)
                 add(
@@ -174,6 +173,16 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                 )
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
                 add(controls(s))
+                if (!s.getBoolean("resting")) {
+                    val task = state.tasks().find { it.getString("id") == s.getString("task") }
+                    if (task != null)
+                        add(
+                            button("Finish task", Color.TRANSPARENT, Color.WHITE) {
+                                complete(task)
+                            },
+                            gap = 10,
+                        )
+                }
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(24)))
             }
         )

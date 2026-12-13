@@ -223,7 +223,7 @@ fun Agenda.taskSheet(
             add(repetition, gap = 14)
         }
     val dialog =
-        sheet(if (task == null) "New task" else "Edit task", body) { sheet, save ->
+        sheet(if (task == null) "New task" else "Edit task", body, dismissed) { sheet, save ->
             if (title.text.isBlank()) {
                 title.error = "Enter a task name"
                 title.requestFocus()
@@ -239,9 +239,9 @@ fun Agenda.taskSheet(
             save.isEnabled = false
             app.send(command("save").put("task", item), failure = { save.isEnabled = true }) {
                 sheet.dismiss()
+                if (day != selected && day != task?.getString("day")) showDestination(day)
             }
         }
-    dialog.setOnDismissListener { dismissed() }
     if (task != null)
         body.add(
             button("Delete task", card, danger) {

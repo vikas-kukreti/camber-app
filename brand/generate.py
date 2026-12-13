@@ -99,6 +99,10 @@ def android_assets():
     <string name="app_name">{name}</string>
 {resources}
 </resources>""")
+    write(android.parent.parent / "debug/res/values/preview.xml", f"""
+<resources>
+    <string name="app_name">{name} Preview</string>
+</resources>""")
     for filename, dp, mono in (("launcher_mark", 108, False), ("launcher_mono", 108, True),
                                ("status_mark", 20, True)):
         # Inset the 76-unit mark to keep it within the 66dp adaptive icon safe zone.

@@ -138,7 +138,12 @@ class Agenda : Surfaces() {
                 }
             )
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            add(undo)
+            addView(
+                undo,
+                LinearLayout.LayoutParams(-1, -2).apply {
+                    setMargins(dp(12), dp(4), dp(12), dp(8))
+                },
+            )
             add(tabs)
         }
 
@@ -199,7 +204,7 @@ class Agenda : Surfaces() {
     }
 
     private fun week(value: LocalDate, tasks: List<JSONObject>) =
-        row().apply {
+        WeekStrip(this, { move("Plan", value.plusWeeks(it)) }).apply {
             val start = value.with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
             val upcoming =
                 tasks.filterNot { it.getBoolean("done") }.mapTo(hashSetOf()) { it.getString("day") }
@@ -630,25 +635,58 @@ class Agenda : Surfaces() {
         }
     }
 
-    private fun complete(t: JSONObject) {
+    fun complete(t: JSONObject) {
         val done = t.getBoolean("done")
         undo.visibility = View.GONE
         taskAction("done", t) {
-            if (done || immersive || t.getString("repeat") != "none") return@taskAction
+            if (done || immersive) return@taskAction
             val updated =
-                app.view?.tasks()?.find {
-                    it.getString("id") == t.getString("id") && it.getBoolean("done")
-                } ?: return@taskAction
-            undo.removeCallbacks(dismissUndo)
-            undo.removeAllViews()
-            undo.background = shape(getColor(R.color.deep), 18)
-            undo.pad(16, 4)
-            undo.add(label("Task completed", 15, Color.WHITE), 1f)
-            undo.add(button("Undo", Color.TRANSPARENT, lime) { complete(updated) })
-            undo.visibility = View.VISIBLE
-            undo.arrive()
-            undo.postDelayed(dismissUndo, 5000)
+                app.view?.tasks()?.find { it.getString("id") == t.getString("id") }
+                    ?: return@taskAction
+            if (updated.getBoolean("done")) notice("Task completed", "Undo") { complete(updated) }
+            else showDestination(updated.getString("day"), true)
         }
+    }
+
+    fun showDestination(day: String, recurring: Boolean = false) {
+        val target =
+            when (day) {
+                "" -> "Inbox"
+                LocalDate.now().toString() -> "Today"
+                LocalDate.now().plusDays(1).toString() -> "Tomorrow"
+                else -> LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+            }
+        notice(if (recurring) "Next: $target" else "Saved to $target", "View") {
+            if (day.isEmpty()) move("Inbox") else select(LocalDate.parse(day))
+        }
+    }
+
+    private fun notice(message: String, action: String, click: () -> Unit) {
+        undo.removeCallbacks(dismissUndo)
+        undo.removeAllViews()
+        undo.background = shape(getColor(R.color.deep), 18)
+        undo.pad(16, 4)
+        undo.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        undo.add(label(message, 15, Color.WHITE), 1f)
+        undo.add(
+            button(action, Color.TRANSPARENT, lime) {
+                undo.visibility = View.GONE
+                click()
+            }
+        )
+        undo.visibility = View.VISIBLE
+        undo.arrive()
+        val timeout =
+            if (Build.VERSION.SDK_INT >= 29) {
+                val accessibility =
+                    getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+                accessibility.getRecommendedTimeoutMillis(
+                    6000,
+                    android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS or
+                        android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT,
+                )
+            } else 6000
+        undo.postDelayed(dismissUndo, timeout.toLong())
     }
 
     fun taskAction(op: String, t: JSONObject, success: (() -> Unit)? = null) =

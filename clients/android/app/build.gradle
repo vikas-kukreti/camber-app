@@ -13,6 +13,11 @@ android {
         versionCode 22
         versionName "0.5.0"
     }
+    buildTypes.debug {
+        // Preview the new UI without replacing a signed install or touching its plan.
+        applicationIdSuffix ".preview"
+        versionNameSuffix "-preview"
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

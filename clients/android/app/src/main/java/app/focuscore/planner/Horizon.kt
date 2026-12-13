@@ -28,7 +28,7 @@ class Horizon(context: Context) : FrameLayout(context) {
                 w.toFloat(),
                 0f,
                 intArrayOf(edge, Color.argb(228, 12, 74, 64), Color.argb(0, 12, 74, 64)),
-                floatArrayOf(0f, .48f, .86f),
+                floatArrayOf(0f, .55f, .88f),
                 Shader.TileMode.CLAMP,
             )
     }

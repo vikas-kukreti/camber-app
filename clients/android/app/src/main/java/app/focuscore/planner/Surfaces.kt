@@ -16,6 +16,13 @@ import java.time.LocalDate
 
 /** Shared native controls for the planner and its sheets. */
 abstract class Surfaces : Activity() {
+    private var activeSheet: Dialog? = null
+
+    override fun onDestroy() {
+        activeSheet?.dismiss()
+        super.onDestroy()
+    }
+
     val dark by lazy {
         resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
@@ -158,8 +165,20 @@ abstract class Surfaces : Activity() {
             .show()
 
     /** Keep actions outside the scrollable form, including with a short screen and the IME open. */
-    fun sheet(name: String, body: LinearLayout, save: (Dialog, View) -> Unit): Dialog {
+    fun sheet(
+        name: String,
+        body: LinearLayout,
+        dismissed: () -> Unit = {},
+        save: (Dialog, View) -> Unit,
+    ): Dialog {
         val dialog = Dialog(this)
+        activeSheet = dialog
+        dialog.setOnDismissListener {
+            if (activeSheet === dialog) {
+                activeSheet = null
+                dismissed()
+            }
+        }
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val content =
             column().apply {

@@ -84,7 +84,7 @@ engine/target/release/relay
 
 Save the generated `DAY_TOKEN` and reuse it when you restart the relay.
 Enter the same server URL and token in Settings on each device. On Android,
-tap the connection status in the upper right to open Settings.
+tap the sliders in the upper right to open Settings.
 
 The relay listens on `127.0.0.1:5123` by default. Use an HTTPS reverse proxy for
 remote access or set `DAY_BIND` to a private VPN address and port. The relay
@@ -111,6 +111,11 @@ cargo build --locked --manifest-path engine/Cargo.toml --features android-test
 cd clients/android
 ./gradlew testDebugUnitTest assembleDebug
 ```
+
+The debug APK installs as **Camber Preview** with a separate task list.
+The [Native clients workflow](https://github.com/vikas-kukreti/camber-app/actions/workflows/native.yml)
+runs the app on a Pixel emulator. Download `android-screens` from the run
+to inspect the keyboard, timer, dark theme, and small-screen layouts.
 
 **Windows**: use .NET 11 Desktop SDK and the MSVC Rust toolchain. Keep the native
 `planner_engine.dll` alongside the published desktop executable.
