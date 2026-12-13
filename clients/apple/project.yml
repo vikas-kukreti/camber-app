@@ -56,10 +56,15 @@ targets:
     platform: iOS
     scheme: {}
     sources: [Shared]
-    settings:
-      INFOPLIST_KEY_NSSupportsLiveActivities: YES
-      INFOPLIST_KEY_UILaunchScreen_Generation: YES
-      INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    info:
+      path: Phone/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSSupportsLiveActivities: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
     dependencies:
       - target: LiveTimer
         embed: true

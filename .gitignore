@@ -19,6 +19,7 @@ relay.json
 clients/apple/lib/
 clients/apple/Widget/Info.plist
 clients/apple/Desktop/Info.plist
+clients/apple/Phone/Info.plist
 obj/
 *.pdb
 *.idb

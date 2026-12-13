@@ -148,6 +148,7 @@ sealed partial class Agenda
         var panel = new DockPanel();
         var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
         placeholder.IsHitTestVisible = false;
+        input.Template = (ControlTemplate)Application.Current.FindResource("QuickInput");
         var field = new Grid { Margin = new Thickness(6, 0, 6, 0) };
         field.Children.Add(placeholder);
         field.Children.Add(input);
@@ -185,7 +186,13 @@ sealed partial class Agenda
         var caption = new StackPanel { Orientation = Orientation.Horizontal };
         var value = Text($"{minutes} min", 14, Accent, true);
         value.Margin = new Thickness(6, 0, 6, 0);
-        caption.Children.Add(Glyph("\uE91E", Accent));
+        caption.Children.Add(new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 M8,4 V8 L11,10"),
+            Stroke = Accent, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center
+        });
         caption.Children.Add(value);
         caption.Children.Add(Glyph("\uE70D", Accent));
         var length = Btn(caption, () => lengths.IsOpen = true, Surface);

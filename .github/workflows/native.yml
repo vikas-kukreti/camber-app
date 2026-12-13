@@ -205,6 +205,8 @@ jobs:
           else
             app="$products-$SDK/$name.app"
             executable="$app/$name"
+            plutil -extract UILaunchScreen json -o - "$app/Info.plist" >/dev/null
+            test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
             test -x "$app/PlugIns/LiveTimer.appex/LiveTimer"
             test "$(lipo -archs "$app/PlugIns/LiveTimer.appex/LiveTimer")" = arm64
           fi

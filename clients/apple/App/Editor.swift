@@ -25,10 +25,52 @@ struct Editor: View {
                     + Calendar.current.component(.minute, from: $0)
             })
     }
+    private var title: String { item.id.isEmpty ? "New task" : "Edit task" }
+    private var canSave: Bool {
+        !saving && !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (1...1440).contains(item.minutes)
+    }
+    private func save() {
+        guard canSave else { return }
+        saving = true
+        let previous = store.plan.tasks.first { $0.id == item.id }?.day
+        store.save(item) {
+            if item.day != sourceDay && item.day != previous { store.destination(item.day) }
+            dismiss()
+        }
+    }
+    @ViewBuilder private var deleteTask: some View {
+        if !item.id.isEmpty {
+            Button("Delete task", role: .destructive) { confirmDelete = true }
+                .confirmationDialog("Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Delete task", role: .destructive) {
+                        store.act("delete", item)
+                        dismiss()
+                    }
+                }
+        }
+    }
+    private var actions: some View {
+        HStack {
+            #if os(macOS)
+                deleteTask
+                Spacer()
+            #endif
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            #if os(iOS)
+                Spacer()
+                Text(title).font(.headline)
+                Spacer()
+            #endif
+            Button("Save", action: save).buttonStyle(.borderedProminent).tint(forest)
+                .keyboardShortcut(.defaultAction).disabled(!canSave)
+        }
+    }
     var body: some View {
         Form {
-            Section(item.id.isEmpty ? "New task" : "Edit task") {
+            Section {
                 TextField("What needs doing?", text: $item.title).focused($enteringTitle).font(.headline)
+                    .submitLabel(.done).onSubmit(save)
                 HStack {
                     ForEach(Design.presets, id: \.self) { length in
                         Button {
@@ -56,6 +98,10 @@ struct Editor: View {
                         Text("min").foregroundStyle(.secondary)
                     }
                 }
+            } header: {
+                #if os(macOS)
+                    Text(title)
+                #endif
             }
             Section {
                 Toggle(
@@ -90,32 +136,11 @@ struct Editor: View {
                 if item.day.isEmpty { Text("This task will go to your Inbox.") }
             }
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
-            HStack {
-                if !item.id.isEmpty {
-                    Button("Delete task", role: .destructive) { confirmDelete = true }
-                        .confirmationDialog(
-                            "Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible
-                        ) {
-                            Button("Delete task", role: .destructive) {
-                                store.act("delete", item)
-                                dismiss()
-                            }
-                        }
-                }
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    saving = true
-                    let previous = store.plan.tasks.first { $0.id == item.id }?.day
-                    store.save(item) {
-                        if item.day != sourceDay && item.day != previous { store.destination(item.day) }
-                        dismiss()
-                    }
-                }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
-                    .disabled(
-                        saving || item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || !(1...1440).contains(item.minutes))
-            }.buttonStyle(.bordered)
+            #if os(macOS)
+                actions.buttonStyle(.bordered)
+            #else
+                deleteTask
+            #endif
         }.formStyle(.grouped)
             .onAppear { enteringTitle = item.id.isEmpty }
             .onChange(of: store.error) { _, error in if !error.isEmpty { saving = false } }
@@ -123,6 +148,11 @@ struct Editor: View {
             .animation(reduced ? nil : .snappy(duration: 0.2), value: item.day.isEmpty)
             #if os(macOS)
                 .frame(width: 460, height: 540)
+            #else
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    actions.padding(.horizontal, Design.mobileGutter).padding(.vertical, 12)
+                        .background(.bar)
+                }
             #endif
     }
 }
