@@ -52,8 +52,7 @@ h3 + p { margin-top: 10px; }
 p:first-child { margin-top: 0; }
 .link { display: inline-block; margin-top: 22px; font-weight: 620; color: var(--forest); }
 .systems { margin-top: 42px; grid-template-columns: repeat(3, 1fr); gap: 4%; }
-kbd, dd { font: .93em ui-monospace, monospace; }
-kbd { border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+kbd { font: .93em ui-monospace, monospace; border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
 #download {
   background: var(--deep);
   color: var(--paper);
@@ -65,9 +64,9 @@ kbd { border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
 #download .button { background: var(--lime); color: var(--deep); }
 #download .button:hover { background: var(--paper); }
 #download .link { color: var(--lime); }
-dl { margin: 20px 0 0; }
-dl div { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #42716b; padding-block: 9px; }
-dd { margin: 0; }
+.downloads { margin: 0; padding: 0; list-style: none; }
+.downloads a { display: flex; justify-content: space-between; border-bottom: 1px solid #42716b; padding-block: 13px; }
+.downloads span, .downloads a:hover { color: var(--lime); }
 @media (max-width: 760px) {
   header { padding-block: 18px; }
   .wordmark { font-size: 1.22rem; gap: 7px; }
@@ -79,7 +78,6 @@ dd { margin: 0; }
   .systems { margin-top: 30px; }
   .preview { width: 110%; margin-inline: -5%; }
   #download { padding: 28px 22px; }
-  dl div { flex-wrap: wrap; gap: 6px; }
 }
 @media (max-width: 375px) {
   nav a:first-child { display: none; }

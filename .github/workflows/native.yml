@@ -1,5 +1,9 @@
 name: Native clients
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -51,15 +55,21 @@ jobs:
       - name: Test, assemble and verify packaged ABIs
         working-directory: clients/android
         run: |
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
-          apk=app/build/outputs/apk/debug/app-debug.apk
-          for abi in arm64-v8a x86_64; do
-            unzip -t "$apk" "lib/$abi/libplanner_engine.so"
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
+          for apk in app/build/outputs/apk/{debug/app-debug,release/app-release-unsigned}.apk; do
+            for abi in arm64-v8a x86_64; do
+              unzip -t "$apk" "lib/$abi/libplanner_engine.so"
+            done
           done
       - uses: actions/upload-artifact@v7
         with:
           name: android-debug
           path: clients/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-release-unsigned
+          path: clients/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
   windows:
     name: Windows x64
@@ -115,6 +125,7 @@ jobs:
           if [[ "$SDK" == macosx ]]; then
             app="$products/$name.app"
             test -x "$app/Contents/MacOS/$name"
+            lipo "$app/Contents/MacOS/$name" -verify_arch arm64 x86_64
           else
             app="$products-$SDK/$name.app"
             test -x "$app/$name"

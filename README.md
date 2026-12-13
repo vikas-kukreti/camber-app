@@ -49,26 +49,24 @@ app is active. A suspended app won't receive remote starts or timer changes.
 
 ## Download Camber
 
-Sign in to GitHub and open the latest successful
-[Native clients build on `main`](https://github.com/vikas-kukreti/camber-app/actions/workflows/native.yml?query=branch%3Amain+status%3Asuccess).
-Scroll to **Artifacts** and download the ZIP for your platform.
-
-| Artifact | Contents |
+| Download | Requirements |
 | --- | --- |
-| `desktop-macos` | Ad-hoc signed macOS app |
-| `desktop-windows` | Windows x64 app and engine. Install the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0) first. |
-| `android-debug` | Debug APK for ARM64 and x86-64 |
-| `relay-linux` | Linux sync server |
-| `ios-simulator` | App and Live Activity extension for the iOS Simulator |
-| `ios-unsigned` | Device build that requires Apple signing |
+| [macOS ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-macOS.zip) | macOS 14 or later, Apple silicon or Intel. Ad-hoc signed, not notarized. |
+| [Windows ZIP](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-windows-x64.zip) | Windows x64 with the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0). Extract the folder and run `Camber.Desktop.exe`. |
+| [Android APK](https://github.com/vikas-kukreti/camber-app/releases/latest/download/Camber-android.apk) | Android 8 or later, ARM64 or x86-64 |
+| [Linux sync server](https://github.com/vikas-kukreti/camber-app/releases/latest/download/camber-relay-linux-x64.tar.gz) | Linux x64 |
 
-These are development builds. Camber uses a separate database and sync protocol
+The [latest release](https://github.com/vikas-kukreti/camber-app/releases/latest)
+also includes SHA-256 checksums and two iOS previews: a simulator app and an
+unsigned device build that requires Apple signing.
+
+Camber uses a separate database and sync protocol
 from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag/v0.3.16).
 
 ## Pair devices
 
 Run the sync server (the relay) on a machine your devices can reach.
-If you downloaded `relay-linux`, run `./relay` from the extracted folder with
+If you downloaded the Linux archive, run `./relay` from the extracted folder with
 the environment variables below. To build it from source, run:
 
 ```sh
