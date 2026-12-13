@@ -5,6 +5,7 @@ android {
     namespace "app.focuscore.planner"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     buildToolsVersion = "37.0.0"
+    sourceSets.main.res.srcDir("../../shared")
     defaultConfig {
         applicationId "app.focuscore.planner"
         minSdk 26

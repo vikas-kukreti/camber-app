@@ -104,6 +104,8 @@ struct Agenda: View {
     @State private var settings = false
     @State private var expanded = false
     @State private var folded = false
+    @State private var draft = ""
+    @State private var minutes = 25
     #if os(macOS)
         @State private var expandedWindow: NSWindow?
         private let desktop = true
@@ -285,7 +287,7 @@ struct Agenda: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
-                    heading.id("top")
+                    heading
                     if page == .plan {
                         DatePicker("Jump to date", selection: $date, displayedComponents: .date)
                             .font(.headline)
@@ -303,7 +305,7 @@ struct Agenda: View {
                                 future: key > Date.now.day
                             ) { store.act("start", $0) }
                         }
-                        QuickEntry(store: store, day: key)
+                        QuickEntry(store: store, day: key, title: $draft, minutes: $minutes)
                     }.background(surface).clipShape(RoundedRectangle(cornerRadius: 22))
                         .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
                         .animation(motion, value: store.plan.session?.id)
@@ -323,7 +325,7 @@ struct Agenda: View {
                             .animation(motion, value: count)
                         taskList(items, key: key)
                     }
-                }.padding(desktop ? 32 : 16).frame(maxWidth: 840).frame(maxWidth: .infinity)
+                }.padding(desktop ? 32 : 16).frame(maxWidth: 840).frame(maxWidth: .infinity).id("top")
             }.onChange(of: page) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: store.plan.session?.id) { _, id in
                     if id != nil { withAnimation(motion) { proxy.scrollTo("top", anchor: .top) } }

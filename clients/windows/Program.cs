@@ -23,12 +23,16 @@ static class Program
     {
         using var owner = new Mutex(true, "Local\\app.focuscore.planner", out bool first);
         if (!first) return;
-        var app = new Application();
+        // WPF marks the code equivalent of XAML's ThemeMode="System" experimental.
+#pragma warning disable WPF0001
+        var app = new Application { ThemeMode = ThemeMode.System };
+#pragma warning restore WPF0001
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") });
         app.Run(new Agenda());
     }
 }
 
-sealed class Agenda : Window
+sealed partial class Agenda : Window
 {
     [DllImport("planner_engine.dll", CallingConvention = CallingConvention.Cdecl)]
     static extern IntPtr day_call([MarshalAs(UnmanagedType.LPUTF8Str)] string input);
@@ -64,8 +68,12 @@ sealed class Agenda : Window
     string day => page == "Inbox" ? "" : (page == "Today" ? DateTime.Today : plan).ToString("yyyy-MM-dd");
     static string Today => DateTime.Today.ToString("yyyy-MM-dd");
     static Brush Color(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
-    static readonly Brush Paper = Color(Brand.Paper), Ink = Color("#162F29"), Muted = Color("#586D65"),
-        Mint = Color("#DDEEE5"), Forest = Color(Brand.Primary), Lime = Color(Brand.Highlight), White = Brushes.White;
+    static readonly bool Dark = Microsoft.Win32.Registry.GetValue(
+        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+    static readonly Brush Paper = Color(Dark ? "#101614" : Brand.Paper), Ink = Color(Dark ? "#F3F5ED" : "#162F29"),
+        Muted = Color(Dark ? "#ABBFB6" : "#586D65"), Surface = Color(Dark ? "#1D2824" : "#FFFFFF"),
+        Mint = Color(Dark ? "#244439" : "#DDEEE5"), Forest = Color(Brand.Primary), Lime = Color(Brand.Highlight),
+        White = Brushes.White, Accent = Dark ? Lime : Forest;
     static TextBlock Text(string label, double size = 15, Brush? color = null, bool strong = false) => new()
     {
         Text = label,
@@ -76,12 +84,13 @@ sealed class Agenda : Window
         FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal
     };
 
-    static Button Btn(string label, Action action, Brush? fill = null, Brush? fg = null)
+    static Button Btn(object label, Action? action, Brush? fill = null, Brush? fg = null)
     {
         var button = new Button
         {
             Content = label,
-            Foreground = fg ?? Forest,
+            Style = (Style)Application.Current.FindResource("Action"),
+            Foreground = fg ?? (fill == Lime ? Forest : Accent),
             Background = fill ?? Mint,
             BorderThickness = new Thickness(0),
             Margin = new Thickness(3),
@@ -92,17 +101,13 @@ sealed class Agenda : Window
             FontSize = 14,
             FontWeight = FontWeights.SemiBold
         };
-        button.Resources.Add(typeof(Border), new Style(typeof(Border))
-        {
-            Setters = { new Setter(Border.CornerRadiusProperty, new CornerRadius(18)) }
-        });
-        button.Click += (_, _) => action();
+        if (action != null) button.Click += (_, _) => action();
         return button;
     }
     static Border Card(UIElement child, Brush? fill = null) => new()
     {
         Child = child,
-        Background = fill ?? White,
+        Background = fill ?? Surface,
         CornerRadius = new CornerRadius(16),
         Padding = new Thickness(14, 10, 14, 10),
         Margin = new Thickness(0, 3, 0, 3)
@@ -111,8 +116,15 @@ sealed class Agenda : Window
     {
         DockPanel.SetDock(view, side); row.Children.Add(view);
     }
-    static void Appear(UIElement view) => view.BeginAnimation(OpacityProperty,
-        new DoubleAnimation(0.25, 1, TimeSpan.FromMilliseconds(280)));
+    static void Appear(UIElement view)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var time = TimeSpan.FromMilliseconds(180);
+        var lift = new TranslateTransform();
+        view.RenderTransform = lift;
+        lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(5, 0, time) { FillBehavior = FillBehavior.Stop });
+        view.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, time) { FillBehavior = FillBehavior.Stop });
+    }
 
     public Agenda()
     {
@@ -121,22 +133,35 @@ sealed class Agenda : Window
             Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         Background = Paper; FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
         var shell = new DockPanel();
-        var side = new DockPanel { Width = 202, Background = White };
+        var side = new DockPanel { Width = 194, Background = Surface };
         var footer = new StackPanel { Margin = new Thickness(16) };
+        footer.Children.Add(NavButton("\uE713", "Settings", Settings, false));
+        status.Margin = new Thickness(16, 0, 0, 4);
         footer.Children.Add(status);
-        footer.Children.Add(Btn("Settings", Settings, White));
         Docked(side, footer, Dock.Bottom);
         var brand = new DockPanel { Margin = new Thickness(20, 36, 12, 30) };
         Docked(brand, new Image { Source = Icon, Width = 32, Height = 32, Margin = new Thickness(0, 0, 9, 0) }, Dock.Left);
-        brand.Children.Add(Text(Brand.Name, 21, Forest, true));
+        brand.Children.Add(Text(Brand.Name, 21, Ink, true));
         Docked(side, brand, Dock.Top);
         nav.Margin = new Thickness(14, 0, 14, 0); side.Children.Add(nav);
         Docked(shell, side, Dock.Left);
-        var content = new DockPanel { Margin = new Thickness(32, 28, 32, 18), MaxWidth = 850 };
-        Docked(content, header, Dock.Top);
-        content.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        shell.Children.Add(content);
+        var content = new StackPanel { Margin = new Thickness(32, 28, 32, 28), MaxWidth = 790 };
+        content.Children.Add(header);
+        content.Children.Add(scene);
+        content.Children.Add(QuickEntry());
+        content.Children.Add(rows);
+        viewport.Content = content;
+        shell.Children.Add(viewport);
         Content = shell;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (state == null || Keyboard.Modifiers != ModifierKeys.Control) return;
+            if (e.Key == Key.N) Editor(null);
+            else if (e.Key == Key.K) { input.Focus(); input.SelectAll(); }
+            else if (e.Key == Key.OemComma) Settings();
+            else return;
+            e.Handled = true;
+        };
         tray.ContextMenuStrip = new Forms.ContextMenuStrip();
         tray.ContextMenuStrip.Items.Add("Open plan", null, (_, _) => Restore());
         tray.ContextMenuStrip.Items.Add("Pause / Resume", null, (_, _) =>
@@ -199,7 +224,7 @@ sealed class Agenda : Window
             if (session == null) overlay?.Close();
         }
         Draw();
-        if (change) Appear(header);
+        if (change) { Appear(scene); if (!input.IsKeyboardFocused) viewport.ScrollToTop(); }
         if (overlay != null && session != null) { overlay.Content = null; overlay.Content = TimerCard(session, true); }
         TimerVisibility();
         return true;
@@ -233,49 +258,62 @@ sealed class Agenda : Window
         overlay.Closed += (_, _) => { overlay = null; TimerVisibility(); };
         overlay.Show(); Appear(overlay);
     }
-    Border TimerCard(JsonNode s, bool expanded)
+    FrameworkElement TimerCard(JsonNode s, bool expanded)
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = expanded ? 540 : 850 };
         stack.Children.Add(Text(Phase(s), 14, Lime, true));
-        stack.Children.Add(Text(s["title"]!.ToString(), expanded ? 32 : 19, White, true));
+        var task = Text(s["title"]!.ToString(), expanded ? 32 : 21, White, true);
+        task.Margin = new Thickness(0, 4, expanded ? 0 : 130, 8);
+        task.TextTrimming = TextTrimming.CharacterEllipsis;
+        task.MaxHeight = expanded ? 132 : 62;
+        stack.Children.Add(task);
         var line = new DockPanel();
         var display = expanded ? largeClock : clock;
         if (display.Parent is Panel old) old.Children.Remove(display);
         if (expanded) stack.Children.Add(display);
-        Docked(line, Btn(expanded ? "Back to plan" : "Expand", () => { if (expanded) overlay?.Close(); else Expand(); }, Forest, White), Dock.Right);
-        Docked(line, Btn((bool)s["resting"]! ? "Skip" : "Stop", () => Control("stop", s), Forest, White), Dock.Right);
+        else { display.Margin = new Thickness(0, 0, 16, 0); Docked(line, display, Dock.Left); }
         bool running = s["pause"] == null;
-        Docked(line, Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s), Lime), Dock.Right);
-        if (!expanded) line.Children.Add(display);
+        Docked(line, Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s), Lime), Dock.Left);
+        Docked(line, Btn((bool)s["resting"]! ? "Skip break" : "Stop", () => Control("stop", s), Color("#073B35"), White), Dock.Left);
+        var back = Btn(expanded ? "Back to plan" : "Expand", () => { if (expanded) overlay?.Close(); else Expand(); }, Color("#073B35"), White);
+        back.HorizontalAlignment = HorizontalAlignment.Right;
+        line.Children.Add(back);
         stack.Children.Add(line);
-        return Card(stack, Forest);
+        return expanded ? Card(stack, Forest) : Horizon(stack);
     }
 
     void Draw()
     {
         if (state == null) return;
         nav.Children.Clear(); header.Children.Clear(); rows.Children.Clear();
-        foreach (var p in new[] { "Today", "Plan", "Inbox" })
-            nav.Children.Add(Btn(p, () => { page = p; Draw(); }, p == page ? Mint : White));
+        foreach (var (p, glyph) in new[] { ("Today", "\uE706"), ("Plan", "\uE787"), ("Inbox", "\uE715") })
+            nav.Children.Add(NavButton(glyph, p, () => Navigate(p, DateTime.Today), p == page));
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        Docked(heading, Btn("+  Add task", () => Editor(null), Forest, White), Dock.Right);
+        var add = Btn("+  Add task", () => Editor(null), Forest, White);
+        add.ToolTip = "New task (Ctrl+N)";
+        Docked(heading, add, Dock.Right);
         if (page == "Plan")
         {
             var picker = new DatePicker { SelectedDate = plan, VerticalAlignment = VerticalAlignment.Center, FontSize = 16 };
-            picker.SelectedDateChanged += (_, _) => { plan = picker.SelectedDate ?? DateTime.Today; Draw(); };
+            picker.SelectedDateChanged += (_, _) => Navigate("Plan", picker.SelectedDate ?? DateTime.Today);
             Docked(heading, picker, Dock.Right);
         }
-        var list = state["tasks"]!.AsArray().OfType<JsonNode>().Where(t =>
+        var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
+        var list = tasks.Where(t =>
         {
             var d = t["day"]!.ToString();
             return d == day || (page == "Today" && d != "" && string.CompareOrdinal(d, day) < 0 && !(bool)t["done"]!);
         }).ToList();
         var titles = new StackPanel();
         titles.Children.Add(Text(page, 31, Ink, true));
-        var prefix = page == "Today" ? DateTime.Today.ToString("dddd, MMM d") + "   ·   " : "";
-        titles.Children.Add(Text(prefix + list.Where(t => !(bool)t["done"]!).Sum(t => (int)t["minutes"]!) + " min planned", 14, Muted));
+        var selected = page == "Today" ? DateTime.Today : plan;
+        titles.Children.Add(Text(page == "Inbox" ? "Tasks without a date" : selected.ToString("dddd, MMMM d"), 14, Muted));
         heading.Children.Add(titles); header.Children.Add(heading);
-        if (session != null) header.Children.Add(TimerCard(session, false));
+        if (page != "Inbox") header.Children.Add(Week(selected, tasks));
+        var open = list.Where(t => !(bool)t["done"]!).ToList();
+        scene.Child = session != null ? TimerCard(session, false) : Overview(open.FirstOrDefault(), list.Count != 0);
+        if (list.Count == 0) { Shortcuts(); return; }
+        rows.Children.Add(Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!)));
         string section = "";
         foreach (var t in list)
         {
@@ -285,13 +323,28 @@ sealed class Agenda : Window
             if (group != section)
             {
                 section = group;
-                var label = Text(section, 14, Muted, true); label.Margin = new Thickness(0, 20, 0, 6); rows.Children.Add(label);
+                if (done)
+                {
+                    var toggle = Btn(folded ? "Completed   ›" : "Completed   ⌄", () => { folded = !folded; Draw(); }, Paper, Muted);
+                    toggle.HorizontalAlignment = HorizontalAlignment.Left;
+                    toggle.Padding = new Thickness(0, 6, 14, 6);
+                    rows.Children.Add(toggle);
+                }
+                else rows.Children.Add(SectionLabel(section));
             }
+            if (done && folded) continue;
             var row = new DockPanel();
             var check = new CheckBox { IsChecked = done, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 14, 0), ToolTip = "Complete task" };
-            check.Click += (_, _) => Act("done", t);
+            System.Windows.Automation.AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + t["title"]);
+            check.Click += (_, _) => { check.IsChecked = done; Act("done", t); };
             Docked(row, check, Dock.Left);
-            if (!done && session == null) Docked(row, Btn("▶  Start", () => Act("start", t)), Dock.Right);
+            if (!done && session == null)
+            {
+                var play = Btn(Glyph("\uE768", Accent), () => Act("start", t));
+                play.ToolTip = "Start " + t["title"];
+                System.Windows.Automation.AutomationProperties.SetName(play, play.ToolTip.ToString());
+                Docked(row, play, Dock.Right);
+            }
             int minutes = (int)t["minutes"]!;
             var meta = d != day ? d + "   ·   " : "";
             if (t["minute"] is { } slot)
@@ -301,13 +354,18 @@ sealed class Agenda : Window
             }
             meta += $"{minutes}m";
             if (t["repeat"]!.ToString() != "none") meta += "   ·   " + t["repeat"];
-            var body = new StackPanel { Cursor = Cursors.Hand, Background = Brushes.Transparent };
-            body.Children.Add(Text(t["title"]!.ToString(), 17, done ? Muted : Ink, true));
+            var body = new StackPanel();
+            var title = Text(t["title"]!.ToString(), 16, done ? Muted : Ink, true);
+            if (done) title.TextDecorations = TextDecorations.Strikethrough;
+            body.Children.Add(title);
             body.Children.Add(Text(meta, 13, Muted));
-            body.MouseLeftButtonUp += (_, _) => Editor(t);
-            row.Children.Add(body); rows.Children.Add(Card(row));
+            var edit = Btn(body, () => Editor(t), Brushes.Transparent);
+            edit.Padding = new Thickness(6, 2, 6, 2);
+            edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            System.Windows.Automation.AutomationProperties.SetName(edit, "Edit " + title.Text);
+            row.Children.Add(edit);
+            rows.Children.Add(Card(row, !done && session?["task"]?.ToString() == t["id"]!.ToString() ? Mint : Surface));
         }
-        if (list.Count == 0) rows.Children.Add(Card(Text("Nothing planned. Add a task for a time slot or keep it flexible.", 16, Muted)));
     }
 
     Window Sheet(string title, StackPanel body)
@@ -330,28 +388,39 @@ sealed class Agenda : Window
         var label = Text(title, 14, Muted); label.Margin = new Thickness(0, 10, 0, 4);
         body.Children.Add(label); input.MinHeight = 32; body.Children.Add(input);
     }
-    void Editor(JsonNode? t)
+    void Editor(JsonNode? t, bool scheduled = false, bool routine = false)
     {
         var body = new StackPanel(); var dialog = Sheet(t == null ? "New task" : "Edit task", body);
         var title = new TextBox { Text = t?["title"]?.ToString() ?? "", Padding = new Thickness(5) };
         Field(body, "Task", title);
         var date = new DatePicker { SelectedDate = DateTime.TryParse(t?["day"]?.ToString() ?? day, out var dt) ? dt : null };
+        if (scheduled || routine) date.SelectedDate ??= DateTime.Today;
         Field(body, "Date · leave empty for Inbox", date);
-        var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
+        var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : scheduled ? "09:00" : "" };
         Field(body, "Start · HH:mm or leave empty for Anytime", start);
         var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? "25" };
         Field(body, "Focus minutes", duration);
-        var repeat = new ComboBox { ItemsSource = new[] { "none", "daily", "weekdays", "weekly", "monthly", "yearly" }, SelectedItem = t?["repeat"]?.ToString() ?? "none" };
+        var presets = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+        foreach (int n in new[] { 15, 25, 45, 60 }) presets.Children.Add(Btn($"{n}m", () => duration.Text = n.ToString()));
+        body.Children.Add(presets);
+        var repeat = new ComboBox { ItemsSource = new[] { "none", "daily", "weekdays", "weekly", "monthly", "yearly" }, SelectedItem = t?["repeat"]?.ToString() ?? (routine ? "daily" : "none") };
         Field(body, "Repeat", repeat);
+        var error = Text("", 14, Color(Dark ? "#FFB7A9" : "#A23425"));
+        body.Children.Add(error);
+        bool submitting = false;
         var save = Btn("Save", async () =>
         {
+            if (submitting) return;
+            if (string.IsNullOrWhiteSpace(title.Text)) { error.Text = "Enter a task name."; title.Focus(); return; }
             int? minute = null;
             if (start.Text.Trim() != "")
             {
-                if (!TimeOnly.TryParse(start.Text, out var time)) { start.Focus(); return; }
+                if (!TimeOnly.TryParse(start.Text, out var time)) { error.Text = "Enter a start time like 09:30."; start.Focus(); return; }
                 minute = time.Hour * 60 + time.Minute;
             }
-            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { duration.Focus(); return; }
+            if (date.SelectedDate == null && (minute.HasValue || repeat.SelectedIndex > 0))
+            { error.Text = "Choose a date for a time slot or a repeating task."; date.Focus(); return; }
+            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { error.Text = "Enter 1 to 1,440 minutes."; duration.Focus(); return; }
             var task = new
             {
                 id = t?["id"]?.ToString() ?? "",
@@ -362,10 +431,22 @@ sealed class Agenda : Window
                 minutes,
                 repeat = repeat.SelectedItem
             };
+            submitting = true;
             if (await Send(new { op = "save", task })) dialog.Close();
+            submitting = false;
         }, Forest, White);
-        save.IsDefault = true; body.Children.Add(save);
-        if (t != null) body.Children.Add(Btn("Delete task", () => { Act("delete", t); dialog.Close(); }, Paper));
+        var actions = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
+        if (t != null) Docked(actions, Btn("Delete", () =>
+        {
+            if (MessageBox.Show(dialog, "Delete this task?", Brand.Name, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            Act("delete", t); dialog.Close();
+        }, Paper, error.Foreground), Dock.Left);
+        var cancel = Btn("Cancel", dialog.Close, Paper);
+        cancel.IsCancel = true;
+        Docked(actions, cancel, Dock.Left);
+        save.IsDefault = true;
+        actions.Children.Add(save);
+        body.Children.Add(actions);
         dialog.Loaded += (_, _) => title.Focus(); dialog.ShowDialog();
     }
     void Settings()

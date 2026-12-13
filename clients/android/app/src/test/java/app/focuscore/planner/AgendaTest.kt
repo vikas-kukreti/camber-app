@@ -38,8 +38,9 @@ class AgendaTest {
         val root = activity.window.decorView
         fun text(value: String) =
             root.tree().filterIsInstance<TextView>().firstOrNull { it.text.toString() == value }
-        until { text("+   Add task") != null }
-        text("+   Add task")!!.performClick()
+        fun control(name: String) = root.tree().firstOrNull { it.contentDescription == name }
+        until { control("Add task") != null }
+        control("Add task")!!.performClick()
         val form = ShadowDialog.getLatestDialog().window!!.decorView
         form.tree().filterIsInstance<EditText>().first().setText("Review")
         form
@@ -50,12 +51,29 @@ class AgendaTest {
         until { text("Review") != null }
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
         until { text("Pause") != null }
-        (text("Focusing")!!.parent as View).performClick()
+        control("Expand timer")!!.performClick()
         text("Back to plan")!!.performClick()
         assertTrue(text("Pause") != null)
+        text("Pause")!!.performClick()
+        until { text("Resume") != null }
+        text("Resume")!!.performClick()
+        until { text("Pause") != null }
         text("Stop")!!.performClick()
         until { text("Pause") == null }
         assertTrue(text("Review") != null)
+        val draft = root.tree().filterIsInstance<EditText>().first()
+        draft.setText("Inbox idea")
+        text("Inbox")!!.performClick()
+        assertTrue(draft.text.toString() == "Inbox idea")
+        control("Save task")!!.performClick()
+        until { control("Complete Inbox idea") != null && draft.text.isEmpty() }
+        text("Today")!!.performClick()
+        assertTrue(text("Inbox idea") == null)
+        control("Complete Review")!!.performClick()
+        until { control("Reopen Review") != null }
+        assertTrue(text("All caught up") != null)
+        control("Reopen Review")!!.performClick()
+        until { control("Start Review") != null }
         controller.pause().stop().destroy()
     }
 }

@@ -81,8 +81,8 @@ struct WeekStrip: View {
 struct QuickEntry: View {
     @ObservedObject var store: Store
     let day: String
-    @State private var title = ""
-    @State private var minutes = 25
+    @Binding var title: String
+    @Binding var minutes: Int
     @State private var saving = false
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -132,15 +132,16 @@ private struct Horizon: View {
     var body: some View {
         GeometryReader { geo in
             let edge = Color(red: 12 / 255, green: 74 / 255, blue: 64 / 255)
+            let width = geo.size.height * 480 / 216
             edge.overlay(alignment: .trailing) {
-                Image("horizon").resizable().frame(
-                    width: geo.size.height * 480 / 216, height: geo.size.height)
+                Image("horizon").resizable().frame(width: width, height: geo.size.height)
+                    .offset(x: max(0, width * 0.275 - geo.size.width * 0.21))
             }.overlay {
                 LinearGradient(
                     stops: [
                         .init(color: edge, location: 0),
-                        .init(color: edge.opacity(0.88), location: 0.34),
-                        .init(color: edge.opacity(0), location: 0.78),
+                        .init(color: edge.opacity(0.9), location: 0.48),
+                        .init(color: edge.opacity(0), location: 0.86),
                     ], startPoint: .leading, endPoint: .trailing)
             }.clipped()
         }.accessibilityHidden(true)
