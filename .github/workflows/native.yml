@@ -71,6 +71,39 @@ jobs:
           name: android-release-unsigned
           path: clients/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
+  android-ui:
+    name: Android interaction tests (KVM)
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/design/android-workflows'
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-debug
+      - name: Enable KVM on the ephemeral runner
+        run: sudo chown "$USER" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          enable-hw-keyboard: false
+          disable-linux-hw-accel: false
+          emulator-options: -accel on -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: |
+            "$ANDROID_HOME/emulator/emulator" -accel-check
+            adb install -g app-debug.apk
+            python3 clients/android/test_ui.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-screens
+          path: screenshots/
+          if-no-files-found: warn
   windows:
     name: Windows x64
     runs-on: windows-latest
