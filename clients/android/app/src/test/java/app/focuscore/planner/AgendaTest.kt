@@ -43,12 +43,13 @@ class AgendaTest {
         control("Add task")!!.performClick()
         val form = ShadowDialog.getLatestDialog().window!!.decorView
         form.tree().filterIsInstance<EditText>().first().setText("Review")
+        form.tree().filterIsInstance<TextView>().first { it.text.toString() == "45m" }.performClick()
         form
             .tree()
             .filterIsInstance<TextView>()
             .first { it.text.toString() == "Save" }
             .performClick()
-        until { text("Review") != null }
+        until { text("Start · 45 min") != null }
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
         until { text("Pause") != null }
         control("Expand timer")!!.performClick()

@@ -818,6 +818,10 @@ class Agenda : Activity() {
             hint = h
             setText(value)
             setSingleLine()
+            setTextColor(ink)
+            setHintTextColor(muted)
+            backgroundTintList = ColorStateList.valueOf(accent)
+            minimumHeight = dp(48)
         }
 
     private fun choices(options: List<String>, index: Int) =
@@ -842,12 +846,26 @@ class Agenda : Activity() {
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton(action, null)
                 .show()
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { save(d) }
+        d.window?.setBackgroundDrawable(
+            GradientDrawable().apply {
+                setColor(card)
+                cornerRadius = dp(24).toFloat()
+            }
+        )
+        d.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(muted)
+        d.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+            setTextColor(accent)
+            setOnClickListener { save(d) }
+        }
         return d
     }
 
     private fun editor(t: JSONObject?, routine: Boolean = false, scheduled: Boolean = false) {
-        val title = field("What needs doing?", t?.getString("title") ?: "")
+        val title =
+            field("What needs doing?", t?.getString("title") ?: "").apply {
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                typeface = Typeface.DEFAULT_BOLD
+            }
         var day = t?.getString("day") ?: selectedDay()
         var minute = t?.takeUnless { it.isNull("minute") }?.getInt("minute")
         if (scheduled && day.isEmpty()) day = LocalDate.now().toString()
@@ -855,6 +873,8 @@ class Agenda : Activity() {
         val duration =
             field("Minutes", (t?.getInt("minutes") ?: 25).toString()).apply {
                 inputType = InputType.TYPE_CLASS_NUMBER
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setSelectAllOnFocus(true)
             }
         val rules = listOf("none", "daily", "weekdays", "weekly", "monthly", "yearly")
         val repeat =
@@ -930,13 +950,30 @@ class Agenda : Activity() {
                 )
                 add(
                     row().apply {
+                        for (length in listOf(15, 25, 45, 60)) {
+                            add(
+                                button("${length}m", card) {
+                                        duration.setText(length.toString())
+                                    }
+                                    .apply { pad(2, 6) },
+                                1f,
+                            )
+                        }
+                    }
+                )
+                add(
+                    row().apply {
                         add(label("Repeat", 15, ink), 1f)
                         add(repeat, 1f)
                     }
                 )
             }
         val form =
-            dialog(if (t == null) "New task" else "Edit task", body, "Save") { d ->
+            dialog(
+                if (routine) "New routine" else if (t == null) "New task" else "Edit task",
+                body,
+                "Save",
+            ) { d ->
                 if (title.text.isBlank()) {
                     title.error = "Enter a task name"
                     title.requestFocus()
@@ -963,7 +1000,7 @@ class Agenda : Activity() {
         title.requestFocus()
         if (t != null)
             body.add(
-                button("Delete task", card, Color.rgb(170, 58, 50)) {
+                button("Delete task", card, shade("#AA3A32", "#FFB7A9")) {
                     AlertDialog.Builder(this)
                         .setMessage("Delete this task?")
                         .setNegativeButton("Cancel", null)
