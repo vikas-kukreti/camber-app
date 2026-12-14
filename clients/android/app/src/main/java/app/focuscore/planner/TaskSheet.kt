@@ -1,10 +1,15 @@
 package app.focuscore.planner
 
 import android.app.AlertDialog
+import android.app.NotificationManager
 import android.app.TimePickerDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.text.format.DateFormat
 import android.view.*
@@ -290,6 +295,31 @@ fun Agenda.taskSheet(
     }
 }
 
+private fun Agenda.timerSettings() {
+    val manager = getSystemService(NotificationManager::class.java)
+    val general =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+    val target =
+        when {
+            !manager.areNotificationsEnabled() -> general
+            (manager.getNotificationChannel("timer")?.importance ?: 0) <=
+                NotificationManager.IMPORTANCE_MIN ->
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, "timer")
+            Build.VERSION.SDK_INT >= 36 ->
+                Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            else -> general
+        }
+    try {
+        startActivity(target)
+    } catch (_: ActivityNotFoundException) {
+        startActivity(general)
+    }
+}
+
 fun Agenda.settings(state: JSONObject) {
     val rests = listOf(0, 5, 10)
     val names = listOf("No break", "5 minutes", "10 minutes")
@@ -336,6 +366,9 @@ fun Agenda.settings(state: JSONObject) {
         column().apply {
             add(label("Break after focus", 15, ink, true))
             add(breaks, gap = 12)
+            val notifications =
+                if (Build.VERSION.SDK_INT >= 36) "Live Update settings" else "Timer notifications"
+            add(button(notifications, paper, accent) { timerSettings() }, gap = 12)
             add(
                 row().apply {
                     add(label("Sync devices", 15, ink, true), 1f)

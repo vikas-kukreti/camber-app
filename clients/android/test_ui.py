@@ -62,6 +62,55 @@ def type_title(title):
     shell("input", "text", title.replace(" ", "%s"))
 
 
+def timer_notification(name, paused=False):
+    # Check the actual foreground notification, not the timer inside Camber.
+    data = shell("dumpsys", "notification", "--noredact")
+    records = data.split("NotificationRecord(")
+    record = next((r for r in records if f"pkg={package} " in r.splitlines()[0]
+                   and "channel=timer" in r.splitlines()[0]), "")
+    (out / f"{name}.txt").write_text(record.split("publicNotification=")[0])
+    assert "Write project brief" in record, "Missing live task title"
+    flags = re.search(r"\bflags=(\S+)", record.splitlines()[0])[1]
+    # Android 14 dumps a bit mask; Android 16 prints symbolic flag names.
+    def has(name, mask):
+        if flags.startswith("0x"):
+            return bool(int(flags, 16) & mask)
+        return name in flags.split("|")
+
+    assert has("ONGOING_EVENT", 0x2) and has("NO_CLEAR", 0x20) and has("FOREGROUND_SERVICE", 0x40)
+    assert ("Resume" if paused else "Pause") in record and "Stop" in record
+    if paused:
+        assert "Paused · " in record and "android.showChronometer=Boolean (true)" not in record
+    else:
+        assert "android.showChronometer=Boolean (true)" in record
+        assert "android.chronometerCountDown=Boolean (true)" in record
+    if int(shell("getprop", "ro.build.version.sdk")) >= 36:
+        assert has("PROMOTED_ONGOING", 0x40000), "Android did not promote the Live Update"
+        if paused:
+            assert "android.shortCriticalText=String (Paused)" in record
+
+
+def live_update():
+    tap("Start Write project brief")
+    find("Pause")
+    shell("input", "keyevent", "HOME")
+    for action in ("Pause", "Resume", "Stop"):
+        time.sleep(4)  # Allow System UI to transition from the app to its status chip.
+        timer_notification(action, paused=action == "Resume")
+        capture(action + "-chip")
+        device.open_notification()
+        control = device(packageName="com.android.systemui", textMatches="(?i)" + action)
+        assert control.wait(timeout=15), "Missing notification action: " + action
+        capture(action + "-shade")
+        control.click()
+        time.sleep(1)
+        shell("cmd", "statusbar", "collapse")
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    find("Start Write project brief")
+    assert not any(f"pkg={package} " in line and "channel=timer" in line
+                   for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line)
+
+
 def scenario():
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
@@ -77,6 +126,8 @@ def scenario():
     capture("03-keyboard")
     tap("Save")
     find("Start Write project brief")
+    if int(shell("getprop", "ro.build.version.sdk")) >= 36:
+        return live_update()
     for title in ["Review design notes", "Water the plants"]:
         time.sleep(1)  # Let the previous keyboard finish closing.
         tap("Add task")
@@ -90,12 +141,14 @@ def scenario():
     tap("Start Write project brief")
     find("Pause")
     capture("05-timer")
+    timer_notification("05-notification")
     tap("Expand timer")
     find("Back to plan")
     capture("06-fullscreen")
     tap("Pause")
     find("Resume")
     capture("06-paused")
+    timer_notification("06-notification", paused=True)
     tap("Back to plan")
     tap("Resume")
     find("Pause")
@@ -180,6 +233,7 @@ if __name__ == "__main__":
         scenario()
     except Exception:
         capture("failure")
+        (out / "failure.xml").write_text(device.dump_hierarchy())
         (out / "crashes.txt").write_text(shell("logcat", "-b", "crash", "-d"))
         raise
     finally:

@@ -4,6 +4,7 @@ import android.app.*
 import android.appwidget.*
 import android.content.*
 import android.os.*
+import android.text.format.DateUtils
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
@@ -158,6 +159,18 @@ class Live : Service() {
 
     override fun onBind(i: Intent?) = null
 
+    // Unrelated sync events and activity transitions shouldn't repost the same countdown.
+    private data class Display(
+        val id: String?,
+        val title: String?,
+        val deadline: Long,
+        val pausedAt: Long?,
+        val enabled: Boolean,
+        val promote: Boolean,
+    )
+
+    private var displayed: Display? = null
+
     override fun onCreate() {
         super.onCreate()
         app.live = this
@@ -188,6 +201,24 @@ class Live : Service() {
     fun refresh() {
         val state = app.view
         val session = state?.optJSONObject("session")
+        val manager = getSystemService(NotificationManager::class.java)
+        val enabled = manager.areNotificationsEnabled()
+        val promote =
+            session != null &&
+                enabled &&
+                Build.VERSION.SDK_INT >= 36 &&
+                manager.canPostPromotedNotifications()
+        val offset = state?.optLong("offset") ?: 0L
+        val display =
+            Display(
+                session?.getString("id"),
+                session?.getString("title"),
+                if (session == null) 0L else session.getLong("end") - offset,
+                session?.takeUnless { it.isNull("pause") }?.getLong("pause")?.minus(offset),
+                enabled,
+                promote,
+            )
+        if (displayed == display) return
         val n =
             Notification.Builder(this, "timer")
                 .setSmallIcon(R.drawable.status_mark)
@@ -208,9 +239,20 @@ class Live : Service() {
             val id = session.getString("id")
             val ms = state.remaining(session)
             n.setContentTitle(session.getString("title")).setContentText(session.phase())
+            if (Build.VERSION.SDK_INT >= 31) n.setCategory(Notification.CATEGORY_STOPWATCH)
+            if (Build.VERSION.SDK_INT >= 36 && promote) {
+                if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
+                    n.setRequestPromotedOngoing(true)
+                } else {
+                    // Android 16.0 reads the request extra but lacks the 36.1 builder method.
+                    n.extras.putBoolean("android.requestPromotedOngoing", true)
+                }
+                if (!running) n.setShortCriticalText("Paused")
+            }
             if (running) {
+                // System UI drives both the notification and Live Update chip from this deadline.
                 n.setShowWhen(true)
-                    .setWhen(System.currentTimeMillis() + ms)
+                    .setWhen(display.deadline)
                     .setUsesChronometer(true)
                     .setChronometerCountDown(true)
                 alarm.setAndAllowWhileIdle(
@@ -218,6 +260,9 @@ class Live : Service() {
                     SystemClock.elapsedRealtime() + ms,
                     wake,
                 )
+            } else {
+                val left = DateUtils.formatElapsedTime((ms + 999) / 1000)
+                n.setContentText("Paused · $left left")
             }
             fun action(label: String, op: String) {
                 n.addAction(Notification.Action.Builder(null, label, intent(op, id)).build())
@@ -225,7 +270,10 @@ class Live : Service() {
             if (running) action("Pause", "pause") else action("Resume", "resume")
             action(if (session.getBoolean("resting")) "Skip" else "Stop", "stop")
         }
-        startForeground(1, n.build())
+        val notification = n.build()
+        if (session != null) notification.flags = notification.flags or Notification.FLAG_NO_CLEAR
+        startForeground(1, notification)
+        displayed = display
     }
 }
 

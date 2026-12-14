@@ -78,6 +78,18 @@ jobs:
     needs: android
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 34
+            image: '34'
+            target: default
+            artifact: android-screens
+          - api: 36
+            image: '36.1'
+            target: google_apis
+            artifact: android-live-updates
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -89,9 +101,10 @@ jobs:
           python3 -m pip install uiautomator2==3.11.1
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
+          system-image-api-level: ${{ matrix.image }}
           arch: x86_64
-          target: default
+          target: ${{ matrix.target }}
           profile: pixel_6
           enable-hw-keyboard: false
           disable-linux-hw-accel: false
@@ -106,7 +119,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: android-screens
+          name: ${{ matrix.artifact }}
           path: screenshots/
           if-no-files-found: warn
   windows:

@@ -114,6 +114,12 @@ class Agenda : Surfaces() {
         Updates.check(this, ready = ::showUpdate)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // The first notification grant can resume the activity without another onStart.
+        app.live?.refresh()
+    }
+
     fun showUpdate(version: String?) {
         update.visibility = if (version == null) View.GONE else View.VISIBLE
         update.text = "Install update · $version"
