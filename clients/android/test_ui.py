@@ -25,7 +25,7 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label, fields=("text", "content-desc"), owner=package, *, top=None):
+def find(label, fields=("text", "content-desc"), owner=package, *, top=None, focused=None):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
@@ -43,6 +43,8 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None):
                 continue
             for elem in nodes:
                 if elem.get("package") != owner:
+                    continue
+                if focused is not None and (elem.get("focused") == "true") != focused:
                     continue
                 if any(re.fullmatch(label, elem.get(field, ""), re.I) for field in fields):
                     bounds = [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
@@ -150,6 +152,34 @@ def keyboard_and_back():
     cancel_back("Back to day", 0, "back-inbox")
     edge_back()
     find("Start Write project brief")
+
+
+def sync_keyboard():
+    # URI and password keyboards can differ in height. Use the sheet's actual
+    # movement and field hints rather than a delay and a cached EditText index.
+    token = "Pairing token"
+    lowered = find(token, focused=False)[1]
+    tap("Server URL")
+    find(r"https://sync\.example\.com", ("hint",), focused=True)
+    deadline = time.monotonic() + 15
+    previous = None
+    while time.monotonic() < deadline:
+        top = find(token)[1]
+        if top < lowered - 100 and top == previous:
+            break
+        previous = top
+        time.sleep(.25)
+    else:
+        raise AssertionError("Sync editor did not settle above the keyboard")
+    capture("sync-url")
+    tap(token)
+    assert find(token, ("hint",), focused=True)[1] < lowered - 100
+    capture("sync-token")
+    edge_back()
+    find(token, top=lowered, focused=False)
+    find("Server URL", focused=False)
+    edge_back()
+    find("Break after focus")
 
 
 def timer_record():
@@ -431,19 +461,7 @@ def scenario():
         find("Back to plan")
         capture("settings")
         tap("Sync devices")
-        expect_field(False)
-        fields = device(packageName=package, className="android.widget.EditText")
-        fields[0].click()
-        expect_field(True)
-        time.sleep(.7)
-        fields[1].click()
-        time.sleep(.5)
-        assert fields[1].info["focused"], "Focus did not transfer to the token"
-        edge_back()
-        find("Listen for sessions in the background")
-        assert not device(packageName=package, className="android.widget.EditText", focused=True).exists
-        edge_back()
-        find("Break after focus")
+        sync_keyboard()
         tap("Timer notifications")
         tap("Text countdown")
         tap("Done")
