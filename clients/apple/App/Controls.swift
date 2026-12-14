@@ -424,7 +424,7 @@ struct TimerCard: View {
                         .overlay(Image(systemName: "chevron.up").foregroundStyle(signal))
                     VStack(alignment: .leading, spacing: 2) {
                         ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 clock
                                 Text(session.phase).font(.subheadline.bold())
                             }.fixedSize()
@@ -494,13 +494,88 @@ struct TimerCard: View {
     }
 }
 
+private struct FocusBreakdown: View {
+    let log: DayLog
+    let delta: Int64
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private struct Segment {
+        let title: String
+        let elapsed: Int64
+        let share: CGFloat
+        let color: Color
+
+        var percent: String {
+            let n = Int((share * 100).rounded())
+            if n == 0 && elapsed > 0 { return "<1%" }
+            if n == 100 && share < 1 { return ">99%" }
+            return "\(n)%"
+        }
+    }
+
+    private var segments: [Segment] {
+        let palette = [Design.chartPine(scheme), Design.chartSky(scheme), Design.chartClay(scheme),
+                       Design.chartIris(scheme), Design.chartMoss(scheme)]
+        var task = 0
+        return log.entries.map { entry in
+            let color = entry.free ? Design.chartFree(scheme) : palette[task % palette.count]
+            if !entry.free { task += 1 }
+            let ms = entry.ms + (entry.running ? delta : 0)
+            return Segment(title: entry.title, elapsed: ms,
+                           share: CGFloat(ms) / CGFloat(max(1, log.total + delta)), color: color)
+        }
+    }
+
+    var body: some View {
+        let parts = segments
+        VStack(spacing: 12) {
+            Canvas { context, size in
+                var x: CGFloat = 0
+                for i in parts.indices {
+                    let span = size.width * parts[i].share
+                    let inset = min(1, span / 5)
+                    let left = i == 0 ? x : x + inset
+                    let right = i == parts.count - 1 ? x + span : x + span - inset
+                    let rect = CGRect(x: left, y: 0, width: right - left, height: size.height)
+                    context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(parts[i].color))
+                    x += span
+                }
+            }.frame(height: 16).accessibilityHidden(true)
+            Grid(horizontalSpacing: 10, verticalSpacing: 12) {
+                ForEach(parts.indices, id: \.self) { i in
+                    let part = parts[i]
+                    GridRow(alignment: .firstTextBaseline) {
+                        let name = Text(part.title).font(.callout.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        let share = Text(part.percent).font(.subheadline).foregroundStyle(Design.muted(scheme))
+                        let time = Text(FocusTime.duration(part.elapsed)).font(.callout)
+                        if typeSize >= .xxLarge {
+                            VStack(alignment: .leading, spacing: 3) {
+                                name
+                                HStack(alignment: .firstTextBaseline) { share; Spacer(); time }
+                            }.padding(.leading, 20)
+                                .overlay(alignment: .leading) { Circle().fill(part.color).frame(width: 10, height: 10) }
+                        } else {
+                            name.padding(.leading, 20)
+                                .overlay(alignment: .leading) { Circle().fill(part.color).frame(width: 10, height: 10) }
+                            share.fixedSize().gridColumnAlignment(.trailing)
+                            time.fixedSize().gridColumnAlignment(.trailing)
+                        }
+                    }.accessibilityElement(children: .combine)
+                }
+            }.monospacedDigit()
+        }.padding(16).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+    }
+}
+
 struct FocusTime: View {
     let log: DayLog
     let offset: Int64
     @State private var expanded = false
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.colorScheme) private var scheme
-    private func duration(_ ms: Int64) -> String {
+    fileprivate static func duration(_ ms: Int64) -> String {
         let s = ms / 1000
         return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60)
             : String(format: "%02lld:%02lld", s / 60, s % 60)
@@ -513,28 +588,16 @@ struct FocusTime: View {
             VStack(spacing: 0) {
                 Button { expanded.toggle() } label: {
                     HStack {
-                        Text(Design.focusTime).font(Design.sectionHeading)
-                        Spacer()
-                        Text(duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(Design.focusTime).font(Design.sectionHeading)
+                            Spacer()
+                            Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
+                        }
                         Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(Press())
                 if expanded {
-                    VStack(spacing: 14) {
-                        ForEach(log.entries.indices, id: \.self) { i in
-                            let row = log.entries[i]
-                            let elapsed = row.ms + (row.running ? delta : 0)
-                            VStack(spacing: 5) {
-                                HStack {
-                                    Text(row.title)
-                                    Spacer()
-                                    Text(duration(elapsed)).monospacedDigit().foregroundStyle(.tint)
-                                }
-                                ProgressView(value: Double(elapsed), total: Double(max(1, log.total + delta)))
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                    }.padding(16).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                    FocusBreakdown(log: log, delta: delta)
                         .transition(.opacity.combined(with: .offset(y: -5)))
                 }
             }.animation(reduced ? nil : .snappy(duration: 0.22), value: expanded)

@@ -589,10 +589,12 @@ struct Agenda: View {
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {
-                        Text(name).font(Design.sectionHeading)
-                            .foregroundStyle(
-                                name == "Overdue" ? Design.danger(scheme) : Design.ink(scheme))
-                        Text("\(tasks.count)").font(.subheadline).foregroundStyle(muted)
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(name).font(Design.sectionHeading)
+                                .foregroundStyle(
+                                    name == "Overdue" ? Design.danger(scheme) : Design.ink(scheme))
+                            Text("\(tasks.count)").font(.subheadline).foregroundStyle(muted)
+                        }
                         if collapsible {
                             Spacer()
                             Image(systemName: "chevron.down").rotationEffect(.degrees(folded ? -90 : 0))

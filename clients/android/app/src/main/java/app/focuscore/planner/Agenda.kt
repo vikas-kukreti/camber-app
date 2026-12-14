@@ -676,7 +676,7 @@ class Agenda : Surfaces() {
             )
         } else if (!inbox && open.isNotEmpty()) {
             list.add(
-                row().apply {
+                textRow().apply {
                     add(
                         label("${tasks.size - open.size} of ${tasks.size} done", 14, muted, true),
                         1f,
@@ -742,14 +742,18 @@ class Agenda : Surfaces() {
                 list.add(
                     row().apply {
                         add(
-                            label(
-                                heading,
-                                Design.sectionTitle,
-                                if (heading == "Overdue") danger else ink,
-                                true,
-                            )
+                            textRow().apply {
+                                add(
+                                    label(
+                                        heading,
+                                        Design.sectionTitle,
+                                        if (heading == "Overdue") danger else ink,
+                                        true,
+                                    )
+                                )
+                                add(label("${items.size}", 14, muted), gap = 8)
+                            }
                         )
-                        add(label("${items.size}", 14, muted), gap = 8)
                         if (completed) {
                             minimumHeight = dp(48)
                             feedback(paper, 12)

@@ -190,8 +190,11 @@ def idle_expiry():
     find("Repeat: Daily")
     tap("Custom duration, .*")
     find("Set")
-    device(packageName=package, className="android.widget.EditText", focused=True).set_text("1")
-    tap("Set")
+    # Target the dialog, not the underlying title while focus and the IME move.
+    minutes = device(packageName=package, className="android.widget.EditText", text="25")
+    minutes.set_text("1")
+    assert device(packageName=package, className="android.widget.EditText", text="1").wait(timeout=5)
+    device(packageName=package, resourceId="android:id/button1").click()
     find("1m")
     # The sheet moves as the custom duration keyboard closes.
     shell("input", "keyevent", "ENTER")
@@ -266,6 +269,8 @@ def daily_history():
     find("Completed DSA")
     assert device(text="Free focus").count == 2
     assert device(text="DSA").count == 2
+    shares = [int(node.get_text().rstrip("%")) for node in device(packageName=package, textMatches=r"\d+%")]
+    assert len(shares) == 2 and abs(sum(shares) - 100) <= 1, shares
     capture("16-focus-history")
 
 

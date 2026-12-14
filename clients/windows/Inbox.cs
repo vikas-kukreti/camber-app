@@ -41,8 +41,13 @@ sealed partial class Agenda
         }
         foreach (var task in tasks.Where(t => !(bool)t["done"]!)) InboxRow(task);
         if (count == tasks.Count) return;
-        var toggle = Btn($"Completed · {tasks.Count - count}  {(inboxFolded ? "›" : "⌄")}",
+        var heading = new DockPanel();
+        Docked(heading, Chevron(!inboxFolded), Dock.Right);
+        heading.Children.Add(Text($"Completed · {tasks.Count - count}", 14, Accent, true));
+        var toggle = Btn(heading,
             () => { inboxFolded = !inboxFolded; DrawInbox(tasks); }, Surface);
+        toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed · {tasks.Count - count}");
         inboxRows.Children.Add(toggle);
         if (!inboxFolded)
             foreach (var task in tasks.Where(t => (bool)t["done"]!)) InboxRow(task);

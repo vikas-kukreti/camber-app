@@ -1,12 +1,15 @@
 package app.focuscore.planner
 
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 import java.time.LocalDate
 import java.time.ZoneId
@@ -47,6 +50,36 @@ internal fun dayLog(day: LocalDate): JSONObject {
     )
 }
 
+private class FocusChart(agenda: Agenda, val colors: IntArray) : View(agenda) {
+    val shares = FloatArray(colors.size)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val gap = agenda.dp(2).toFloat()
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        var x = 0f
+        for (i in shares.indices) {
+            val span = width * shares[i]
+            val end = x + span
+            val inset = minOf(gap / 2, span / 5)
+            paint.color = colors[i]
+            canvas.drawRoundRect(
+                if (i == 0) x else x + inset,
+                0f,
+                if (i == shares.lastIndex) end else end - inset,
+                height.toFloat(),
+                gap * 2,
+                gap * 2,
+                paint,
+            )
+            x = end
+        }
+    }
+}
+
 internal fun Agenda.focusTime(
     log: JSONObject,
     expanded: Boolean,
@@ -62,6 +95,7 @@ internal fun Agenda.focusTime(
         val clock =
             Chronometer(this@focusTime).apply {
                 textSize = 16f
+                includeFontPadding = false
                 setTextColor(accent)
                 fontFeatureSettings = "tnum"
                 base = start - total
@@ -73,8 +107,13 @@ internal fun Agenda.focusTime(
                 feedback(paper, 12)
                 isFocusable = true
                 setOnClickListener { toggle() }
-                add(label(Design.focusTime, Design.sectionTitle, ink, true), 1f)
-                add(clock)
+                add(
+                    textRow().apply {
+                        add(label(Design.focusTime, Design.sectionTitle, ink, true), 1f)
+                        add(clock)
+                    },
+                    1f,
+                )
                 square(
                     ImageView(this@focusTime).apply {
                         setImageDrawable(icon(R.drawable.chevron, muted))
@@ -89,46 +128,81 @@ internal fun Agenda.focusTime(
             add(
                 column().apply {
                     background = shape(card, Design.cardRadius)
-                    pad(16, 12)
-                    for (entry in rows) {
+                    pad(16)
+                    val palette =
+                        intArrayOf(
+                            Design.chartPine(dark),
+                            Design.chartSky(dark),
+                            Design.chartClay(dark),
+                            Design.chartIris(dark),
+                            Design.chartMoss(dark),
+                        )
+                    var task = 0
+                    val colors =
+                        IntArray(rows.size) {
+                            if (rows[it].getBoolean("free")) Design.chartFree(dark)
+                            else palette[task++ % palette.size]
+                        }
+                    val chart = FocusChart(this@focusTime, colors)
+                    addView(chart, LinearLayout.LayoutParams(-1, dp(16)))
+                    val stacked =
+                        resources.configuration.fontScale > 1.3f ||
+                            resources.configuration.screenWidthDp < 350
+                    for ((i, entry) in rows.withIndex()) {
                         val ms = entry.getLong("ms")
                         val running = entry.getBoolean("running")
+                        val percent = label("", 14, muted)
                         val value =
-                            label(DateUtils.formatElapsedTime(ms / 1000), 15, accent).apply {
+                            label(DateUtils.formatElapsedTime(ms / 1000), 15, ink).apply {
                                 fontFeatureSettings = "tnum"
+                                gravity = Gravity.END
+                                minWidth =
+                                    paint
+                                        .measureText(
+                                            if (total + limit >= 3600000) "00:00:00" else "00:00"
+                                        )
+                                        .toInt()
                             }
+                        val title = label(entry.getString("title"), 15, ink, true)
+                        val line = textRow()
+                        if (!stacked) line.add(title, 1f)
+                        line.add(percent, if (stacked) 1f else 0f, if (stacked) 0 else 8)
+                        line.add(value, gap = 12)
                         add(
                             row().apply {
-                                add(label(entry.getString("title"), 15, ink), 1f)
-                                add(value, gap = 10)
-                            },
-                            gap = if (childCount == 0) 0 else 14,
-                        )
-                        val bar =
-                            ProgressBar(
-                                    this@focusTime,
-                                    null,
-                                    android.R.attr.progressBarStyleHorizontal,
+                                square(
+                                    View(this@focusTime).apply { background = shape(colors[i], 5) },
+                                    10,
                                 )
-                                .apply {
-                                    max = 1000
-                                    importantForAccessibility =
-                                        android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                                    progressTintList =
-                                        android.content.res.ColorStateList.valueOf(accent)
-                                    progressBackgroundTintList =
-                                        android.content.res.ColorStateList.valueOf(stroke)
-                                }
-                        addView(
-                            bar,
-                            LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(3) },
+                                add(
+                                    if (stacked)
+                                        column().apply {
+                                            add(title)
+                                            add(line, gap = 3)
+                                        }
+                                    else line,
+                                    1f,
+                                    10,
+                                )
+                            },
+                            gap = 12,
                         )
                         updates.add { delta ->
                             val elapsed = ms + if (running) delta else 0
                             if (running) value.text = DateUtils.formatElapsedTime(elapsed / 1000)
-                            bar.progress = (elapsed * 1000 / maxOf(1L, total + delta)).toInt()
+                            val share = elapsed.toFloat() / maxOf(1L, total + delta)
+                            chart.shares[i] = share
+                            val rounded = (share * 100 + .5f).toInt()
+                            val text =
+                                when {
+                                    rounded == 0 && elapsed > 0 -> "<1%"
+                                    rounded == 100 && elapsed < total + delta -> ">99%"
+                                    else -> "$rounded%"
+                                }
+                            if (percent.text != text) percent.text = text
                         }
                     }
+                    updates.add { chart.invalidate() }
                     if (reveal) arrive()
                 }
             )
@@ -251,7 +325,7 @@ fun Agenda.timer(
                                         resources.configuration.fontScale > 1.1f
                                 )
                                     column()
-                                else row())
+                                else textRow())
                                 .apply {
                                     add(
                                         clock(state, s, ring).apply {

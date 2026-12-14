@@ -95,6 +95,7 @@ struct DayLog: Decodable {
         let title: String
         let ms: Int64
         let running: Bool
+        let free: Bool
     }
     var completed = [Item]()
     var entries = [Entry]()

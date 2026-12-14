@@ -48,6 +48,9 @@ abstract class Surfaces : Activity() {
 
     fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 
+    // LinearLayout only lines up text baselines with TOP or BOTTOM gravity.
+    fun textRow() = LinearLayout(this).apply { gravity = Gravity.TOP or Gravity.START }
+
     fun View.pad(x: Int, y: Int = x) = setPadding(dp(x), dp(y), dp(x), dp(y))
 
     fun shape(fill: Int, radius: Int, border: Int = 0) =
@@ -149,6 +152,8 @@ abstract class Surfaces : Activity() {
             hint = h
             setText(value)
             setSingleLine()
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            includeFontPadding = false
             setTextColor(ink)
             setHintTextColor(muted)
             background = shape(paper, 14)

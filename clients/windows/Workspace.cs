@@ -32,27 +32,46 @@ sealed partial class Agenda
     bool showTimes, completedVisible, revealTimes;
     Action? updateFocusTime;
 
+    sealed class FocusChart : FrameworkElement
+    {
+        public readonly List<(Brush dye, double share)> Parts = new();
+        protected override void OnRender(DrawingContext dc)
+        {
+            double x = 0;
+            for (int i = 0; i < Parts.Count; i++)
+            {
+                var (dye, share) = Parts[i];
+                double span = ActualWidth * share, inset = Math.Min(1, span / 5);
+                double left = i == 0 ? 0 : inset;
+                double right = i == Parts.Count - 1 ? 0 : inset;
+                dc.DrawRoundedRectangle(dye, null, new Rect(x + left, 0, span - left - right, ActualHeight), 4, 4);
+                x += span;
+            }
+        }
+    }
+
+    static TextBlock Chevron(bool open)
+    {
+        var arrow = Glyph(open ? "\uE70D" : "\uE76C", Muted);
+        arrow.FontSize = 13;
+        arrow.Margin = new Thickness(10, 0, 0, 0);
+        return arrow;
+    }
+
     void FocusTime(JsonNode log)
     {
         var entries = log["entries"]!.AsArray();
         if (entries.Count == 0) return;
-        var live = new List<(TextBlock label, long ms)>();
-        var bars = new List<(ProgressBar bar, long ms, bool running)>();
         long total = (long)log["total"]!;
         static string Duration(long ms) => ms >= 3600000
             ? $"{ms / 3600000}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}"
             : $"{ms / 60000:00}:{ms / 1000 % 60:00}";
-        DockPanel Line(string title, long ms, bool running, bool heading = false)
-        {
-            var line = new DockPanel();
-            var value = Text(Duration(ms), 15, Accent);
-            if (running) live.Add((value, ms));
-            Docked(line, value, Dock.Right);
-            line.Children.Add(Text(title, heading ? Design.SectionTitle : 15, Ink, heading));
-            return line;
-        }
-        var button = Btn(Line(Design.FocusTime + (showTimes ? "   ⌄" : "   ›"), total,
-            entries.Any(e => (bool)e!["running"]!), true), () =>
+        var heading = new DockPanel();
+        var sum = Text(Duration(total), Design.SectionTitle, Accent);
+        Docked(heading, Chevron(showTimes), Dock.Right);
+        Docked(heading, sum, Dock.Right);
+        heading.Children.Add(Text(Design.FocusTime, Design.SectionTitle, Ink, true));
+        var button = Btn(heading, () =>
             {
                 showTimes = !showTimes;
                 revealTimes = showTimes;
@@ -64,35 +83,59 @@ sealed partial class Agenda
         button.Margin = new Thickness(0, 12, 0, 0);
         AutomationProperties.SetName(button, Design.FocusTime);
         rows.Children.Add(button);
+        Action<long>? refreshChart = null;
         if (showTimes)
         {
-            var body = new StackPanel();
+            var body = new StackPanel { Margin = new Thickness(16) };
+            var chart = new FocusChart { Height = 16 };
+            body.Children.Add(chart);
+            var palette = new[] { Color(Design.ChartPine(Dark)), Color(Design.ChartSky(Dark)),
+                Color(Design.ChartClay(Dark)), Color(Design.ChartIris(Dark)), Color(Design.ChartMoss(Dark)) };
+            int task = 0;
+            var legend = new List<(TextBlock time, TextBlock percent, long ms, bool running)>();
             foreach (var entry in entries.OfType<JsonNode>())
             {
-                var ms = (long)entry["ms"]!;
-                var running = (bool)entry["running"]!;
-                var line = Line(entry["title"]!.ToString(), ms, running);
-                line.Margin = new Thickness(16, 10, 16, 5);
+                var dye = (bool)entry["free"]! ? Color(Design.ChartFree(Dark)) : palette[task++ % palette.Length];
+                chart.Parts.Add((dye, 0));
+                var line = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
+                Docked(line, new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5),
+                    Background = dye, Margin = new Thickness(0, 0, 10, 0) }, Dock.Left);
+                var time = Text("", 15);
+                time.Width = 76;
+                time.TextAlignment = TextAlignment.Right;
+                Docked(line, time, Dock.Right);
+                var percent = Text("", 15, Muted);
+                percent.Margin = new Thickness(10, 0, 0, 0);
+                Docked(line, percent, Dock.Right);
+                line.Children.Add(Text(entry["title"]!.ToString(), 15, Ink, true));
                 body.Children.Add(line);
-                var bar = new ProgressBar { Maximum = Math.Max(total, 1), Value = ms, Height = 4,
-                    Background = Divider, Foreground = Accent, Margin = new Thickness(16, 0, 16, 10) };
-                body.Children.Add(bar);
-                bars.Add((bar, ms, running));
+                legend.Add((time, percent, (long)entry["ms"]!, (bool)entry["running"]!));
             }
+            refreshChart = delta =>
+            {
+                for (int i = 0; i < legend.Count; i++)
+                {
+                    var (time, percent, ms, running) = legend[i];
+                    long elapsed = ms + (running ? delta : 0);
+                    double share = (double)elapsed / Math.Max(1, total + delta);
+                    chart.Parts[i] = (chart.Parts[i].dye, share);
+                    int n = (int)(share * 100 + .5);
+                    percent.Text = n == 0 && elapsed > 0 ? "<1%" : n == 100 && share < 1 ? ">99%" : $"{n}%";
+                    time.Text = Duration(elapsed);
+                }
+                chart.InvalidateVisual();
+            };
+            refreshChart(0);
             rows.Children.Add(new Border { Child = body, Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius) });
             if (revealTimes) Appear(body);
         }
-        if (live.Count == 0) return;
+        if (!entries.Any(e => (bool)e!["running"]!)) return;
         updateFocusTime = () =>
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!;
             long delta = Math.Max(0, Math.Min(now, (long)log["until"]!) - (long)log["asOf"]!);
-            foreach (var (label, ms) in live) label.Text = Duration(ms + delta);
-            foreach (var (bar, ms, running) in bars)
-            {
-                bar.Maximum = Math.Max(1, total + delta);
-                if (running) bar.Value = ms + delta;
-            }
+            sum.Text = Duration(total + delta);
+            refreshChart?.Invoke(delta);
         };
     }
 

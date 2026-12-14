@@ -38,6 +38,24 @@ enum Design {
     static func breakSignal(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 170/255, green: 237/255, blue: 250/255) : Color(red: 17/255, green: 96/255, blue: 128/255)
     }
+    static func chartPine(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 105/255, green: 214/255, blue: 181/255) : Color(red: 19/255, green: 117/255, blue: 104/255)
+    }
+    static func chartSky(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 131/255, green: 193/255, blue: 240/255) : Color(red: 53/255, green: 120/255, blue: 170/255)
+    }
+    static func chartClay(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 250/255, green: 153/255, blue: 130/255) : Color(red: 185/255, green: 88/255, blue: 66/255)
+    }
+    static func chartIris(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 197/255, green: 174/255, blue: 255/255) : Color(red: 129/255, green: 100/255, blue: 176/255)
+    }
+    static func chartMoss(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 191/255, green: 215/255, blue: 123/255) : Color(red: 113/255, green: 131/255, blue: 57/255)
+    }
+    static func chartFree(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 255/255, green: 199/255, blue: 102/255) : Color(red: 190/255, green: 121/255, blue: 26/255)
+    }
     static func danger(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 255/255, green: 183/255, blue: 169/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
     }

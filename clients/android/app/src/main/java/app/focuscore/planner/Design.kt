@@ -14,6 +14,12 @@ object Design {
     fun pauseSignal(dark: Boolean) = if (dark) 0xffFFD69B.toInt() else 0xff89450F.toInt()
     fun breakField(dark: Boolean) = if (dark) 0xff10394B.toInt() else 0xffE1F2F9.toInt()
     fun breakSignal(dark: Boolean) = if (dark) 0xffAAEDFA.toInt() else 0xff116080.toInt()
+    fun chartPine(dark: Boolean) = if (dark) 0xff69D6B5.toInt() else 0xff137568.toInt()
+    fun chartSky(dark: Boolean) = if (dark) 0xff83C1F0.toInt() else 0xff3578AA.toInt()
+    fun chartClay(dark: Boolean) = if (dark) 0xffFA9982.toInt() else 0xffB95842.toInt()
+    fun chartIris(dark: Boolean) = if (dark) 0xffC5AEFF.toInt() else 0xff8164B0.toInt()
+    fun chartMoss(dark: Boolean) = if (dark) 0xffBFD77B.toInt() else 0xff718339.toInt()
+    fun chartFree(dark: Boolean) = if (dark) 0xffFFC766.toInt() else 0xffBE791A.toInt()
     fun danger(dark: Boolean) = if (dark) 0xffFFB7A9.toInt() else 0xffA23425.toInt()
     const val pageTitle = 34
     const val emptyTitle = 24

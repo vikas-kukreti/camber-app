@@ -337,6 +337,7 @@ struct FocusTotal {
     title: String,
     ms: i64,
     running: bool,
+    free: bool,
 }
 
 impl Board {
@@ -376,6 +377,9 @@ impl Board {
                 total += ms;
                 row.running = now < end;
             }
+        }
+        if let Some(free) = entries.get_mut("") {
+            free.free = true;
         }
         let mut rows: Vec<_> = entries.into_values().collect();
         rows.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.title.cmp(&b.title)));

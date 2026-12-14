@@ -12,6 +12,12 @@
     "pauseSignal": ["#89450F", "#FFD69B"],
     "breakField": ["#E1F2F9", "#10394B"],
     "breakSignal": ["#116080", "#AAEDFA"],
+    "chartPine": ["#137568", "#69D6B5"],
+    "chartSky": ["#3578AA", "#83C1F0"],
+    "chartClay": ["#B95842", "#FA9982"],
+    "chartIris": ["#8164B0", "#C5AEFF"],
+    "chartMoss": ["#718339", "#BFD77B"],
+    "chartFree": ["#BE791A", "#FFC766"],
     "danger": ["#A23425", "#FFB7A9"]
   },
   "metrics": {

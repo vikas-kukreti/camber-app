@@ -64,6 +64,7 @@ sealed partial class Agenda : Window
     readonly TextBlock inboxCount = Text("", 14, Muted);
     bool inboxFolded = true;
     readonly TextBlock clock = Text("", 21, Ink, true);
+    readonly System.Windows.Documents.Run clockDigits = new();
     readonly TextBlock largeClock = Text("", 60, Ink, true);
     readonly Border player = new();
     readonly FrameworkElement quickBar;
@@ -319,7 +320,7 @@ sealed partial class Agenda : Window
         var label = $"{seconds / 60:00}:{seconds % 60:00}";
         var fraction = Math.Clamp((double)remaining / Math.Max(1, duration), 0, 1);
         if (overlay != null) { largeClock.Text = label; if (focusDial != null) focusDial.Fraction = fraction; }
-        else { clock.Text = label; if (miniDial != null) miniDial.Fraction = fraction; }
+        else { clockDigits.Text = label; if (miniDial != null) miniDial.Fraction = fraction; }
     }
     void Expand()
     {
@@ -368,12 +369,13 @@ sealed partial class Agenda : Window
             Docked(strip, miniDial, Dock.Left);
             Docked(strip, finish, Dock.Right);
             Docked(strip, toggle, Dock.Right);
-            var details = new StackPanel { Margin = new Thickness(12, 0, 6, 0) };
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            var details = new StackPanel { Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             display.Foreground = signal;
-            line.Children.Add(display);
-            line.Children.Add(Text("  " + Phase(s), 14, signal, true));
-            details.Children.Add(line);
+            display.FontFamily = Body;
+            display.Inlines.Clear();
+            display.Inlines.Add(clockDigits);
+            display.Inlines.Add(new System.Windows.Documents.Run("  " + Phase(s)) { FontSize = 14 });
+            details.Children.Add(display);
             var task = Text(title, 14);
             task.TextWrapping = TextWrapping.NoWrap;
             task.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -485,10 +487,15 @@ sealed partial class Agenda : Window
                 if (done)
                 {
                     FocusTime(log);
-                    var toggle = Btn(Text($"Completed   {counts[group]}   {(folded ? "›" : "⌄")}", Design.SectionTitle, Ink, true),
+                    var completedHeader = new DockPanel();
+                    Docked(completedHeader, Chevron(!folded), Dock.Right);
+                    completedHeader.Children.Add(Text($"Completed   {counts[group]}", Design.SectionTitle, Ink, true));
+                    var toggle = Btn(completedHeader,
                         () => { folded = !folded; Draw(); }, Paper, Muted);
-                    toggle.HorizontalAlignment = HorizontalAlignment.Left;
-                    toggle.Padding = new Thickness(0, 6, 14, 6);
+                    toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                    toggle.Margin = new Thickness(0, 8, 0, 0);
+                    toggle.Padding = new Thickness(0, 8, 0, 8);
+                    System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed   {counts[group]}");
                     rows.Children.Add(toggle);
                 }
                 else rows.Children.Add(SectionLabel(section, counts[group]));

@@ -15,6 +15,12 @@ static class Design
     public static string PauseSignal(bool dark) => dark ? "#FFD69B" : "#89450F";
     public static string BreakField(bool dark) => dark ? "#10394B" : "#E1F2F9";
     public static string BreakSignal(bool dark) => dark ? "#AAEDFA" : "#116080";
+    public static string ChartPine(bool dark) => dark ? "#69D6B5" : "#137568";
+    public static string ChartSky(bool dark) => dark ? "#83C1F0" : "#3578AA";
+    public static string ChartClay(bool dark) => dark ? "#FA9982" : "#B95842";
+    public static string ChartIris(bool dark) => dark ? "#C5AEFF" : "#8164B0";
+    public static string ChartMoss(bool dark) => dark ? "#BFD77B" : "#718339";
+    public static string ChartFree(bool dark) => dark ? "#FFC766" : "#BE791A";
     public static string Danger(bool dark) => dark ? "#FFB7A9" : "#A23425";
     public const int PageTitle = 34;
     public const int EmptyTitle = 24;

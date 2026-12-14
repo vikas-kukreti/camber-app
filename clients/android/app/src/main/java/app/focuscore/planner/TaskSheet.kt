@@ -451,8 +451,13 @@ private fun SettingsPage.settingRow(name: String, value: TextView, action: () ->
         feedback(card, 12)
         pad(2, 12)
         minimumHeight = dp(56)
-        add(label(name, 16, ink, true), 1f)
-        add(value, gap = 8)
+        add(
+            textRow().apply {
+                add(label(name, 16, ink, true), 1f)
+                add(value, gap = 8)
+            },
+            1f,
+        )
         add(
             ImageView(this@settingRow).apply {
                 setImageDrawable(icon(R.drawable.back, muted))

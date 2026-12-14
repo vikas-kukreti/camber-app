@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as folder:
         expect(b, lambda s: not s["session"])
         for device in (a,b):
             result = send(device, "dayLog", **bounds)
-            assert any(r["title"] == "Free focus" and r["ms"] > 0 for r in result["entries"])
+            assert any(r["free"] and r["title"] == "Free focus" and r["ms"] > 0 for r in result["entries"])
             assert len(send(device)["tasks"]) == 2
         print("Two devices: start, pause, resume, switch, stale actions, finish, offline repeat + restart passed")
     finally:

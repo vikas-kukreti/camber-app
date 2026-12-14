@@ -17,12 +17,15 @@ def luminance(hex_color):
 
 
 def validate(colors, palette, focus):
-    def check(text, background):
+    def check(text, background, minimum=4.5):
         low, high = sorted(map(luminance, (text, background)))
-        if (high + 0.05) / (low + 0.05) < 4.5:
-            raise ValueError(f"Insufficient text contrast: {text} on {background}")
+        if (high + 0.05) / (low + 0.05) < minimum:
+            raise ValueError(f"Insufficient contrast: {text} on {background}")
 
     for mode, accent in enumerate((colors["primary"], colors["highlight"])):
+        for name, pair in palette.items():
+            if name.startswith("chart"):
+                check(pair[mode], palette["surface"][mode], 3)
         for background in ("canvas", "surface"):
             for role in ("ink", "muted", "danger"):
                 check(palette[role][mode], palette[background][mode])
