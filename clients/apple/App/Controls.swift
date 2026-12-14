@@ -78,6 +78,7 @@ struct WeekStrip: View {
                         value.formatted(date: .complete, time: .omitted)
                     )
                     .accessibilityAddTraits(active ? .isSelected : [])
+                    .accessibilityValue(dot ? "Has open tasks" : "")
                 }
             }
             #if os(macOS)
@@ -136,7 +137,10 @@ struct QuickEntry: View {
         guard valid else { return }
         saving = true
         let submitted = draft.task(on: day)
-        store.save(submitted) {
+        store.save(submitted, failure: { message in
+            saving = false
+            store.error = message
+        }) {
             if draft.title == submitted.title { draft.clearTask() }
             saving = false
         }
@@ -249,7 +253,6 @@ struct QuickEntry: View {
                     .strokeBorder(.tint.opacity(focused ? 1 : 0)).allowsHitTesting(false)
             }
             .animation(reduced ? nil : .easeOut(duration: 0.15), value: focused)
-            .onChange(of: store.error) { _, error in if !error.isEmpty { saving = false } }
     }
 }
 
@@ -638,7 +641,7 @@ struct TaskRow: View {
                     Text(task.title).font(Design.taskHeading).lineSpacing(2)
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                    Text((overdue ? task.day + "   ·   " : "") + task.details)
+                    Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
                         .font(.system(size: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
                 }.multilineTextAlignment(.leading).frame(
                     maxWidth: .infinity, minHeight: 44, alignment: .leading

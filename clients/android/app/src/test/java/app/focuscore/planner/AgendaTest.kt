@@ -235,5 +235,35 @@ class AgendaTest {
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
         root().button("45 min left")
+        // Search the open series, not its completed occurrence. A sync arriving
+        // while typing must not force the user to retype or overwrite it.
+        root().button(Design.searchTasks).performClick()
+        val search = form()
+        val query = search.tree().filterIsInstance<EditText>().single()
+        query.setText("Overdue task")
+        search.button(Design.noMatches)
+        query.setText("  WEEKly ")
+        val matches = search.tree().filterIsInstance<android.widget.ListView>().single()
+        assertEquals(1, matches.count)
+        query.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+        until { root().tree().any { it.contentDescription == "Complete Weekly review" } }
+        (root().button("Weekly review").parent as View).performClick()
+        val editor = form()
+        val name = editor.tree().filterIsInstance<EditText>().single()
+        name.setText("Draft review")
+        editor.button("Cancel").performClick()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Draft review", name.text.toString())
+        val remote = JSONObject(review()!!.toString()).put("minutes", 30)
+        app.send(command("save").put("task", remote))
+        until { review()?.getInt("minutes") == 30 }
+        editor.button("Save").performClick()
+        val conflict = ShadowAlertDialog.getLatestAlertDialog()
+        val copy = conflict.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+        assertEquals(Design.saveCopy, copy.text.toString())
+        copy.performClick()
+        until { app.view!!.tasks().any { it.getString("title") == "Draft review" && it.getInt("minutes") == 45 } }
+        assertEquals(30, review()!!.getInt("minutes"))
     }
 }

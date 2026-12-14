@@ -72,6 +72,7 @@ sealed partial class Agenda
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var edit = Btn(label, () => Editor(task), Brushes.Transparent);
+        if (foundId == task["id"]!.ToString()) foundRow = edit;
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         edit.Padding = new Thickness(0);
         edit.ToolTip = title;

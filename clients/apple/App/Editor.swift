@@ -20,14 +20,39 @@ extension Item {
 
 struct Editor: View {
     @ObservedObject var store: Store
-    @State var item: Item
+    private let original: Item
+    @State private var item: Item
+    @State private var duration: String
     let sourceDay: String
-    var onSaved: (() -> Void)? = nil
+    let onSaved: (() -> Void)?
     @FocusState private var enteringTitle: Bool
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
+    @State private var confirmCopy = false
+    @State private var saveError = ""
     @State private var saving = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
+
+    init(store: Store, item: Item, sourceDay: String, onSaved: (() -> Void)? = nil) {
+        self.store = store
+        original = item
+        _item = State(initialValue: item)
+        _duration = State(initialValue: String(item.minutes))
+        self.sourceDay = sourceDay
+        self.onSaved = onSaved
+    }
+
+    private var dirty: Bool { item != original || minutes != original.minutes }
+    private var minutes: Int? { Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    private var invalidMinutes: Bool { !(1...1440).contains(minutes ?? 0) }
+    private var recurring: Bool { original.repeat != "none" }
+    private var deletionDetails: String {
+        var notes = [String]()
+        if recurring { notes.append(Design.seriesHint) }
+        if let s = store.plan.session, s.task == item.id && !s.resting { notes.append(Design.deleteTimer) }
+        return notes.joined(separator: "\n\n")
+    }
     private var defaultDay: String { sourceDay.isEmpty ? Date.now.day : sourceDay }
     private var day: Binding<Date> {
         Binding(
@@ -50,7 +75,7 @@ struct Editor: View {
     private var title: String { item.id.isEmpty ? "New task" : "Edit task" }
     private var canSave: Bool {
         !saving && !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && (1...1440).contains(item.minutes)
+            && !invalidMinutes && !item.nameTooLong
     }
     private var hasTime: Binding<Bool> {
         Binding(
@@ -101,10 +126,24 @@ struct Editor: View {
     }
     private func save() {
         guard canSave else { return }
+        if !item.id.isEmpty && store.plan.tasks.first(where: { $0.id == item.id })?.version != item.version {
+            confirmCopy = true
+        } else { submit(copy: false) }
+    }
+    private func failed(_ message: String) {
+        saving = false
+        saveError = message
+    }
+    private func submit(copy: Bool) {
+        guard canSave, let minutes else { return }
         saving = true
-        let previous = store.plan.tasks.first { $0.id == item.id }?.day
-        store.save(item) {
-            if item.day != sourceDay && item.day != previous { store.destination(item.day) }
+        var task = item
+        task.minutes = minutes
+        if copy { task.id = ""; task.version = ""; task.anchor = nil; task.done = false }
+        store.save(task, failure: failed) {
+            if copy || (task.day != sourceDay && (task.id.isEmpty || task.day != original.day)) {
+                store.destination(task.day)
+            }
             onSaved?()
             dismiss()
         }
@@ -112,11 +151,15 @@ struct Editor: View {
     @ViewBuilder private var deleteTask: some View {
         if !item.id.isEmpty {
             Button("Delete task", role: .destructive) { confirmDelete = true }
-                .confirmationDialog("Delete this task?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                .confirmationDialog(recurring ? Design.deleteSeries : "Delete this task?",
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete task", role: .destructive) {
-                        store.act("delete", item)
-                        dismiss()
+                        saving = true
+                        store.send("delete", ["target": item.id, "version": item.version],
+                                   success: { dismiss() }, failure: failed)
                     }
+                } message: {
+                    if !deletionDetails.isEmpty { Text(deletionDetails) }
                 }
         }
     }
@@ -126,7 +169,13 @@ struct Editor: View {
                 deleteTask
                 Spacer()
             #endif
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Cancel") {
+                if dirty { confirmDiscard = true } else { dismiss() }
+            }.keyboardShortcut(.cancelAction)
+                .confirmationDialog(Design.discardChanges, isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Discard", role: .destructive) { dismiss() }
+                    Button(Design.keepEditing, role: .cancel) {}
+                }
             #if os(iOS)
                 Spacer()
                 Text(title).font(.headline)
@@ -141,25 +190,26 @@ struct Editor: View {
             Section {
                 TextField("What needs doing?", text: $item.title).focused($enteringTitle).font(.headline)
                     .submitLabel(.done).onSubmit(save)
+                if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(.red) }
                 HStack {
                     ForEach(Design.presets, id: \.self) { length in
                         Button {
-                            item.minutes = length
+                            duration = String(length)
                         } label: {
                             Text("\(length)m").font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
-                                .foregroundStyle(item.minutes == length ? Color.white : Color.primary)
+                                .foregroundStyle(minutes == length ? Color.white : Color.primary)
                                 .background(
-                                    item.minutes == length ? forest : Color.secondary.opacity(0.1),
+                                    minutes == length ? forest : Color.secondary.opacity(0.1),
                                     in: Capsule())
                         }.buttonStyle(Press(radius: 22))
                             .accessibilityLabel("\(length) minutes")
-                            .accessibilityAddTraits(item.minutes == length ? .isSelected : [])
+                            .accessibilityAddTraits(minutes == length ? .isSelected : [])
                     }
                 }
                 LabeledContent(Design.focusDuration) {
                     HStack(spacing: 4) {
-                        TextField("Minutes", value: $item.minutes, format: .number)
+                        TextField("Minutes", text: $duration)
                             .labelsHidden().accessibilityLabel("Minutes")
                             .multilineTextAlignment(.trailing).frame(maxWidth: 90)
                             #if os(iOS)
@@ -168,13 +218,13 @@ struct Editor: View {
                         Text("min").foregroundStyle(.secondary)
                     }
                 }
+                if invalidMinutes { Text(Design.durationRange).foregroundStyle(.red) }
             } header: {
                 #if os(macOS)
                     Text(title)
                 #endif
             }
             schedule
-            if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
             #if os(macOS)
                 actions.buttonStyle(.bordered)
             #else
@@ -182,14 +232,22 @@ struct Editor: View {
             #endif
         }.formStyle(.grouped)
             .onAppear { enteringTitle = item.id.isEmpty }
-            .onChange(of: store.error) { _, error in if !error.isEmpty { saving = false } }
+            .disabled(saving)
+            .interactiveDismissDisabled(dirty || saving)
+            .alert(Design.taskChanged, isPresented: $confirmCopy) {
+                Button(Design.saveCopy) { submit(copy: true) }
+                Button(Design.keepEditing, role: .cancel) {}
+            }
+            .alert("Couldn’t update task", isPresented: Binding(
+                get: { !saveError.isEmpty }, set: { if !$0 { saveError = "" } }
+            )) { Button("OK") { saveError = "" } } message: { Text(saveError) }
             .animation(reduced ? nil : .snappy(duration: 0.2), value: item.minute == nil)
             .animation(reduced ? nil : .snappy(duration: 0.2), value: item.day.isEmpty)
             #if os(macOS)
                 .frame(width: 460, height: 460)
             #else
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    actions.padding(.horizontal, Design.mobileGutter).padding(.vertical, 12)
+                    actions.disabled(saving).padding(.horizontal, Design.mobileGutter).padding(.vertical, 12)
                         .background(.bar)
                 }
             #endif

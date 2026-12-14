@@ -15,6 +15,8 @@ The two static faces in `clients/shared/font` come from [Manrope](https://github
 ## Interaction rules
 
 - **One agenda:** The date and week strip change the day in place. Show Today as a shortcut only when another date is selected. Include overdue work only on the current day.
+- **Search:** The magnifying glass (Command-F or Ctrl-F on desktop) finds open tasks by name across all dates and Inbox. Show the date or Inbox and duration so people can distinguish similar names. Show a repeating task only once, on its next open date. Choosing a result reveals the task in context; cancelling preserves the current day.
+- **Editing:** Keep drafts on validation and write failures. Confirm before discarding changed task fields. If the original changed on another device, offer to save a new task without replacing the latest version. Explain the scope of a deletion before removing a repeating task or ending its timer.
 - **Inbox:** Keep undated tasks beside the agenda on desktop. On phones, show an Inbox count in the header and replace the calendar with Inbox when opened. Keep the selected day for the calendar action on each task. Exclude undated tasks from the day's totals.
 - **Capture:** Use one quick entry bar on desktop. Command-N or Ctrl-N focuses the title. Add task and quick entry use the selected day. Add to Inbox saves without a date. Tapping the empty-day prompt starts capture.
 - **Repeat:** Show Repeat and time controls even for undated drafts. Choosing either supplies a start day. Moving to Inbox clears the time and repeat rule. Desktop quick entry keeps the draft when opening details and resets Repeat after saving.

@@ -124,6 +124,8 @@ struct Agenda: View {
     @State private var date: Date?
     @State private var inboxOpen = false
     @State private var revealInbox = false
+    @State private var searching = false
+    @State private var found: Item?
     @State private var editing: Item?
     @State private var settings = false
     @State private var expanded = false
@@ -308,7 +310,7 @@ struct Agenda: View {
         .onChange(of: store.plan.session?.id) { previous, id in
             if id == nil { expanded = false }
             else if previous != nil, let session = store.plan.session, session.resting,
-                    session.pause == nil, phase == .active, !settings, editing == nil, draft.title.isEmpty {
+                    session.pause == nil, phase == .active, !settings, !searching, editing == nil, draft.title.isEmpty {
                 expanded = true
             }
         }
@@ -338,6 +340,19 @@ struct Agenda: View {
             store.objectWillChange.send()
         }
         .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
+        .sheet(isPresented: $searching) {
+            TaskSearch(store: store) { task in
+                searching = false
+                inboxOpen = task.day.isEmpty && !desktop
+                if let value = Date.localDay.date(from: task.day) { choose(value) }
+                found = task
+            }.tint(accent)
+        }
+        .task(id: found?.id) {
+            guard found != nil else { return }
+            try? await Task.sleep(for: .milliseconds(2500))
+            if !Task.isCancelled { found = nil }
+        }
         .alert("Switch focus to “\(pendingSwitch?.task.title ?? "")”?", isPresented: Binding(
             get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }
         ), presenting: pendingSwitch) { request in
@@ -413,6 +428,9 @@ struct Agenda: View {
                 ScrollView {
                     inboxList.id("inbox")
                 }.onChange(of: revealInbox) { _, _ in proxy.scrollTo("inbox", anchor: .top) }
+                    .onChange(of: found) { _, task in
+                        if let task, task.day.isEmpty { proxy.scrollTo(task.id, anchor: .center) }
+                    }
             }
             #if os(macOS)
                 UpdateNotice()
@@ -438,7 +456,7 @@ struct Agenda: View {
     private var inboxList: some View {
         InboxList(
             store: store, items: inbox, date: selected, sidebar: desktop,
-            edit: { editing = $0 }, schedule: schedule)
+            edit: { editing = $0 }, schedule: schedule, foundID: found?.id)
     }
 
     private var addTask: some View {
@@ -475,28 +493,44 @@ struct Agenda: View {
         #endif
     }
 
+    private var searchButton: some View {
+        Button { found = nil; searching = true } label: {
+            Image(systemName: "magnifyingglass").font(.title3)
+                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                .background(surface, in: Circle())
+        }.buttonStyle(Press()).accessibilityLabel(Design.searchTasks)
+            .help(Design.searchTasks).keyboardShortcut("f")
+    }
+
+    private var dateControl: some View {
+        #if os(macOS)
+            MacDayPicker(selection: Binding(get: { selected }, set: choose), inHeader: true)
+        #else
+            DatePicker("Jump to date", selection: Binding(get: { selected }, set: choose),
+                       displayedComponents: .date).labelsHidden()
+        #endif
+    }
+
+    private var returnToday: some View {
+        Button { choose(.now) } label: {
+            Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
+                .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
+                .background(Design.selection(scheme), in: Capsule())
+        }.buttonStyle(Press(radius: 16))
+    }
+
     private var heading: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: desktop ? 12 : 5) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.65)
-                    if !today {
-                        Button { choose(.now) } label: {
-                            Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
-                                .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
-                                .background(Design.selection(scheme), in: Capsule())
-                        }.buttonStyle(Press(radius: 16))
-                    }
+                    if !today && desktop { returnToday }
                 }
-                #if os(macOS)
-                    MacDayPicker(selection: Binding(get: { selected }, set: choose), inHeader: true)
-                #else
-                    DatePicker("Jump to date", selection: Binding(get: { selected }, set: choose),
-                               displayedComponents: .date).labelsHidden()
-                #endif
-            }.layoutPriority(1)
-            Spacer()
+                if desktop || today { dateControl }
+            }
+            Spacer(minLength: 0)
             if desktop && today && store.plan.session == nil { freeFocus }
+            searchButton
             if !desktop {
                 Button { inboxOpen = true } label: {
                     HStack(spacing: 5) {
@@ -539,13 +573,20 @@ struct Agenda: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
                     if showingInbox {
-                        Button { inboxOpen = false } label: {
-                            Label(Design.backToDay, systemImage: "chevron.backward")
-                                .font(.headline).foregroundStyle(accent).frame(minHeight: Design.mobileTarget)
-                        }.buttonStyle(Press())
+                        HStack {
+                            Button { inboxOpen = false } label: {
+                                Label(Design.backToDay, systemImage: "chevron.backward")
+                                    .font(.headline).foregroundStyle(accent).frame(minHeight: Design.mobileTarget)
+                            }.buttonStyle(Press())
+                            Spacer()
+                            searchButton
+                        }
                         inboxList
                     } else {
-                        heading
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading
+                            if !today && !desktop { HStack { dateControl; returnToday } }
+                        }
                         WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, choose: choose)
                         if items.isEmpty && store.plan.session == nil && log.entries.isEmpty {
                             Button {
@@ -568,6 +609,10 @@ struct Agenda: View {
                 ).id("top").animation(motion, value: open.isEmpty)
             }.onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: showingInbox) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: found) { _, task in
+                    guard let task, !desktop || !task.day.isEmpty else { return }
+                    proxy.scrollTo(task.id, anchor: .center)
+                }
         }
     }
 
@@ -611,7 +656,7 @@ struct Agenda: View {
                             folded.toggle()
                         } label: {
                             header
-                        }.buttonStyle(Press())
+                        }.buttonStyle(Press()).accessibilityValue(folded ? "Collapsed" : "Expanded")
                     } else {
                         header.accessibilityAddTraits(.isHeader)
                     }
@@ -644,6 +689,12 @@ struct Agenda: View {
                                     Design.divider(scheme).frame(height: 1).padding(.leading, 58)
                                 }
                             }
+                            .overlay {
+                                if found?.id == task.id && !previews.contains(task.id) {
+                                    RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 2)
+                                        .allowsHitTesting(false)
+                                }
+                            }.id(task.id)
                             .transition(.opacity)
                         }
                         Color.clear.frame(height: 10)

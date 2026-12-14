@@ -191,6 +191,7 @@ sealed partial class Agenda : Window
             }
             if (state == null || Keyboard.Modifiers != ModifierKeys.Control) return;
             if (e.Key == Key.N || e.Key == Key.K) { leaveSettings?.Invoke(); input.Focus(); }
+            else if (e.Key == Key.F) FindTask();
             else if (e.Key == Key.OemComma) Settings();
             else return;
             e.Handled = true;
@@ -267,6 +268,7 @@ sealed partial class Agenda : Window
         var issue = next["issue"]!.ToString();
         status.Text = issue == "" ? next["status"]!.ToString() : issue;
         refreshSettings?.Invoke();
+        refreshSearch?.Invoke();
         if (change || previous?["pause"]?.ToString() != session?["pause"]?.ToString())
         {
             var label = session == null ? Brand.Name : Phase(session) + " · " + session["title"];
@@ -534,7 +536,8 @@ sealed partial class Agenda : Window
                 Docked(row, play, Dock.Right);
             }
             int minutes = (int)t["minutes"]!;
-            var meta = group == "Overdue" ? d + "   ·   " : "";
+            var meta = group == "Overdue" ?
+                DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("MMM d, yyyy") + "   ·   " : "";
             if (t["minute"] is { } slot)
             {
                 var start = DateTime.Today.AddMinutes((int)slot);
@@ -549,6 +552,7 @@ sealed partial class Agenda : Window
             body.Children.Add(title);
             body.Children.Add(Text(meta, Design.Metadata, Muted));
             var edit = Btn(body, preview ? ViewTask : () => Editor(t), Brushes.Transparent);
+            if (foundId == t["id"]!.ToString()) foundRow = edit;
             edit.Padding = new Thickness(6, 2, 6, 2);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             System.Windows.Automation.AutomationProperties.SetName(edit, (preview ? "View " : "Edit ") + title.Text);
@@ -588,11 +592,13 @@ sealed partial class Agenda : Window
     static void Field(StackPanel body, string title, FrameworkElement input)
     {
         var label = Text(title, 14, Muted); label.Margin = new Thickness(0, 10, 0, 4);
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(input, label);
         body.Children.Add(label); input.MinHeight = 32; body.Children.Add(input);
     }
     static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
     sealed record QuickDraft(string Title, int Minutes, string Repeat, string Start);
+    static bool NameTooLong(string name) => System.Text.Encoding.UTF8.GetByteCount(name.Trim()) > 1024;
 
     void Editor(JsonNode? t, bool capture = false, QuickDraft? draft = null, Action? onSaved = null)
     {
@@ -632,12 +638,42 @@ sealed partial class Agenda : Window
         };
         Field(body, "Repeat", repeat);
         var error = Text("", 14, Danger);
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(error, System.Windows.Automation.AutomationLiveSetting.Polite);
         body.Children.Add(error);
         bool submitting = false;
+        bool committed = false;
+        var original = (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue);
+        dialog.Closing += (_, e) =>
+        {
+            if (committed) return;
+            if (submitting) { e.Cancel = true; return; }
+            if (original != (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue))
+                e.Cancel = MessageBox.Show(dialog, Design.DiscardChanges, dialog.Title,
+                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes;
+        };
+        async Task<bool> Commit(object request)
+        {
+            submitting = true;
+            body.IsEnabled = false;
+            var result = await Task.Run(() => Call(request));
+            submitting = false;
+            body.IsEnabled = true;
+            if (result["error"] is { } issue)
+            {
+                error.Text = issue.ToString();
+                error.BringIntoView();
+                return false;
+            }
+            Accept(result);
+            committed = true;
+            dialog.Close();
+            return true;
+        }
         var save = Btn("Save", async () =>
         {
             if (submitting) return;
             if (string.IsNullOrWhiteSpace(title.Text)) { error.Text = "Enter a task name."; title.Focus(); return; }
+            if (NameTooLong(title.Text)) { error.Text = Design.ShortenTitle; title.Focus(); return; }
             int? minute = null;
             if (start.Text.Trim() != "")
             {
@@ -646,32 +682,38 @@ sealed partial class Agenda : Window
             }
             if (date.SelectedDate == null && (minute.HasValue || repeat.SelectedIndex > 0))
             { error.Text = "Choose a date for a time slot or a repeating task."; date.Focus(); return; }
-            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { error.Text = "Enter 1 to 1,440 minutes."; duration.Focus(); return; }
+            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { error.Text = Design.DurationRange; duration.Focus(); return; }
+            bool copy = t != null && !state!["tasks"]!.AsArray().OfType<JsonNode>().Any(item =>
+                item["id"]!.ToString() == t["id"]!.ToString() && item["version"]!.ToString() == t["version"]!.ToString());
+            if (copy && MessageBox.Show(dialog, Design.TaskChanged + "\n\n" + Design.SaveCopy + "?", dialog.Title,
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             var task = new
             {
-                id = t?["id"]?.ToString() ?? "",
-                version = t?["version"]?.ToString() ?? "",
+                id = copy ? "" : t?["id"]?.ToString() ?? "",
+                version = copy ? "" : t?["version"]?.ToString() ?? "",
                 title = title.Text,
                 day = date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
                 minute,
                 minutes,
                 repeat = repeat.SelectedValue ?? "none"
             };
-            submitting = true;
-            if (await Send(new { op = "save", task }))
+            if (await Commit(new { op = "save", task }))
             {
-                dialog.Close();
                 onSaved?.Invoke();
                 if (task.day == "") inboxScroll.ScrollToTop();
-                else if (task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
+                else if (copy || task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
             }
-            submitting = false;
         }, Forest, White);
         var actions = new DockPanel { Margin = new Thickness(0, 14, 0, 0) };
-        if (t != null) Docked(actions, Btn("Delete task", () =>
+        if (t != null) Docked(actions, Btn("Delete task", async () =>
         {
-            if (MessageBox.Show(dialog, "Delete this task?", Brand.Name, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            Act("delete", t); dialog.Close();
+            var prompt = t["repeat"]!.ToString() == "none" ? "Delete this task?" :
+                Design.DeleteSeries + "\n\n" + Design.SeriesHint;
+            if (session is { } current && !(bool)current["resting"]! && current["task"]!.ToString() == t["id"]!.ToString())
+                prompt += "\n\n" + Design.DeleteTimer;
+            if (MessageBox.Show(dialog, prompt, dialog.Title, MessageBoxButton.YesNo, MessageBoxImage.Question,
+                MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            await Commit(new { op = "delete", target = t["id"], version = t["version"], today = Today });
         }, Paper, error.Foreground), Dock.Left);
         var cancel = Btn("Cancel", dialog.Close, Paper);
         cancel.IsCancel = true;

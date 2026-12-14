@@ -177,9 +177,19 @@ abstract class Surfaces : Activity() {
         name: String,
         body: LinearLayout,
         dismissed: () -> Unit = {},
+        confirmDiscard: (() -> Boolean)? = null,
         save: ((Dialog, View) -> Unit)? = null,
     ): Dialog {
-        val dialog = Dialog(this)
+        val dialog = object : Dialog(this) {
+            override fun cancel() {
+                if (confirmDiscard?.invoke() != true) return super.cancel()
+                android.app.AlertDialog.Builder(this@Surfaces)
+                    .setTitle(Design.discardChanges)
+                    .setNegativeButton(Design.keepEditing, null)
+                    .setPositiveButton("Discard") { _, _ -> dismiss() }
+                    .show()
+            }
+        }
         activeSheet = dialog
         dialog.setOnDismissListener {
             if (activeSheet === dialog) {
@@ -201,7 +211,7 @@ abstract class Surfaces : Activity() {
                             )
                         } else {
                             add(
-                                button("Cancel", card, muted) { dialog.dismiss() }
+                                button("Cancel", card, muted) { dialog.cancel() }
                                     .apply { pad(3, 5) }
                             )
                             add(label(name, 17, ink, true).apply { gravity = Gravity.CENTER }, 1f)

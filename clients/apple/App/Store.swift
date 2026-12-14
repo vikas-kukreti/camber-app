@@ -9,7 +9,7 @@ import UserNotifications
 @_silgen_name("day_call") private func dayCall(_ json: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>
 @_silgen_name("day_free") private func dayFree(_ ptr: UnsafeMutablePointer<CChar>)
 
-struct Item: Codable, Identifiable {
+struct Item: Codable, Identifiable, Equatable {
     var id = ""
     var title = ""
     var day = ""
@@ -20,6 +20,11 @@ struct Item: Codable, Identifiable {
     var version = ""
     var anchor: Int?
     var archived: Bool { id.hasPrefix("history:") }
+    var nameTooLong: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > 1024 }
+    var dateLabel: String {
+        guard let date = Date.localDay.date(from: day) else { return Design.inbox }
+        return Calendar.current.isDateInToday(date) ? "Today" : date.formatted(date: .abbreviated, time: .omitted)
+    }
 
     var details: String {
         var parts = [String]()
@@ -213,12 +218,21 @@ final class Store: ObservableObject {
     }
 
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {
+        send(op, fields, success: success, failure: { self.error = $0 })
+    }
+
+    func send(_ op: String, _ fields: [String: Any], success: (() -> Void)?,
+              failure: @escaping (String) -> Void) {
         let payload = fields.merging(["op": op, "today": Date.now.day]) { _, new in new }
         commands.async {
             let result = Store.call(payload)
             DispatchQueue.main.async {
-                self.accept(result)
-                if case .success = result { success?() }
+                switch result {
+                case .failure(let error): failure(error.localizedDescription)
+                case .success:
+                    self.accept(result)
+                    success?()
+                }
             }
         }
     }
@@ -257,11 +271,15 @@ final class Store: ObservableObject {
             }
         }
     }
-    func save(_ task: Item, done: @escaping () -> Void) {
+    func save(_ task: Item, failure: ((String) -> Void)? = nil, done: @escaping () -> Void) {
+        func failed(_ message: String) {
+            if let failure { failure(message) } else { self.error = message }
+        }
+        guard !task.nameTooLong else { return failed(Design.shortenTitle) }
         do {
             let item = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task))
-            send("save", ["task": item], success: done)
-        } catch { self.error = error.localizedDescription }
+            send("save", ["task": item], success: done, failure: failed)
+        } catch { failed(error.localizedDescription) }
     }
 
     private func accept(_ result: Result<Plan, Error>) {

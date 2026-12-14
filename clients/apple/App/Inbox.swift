@@ -1,5 +1,67 @@
 import SwiftUI
 
+struct TaskSearch: View {
+    @ObservedObject var store: Store
+    let open: (Item) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var query = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tasks = store.plan.tasks.filter { !$0.done }
+        let results = term.isEmpty ? tasks : tasks.filter { $0.title.localizedCaseInsensitiveContains(term) }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(Design.searchTasks).font(.title3.bold())
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            HStack {
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                TextField(Design.searchHint, text: $query).textFieldStyle(.plain).focused($focused)
+                    .autocorrectionDisabled().submitLabel(.search)
+                    .onSubmit { if let first = results.first { open(first) } }
+                if !query.isEmpty {
+                    Button { query = ""; focused = true } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.buttonStyle(Press()).accessibilityLabel("Clear search")
+                }
+            }.padding(.leading, 12).frame(minHeight: 46)
+                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: 12))
+            Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
+                "\(Design.searchScope) · \(results.count)")
+                .font(.subheadline).foregroundStyle(Design.muted(scheme))
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(results) { task in
+                        Button { open(task) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(task.title).font(Design.taskHeading)
+                                    Text(task.dateLabel + "  ·  " + task.details)
+                                        .font(.subheadline).foregroundStyle(Design.muted(scheme))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.forward").accessibilityHidden(true)
+                            }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
+                        }.buttonStyle(Press()).accessibilityHint("Show in plan")
+                        Divider()
+                    }
+                }
+            }
+            #if os(iOS)
+                .scrollDismissesKeyboard(.interactively)
+            #endif
+        }.padding(Design.mobileGutter).foregroundStyle(Design.ink(scheme))
+            .background(Design.canvas(scheme)).onAppear { focused = true }
+            #if os(macOS)
+                .frame(width: 490, height: 440)
+            #endif
+    }
+}
+
 struct InboxList: View {
     @ObservedObject var store: Store
     let items: [Item]
@@ -7,6 +69,7 @@ struct InboxList: View {
     let sidebar: Bool
     let edit: (Item) -> Void
     let schedule: (Item) -> Void
+    let foundID: String?
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
     private var target: String {
@@ -44,7 +107,15 @@ struct InboxList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(background, in: RoundedRectangle(cornerRadius: Design.dayRadius))
             }
-            ForEach(open) { row($0) }
+            ForEach(open) { task in
+                row(task).id(task.id)
+                    .overlay {
+                        if task.id == foundID {
+                            RoundedRectangle(cornerRadius: Design.dayRadius).strokeBorder(.tint, lineWidth: 2)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
             if !done.isEmpty {
                 DisclosureGroup("Completed · \(done.count)", isExpanded: $completed) {
                     ForEach(done) { row($0) }

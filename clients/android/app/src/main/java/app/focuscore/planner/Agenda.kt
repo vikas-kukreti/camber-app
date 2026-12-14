@@ -21,7 +21,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class Agenda : Surfaces() {
-    private val observe: (JSONObject) -> Unit = { draw() }
+    private val observe: (JSONObject) -> Unit = { draw(); search?.refresh() }
+    private var search: TaskSearch? = null
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = draw()
@@ -65,6 +66,12 @@ class Agenda : Surfaces() {
         pending = saved?.getBundle("draft")
         setContentView(root)
         systemBars()
+        saved?.getString("query")?.let { findTask(it) }
+    }
+
+    override fun onDestroy() {
+        search?.dismiss()
+        super.onDestroy()
     }
 
     // Leave root navigation to the system so it can preview the launcher.
@@ -140,6 +147,7 @@ class Agenda : Surfaces() {
         out.putBoolean("folded", folded)
         out.putBoolean("showTimes", showTimes)
         out.putBundle("draft", draft?.invoke() ?: pending)
+        out.putString("query", search?.query)
     }
 
     private fun back() {
@@ -243,6 +251,28 @@ class Agenda : Surfaces() {
         draft = taskSheet(task, selectedDay(), restore) { draft = null }
     }
 
+    private fun findTask(initial: String = "") {
+        val dialog = TaskSearch(this, initial) { task ->
+            val day = task.getString("day")
+            inbox = day.isEmpty()
+            if (inbox) showInbox(true) else select(LocalDate.parse(day))
+            val row = list.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
+            row.post {
+                row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
+                val outline = shape(Color.TRANSPARENT, 12, accent)
+                row.foreground = outline
+                row.postDelayed({ if (row.foreground === outline) row.foreground = null }, 2500)
+            }
+        }
+        search = dialog
+        dialog.setOnDismissListener { if (search === dialog) search = null }
+        dialog.show()
+    }
+
+    private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, card, ink) {
+        findTask()
+    }.apply { tooltipText = Design.searchTasks }
+
     private val addLabel
         get() = if (inbox) Design.addToInbox else Design.addTask
 
@@ -296,6 +326,8 @@ class Agenda : Surfaces() {
                         feedback(if (selected) forest else paper, Design.dayRadius)
                         pad(0, 7)
                         contentDescription = d.format(full)
+                        if (Build.VERSION.SDK_INT >= 30 && (d.toString() in upcoming || d.toString() in repeats))
+                            stateDescription = "Has open tasks"
                         isSelected = selected
                         isFocusable = true
                         setOnClickListener { select(d) }
@@ -351,22 +383,32 @@ class Agenda : Surfaces() {
         val count = all.count { it.getString("day").isEmpty() && !it.getBoolean("done") }
         if (inbox) {
             headingArea.add(
-                button(Design.backToDay, paper, accent) { showInbox(false) }
-                    .apply {
-                        leading(R.drawable.back, accent)
-                        gravity = Gravity.CENTER_VERTICAL
-                        pad(0, 6)
-                    }
+                row().apply {
+                    add(
+                        button(Design.backToDay, paper, accent) { showInbox(false) }.apply {
+                            leading(R.drawable.back, accent)
+                            gravity = Gravity.CENTER_VERTICAL
+                            pad(0, 6)
+                        },
+                        1f,
+                    )
+                    square(searchButton(), 48)
+                }
             )
             headingArea.add(label(Design.inbox, Design.pageTitle, ink, true), gap = 8)
             headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
             return
         }
+        val today = LocalDate.now()
+        val text = value.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
+        val subtitle = label(text, 14, muted).apply {
+            setCompoundDrawablesWithIntrinsicBounds(null, null, icon(R.drawable.chevron, muted), null)
+            compoundDrawablePadding = dp(3)
+        }
         headingArea.add(
             row().apply {
                 add(
                     column().apply {
-                        val today = LocalDate.now()
                         val title =
                             when (value) {
                                 today -> "Today"
@@ -385,23 +427,9 @@ class Agenda : Surfaces() {
                                 )
                             }
                         )
-                        val text = value.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
-                        val subtitle =
-                            label(text, 14, muted).apply {
-                                setCompoundDrawablesWithIntrinsicBounds(
-                                    null,
-                                    null,
-                                    icon(R.drawable.chevron, muted),
-                                    null,
-                                )
-                                compoundDrawablePadding = dp(3)
-                            }
-                        add(
-                            row().apply {
-                                add(subtitle)
-                            },
-                            gap = 3,
-                        )
+                        if (value == today) add(row().apply { add(subtitle) }, gap = 3)
+                        minimumHeight = dp(48)
+                        gravity = Gravity.CENTER_VERTICAL
                         contentDescription = "Choose date, $text"
                         isFocusable = true
                         defaultFocusHighlightEnabled = false
@@ -416,13 +444,11 @@ class Agenda : Surfaces() {
                     },
                     1f,
                 )
-                if (value != LocalDate.now()) {
-                    add(button("Today") { select(LocalDate.now()) }.apply { pad(8, 8) })
-                }
+                square(searchButton(), 48, 4)
                 val inboxLabel = if (count > 0) "Inbox · $count" else Design.inbox
                 val compact =
-                    value != LocalDate.now() ||
-                        resources.configuration.screenWidthDp < 365 ||
+                    value != today ||
+                        resources.configuration.screenWidthDp < 395 ||
                         resources.configuration.fontScale > 1.2f
                 add(
                     button(
@@ -434,8 +460,8 @@ class Agenda : Surfaces() {
                         }
                         .apply {
                             contentDescription = inboxLabel
-                            leading(R.drawable.inbox, accent, if (text.isEmpty()) 0 else 5)
-                            pad(12, 8)
+                            leading(R.drawable.inbox, accent, if (this.text.isEmpty()) 0 else 5)
+                            pad(if (compact) 6 else 10, 8)
                         },
                     gap = 6,
                 )
@@ -453,7 +479,18 @@ class Agenda : Surfaces() {
                 )
             }
         )
-        headingArea.add(week(value, all, repeats), gap = 18)
+        if (value != today) {
+            headingArea.add(row().apply {
+                add(subtitle.apply {
+                    minHeight = dp(48)
+                    gravity = Gravity.CENTER_VERTICAL
+                    isFocusable = true
+                    setOnClickListener { chooseDate(value, ::select) }
+                })
+                add(button("Today") { select(LocalDate.now()) }.apply { pad(12, 6) }, gap = 12)
+            }, gap = 4)
+        }
+        headingArea.add(week(value, all, repeats), gap = if (value == today) 18 else 6)
     }
 
     private fun draw() {
@@ -807,6 +844,7 @@ class Agenda : Surfaces() {
 
     private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean, preview: Boolean) =
         row().apply {
+            tag = t.getString("id")
             val done = t.getBoolean("done")
             val title = t.getString("title")
             val archived = t.getString("id").startsWith("history:")

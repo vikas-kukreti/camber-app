@@ -19,6 +19,7 @@ import android.widget.*
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import org.json.JSONObject
 
 fun Agenda.clockText(value: LocalTime): String =
@@ -84,7 +85,7 @@ fun Agenda.taskSheet(
                 "" -> "Inbox"
                 today.toString() -> "Today"
                 today.plusDays(1).toString() -> "Tomorrow"
-                else -> LocalDate.parse(day).format(DateTimeFormatter.ofPattern("MMM d"))
+                else -> LocalDate.parse(day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
             }
         schedule.add(
             option(R.drawable.calendar) {
@@ -148,7 +149,7 @@ fun Agenda.taskSheet(
         val presets = Design.presets
         for (length in presets + 0) {
             val active = if (length == 0) duration !in presets else duration == length
-            val value = if (length != 0) "${length}m" else if (active) "${duration}m" else "···"
+            val value = if (length != 0) "${length}m" else if (active) "${duration}m" else "More"
             lengths.add(
                 button(value, if (active) forest else paper, if (active) Color.WHITE else ink) {
                         if (length > 0) {
@@ -175,7 +176,7 @@ fun Agenda.taskSheet(
                             minutes.requestFocus()
                             custom.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                                 val number = minutes.text.toString().toIntOrNull() ?: 0
-                                if (number !in 1..1440) minutes.error = "Enter 1 to 1,440 minutes"
+                                if (number !in 1..1440) minutes.error = Design.durationRange
                                 else {
                                     duration = number
                                     refresh()
@@ -229,31 +230,61 @@ fun Agenda.taskSheet(
             add(lengths, gap = 10)
             add(repetition, gap = 14)
         }
+    fun dirty() =
+        title.text.toString() != (task?.getString("title") ?: "") ||
+            day != (task?.getString("day") ?: selected) ||
+            minute != (task?.optInt("minute", -1) ?: -1) ||
+            duration != (task?.getInt("minutes") ?: Design.defaultMinutes) ||
+            rules[repeat] != (task?.getString("repeat") ?: "none")
+    fun stale() = task != null &&
+        app.view?.tasks()?.find { it.getString("id") == task.getString("id") }?.getString("version") !=
+            task.getString("version")
     val dialog =
-        sheet(if (task == null) "New task" else "Edit task", body, dismissed) { sheet, save ->
+        sheet(if (task == null) "New task" else "Edit task", body, dismissed, ::dirty) { sheet, save ->
             if (title.text.isBlank()) {
                 title.error = "Enter a task name"
                 title.requestFocus()
                 return@sheet
             }
-            val item =
-                JSONObject(task?.toString() ?: "{}")
+            if (title.text.toString().trim().toByteArray().size > 1024) {
+                title.error = Design.shortenTitle
+                title.requestFocus()
+                return@sheet
+            }
+            fun submit(copy: Boolean) {
+                val item = (if (copy || task == null) JSONObject() else JSONObject(task.toString()))
                     .put("title", title.text.toString().trim())
                     .put("day", day)
                     .put("minute", if (minute < 0) JSONObject.NULL else minute)
                     .put("minutes", duration)
                     .put("repeat", rules[repeat])
-            save.isEnabled = false
-            app.send(command("save").put("task", item), failure = { save.isEnabled = true }) {
-                sheet.dismiss()
-                if (day != selected && day != task?.getString("day")) showDestination(day)
+                save.isEnabled = false
+                app.send(command("save").put("task", item), failure = { save.isEnabled = true }) {
+                    sheet.dismiss()
+                    if (copy || day != selected && day != task?.getString("day")) showDestination(day)
+                }
             }
+            if (stale())
+                AlertDialog.Builder(this)
+                    .setMessage(Design.taskChanged)
+                    .setNegativeButton(Design.keepEditing, null)
+                    .setPositiveButton(Design.saveCopy) { _, _ -> submit(true) }
+                    .show()
+            else submit(false)
         }
     if (task != null)
         body.add(
             button("Delete task", card, danger) {
+                val repeating = task.getString("repeat") != "none"
+                val session = app.view?.optJSONObject("session")
+                val message = buildList {
+                    if (repeating) add(Design.seriesHint)
+                    if (session?.getString("task") == task.getString("id") && !session.getBoolean("resting"))
+                        add(Design.deleteTimer)
+                }
                 AlertDialog.Builder(this)
-                    .setMessage("Delete this task?")
+                    .setTitle(if (repeating) Design.deleteSeries else "Delete this task?")
+                    .setMessage(message.joinToString("\n\n").ifEmpty { null })
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
                         taskAction("delete", task) { dialog.dismiss() }

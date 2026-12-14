@@ -7,6 +7,12 @@
                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
         </Border>
     </ControlTemplate>
+    <DataTemplate x:Key="TaskMatch">
+        <StackPanel Margin="8,6">
+            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14"/>
+        </StackPanel>
+    </DataTemplate>
     <Style x:Key="Action" TargetType="Button">
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>

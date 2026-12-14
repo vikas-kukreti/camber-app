@@ -217,7 +217,14 @@ sealed partial class Agenda
         }
         if (selected != DateTime.Today) line.Children.Add(Btn("Today", () => SelectDay(DateTime.Today), Paper));
         titles.Children.Add(line);
-        return titles;
+        var bar = new DockPanel();
+        var find = Btn(Glyph("\uE721", Accent), FindTask, Surface);
+        find.ToolTip = Design.SearchTasks + " (Ctrl+F)";
+        AutomationProperties.SetName(find, Design.SearchTasks);
+        find.VerticalAlignment = VerticalAlignment.Top;
+        Docked(bar, find, Dock.Right);
+        bar.Children.Add(titles);
+        return bar;
     }
 
     FrameworkElement Week(DateTime date, IEnumerable<JsonNode> tasks, JsonArray? repeats)
@@ -255,6 +262,8 @@ sealed partial class Agenda
             });
             var button = Btn(labels, () => SelectDay(d), active ? Forest : Paper, active ? White : Accent);
             AutomationProperties.SetName(button, d.ToLongDateString());
+            AutomationProperties.SetItemStatus(button, (active ? "Selected. " : "") +
+                (busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) ? "Has open tasks" : ""));
             button.Padding = new Thickness(1, 7, 1, 7);
             button.MinWidth = 0;
             days.Children.Add(button);
@@ -408,6 +417,12 @@ sealed partial class Agenda
         {
             if (state == null || saving || string.IsNullOrWhiteSpace(input.Text)) return;
             var title = input.Text;
+            if (NameTooLong(title))
+            {
+                MessageBox.Show(this, Design.ShortenTitle, "Task name");
+                input.Focus();
+                return;
+            }
             int? minute = null;
             if (Start() != "")
             {
