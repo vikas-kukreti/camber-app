@@ -98,15 +98,17 @@ internal class TimerCard(
         }
     }
 
-    // Recompute from the deadline, so a late frame or sleep never accumulates drift.
+    // System UI runs the live clock. Limit text-only chip refreshes so a shade
+    // action isn't rebound every second while the user is trying to press it.
     fun nextTick(ms: Long): Long {
         val step =
             when {
                 !timer.textCountdown -> (timer.duration / 100).coerceIn(5000, 60000)
                 ms >= 36000000 -> 60000L
-                else -> 1000L
+                else -> 5000L
             }
-        return ((ms - 1) % step + 1).coerceAtLeast(200)
+        val delay = (ms - 1) % step + 1
+        return if (delay < 1000) delay + step else delay
     }
 
     fun render(ms: Long): Notification {

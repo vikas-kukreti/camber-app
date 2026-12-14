@@ -347,6 +347,9 @@ private fun Agenda.syncSettings(state: JSONObject) {
     val url =
         field("Server URL", state.getString("url")).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setOnFocusChangeListener { _, focused ->
+                hint = if (focused) "https://sync.example.com" else "Server URL"
+            }
         }
     val token =
         field("Pairing token").apply {

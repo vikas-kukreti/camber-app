@@ -151,6 +151,7 @@ sealed partial class Agenda
     FrameworkElement QuickEntry()
     {
         int minutes = Design.DefaultMinutes;
+        bool compact = false;
         string recurrence = "none";
         var time = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 116,
             VerticalAlignment = VerticalAlignment.Center, MaxDropDownHeight = 260, TabIndex = 1 };
@@ -162,26 +163,39 @@ sealed partial class Agenda
         string Start() => time.Text.Trim() == "Anytime" ? "" : time.Text.Trim();
         var repeats = new ContextMenu();
         var repeat = Btn("Repeat", () => repeats.IsOpen = true, Surface);
-        var details = Btn(Glyph("\uE787", Accent), () =>
+        void EditDetails()
         {
             if (!saving && state != null)
                 Editor(null, draft: new QuickDraft(input.Text, minutes, recurrence, Start()), onSaved: ClearTask);
             input.Focus();
-        }, Surface);
+        }
+        var details = Btn(Glyph("\uE787", Accent), EditDetails, Surface);
         details.ToolTip = "Set date, time, duration and repeat";
         AutomationProperties.SetName(details, "Task details");
         details.Padding = new Thickness(3);
         repeat.Padding = new Thickness(5);
-        repeat.ToolTip = "Repeat task";
         repeats.PlacementTarget = repeat;
         repeats.Placement = PlacementMode.Bottom;
+        void RepeatLabel()
+        {
+            string label = $"Repeat, {RepeatName(recurrence)}";
+            repeat.Content = compact ? Glyph("\uE712", Accent)
+                : (recurrence == "none" ? "Repeat" : RepeatName(recurrence)) + "  ▾";
+            repeat.Background = compact && recurrence != "none" ? Mint : Surface;
+            repeat.ToolTip = compact ? $"Task details and repeat ({RepeatName(recurrence)})" : "Repeat task";
+            AutomationProperties.SetName(repeat, compact ? $"Task details and {label}" : label);
+        }
         void SetRepeat(string rule)
         {
             recurrence = rule;
-            repeat.Content = (rule == "none" ? "Repeat" : RepeatName(rule)) + "  ▾";
-            AutomationProperties.SetName(repeat, $"Repeat, {RepeatName(rule)}");
-            foreach (MenuItem item in repeats.Items) item.IsChecked = (string)item.Tag == rule;
+            RepeatLabel();
+            foreach (var item in repeats.Items.OfType<MenuItem>()) item.IsChecked = item.Tag as string == rule;
         }
+        var edit = new MenuItem { Header = "Task details…", Visibility = Visibility.Collapsed };
+        edit.Click += (_, _) => EditDetails();
+        var divider = new Separator { Visibility = Visibility.Collapsed };
+        repeats.Items.Add(edit);
+        repeats.Items.Add(divider);
         foreach (var rule in RepeatRules)
         {
             var option = new MenuItem { Header = RepeatName(rule), Tag = rule };
@@ -203,7 +217,7 @@ sealed partial class Agenda
         placeholder.TextTrimming = TextTrimming.CharacterEllipsis;
         placeholder.IsHitTestVisible = false;
         input.Template = (ControlTemplate)Application.Current.FindResource("QuickInput");
-        var field = new Grid { Margin = new Thickness(6, 0, 6, 0) };
+        var field = new Grid { MinWidth = 100, Margin = new Thickness(6, 0, 6, 0) };
         field.Children.Add(placeholder);
         field.Children.Add(input);
         var submit = Btn(Glyph("\uE74A", White), null, Forest, White);
@@ -257,15 +271,17 @@ sealed partial class Agenda
         Docked(panel, repeat, Dock.Right);
         var lengths = new ContextMenu();
         var caption = new StackPanel { Orientation = Orientation.Horizontal };
-        var value = Text($"{minutes} min", 14, Accent, true);
+        string DurationLabel() => compact ? $"{minutes}m" : $"{minutes} min";
+        var value = Text(DurationLabel(), 14, Accent, true);
         value.Margin = new Thickness(6, 0, 6, 0);
-        caption.Children.Add(new System.Windows.Shapes.Path
+        var clock = new System.Windows.Shapes.Path
         {
             Data = Geometry.Parse("M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 M8,4 V8 L11,10"),
             Stroke = Accent, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center
-        });
+        };
+        caption.Children.Add(clock);
         caption.Children.Add(value);
         caption.Children.Add(Glyph("\uE70D", Accent));
         var length = Btn(caption, () => lengths.IsOpen = true, Surface);
@@ -280,7 +296,7 @@ sealed partial class Agenda
             option.Click += (_, _) =>
             {
                 minutes = n;
-                value.Text = $"{n} min";
+                value.Text = DurationLabel();
                 AutomationProperties.SetName(length, $"{Design.FocusDuration}, {n} minutes");
                 foreach (MenuItem item in lengths.Items) item.IsChecked = item == option;
                 input.Focus();
@@ -306,7 +322,16 @@ sealed partial class Agenda
             quickEntryFocused = outer.IsKeyboardFocusWithin;
             outer.BorderBrush = quickEntryFocused ? Accent : null;
         };
-        outer.SizeChanged += (_, _) => repeat.Visibility = outer.ActualWidth < 530 ? Visibility.Collapsed : Visibility.Visible;
+        outer.SizeChanged += (_, _) =>
+        {
+            bool narrow = outer.ActualWidth < 550;
+            if (compact == narrow) return;
+            compact = narrow;
+            details.Visibility = clock.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            edit.Visibility = divider.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+            value.Text = DurationLabel();
+            RepeatLabel();
+        };
         return outer;
     }
 

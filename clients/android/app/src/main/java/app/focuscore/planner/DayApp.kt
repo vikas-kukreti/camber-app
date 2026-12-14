@@ -138,10 +138,11 @@ class DayApp : Application() {
                         .build(),
                 )
         }
+        // Start or update the foreground timer before rendering the agenda and widget.
+        reconcile()
         listener?.invoke(state)
         syncListener?.invoke(state)
         TodayWidget.update(this, state)
-        reconcile()
     }
 
     fun reconcile() {
@@ -250,7 +251,8 @@ class Live : Service() {
 
     private fun scheduleTick(current: TimerCard, remaining: Long) {
         if (current.animates && power.isInteractive && remaining > 0) {
-            app.main.postDelayed(tick, current.nextTick(remaining))
+            val delay = current.nextTick(remaining)
+            if (delay < remaining) app.main.postDelayed(tick, delay)
         }
     }
 

@@ -442,6 +442,7 @@ struct TimerCard: View {
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end.fill" : "checkmark")
                         .foregroundStyle(signal).frame(width: 44, height: 44)
+                        .background(session.field(scheme), in: Circle())
                 }.accessibilityLabel(finishLabel)
             #endif
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)

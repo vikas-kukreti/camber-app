@@ -62,12 +62,16 @@ def type_title(title):
     shell("input", "text", title.replace(" ", "%s"))
 
 
-def timer_notification(name, paused=False):
-    # Check the actual foreground notification, not the timer inside Camber.
+def timer_record():
     data = shell("dumpsys", "notification", "--noredact")
     records = data.split("NotificationRecord(")
-    record = next((r for r in records if f"pkg={package} " in r.splitlines()[0]
-                   and "channel=timer" in r.splitlines()[0]), "")
+    return next((r for r in records if f"pkg={package} " in r.splitlines()[0]
+                 and "channel=timer" in r.splitlines()[0]), "")
+
+
+def timer_notification(name, paused=False, text=False):
+    # Check the actual foreground notification, not the timer inside Camber.
+    record = timer_record()
     (out / f"{name}.txt").write_text(record.split("publicNotification=")[0])
     assert "Write project brief" in record, "Missing live task title"
     flags = re.search(r"\bflags=(\S+)", record.splitlines()[0])[1]
@@ -89,56 +93,52 @@ def timer_notification(name, paused=False):
         assert has("PROMOTED_ONGOING", 0x40000), "Android did not promote the Live Update"
         assert "ProgressStyle" in record
         chip = re.search(r"android.shortCriticalText=String \((\d\d:\d\d)\)", record)
-        if paused or name != "native":
+        if paused or text:
             assert chip, "Expected remaining time, not the task title or a status label"
             if paused:
                 assert f"Paused · {chip[1]} left" in record
             return chip[1]
+        assert not chip, "Native countdown should be driven by System UI"
 
 
-def live_update():
+def live_update(prefix="", text=False):
     tap("Start Write project brief")
-    tap("Back to plan")
-    time.sleep(1)
-    timer_notification("native")
-    tap("Settings.*")
-    find("Done")
-    capture("settings")
-    tap("Timer notifications")
-    tap("Text countdown")
-    tap("Done")
-    find("Break after focus")
-    tap("Done")
-    find("Pause")
+    find("Focusing")
     shell("input", "keyevent", "HOME")
+    capture(prefix + "initial")
     for action in ("Pause", "Resume", "Finish task"):
-        time.sleep(4)  # Allow System UI to transition from the app to its status chip.
+        name = prefix + action
         paused = action == "Resume"
-        before = timer_notification(action, paused)
-        capture(action + "-chip")
-        after = timer_notification(action + "-later", paused)
-        assert (before == after if paused else before > after), "Incorrect pill countdown"
+        before = timer_notification(name, paused, text)
+        time.sleep(3)
+        capture(name + "-chip")
+        if paused or text:
+            time.sleep(2)
+            after = timer_notification(name + "-later", paused, text)
+            assert (before == after if paused else before > after), "Incorrect pill countdown"
         device.open_notification()
         find(action, owner="com.android.systemui")
-        capture(action + "-shade")
-        # A countdown refresh can replace the System UI view during the injected tap.
-        # Reacquire the named action only if the notification still offers it.
-        for attempt in range(2):
-            left, top, right, bottom = find(action, owner="com.android.systemui")
-            print("Notification tap:", action, left, top, right, bottom, flush=True)
-            device.click((left + right) // 2, (top + bottom) // 2)
-            time.sleep(2)
-            records = shell("dumpsys", "notification", "--noredact").split("NotificationRecord(")
-            record = next((r for r in records if f"pkg={package} " in r.splitlines()[0]
-                           and "channel=timer" in r.splitlines()[0]), "")
-            if f'"{action}" ->' not in record:
+        capture(name + "-shade")
+        left, top, right, bottom = find(action, owner="com.android.systemui")
+        print("Notification tap:", name, left, top, right, bottom, flush=True)
+        device.click((left + right) // 2, (top + bottom) // 2)
+        # Wait for the transition, never retry a missed tap.
+        expected = "Pause" if paused else "Resume"
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            time.sleep(.5)
+            record = timer_record()
+            if action == "Finish task" and not record:
+                break
+            if action != "Finish task" and f'"{expected}" ->' in record:
                 break
         else:
             capture("action-not-applied")
-            raise AssertionError("Notification still offers " + action)
+            raise AssertionError("Notification action failed on first tap: " + name)
         shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Reopen Write project brief")
+    capture(prefix + "finished")
     assert not any(f"pkg={package} " in line and "channel=timer" in line
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line)
 
@@ -159,7 +159,19 @@ def scenario():
     tap("Save")
     find("Start Write project brief")
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
-        return live_update()
+        live_update()
+        tap("Reopen Write project brief")
+        live_update("second-")
+        tap("Reopen Write project brief")
+        tap("Settings.*")
+        find("Done")
+        capture("settings")
+        tap("Timer notifications")
+        tap("Text countdown")
+        tap("Done")
+        find("Break after focus")
+        tap("Done")
+        return live_update("text-", text=True)
     for title in ["Review design notes", "Water the plants"]:
         time.sleep(1)  # Let the previous keyboard finish closing.
         tap("Add task")
@@ -232,6 +244,10 @@ def scenario():
     tap("Save")
     find("Complete Plan summer trip")
     capture("09-inbox-task")
+    tap("Back to day")
+    find("Inbox · 1")
+    capture("09-inbox-count")
+    tap("Inbox · 1")
     tap("Schedule Plan summer trip for Today")
     find("Added to Today")
     find("Start Write project brief")

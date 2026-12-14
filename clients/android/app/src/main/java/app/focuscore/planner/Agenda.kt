@@ -3,6 +3,7 @@ package app.focuscore.planner
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.*
 import android.text.TextUtils
 import android.view.*
@@ -306,8 +307,10 @@ class Agenda : Surfaces() {
                         defaultFocusHighlightEnabled = false
                         setOnFocusChangeListener { _, focused ->
                             subtitle.setTextColor(if (focused) accent else muted)
-                            subtitle.paint.isUnderlineText = focused
-                            subtitle.invalidate()
+                            subtitle.setTypeface(
+                                null,
+                                if (focused) Typeface.BOLD else Typeface.NORMAL,
+                            )
                         }
                         setOnClickListener { chooseDate(value, ::select) }
                     },

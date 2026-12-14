@@ -172,14 +172,15 @@ fun Agenda.timer(
                     iconButton(
                         if (rest) R.drawable.stop else R.drawable.check,
                         if (rest) "Skip break" else Design.finishTask,
-                        card,
+                        sessionField(s),
                         color,
                     ) {
                         finishSession(state, s)
                     },
                     48,
+                    4,
                 )
-                square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture), 48)
+                square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture), 48, 8)
             }
         )
         val service = app.live
