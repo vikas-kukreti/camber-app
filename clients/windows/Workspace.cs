@@ -38,29 +38,53 @@ sealed partial class Agenda
         FontSize = 17, VerticalAlignment = VerticalAlignment.Center
     };
 
-    static Button NavButton(string glyph, string title, Action action, bool active)
+    Button SettingsButton()
     {
-        var text = active ? Accent : Muted;
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        panel.Children.Add(Glyph(glyph, text));
-        var label = Text(title, 15, text, active);
+        panel.Children.Add(Glyph("\uE713", Muted));
+        var label = Text("Settings", 15, Muted);
         label.Margin = new Thickness(12, 0, 0, 0);
         panel.Children.Add(label);
-        var button = Btn(panel, action, active ? Mint : Brushes.Transparent);
+        var button = Btn(panel, Settings, Brushes.Transparent);
         button.HorizontalContentAlignment = HorizontalAlignment.Left;
         button.MinHeight = Design.DesktopTarget;
-        AutomationProperties.SetName(button, title);
+        AutomationProperties.SetName(button, "Settings");
         return button;
     }
 
-    void Navigate(string target, DateTime date)
+    void SelectDay(DateTime value)
     {
         DismissNotice();
-        page = target;
-        plan = date.Date;
+        date = value.Date == DateTime.Today ? null : value.Date;
         Draw();
         viewport.ScrollToTop();
         Appear(scene);
+    }
+
+    FrameworkElement DateHeading()
+    {
+        var titles = new StackPanel();
+        var title = (selected - DateTime.Today).Days switch
+        {
+            0 => "Today", 1 => "Tomorrow", -1 => "Yesterday", _ => selected.ToString("dddd")
+        };
+        titles.Children.Add(Text(title, Design.PageTitle, Ink, true));
+        var line = new WrapPanel();
+        var calendar = new System.Windows.Controls.Calendar { SelectedDate = selected, DisplayDate = selected };
+        var popup = new Popup { Child = calendar, Placement = PlacementMode.Bottom, StaysOpen = false };
+        var pick = Btn(selected.ToString("MMM d, yyyy") + "  ▾", () => popup.IsOpen = true);
+        pick.ToolTip = "Jump to date";
+        popup.PlacementTarget = pick;
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            if (calendar.SelectedDate is not { } value) return;
+            popup.IsOpen = false;
+            SelectDay(value);
+        };
+        line.Children.Add(pick);
+        if (selected != DateTime.Today) line.Children.Add(Btn("Today", () => SelectDay(DateTime.Today), Paper));
+        titles.Children.Add(line);
+        return titles;
     }
 
     FrameworkElement Week(DateTime date, IEnumerable<JsonNode> tasks)
@@ -69,11 +93,10 @@ sealed partial class Agenda
         var start = date.AddDays(-((7 + (int)date.DayOfWeek - (int)first) % 7));
         var busy = tasks.Where(t => !(bool)t["done"]!).Select(t => t["day"]!.ToString()).ToHashSet();
         var panel = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        void Select(DateTime d) => Navigate(d == DateTime.Today ? "Today" : "Plan", d);
         foreach (var step in new[] { -7, 7 })
         {
             var arrow = Btn(Glyph(step < 0 ? "\uE76B" : "\uE76C", Muted),
-                () => Select(date.AddDays(step)), Paper);
+                () => SelectDay(date.AddDays(step)), Paper);
             arrow.ToolTip = step < 0 ? "Previous week" : "Next week";
             AutomationProperties.SetName(arrow, arrow.ToolTip.ToString());
             arrow.Padding = new Thickness(0);
@@ -96,7 +119,7 @@ sealed partial class Agenda
                 Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 3, 0, 0),
                 Background = busy.Contains(d.ToString("yyyy-MM-dd")) ? (active ? Lime : Accent) : Brushes.Transparent
             });
-            var button = Btn(labels, () => Select(d), active ? Forest : Paper, active ? White : Accent);
+            var button = Btn(labels, () => SelectDay(d), active ? Forest : Paper, active ? White : Accent);
             AutomationProperties.SetName(button, d.ToLongDateString());
             button.Padding = new Thickness(1, 7, 1, 7);
             button.MinWidth = 0;
@@ -129,14 +152,13 @@ sealed partial class Agenda
 
     FrameworkElement OpenDay()
     {
-        bool inbox = page == "Inbox";
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 30, 0, 12) };
         body.Children.Add(new Image { Source = meadow, Width = 248, Height = 154 });
-        var title = Text(inbox ? Design.EmptyInbox : Design.EmptyDay, Design.EmptyTitle, Ink, true);
+        var title = Text(Design.EmptyDay, Design.EmptyTitle, Ink, true);
         title.TextAlignment = TextAlignment.Center;
         title.Margin = new Thickness(0, 10, 0, 6);
         body.Children.Add(title);
-        var hint = Text(inbox ? Design.InboxHint : Design.DayHint, 15, Muted);
+        var hint = Text(Design.DayHint, 15, Muted);
         hint.TextAlignment = TextAlignment.Center;
         body.Children.Add(hint);
         return body;
@@ -306,11 +328,9 @@ sealed partial class Agenda
 
     void Destination(string target, bool recurring = false)
     {
-        bool inbox = target.Length == 0;
-        var date = inbox ? DateTime.Today : DateTime.ParseExact(target, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        string name = inbox ? "Inbox" : date.ToString("ddd, MMM d");
-        ShowNotice((recurring ? "Next: " : "Saved to ") + name, "View",
-            () => Navigate(inbox ? "Inbox" : date == DateTime.Today ? "Today" : "Plan", date));
+        var date = DateTime.ParseExact(target, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        ShowNotice((recurring ? "Next: " : "Saved to ") + date.ToString("ddd, MMM d"), "View",
+            () => SelectDay(date));
     }
 
     async void Complete(JsonNode task)

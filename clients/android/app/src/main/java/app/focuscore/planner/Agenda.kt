@@ -17,11 +17,15 @@ class Agenda : Surfaces() {
     val app
         get() = application as DayApp
 
-    private var page = "Today"
-    private var date = LocalDate.now()
+    private var inbox = false
+    private var date: LocalDate? = null
+    private val selected
+        get() = date ?: LocalDate.now()
+
     private var immersive = false
     private var folded = false
-    private var lastPage = ""
+    private var inboxFolded = true
+    private var lastInbox = false
     private var lastDay = ""
     private var lastSession: String? = null
     private var progress = 0f
@@ -32,7 +36,7 @@ class Agenda : Surfaces() {
     private val root by lazy { planner() }
     private val scene by lazy { FrameLayout(this) }
     private val list by lazy { column() }
-    private val tabs by lazy { row() }
+    private val actions by lazy { row() }
     private val scroll by lazy { ScrollView(this) }
     private val rowCache = mutableMapOf<String, View>()
     private val undo by lazy { row().apply { visibility = View.GONE } }
@@ -40,18 +44,13 @@ class Agenda : Surfaces() {
     private var draft: (() -> Bundle)? = null
     private var pending: Bundle? = null
 
-    private fun selectedDay() =
-        when (page) {
-            "Inbox" -> ""
-            "Today" -> LocalDate.now().toString()
-            else -> date.toString()
-        }
+    private fun selectedDay() = if (inbox) "" else selected.toString()
 
     override fun onCreate(saved: Bundle?) {
         if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(saved)
-        page = saved?.getString("page") ?: page
-        date = saved?.getString("date")?.let(LocalDate::parse) ?: date
+        inbox = saved?.getBoolean("inbox") ?: false
+        date = saved?.getString("date")?.let(LocalDate::parse)
         immersive = saved?.getBoolean("immersive") ?: false
         folded = saved?.getBoolean("folded") ?: false
         pending = saved?.getBundle("draft")
@@ -87,8 +86,8 @@ class Agenda : Surfaces() {
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
-        out.putString("page", page)
-        out.putString("date", date.toString())
+        out.putBoolean("inbox", inbox)
+        out.putString("date", date?.toString())
         out.putBoolean("immersive", immersive)
         out.putBoolean("folded", folded)
         out.putBundle("draft", draft?.invoke() ?: pending)
@@ -98,8 +97,10 @@ class Agenda : Surfaces() {
         if (immersive) {
             immersive = false
             draw()
-        } else if (page != "Today") {
-            move("Today")
+        } else if (inbox) {
+            showInbox(false)
+        } else if (date != null) {
+            select(LocalDate.now())
         } else moveTaskToBack(true)
     }
 
@@ -156,67 +157,52 @@ class Agenda : Surfaces() {
                     setMargins(dp(12), dp(4), dp(12), dp(8))
                 },
             )
-            add(tabs)
+            add(actions)
         }
 
-    private fun move(to: String, day: LocalDate = LocalDate.now()) {
-        page = to
-        date = day
+    private fun showInbox(open: Boolean) {
+        inbox = open
         draw()
         scroll.scrollTo(0, 0)
     }
 
     private fun select(value: LocalDate) {
-        move(if (value == LocalDate.now()) "Today" else "Plan", value)
+        date = value.takeUnless { it == LocalDate.now() }
+        draw()
+        scroll.scrollTo(0, 0)
     }
 
     private fun edit(task: JSONObject? = null, restore: Bundle? = null) {
         draft = taskSheet(task, selectedDay(), restore) { draft = null }
     }
 
-    private fun navigation() {
-        tabs.removeAllViews()
-        tabs.setBackgroundColor(card)
-        tabs.pad(12, 10)
-        for ((name, symbol) in
-            listOf(
-                "Today" to R.drawable.sun,
-                "Plan" to R.drawable.calendar,
-                "Inbox" to R.drawable.inbox,
-            )) {
-            val active = page == name
-            val tint = if (active) accent else muted
-            val tab =
-                button(name, card, tint) { move(name, if (page == name) date else LocalDate.now()) }
-                    .apply {
-                        isSelected = active
-                        setCompoundDrawablesWithIntrinsicBounds(
-                            null,
-                            icon(symbol, tint),
-                            null,
-                            null,
-                        )
-                        compoundDrawablePadding = dp(4)
-                        textSize = 12f
-                        pad(2, 5)
-                        if (active) feedback(mint, Design.cardRadius)
-                    }
-            tabs.add(tab, 1f)
-            if (active) tab.arrive()
-        }
-        tabs.square(
-            iconButton(R.drawable.add, Design.addTask, forest, Color.WHITE) { edit() }
+    private fun actionBar(count: Int) {
+        actions.removeAllViews()
+        actions.setBackgroundColor(card)
+        actions.pad(14, 10)
+        val label = if (inbox) Design.backToDay else Design.inbox
+        actions.add(
+            button(if (!inbox && count > 0) "$label · $count" else label, card, accent) {
+                    showInbox(!inbox)
+                }
                 .apply {
-                    feedback(forest, Design.cardRadius)
-                    elevation = dp(3).toFloat()
-                },
-            54,
-            12,
+                    leading(if (inbox) R.drawable.back else R.drawable.inbox, accent)
+                    pad(6, 8)
+                }
+        )
+        actions.add(Space(this), 1f)
+        val add = if (inbox) Design.addToInbox else Design.addTask
+        actions.add(
+            button(add, forest, Color.WHITE) { edit() }
+                .apply {
+                    leading(R.drawable.add, Color.WHITE)
+                    contentDescription = add
+                }
         )
     }
 
     private fun week(value: LocalDate, tasks: List<JSONObject>) =
-        WeekStrip(this, { move("Plan", value.plusWeeks(it)) }).apply {
+        WeekStrip(this, { select(value.plusWeeks(it)) }).apply {
             val start = value.with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
             val upcoming =
                 tasks.filterNot { it.getBoolean("done") }.mapTo(hashSetOf()) { it.getString("day") }
@@ -269,48 +255,51 @@ class Agenda : Surfaces() {
             row().apply {
                 add(
                     column().apply {
-                        add(label(page, Design.pageTitle, ink, true))
-                        if (page == "Inbox") add(label("Tasks without a date", 14, muted), gap = 4)
-                        else {
-                            val text = value.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
-                            add(
-                                row().apply {
-                                    add(
-                                        label(text, 14, muted).apply {
-                                            setCompoundDrawablesWithIntrinsicBounds(
-                                                null,
-                                                null,
-                                                icon(R.drawable.chevron, muted),
-                                                null,
-                                            )
-                                            compoundDrawablePadding = dp(3)
-                                        }
-                                    )
-                                },
-                                gap = 3,
-                            )
-                            feedback(paper, 12)
-                            contentDescription = "Choose date, $text"
-                            isFocusable = true
-                            setOnClickListener { chooseDate(value, ::select) }
-                        }
+                        val today = LocalDate.now()
+                        val title =
+                            when (value) {
+                                today -> "Today"
+                                today.plusDays(1) -> "Tomorrow"
+                                today.minusDays(1) -> "Yesterday"
+                                else -> value.format(DateTimeFormatter.ofPattern("EEEE"))
+                            }
+                        add(
+                            label(title, Design.pageTitle, ink, true).apply {
+                                maxLines = 1
+                                setAutoSizeTextTypeUniformWithConfiguration(
+                                    18,
+                                    Design.pageTitle,
+                                    1,
+                                    android.util.TypedValue.COMPLEX_UNIT_SP,
+                                )
+                            }
+                        )
+                        val text = value.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
+                        add(
+                            row().apply {
+                                add(
+                                    label(text, 14, muted).apply {
+                                        setCompoundDrawablesWithIntrinsicBounds(
+                                            null,
+                                            null,
+                                            icon(R.drawable.chevron, muted),
+                                            null,
+                                        )
+                                        compoundDrawablePadding = dp(3)
+                                    }
+                                )
+                            },
+                            gap = 3,
+                        )
+                        feedback(paper, 12)
+                        contentDescription = "Choose date, $text"
+                        isFocusable = true
+                        setOnClickListener { chooseDate(value, ::select) }
                     },
                     1f,
                 )
-                if (page == "Plan") {
-                    square(
-                        iconButton(R.drawable.back, "Previous week", paper, accent) {
-                            move("Plan", date.minusWeeks(1))
-                        },
-                        48,
-                    )
-                    square(
-                        iconButton(R.drawable.back, "Next week", paper, accent) {
-                                move("Plan", date.plusWeeks(1))
-                            }
-                            .apply { rotation = 180f },
-                        48,
-                    )
+                if (value != LocalDate.now()) {
+                    add(button("Today") { select(LocalDate.now()) })
                 }
                 square(
                     iconButton(
@@ -325,7 +314,7 @@ class Agenda : Surfaces() {
                 )
             }
         )
-        if (page != "Inbox") headingArea.add(week(value, all), gap = 18)
+        headingArea.add(week(value, all), gap = 18)
     }
 
     private fun draw() {
@@ -338,7 +327,7 @@ class Agenda : Surfaces() {
         if (switching) {
             root.setBackgroundColor(if (immersive) forest else paper)
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
-            tabs.visibility = scroll.visibility
+            actions.visibility = scroll.visibility
             undo.visibility = View.GONE
             systemBars()
         }
@@ -351,26 +340,31 @@ class Agenda : Surfaces() {
             return
         }
         val day = selectedDay()
-        val value = if (page == "Today") LocalDate.now() else date
+        val value = selected
         val all = state.tasks()
         val tasks = all.filter {
             val d = it.getString("day")
-            d == day || (page == "Today" && d.isNotEmpty() && d < day && !it.getBoolean("done"))
+            d == day ||
+                (!inbox &&
+                    value == LocalDate.now() &&
+                    d.isNotEmpty() &&
+                    d < day &&
+                    !it.getBoolean("done"))
         }
         val open = tasks.filterNot { it.getBoolean("done") }
-        val moved = lastPage != page || lastDay != day
-        if (lastPage != page) navigation()
+        val moved = lastInbox != inbox || lastDay != value.toString()
+        actionBar(all.count { it.getString("day").isEmpty() && !it.getBoolean("done") })
         if (moved) undo.visibility = View.GONE
-        lastPage = page
-        lastDay = day
+        lastInbox = inbox
+        lastDay = value.toString()
         header(state, value, all)
-        val empty = tasks.isEmpty() && s == null
+        val empty = !inbox && tasks.isEmpty() && s == null
         val params = scene.layoutParams as LinearLayout.LayoutParams
         params.weight = if (empty) 1f else 0f
         scene.layoutParams = params
         val ratio = if (tasks.isEmpty()) 0f else 1f - open.size.toFloat() / tasks.size
         if (empty) scene.addView(emptyState())
-        else
+        else if (!inbox || s != null)
             scene.addView(
                 Horizon(this).apply {
                     background = shape(forest, Design.bannerRadius)
@@ -405,10 +399,9 @@ class Agenda : Surfaces() {
                 ImageView(this@Agenda).apply { setImageResource(R.drawable.meadow) },
                 LinearLayout.LayoutParams(-1, dp(156)),
             )
-            val inbox = page == "Inbox"
             add(
                 label(
-                        if (inbox) Design.emptyInbox else Design.emptyDay,
+                        Design.emptyDay,
                         Design.emptyTitle,
                         ink,
                         true,
@@ -419,7 +412,7 @@ class Agenda : Surfaces() {
                 gap = 8,
             )
             add(
-                label(if (inbox) Design.inboxHint else Design.dayHint, 15, muted).apply {
+                label(Design.dayHint, 15, muted).apply {
                     gravity = Gravity.CENTER
                 },
                 gap = 8,
@@ -491,13 +484,26 @@ class Agenda : Surfaces() {
             when {
                 it.getBoolean("done") -> "Completed"
                 it.getString("day") < day -> "Overdue"
-                page == "Inbox" -> "Unscheduled"
+                inbox -> Design.inbox
                 it.isNull("minute") -> "Anytime"
                 else -> "Schedule"
             }
         }
+        if (inbox && Design.inbox !in groups) {
+            list.add(label(Design.inbox, 18, ink, true), gap = 16)
+            list.add(
+                column().apply {
+                    background = shape(card, Design.cardRadius)
+                    pad(16)
+                    add(label(Design.emptyInbox, 16, ink, true))
+                    add(label(Design.inboxHint, 14, muted), gap = 6)
+                },
+                gap = 12,
+            )
+        }
         for ((heading, items) in groups) {
             val completed = heading == "Completed"
+            val collapsed = if (inbox) inboxFolded else folded
             list.add(
                 row().apply {
                     add(label(heading, 17, if (heading == "Overdue") danger else ink, true))
@@ -509,22 +515,22 @@ class Agenda : Surfaces() {
                         square(
                             ImageView(this@Agenda).apply {
                                 setImageDrawable(icon(R.drawable.chevron, muted))
-                                rotation = if (folded) -90f else 0f
+                                rotation = if (collapsed) -90f else 0f
                             },
                             24,
                         )
                         isFocusable = true
                         contentDescription =
-                            if (folded) "Show completed tasks" else "Hide completed tasks"
+                            if (collapsed) "Show completed tasks" else "Hide completed tasks"
                         setOnClickListener {
-                            folded = !folded
+                            if (inbox) inboxFolded = !inboxFolded else folded = !folded
                             draw()
                         }
                     }
                 },
                 gap = if (completed) 8 else 22,
             )
-            if (completed && folded) continue
+            if (completed && collapsed) continue
             val group =
                 column().apply {
                     background = shape(card, Design.cardRadius)
@@ -532,11 +538,30 @@ class Agenda : Surfaces() {
                 }
             for ((index, task) in items.withIndex()) {
                 if (index > 0) group.divider(52)
-                val key = "${task.getString("version")}:$heading:${session?.getString("task")}"
+                val key =
+                    "${task.getString("version")}:$heading:${session?.getString("task")}:$selected"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, session).also { if (animate) it.arrive() }
+                        val row = taskRow(task, session)
+                        val entry =
+                            if (inbox && !completed)
+                                column().apply {
+                                    add(row)
+                                    val target =
+                                        if (selected == LocalDate.now()) "Today"
+                                        else selected.format(DateTimeFormatter.ofPattern("MMM d"))
+                                    add(
+                                        button("Add to $target") { schedule(task, selected) }
+                                            .apply {
+                                                contentDescription =
+                                                    "Schedule ${task.getString("title")} for $target"
+                                            }
+                                    )
+                                    setPadding(0, 0, 0, dp(8))
+                                }
+                            else row
+                        entry.also { if (animate) it.arrive() }
                     }
                 (item.parent as? ViewGroup)?.removeView(item)
                 group.add(item)
@@ -634,6 +659,30 @@ class Agenda : Surfaces() {
         }
     }
 
+    private fun schedule(task: JSONObject, target: LocalDate) {
+        val scheduled = JSONObject(task.toString()).put("day", target.toString())
+        app.send(command("save").put("task", scheduled)) {
+            val updated =
+                app.view?.tasks()?.find { it.getString("id") == task.getString("id") }
+                    ?: return@send
+            if (
+                updated.getString("day") != target.toString() ||
+                    updated.getBoolean("done") ||
+                    !updated.isNull("minute") ||
+                    updated.getString("repeat") != "none"
+            )
+                return@send
+            showInbox(false)
+            val label =
+                if (target == LocalDate.now()) "Today"
+                else target.format(DateTimeFormatter.ofPattern("MMM d"))
+            val original = JSONObject(updated.toString()).put("day", "")
+            notice("Added to $label", "Undo") {
+                app.send(command("save").put("task", original)) { showInbox(true) }
+            }
+        }
+    }
+
     fun complete(t: JSONObject) {
         val done = t.getBoolean("done")
         undo.visibility = View.GONE
@@ -656,7 +705,11 @@ class Agenda : Surfaces() {
                 else -> LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
             }
         notice(if (recurring) "Next: $target" else "Saved to $target", "View") {
-            if (day.isEmpty()) move("Inbox") else select(LocalDate.parse(day))
+            if (day.isEmpty()) showInbox(true)
+            else {
+                inbox = false
+                select(LocalDate.parse(day))
+            }
         }
     }
 

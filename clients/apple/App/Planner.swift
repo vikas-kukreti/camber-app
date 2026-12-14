@@ -106,25 +106,13 @@ struct PlannerApp: App {
     }
 #endif
 
-private enum Page: String, CaseIterable {
-    case today = "Today"
-    case plan = "Plan"
-    case inbox = "Inbox"
-    var icon: String {
-        switch self {
-        case .today: "sun.max"
-        case .plan: "calendar"
-        case .inbox: "tray"
-        }
-    }
-}
-
 struct Agenda: View {
     @ObservedObject var store: Store
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var page = Page.today
-    @State private var date = Date.now
+    @State private var date: Date?
+    @State private var inboxOpen = false
+    @State private var revealInbox = false
     @State private var editing: Item?
     @State private var settings = false
     @State private var expanded = false
@@ -137,16 +125,33 @@ struct Agenda: View {
         @Environment(\.horizontalSizeClass) private var size
         private var desktop: Bool { size == .regular }
     #endif
-    private var selected: Date { page == .today ? .now : date }
-    private var day: String { page == .inbox ? "" : selected.day }
+    private var selected: Date { date ?? .now }
+    private var day: String { selected.day }
+    private var today: Bool { Calendar.current.isDateInToday(selected) }
+    private var showingInbox: Bool { !desktop && inboxOpen }
+    private var inbox: [Item] { store.plan.tasks.filter { $0.day.isEmpty } }
+    private var title: String {
+        if today { return "Today" }
+        if Calendar.current.isDateInTomorrow(selected) { return "Tomorrow" }
+        if Calendar.current.isDateInYesterday(selected) { return "Yesterday" }
+        return selected.formatted(.dateTime.weekday(.wide))
+    }
     private var accent: Color { scheme == .dark ? lime : forest }
     private var surface: Color { Design.surface(scheme) }
     private var muted: Color { Design.muted(scheme) }
     private var motion: Animation? { reduceMotion ? nil : .snappy(duration: 0.23) }
 
     private func choose(_ value: Date) {
-        date = value
-        page = Calendar.current.isDateInToday(value) ? .today : .plan
+        date = Calendar.current.isDateInToday(value) ? nil : value
+    }
+
+    private func schedule(_ task: Item) {
+        var scheduled = task
+        scheduled.day = day
+        store.save(scheduled) {
+            inboxOpen = false
+            store.offerReturnToInbox(scheduled)
+        }
     }
 
     var body: some View {
@@ -171,7 +176,12 @@ struct Agenda: View {
                             HStack {
                                 Label(notice.message, systemImage: "checkmark.circle.fill")
                                 Spacer()
-                                if let task = notice.undo {
+                                if let task = notice.returnToInbox {
+                                    Button("Undo") {
+                                        store.notice = nil
+                                        store.save(task) { if !desktop { inboxOpen = true } }
+                                    }.keyboardShortcut("z")
+                                } else if let task = notice.undo {
                                     Button("Undo") {
                                         store.notice = nil
                                         store.act("done", task)
@@ -180,9 +190,10 @@ struct Agenda: View {
                                 } else if let destination = notice.destination {
                                     Button("View") {
                                         if let d = Date.localDay.date(from: destination) {
+                                            inboxOpen = false
                                             choose(d)
                                         } else {
-                                            page = .inbox
+                                            if desktop { revealInbox.toggle() } else { inboxOpen = true }
                                         }
                                         store.notice = nil
                                     }
@@ -205,9 +216,22 @@ struct Agenda: View {
                         }
                         if !desktop {
                             Divider()
-                            HStack(spacing: 4) {
-                                navigation
-                                addTask.padding(.leading, 8)
+                            HStack(spacing: 12) {
+                                Button {
+                                    inboxOpen.toggle()
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: showingInbox ? "chevron.backward" : "tray")
+                                        Text(showingInbox ? Design.backToDay : Design.inbox)
+                                        if !showingInbox {
+                                            let count = inbox.filter { !$0.done }.count
+                                            if count > 0 { Text("\(count)").monospacedDigit() }
+                                        }
+                                    }.font(.headline).foregroundStyle(accent)
+                                        .frame(minHeight: Design.mobileTarget).contentShape(Rectangle())
+                                }.buttonStyle(Press())
+                                Spacer(minLength: 0)
+                                addTask
                             }.padding(.horizontal, 12).padding(.vertical, 10)
                                 .background(surface.ignoresSafeArea())
                         }
@@ -234,7 +258,7 @@ struct Agenda: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             store.objectWillChange.send()
         }
-        .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: day).tint(accent) }
+        .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
         .sheet(isPresented: $settings) {
             Preferences(store: store, url: store.plan.url, rest: store.plan.rest).tint(accent)
         }
@@ -259,8 +283,11 @@ struct Agenda: View {
                         forest, in: RoundedRectangle(cornerRadius: 10))
                 Text(appName).font(.system(size: 21, weight: .bold, design: .rounded))
             }.padding(.leading, 10).padding(.bottom, 26)
-            navigation
-            Spacer()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    inboxList.id("inbox")
+                }.onChange(of: revealInbox) { _, _ in proxy.scrollTo("inbox", anchor: .top) }
+            }
             #if os(macOS)
                 UpdateNotice()
             #endif
@@ -282,80 +309,49 @@ struct Agenda: View {
             .frame(width: Design.sidebarWidth).background(surface.ignoresSafeArea())
     }
 
-    private var navigation: some View {
-        ForEach(Page.allCases, id: \.self) { p in
-            let active = p == page
-            Button {
-                if p == .plan && page != .plan { date = .now }
-                page = p
-            } label: {
-                let layout =
-                    desktop ? AnyLayout(HStackLayout(spacing: 9)) : AnyLayout(VStackLayout(spacing: 4))
-                layout {
-                    Image(systemName: p.icon).frame(width: 21).font(.body.weight(.medium))
-                    Text(p.rawValue).font(
-                        .system(size: desktop ? 15 : 12, weight: active ? .semibold : .medium))
-                    if desktop {
-                        Spacer()
-                        if p == .inbox {
-                            let count = store.plan.tasks.filter { !$0.done && $0.day.isEmpty }.count
-                            if count > 0 {
-                                Text("\(count)").font(.caption.bold()).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }.padding(.horizontal, desktop ? 12 : 0)
-                    .frame(
-                        maxWidth: .infinity,
-                        minHeight: desktop ? Design.desktopTarget : Design.mobileTarget
-                    )
-                    .contentShape(Rectangle())
-                    .foregroundStyle(active ? accent : muted)
-                    .background(
-                        active ? Design.selection(scheme) : .clear,
-                        in: RoundedRectangle(
-                            cornerRadius: desktop ? Design.dayRadius : Design.cardRadius)
-                    )
-                    .animation(motion, value: active)
-            }.buttonStyle(Press(radius: Design.dayRadius)).accessibilityAddTraits(active ? .isSelected : [])
-        }
+    private var inboxList: some View {
+        InboxList(
+            store: store, items: inbox, date: selected, sidebar: desktop,
+            edit: { editing = $0 }, schedule: schedule)
     }
 
     private var addTask: some View {
-        Button {
-            editing = Item(day: day)
+        let label = showingInbox ? Design.addToInbox : Design.addTask
+        return Button {
+            editing = Item(day: showingInbox ? "" : day)
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "plus")
-                if desktop { Text(Design.addTask) }
-            }.font(.headline).foregroundStyle(.white).padding(.horizontal, desktop ? 18 : 0)
+                Text(label)
+            }.font(.headline).foregroundStyle(.white).padding(.horizontal, 18)
                 .frame(
-                    minWidth: desktop ? Design.desktopTarget : 54,
-                    minHeight: desktop ? Design.desktopTarget : 54
+                    minHeight: desktop ? Design.desktopTarget : Design.mobileTarget
                 )
                 .background(
                     forest,
                     in: RoundedRectangle(cornerRadius: desktop ? Design.bannerRadius : Design.cardRadius)
                 )
-        }.buttonStyle(Press(radius: Design.bannerRadius)).accessibilityLabel(Design.addTask).keyboardShortcut("n")
+        }.buttonStyle(Press(radius: Design.bannerRadius)).accessibilityLabel(label).keyboardShortcut("n")
             .help("Add a task with details")
     }
 
     private var heading: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(page.rawValue).font(
-                    .system(size: Design.pageTitle, weight: .bold, design: .rounded))
-                if page == .inbox {
-                    Text("Tasks without a date").foregroundStyle(muted)
-                } else {
-                    #if os(macOS)
-                        MacDayPicker(selection: Binding(get: { selected }, set: choose), inHeader: true)
-                    #else
-                        Text(selected, format: .dateTime.weekday(.wide).month(.wide).day())
-                            .foregroundStyle(muted).font(.callout)
-                    #endif
+                HStack(spacing: 10) {
+                    Text(title).font(.system(size: Design.pageTitle, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    if !today {
+                        Button("Today") { choose(.now) }
+                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                    }
                 }
+                #if os(macOS)
+                    MacDayPicker(selection: Binding(get: { selected }, set: choose), inHeader: true)
+                #else
+                    DatePicker("Jump to date", selection: Binding(get: { selected }, set: choose),
+                               displayedComponents: .date).labelsHidden()
+                #endif
             }.layoutPriority(1)
             Spacer()
             if desktop {
@@ -375,7 +371,7 @@ struct Agenda: View {
     private var agenda: some View {
         let key = day
         let items = store.plan.tasks.filter {
-            $0.day == key || (page == .today && !$0.day.isEmpty && $0.day < key && !$0.done)
+            $0.day == key || (today && !$0.day.isEmpty && $0.day < key && !$0.done)
         }
         let open = items.filter { !$0.done }
         let remaining = open.reduce(0) { $0 + $1.minutes }
@@ -384,27 +380,21 @@ struct Agenda: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
                     heading
-                    #if os(iOS)
-                        if page == .plan {
-                            DatePicker("Jump to date", selection: $date, displayedComponents: .date)
-                                .font(.headline)
-                        }
-                    #endif
-                    if page != .inbox {
-                        WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
-                    }
+                    WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
                     VStack(spacing: 0) {
                         if let s = store.plan.session {
                             TimerCard(store: store, session: s, expanded: false) { expanded = true }
                                 .id(s.id).transition(.opacity)
-                        } else if !items.isEmpty {
+                        } else if !showingInbox && !items.isEmpty {
                             Overview(count: count, total: items.count, remaining: remaining)
                         }
                     }.clipShape(RoundedRectangle(cornerRadius: Design.bannerRadius))
                         .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
                         .animation(motion, value: store.plan.session?.id)
-                    if items.isEmpty && store.plan.session == nil {
-                        OpenDay(inbox: page == .inbox)
+                    if showingInbox {
+                        inboxList
+                    } else if items.isEmpty && store.plan.session == nil {
+                        OpenDay()
                     } else {
                         taskList(items, key: key)
                     }
@@ -415,7 +405,8 @@ struct Agenda: View {
                 ).frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter).frame(
                     maxWidth: .infinity
                 ).id("top")
-            }.onChange(of: page) { _, _ in proxy.scrollTo("top", anchor: .top) }
+            }.onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: showingInbox) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: store.plan.session?.id) { _, id in
                     if id != nil { withAnimation(motion) { proxy.scrollTo("top", anchor: .top) } }
                 }
@@ -425,12 +416,11 @@ struct Agenda: View {
     private func taskList(_ items: [Item], key: String) -> some View {
         let groups = Dictionary(grouping: items) { t in
             if t.done { return "Completed" }
-            if t.day.isEmpty { return "Unscheduled" }
             if t.day < key { return "Overdue" }
             return t.minute == nil ? "Anytime" : "Schedule"
         }
         return LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(["Overdue", "Schedule", "Anytime", "Unscheduled", "Completed"], id: \.self) { name in
+            ForEach(["Overdue", "Schedule", "Anytime", "Completed"], id: \.self) { name in
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {

@@ -107,6 +107,7 @@ final class Store: ObservableObject {
         let id = UUID()
         let message: String
         var undo: Item?
+        var returnToInbox: Item?
         var destination: String?
     }
     @Published var notice: Notice?
@@ -169,6 +170,16 @@ final class Store: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             if self?.notice?.id == value.id { self?.notice = nil }
         }
+    }
+
+    func offerReturnToInbox(_ scheduled: Item) {
+        guard var item = plan.tasks.first(where: { $0.id == scheduled.id }),
+            item.day == scheduled.day, !item.done, item.minute == nil, item.repeat == "none"
+        else { return }
+        item.day = ""
+        let target = scheduled.day == Date.now.day ? "Today" :
+            Date.localDay.date(from: scheduled.day)?.formatted(.dateTime.month().day()) ?? scheduled.day
+        show(Notice(message: "Added to \(target)", returnToInbox: item))
     }
 
     func destination(_ day: String, recurring: Bool = false) {

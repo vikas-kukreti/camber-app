@@ -22,10 +22,13 @@ static class Design
     public const int MobileGutter = 18;
     public const int DesktopGutter = 32;
     public const int DesktopWidth = 776;
-    public const int SidebarWidth = 194;
+    public const int SidebarWidth = 244;
     public const int DesktopTarget = 44;
     public const int MobileTarget = 48;
     public const string AddTask = "Add task";
+    public const string Inbox = "Inbox";
+    public const string AddToInbox = "Add to Inbox";
+    public const string BackToDay = "Back to day";
     public const string QuickAdd = "Quick add a task…";
     public const string FocusDuration = "Focus duration";
     public const string ExpandTimer = "Expand timer";
@@ -34,7 +37,7 @@ static class Design
     public const string EmptyDay = "Your day is open";
     public const string EmptyInbox = "Your inbox is clear";
     public const string DayHint = "What would you like to get done?";
-    public const string InboxHint = "Capture a thought and plan it later.";
+    public const string InboxHint = "Keep tasks here until you’re ready to pick a day.";
     public const int DefaultMinutes = 25;
     public static readonly int[] Presets = [15, 25, 45, 60];
     public static readonly int[] QuickMinutes = [5, 10, 15, 25, 30, 45, 60, 90];

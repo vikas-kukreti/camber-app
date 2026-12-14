@@ -6,8 +6,9 @@ Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `pytho
 
 ## Interaction rules
 
-- **Navigation:** Today, Plan and Inbox, in that order. Use a sidebar on desktop and a bottom bar on phones. The current section uses `selection` with forest text in light mode and lime text in dark mode. The selected day uses forest with white text.
-- **Capture:** Offer one Add task control per screen. Keep it in the desktop header or beside the phone tabs. An empty plan keeps the same control. Desktop quick entry stays below the list; Enter saves a valid title.
+- **One agenda:** The date and week strip change the day in place. Show Today as a shortcut only when another date is selected. Include overdue work only on the current day.
+- **Inbox:** Keep undated tasks beside the agenda on desktop. On phones, open Inbox from the bottom bar without losing the selected day. The calendar action on a task schedules it directly on that day. Exclude undated tasks from the day's totals.
+- **Capture:** Add task and desktop quick entry use the selected day. Add to Inbox saves without a date. Empty days use the same controls as busy days.
 - **Duration:** Opening the quick-entry menu shows minute choices immediately. Mark the selected value. Choosing a duration preserves the draft and returns focus to the title. Editors expose the common presets directly and accept 1–1,440 minutes. Use `25m` on compact chips and `25 min` in menus and task details.
 - **Tasks:** Group by Overdue, Schedule, Anytime or Unscheduled, then Completed. Start with the completion button, put the editable title and metadata in the middle, and put play on the right. Show Undo after completion or View for the next occurrence.
 - **Focus:** Lime marks the running state and the primary timer action. Back to plan leaves the session running or paused. Finish task completes it. Use the native clock and respect reduced motion.

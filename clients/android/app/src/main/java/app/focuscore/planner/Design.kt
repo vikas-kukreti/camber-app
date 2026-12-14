@@ -21,10 +21,13 @@ object Design {
     const val mobileGutter = 18
     const val desktopGutter = 32
     const val desktopWidth = 776
-    const val sidebarWidth = 194
+    const val sidebarWidth = 244
     const val desktopTarget = 44
     const val mobileTarget = 48
     const val addTask = "Add task"
+    const val inbox = "Inbox"
+    const val addToInbox = "Add to Inbox"
+    const val backToDay = "Back to day"
     const val quickAdd = "Quick add a task…"
     const val focusDuration = "Focus duration"
     const val expandTimer = "Expand timer"
@@ -33,7 +36,7 @@ object Design {
     const val emptyDay = "Your day is open"
     const val emptyInbox = "Your inbox is clear"
     const val dayHint = "What would you like to get done?"
-    const val inboxHint = "Capture a thought and plan it later."
+    const val inboxHint = "Keep tasks here until you’re ready to pick a day."
     const val defaultMinutes = 25
     val presets = listOf(15, 25, 45, 60)
     val quickMinutes = listOf(5, 10, 15, 25, 30, 45, 60, 90)

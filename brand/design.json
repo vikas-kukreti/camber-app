@@ -21,12 +21,15 @@
     "mobileGutter": 18,
     "desktopGutter": 32,
     "desktopWidth": 776,
-    "sidebarWidth": 194,
+    "sidebarWidth": 244,
     "desktopTarget": 44,
     "mobileTarget": 48
   },
   "labels": {
     "addTask": "Add task",
+    "inbox": "Inbox",
+    "addToInbox": "Add to Inbox",
+    "backToDay": "Back to day",
     "quickAdd": "Quick add a task…",
     "focusDuration": "Focus duration",
     "expandTimer": "Expand timer",
@@ -35,7 +38,7 @@
     "emptyDay": "Your day is open",
     "emptyInbox": "Your inbox is clear",
     "dayHint": "What would you like to get done?",
-    "inboxHint": "Capture a thought and plan it later."
+    "inboxHint": "Keep tasks here until you’re ready to pick a day."
   },
   "focus": {
     "defaultMinutes": 25,

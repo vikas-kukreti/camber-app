@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -58,7 +59,10 @@ sealed partial class Agenda : Window
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
-    readonly StackPanel nav = new();
+    readonly StackPanel inboxRows = new();
+    readonly ScrollViewer inboxScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    readonly TextBlock inboxCount = Text("", 14, Muted);
+    bool inboxFolded = true;
     readonly TextBlock clock = Text("", 36, White, true);
     readonly TextBlock largeClock = Text("", 60, White, true);
     readonly Border elapsed = ElapsedBar();
@@ -69,11 +73,11 @@ sealed partial class Agenda : Window
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null;
     JsonNode? state;
     JsonNode? session => state?["session"];
-    string page = "Today";
-    DateTime plan = DateTime.Today;
+    DateTime? date;
+    DateTime selected => date ?? DateTime.Today;
     DateTime lastDay = DateTime.Today;
-    string day => page == "Inbox" ? "" : (page == "Today" ? DateTime.Today : plan).ToString("yyyy-MM-dd");
-    static string Today => DateTime.Today.ToString("yyyy-MM-dd");
+    string day => selected.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    static string Today => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static Brush Color(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
     static readonly bool Dark = Microsoft.Win32.Registry.GetValue(
         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
@@ -135,7 +139,7 @@ sealed partial class Agenda : Window
         var shell = new DockPanel();
         var side = new DockPanel { Width = Design.SidebarWidth, Background = Surface };
         var footer = new StackPanel { Margin = new Thickness(16) };
-        footer.Children.Add(NavButton("\uE713", "Settings", Settings, false));
+        footer.Children.Add(SettingsButton());
         status.Margin = new Thickness(16, 0, 0, 4);
         footer.Children.Add(status);
         Docked(side, footer, Dock.Bottom);
@@ -143,7 +147,10 @@ sealed partial class Agenda : Window
         Docked(brand, new Image { Source = Icon, Width = 32, Height = 32, Margin = new Thickness(0, 0, 9, 0) }, Dock.Left);
         brand.Children.Add(Text(Brand.Name, 21, Ink, true));
         Docked(side, brand, Dock.Top);
-        nav.Margin = new Thickness(14, 0, 14, 0); side.Children.Add(nav);
+        Docked(side, InboxHeading(), Dock.Top);
+        inboxRows.Margin = new Thickness(14, 0, 14, 0);
+        inboxScroll.Content = inboxRows;
+        side.Children.Add(inboxScroll);
         Docked(shell, side, Dock.Left);
         var workspace = new DockPanel();
         Docked(workspace, QuickEntry(), Dock.Bottom);
@@ -351,9 +358,7 @@ sealed partial class Agenda : Window
     {
         if (state == null) return;
         needsDraw = false;
-        nav.Children.Clear(); header.Children.Clear(); rows.Children.Clear();
-        foreach (var (p, glyph) in new[] { ("Today", "\uE706"), ("Plan", "\uE787"), ("Inbox", "\uE715") })
-            nav.Children.Add(NavButton(glyph, p, () => Navigate(p, DateTime.Today), p == page));
+        header.Children.Clear(); rows.Children.Clear();
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         var add = Btn("+  " + Design.AddTask, () => Editor(null), Forest, White);
         add.MinHeight = Design.DesktopTarget;
@@ -361,28 +366,19 @@ sealed partial class Agenda : Window
         System.Windows.Automation.AutomationProperties.SetName(add, Design.AddTask);
         add.ToolTip = "New task (Ctrl+N)";
         Docked(heading, add, Dock.Right);
-        if (page == "Plan")
-        {
-            var picker = new DatePicker { SelectedDate = plan, VerticalAlignment = VerticalAlignment.Center, FontSize = 16 };
-            picker.SelectedDateChanged += (_, _) => Navigate("Plan", picker.SelectedDate ?? DateTime.Today);
-            Docked(heading, picker, Dock.Right);
-        }
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
+        DrawInbox(tasks.Where(t => t["day"]!.ToString() == "").ToList());
         var list = tasks.Where(t =>
         {
             var d = t["day"]!.ToString();
-            return d == day || (page == "Today" && d != "" && string.CompareOrdinal(d, day) < 0 && !(bool)t["done"]!);
+            return d == day || (selected == DateTime.Today && d != "" && string.CompareOrdinal(d, day) < 0 && !(bool)t["done"]!);
         }).ToList();
-        var titles = new StackPanel();
-        titles.Children.Add(Text(page, Design.PageTitle, Ink, true));
-        var selected = page == "Today" ? DateTime.Today : plan;
-        titles.Children.Add(Text(page == "Inbox" ? "Tasks without a date" : selected.ToString("dddd, MMMM d"), 14, Muted));
-        heading.Children.Add(titles); header.Children.Add(heading);
-        if (page != "Inbox") header.Children.Add(Week(selected, tasks));
+        heading.Children.Add(DateHeading()); header.Children.Add(heading);
+        header.Children.Add(Week(selected, tasks));
         var open = list.Where(t => !(bool)t["done"]!).ToList();
         scene.Child = session != null ? TimerCard(session, false) : list.Count == 0 ? OpenDay() :
             Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!));
-        string Group(JsonNode t) => (bool)t["done"]! ? "Completed" : t["day"]!.ToString() == "" ? "Unscheduled" :
+        string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
         var counts = list.GroupBy(Group).ToDictionary(g => g.Key, g => g.Count());
         string section = "";
@@ -475,12 +471,13 @@ sealed partial class Agenda : Window
     }
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
 
-    void Editor(JsonNode? t)
+    void Editor(JsonNode? t, bool capture = false)
     {
         var body = new StackPanel(); var dialog = Sheet(t == null ? "New task" : "Edit task", body);
         var title = new TextBox { Text = t?["title"]?.ToString() ?? "", Padding = new Thickness(5) };
         Field(body, "Task", title);
-        var date = new DatePicker { SelectedDate = DateTime.TryParse(t?["day"]?.ToString() ?? day, out var dt) ? dt : null };
+        var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
+            "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         Field(body, "Date · leave empty for Inbox", date);
         var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
         Field(body, "Start · HH:mm or leave empty for Anytime", start);
@@ -527,7 +524,7 @@ sealed partial class Agenda : Window
                 id = t?["id"]?.ToString() ?? "",
                 version = t?["version"]?.ToString() ?? "",
                 title = title.Text,
-                day = date.SelectedDate?.ToString("yyyy-MM-dd") ?? "",
+                day = date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
                 minute,
                 minutes,
                 repeat = repeat.SelectedValue ?? "none"
@@ -536,7 +533,8 @@ sealed partial class Agenda : Window
             if (await Send(new { op = "save", task }))
             {
                 dialog.Close();
-                if (task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
+                if (task.day == "") inboxScroll.ScrollToTop();
+                else if (task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
             }
             submitting = false;
         }, Forest, White);

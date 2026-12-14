@@ -35,10 +35,13 @@ enum Design {
     static let mobileGutter: CGFloat = 18
     static let desktopGutter: CGFloat = 32
     static let desktopWidth: CGFloat = 776
-    static let sidebarWidth: CGFloat = 194
+    static let sidebarWidth: CGFloat = 244
     static let desktopTarget: CGFloat = 44
     static let mobileTarget: CGFloat = 48
     static let addTask = "Add task"
+    static let inbox = "Inbox"
+    static let addToInbox = "Add to Inbox"
+    static let backToDay = "Back to day"
     static let quickAdd = "Quick add a task…"
     static let focusDuration = "Focus duration"
     static let expandTimer = "Expand timer"
@@ -47,7 +50,7 @@ enum Design {
     static let emptyDay = "Your day is open"
     static let emptyInbox = "Your inbox is clear"
     static let dayHint = "What would you like to get done?"
-    static let inboxHint = "Capture a thought and plan it later."
+    static let inboxHint = "Keep tasks here until you’re ready to pick a day."
     static let defaultMinutes = 25
     static let presets = [15, 25, 45, 60]
     static let quickMinutes = [5, 10, 15, 25, 30, 45, 60, 90]

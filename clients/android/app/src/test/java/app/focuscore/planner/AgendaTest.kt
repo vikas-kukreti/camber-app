@@ -70,13 +70,34 @@ class AgendaTest {
         until { text("Pause") == null }
         assertTrue(text("Review") != null)
         text("Inbox")!!.performClick()
-        control("Add task")!!.performClick()
+        control("Add to Inbox")!!.performClick()
         val inbox = ShadowDialog.getLatestDialog().window!!.decorView
         assertTrue(inbox.tree().any { it.contentDescription == "Date: Inbox" })
         val draft = inbox.tree().filterIsInstance<EditText>().first()
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
         until { control("Complete Inbox idea") != null }
+        val tomorrow = LocalDate.now().plusDays(1)
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
+        val target = tomorrow.format(fmt)
+        val dateButton =
+            control(
+                "Choose date, " +
+                    LocalDate.now()
+                        .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, uuuu"))
+            )!!
+        dateButton.performClick()
+        val picker = ShadowDialog.getLatestDialog() as android.app.DatePickerDialog
+        picker.updateDate(tomorrow.year, tomorrow.monthValue - 1, tomorrow.dayOfMonth)
+        picker.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        until { control("Schedule Inbox idea for $target") != null }
+        control("Schedule Inbox idea for $target")!!.performClick()
+        until { text("Added to $target") != null }
+        assertTrue(text("25 min left") != null && text("Review") == null)
+        text("Undo")!!.performClick()
+        until { control("Schedule Inbox idea for $target") != null }
+        text("Back to day")!!.performClick()
+        assertTrue(text("Your day is open") != null)
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()

@@ -16,8 +16,10 @@ If you keep your schedule in a calendar, your tasks in a to-do app, and your
 timer somewhere else, starting work means switching apps. In Camber, each task
 has its own timer.
 
-- **Unified day view.** Give a task a time slot or leave it under **Anytime**.
-  Use **Plan** for another day and **Inbox** for tasks without a date.
+- **One agenda.** Pick a day in the week strip or open the calendar. Give a
+  task a time slot or leave it under **Anytime**.
+- **Inbox.** Save tasks without a date. When you're ready, pick a day in the
+  agenda and tap the date on an Inbox task to schedule it.
 - **Built-in Pomodoro timer.** Press play on a task to start a 25-minute focus
   block, or set your own duration. Leaving full screen keeps the timer running.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.

@@ -201,16 +201,15 @@ private struct Horizon: View {
 struct OpenDay: View {
     private static let meadow = artwork("meadow")
     @Environment(\.colorScheme) private var scheme
-    let inbox: Bool
     var body: some View {
         VStack(spacing: 10) {
             if let meadow = Self.meadow {
                 meadow.renderingMode(.original).resizable().scaledToFit()
                     .frame(maxWidth: 248, maxHeight: 154).accessibilityHidden(true)
             }
-            Text(inbox ? Design.emptyInbox : Design.emptyDay)
+            Text(Design.emptyDay)
                 .font(.system(size: Design.emptyTitle, weight: .bold, design: .rounded))
-            Text(inbox ? Design.inboxHint : Design.dayHint)
+            Text(Design.dayHint)
                 .font(.body).foregroundStyle(Design.muted(scheme))
         }.multilineTextAlignment(.center).padding(.vertical, 22).frame(maxWidth: .infinity)
     }
