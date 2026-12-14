@@ -1,9 +1,9 @@
 import SwiftUI
 
-extension Font {
-    static var pageHeading: Font { .custom("Manrope-ExtraBold", size: Design.pageTitle, relativeTo: .largeTitle) }
-    static var sectionHeading: Font { .custom("Manrope-SemiBold", size: Design.sectionTitle, relativeTo: .headline) }
-    static var taskHeading: Font { .custom("Manrope-SemiBold", size: Design.taskTitle, relativeTo: .body) }
+extension Design {
+    static var pageHeading: Font { .custom("Manrope-ExtraBold", size: pageTitle, relativeTo: .largeTitle) }
+    static var sectionHeading: Font { .custom("Manrope-SemiBold", size: sectionTitle, relativeTo: .headline) }
+    static var taskHeading: Font { .custom("Manrope-SemiBold", size: taskTitle, relativeTo: .body) }
 }
 
 extension Notification.Name {
@@ -469,7 +469,7 @@ struct TimerCard: View {
                         Spacer()
                     }
                     Text(session.resting ? Design.breakTitle : session.title)
-                        .font(.pageHeading).lineLimit(2).multilineTextAlignment(.center)
+                        .font(Design.pageHeading).lineLimit(2).multilineTextAlignment(.center)
                     if session.resting { Text(Design.breakHint) }
                     ZStack {
                         progress
@@ -513,7 +513,7 @@ struct FocusTime: View {
             VStack(spacing: 0) {
                 Button { expanded.toggle() } label: {
                     HStack {
-                        Text(Design.focusTime).font(.sectionHeading)
+                        Text(Design.focusTime).font(Design.sectionHeading)
                         Spacer()
                         Text(duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
                         Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
@@ -572,7 +572,7 @@ struct TaskRow: View {
             }
             Button(action: edit) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(task.title).font(.taskHeading).lineSpacing(2)
+                    Text(task.title).font(Design.taskHeading).lineSpacing(2)
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                     Text((overdue ? task.day + "   ·   " : "") + task.details)

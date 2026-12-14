@@ -21,7 +21,7 @@ struct InboxList: View {
         LazyVStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if sidebar {
-                    Label(Design.inbox, systemImage: "tray").font(.sectionHeading)
+                    Label(Design.inbox, systemImage: "tray").font(Design.sectionHeading)
                     Text("\(open.count)").font(.headline).foregroundStyle(Design.muted(scheme))
                     Spacer()
                     Button { edit(Item()) } label: {
@@ -31,7 +31,7 @@ struct InboxList: View {
                         .help(Design.addToInbox)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(Design.inbox).font(.pageHeading)
+                        Text(Design.inbox).font(Design.pageHeading)
                         Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
                     }
                 }
@@ -62,7 +62,7 @@ struct InboxList: View {
                         .font(.title3).frame(width: controlSize, height: controlSize)
                 }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
                 Button { edit(task) } label: {
-                    Text(task.title).font(sidebar ? .sectionHeading : .taskHeading).strikethrough(task.done)
+                    Text(task.title).font(sidebar ? Design.sectionHeading : Design.taskHeading).strikethrough(task.done)
                         .lineLimit(4).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)

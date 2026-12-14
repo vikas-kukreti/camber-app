@@ -204,7 +204,7 @@ struct Agenda: View {
                         Button { settings = false } label: {
                             Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: 40)
                         }.buttonStyle(Press()).foregroundStyle(muted)
-                        Text("Settings").font(.pageHeading)
+                        Text("Settings").font(Design.pageHeading)
                         Preferences(store: store, url: store.plan.url) { settings = false }
                     }.frame(maxWidth: 600).padding(Design.desktopGutter)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -365,13 +365,13 @@ struct Agenda: View {
                 }.foregroundStyle(muted)
                 Label(Design.breakComplete, systemImage: "sun.max")
                     .font(.headline).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
-                Text(Design.whatsNext).font(.pageHeading)
+                Text(Design.whatsNext).font(Design.pageHeading)
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
                 ForEach(tasks) { task in
                     Button { startFocus(task) } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(task.title).font(.taskHeading)
+                                Text(task.title).font(Design.taskHeading)
                                 Text(task.details).foregroundStyle(muted).font(.subheadline)
                             }
                             Spacer()
@@ -473,7 +473,7 @@ struct Agenda: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
-                    Text(title).font(.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.65)
+                    Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.65)
                     if !today {
                         Button { choose(.now) } label: {
                             Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
@@ -589,7 +589,7 @@ struct Agenda: View {
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {
-                        Text(name).font(.sectionHeading)
+                        Text(name).font(Design.sectionHeading)
                             .foregroundStyle(
                                 name == "Overdue" ? Design.danger(scheme) : Design.ink(scheme))
                         Text("\(tasks.count)").font(.subheadline).foregroundStyle(muted)
