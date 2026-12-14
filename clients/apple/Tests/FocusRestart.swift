@@ -27,7 +27,7 @@
         let id = store.plan.session!.id
         precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
         let initial = store.menuClock.label
-        precondition(!initial.isEmpty)
+        precondition(store.menuClock.remaining > 0)
         var planWindow: NSWindow?
         if !restarting {
             NSApp.activate(ignoringOtherApps: true)
@@ -41,8 +41,10 @@
         store.send("pause", ["target": id])
         await waitFor { store.plan.session?.pause != nil }
         let paused = store.menuClock.label
+        let frozen = store.menuClock.remaining
+        precondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
         try! await Task.sleep(for: .milliseconds(1300))
-        precondition(store.menuClock.label == paused)
+        precondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
         if let planWindow {
             expanded.wrappedValue = false
             await waitFor { !planWindow.styleMask.contains(.fullScreen) }

@@ -52,28 +52,32 @@ struct Session: Decodable, Identifiable {
 
 #if os(macOS)
     final class MenuClock: ObservableObject {
-        @Published private(set) var label = ""
+        // One tick drives the status item, window digits and dial. Independent
+        // timelines can disagree for most of a second after a window transition.
+        @Published private(set) var remaining: TimeInterval = 0
+        var label: String { TimerStyle.clockText(Int(ceil(remaining))) }
         private var timer: Timer?
 
         func update(_ plan: Plan) {
             timer?.invalidate()
             timer = nil
             guard let session = plan.session else { return }
-            if let seconds = session.frozen {
-                label = TimerStyle.clockText(seconds)
+            if let pause = session.pause {
+                remaining = max(0, Double(session.end - pause) / 1000)
                 return
             }
             let end = plan.end(session)
-            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
-                let seconds = max(0, Int(ceil(end.timeIntervalSinceNow)))
-                let text = TimerStyle.clockText(seconds)
-                if self?.label != text { self?.label = text }
-                if seconds == 0 || self == nil { timer.invalidate() }
+            remaining = max(0, end.timeIntervalSinceNow)
+            guard remaining > 0 else { return }
+            let next = end.addingTimeInterval(1 - ceil(remaining))
+            let timer = Timer(fire: next, interval: 1, repeats: true) { [weak self] timer in
+                let left = max(0, end.timeIntervalSinceNow)
+                self?.remaining = left
+                if left == 0 || self == nil { timer.invalidate() }
             }
             timer.tolerance = 0.1
             self.timer = timer
             RunLoop.main.add(timer, forMode: .common)
-            timer.fire()
         }
 
         deinit { timer?.invalidate() }

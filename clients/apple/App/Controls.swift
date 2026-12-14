@@ -363,15 +363,22 @@ private struct SessionTime<Content: View>: View {
     let session: Session
     let end: Date
     @ViewBuilder let content: (TimeInterval) -> Content
+    #if os(macOS)
+        @EnvironmentObject private var clock: MenuClock
+    #endif
 
     var body: some View {
-        if let pause = session.pause {
-            content(max(0, Double(session.end - pause) / 1000))
-        } else {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                content(max(0, end.timeIntervalSince(context.date)))
+        #if os(macOS)
+            content(clock.remaining)
+        #else
+            if let pause = session.pause {
+                content(max(0, Double(session.end - pause) / 1000))
+            } else {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    content(max(0, end.timeIntervalSince(context.date)))
+                }
             }
-        }
+        #endif
     }
 }
 
@@ -527,6 +534,9 @@ struct TimerCard: View {
                 }
             } else { strip }
         }.foregroundStyle(Design.ink(scheme))
+            #if os(macOS)
+                .environmentObject(store.menuClock)
+            #endif
             .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
     }
 }
