@@ -74,6 +74,20 @@ def expect_field(focused):
     assert field.wait(timeout=5), f"Expected editor focus: {focused}"
 
 
+def set_minutes(value, screenshot=None):
+    tap("Custom duration, .*")
+    find("Set")
+    # set_text clicks the old field bounds as the number pad rises. Type
+    # into the selected minutes instead, exercising select-all on entry.
+    find("25", focused=True)
+    shell("input", "keyevent", *(f"KEYCODE_{n}" for n in str(value)))
+    find(str(value), focused=True)
+    if screenshot:
+        capture(screenshot)
+    shell("input", "keyevent", "ENTER")
+    find(f"{value}m")
+
+
 def edge_back():
     shell("input", "swipe", 1, 950, 635, 950, 480)
     time.sleep(.7)
@@ -310,14 +324,7 @@ def idle_expiry():
     tap("Repeat: .*")
     tap("Daily")
     find("Repeat: Daily")
-    tap("Custom duration, .*")
-    find("Set")
-    # Target the dialog, not the underlying title while focus and the IME move.
-    minutes = device(packageName=package, className="android.widget.EditText", text="25")
-    minutes.set_text("1")
-    assert device(packageName=package, className="android.widget.EditText", text="1").wait(timeout=5)
-    shell("input", "keyevent", "ENTER")
-    find("1m")
+    set_minutes(1)
     expect_field(False)
     time.sleep(.65)
     tap("Save")
@@ -634,16 +641,7 @@ def scenario():
     capture("11-small")
     tap("Review design notes")
     expect_field(False)
-    tap("Custom duration, .*")
-    find("Set")
-    # set_text clicks the old field bounds as the number pad rises. Type
-    # into the selected minutes instead, exercising select-all on entry.
-    find("25", focused=True)
-    shell("input", "keyevent", "KEYCODE_9", "KEYCODE_0")
-    find("90", focused=True)
-    capture("11-small-minutes")
-    shell("input", "keyevent", "ENTER")
-    find("90m")
+    set_minutes(90, "11-small-minutes")
     time.sleep(.65)
     tap("Save")
     tap("Start Review design notes")
@@ -683,6 +681,9 @@ if __name__ == "__main__":
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         shell("cmd", "overlay", "enable-exclusive", "--category",
               "com.android.internal.systemui.navbar.gestural")
+        # Let System UI finish first-boot and navigation overlay broadcasts
+        # before bringing up Gboard on the software-rendered emulator.
+        subprocess.run(["adb", "shell", "am", "wait-for-broadcast-idle"], check=True, timeout=90)
     # A running Chronometer emits accessibility changes every second. Never wait
     # for a completely idle window; instead wait for each specific control.
     device.jsonrpc.setConfigurator({"waitForIdleTimeout": 100})
