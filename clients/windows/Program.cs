@@ -248,7 +248,8 @@ sealed partial class Agenda : Window
         var previous = session?["id"]?.ToString();
         if (op == "start" && session is { } current)
         {
-            var hint = (bool)current["resting"]! ? Design.SkipHint : Design.SwitchHint;
+            var hint = (bool)current["resting"]! ? Design.SkipHint :
+                current["task"]!.ToString() == "" ? Design.SwitchFreeHint : Design.SwitchHint;
             if (MessageBox.Show(this, $"Switch focus to “{t["title"]}”?\n\n{hint}", Design.SwitchFocus,
                 MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             op = "switch";
@@ -535,16 +536,7 @@ sealed partial class Agenda : Window
                 System.Windows.Automation.AutomationProperties.SetName(play, play.ToolTip.ToString());
                 Docked(row, play, Dock.Right);
             }
-            int minutes = (int)t["minutes"]!;
-            var meta = group == "Overdue" ?
-                DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("MMM d, yyyy") + "   ·   " : "";
-            if (t["minute"] is { } slot)
-            {
-                var start = DateTime.Today.AddMinutes((int)slot);
-                meta += $"{start:HH:mm}–{start.AddMinutes(minutes):HH:mm}   ·   ";
-            }
-            meta += $"{minutes} min";
-            if (t["repeat"]!.ToString() != "none") meta += "   ·   " + RepeatName(t["repeat"]!.ToString());
+            var meta = TaskDetails(t, group == "Overdue");
             var body = new StackPanel();
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink, true);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
@@ -597,6 +589,27 @@ sealed partial class Agenda : Window
     }
     static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
+    static string TaskDetails(JsonNode task, bool showDay)
+    {
+        var description = "";
+        if (showDay)
+        {
+            var day = task["day"]!.ToString();
+            description = day == "" ? Design.Inbox : day == Today ? "Today" :
+                DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("MMM d, yyyy");
+            description += " · ";
+        }
+        int minutes = (int)task["minutes"]!;
+        if (task["minute"] is { } slot)
+        {
+            var start = DateTime.Today.AddMinutes((int)slot);
+            var end = start.AddMinutes(minutes);
+            description += $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + Design.NextDay : "") + " · ";
+        }
+        description += $"{minutes} min";
+        var rule = task["repeat"]!.ToString();
+        return rule == "none" ? description : description + " · " + RepeatName(rule);
+    }
     sealed record QuickDraft(string Title, int Minutes, string Repeat, string Start);
     static bool NameTooLong(string name) => System.Text.Encoding.UTF8.GetByteCount(name.Trim()) > 1024;
 
@@ -715,7 +728,7 @@ sealed partial class Agenda : Window
                 MessageBoxResult.No) != MessageBoxResult.Yes) return;
             await Commit(new { op = "delete", target = t["id"], version = t["version"], today = Today });
         }, Paper, error.Foreground), Dock.Left);
-        var cancel = Btn("Cancel", dialog.Close, Paper);
+        var cancel = Btn("Cancel", null, Paper);
         cancel.IsCancel = true;
         Docked(actions, cancel, Dock.Left);
         save.IsDefault = true;
@@ -799,11 +812,21 @@ sealed partial class Agenda : Window
         body.Children.Add(done);
         if (Updates.Installed)
         {
-            var updates = Btn("Check for updates", async () =>
+            var feedback = Text("", Design.Metadata, Muted);
+            feedback.Margin = new Thickness(4, 8, 4, 0);
+            System.Windows.Automation.AutomationProperties.SetLiveSetting(feedback, System.Windows.Automation.AutomationLiveSetting.Polite);
+            var updates = Btn("Check for updates", null, Surface);
+            updates.Click += async (_, _) =>
             {
-                if (await Updates.Check() is { } message) NotifyUpdate(message);
-            }, Surface);
+                updates.IsEnabled = false;
+                feedback.Text = "Checking for updates…";
+                var message = await Updates.Check();
+                feedback.Text = message;
+                updates.IsEnabled = true;
+                if (!feedback.IsVisible) NotifyUpdate(message);
+            };
             body.Children.Add(updates);
+            body.Children.Add(feedback);
         }
         Content = new ScrollViewer { Content = body, Background = Paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         back.Focus();

@@ -72,6 +72,8 @@ static class Design
     public const string EndSession = "End session";
     public const string SwitchFocus = "Switch focus";
     public const string SwitchHint = "The current timer will end. The task will stay open.";
+    public const string SwitchFreeHint = "Free focus will end. Your focus time will be saved.";
+    public const string NextDay = "next day";
     public const string SkipHint = "Your break will end and the new timer will start.";
     public const string EmptyDay = "Your day is open";
     public const string EmptyInbox = "Your inbox is clear";

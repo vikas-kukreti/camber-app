@@ -13,7 +13,6 @@ import android.text.TextUtils
 import android.view.*
 import android.widget.*
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.WeekFields
 import java.util.Locale
@@ -669,7 +668,13 @@ class Agenda : Surfaces() {
         if (previous == null) return start()
         android.app.AlertDialog.Builder(this)
             .setTitle("Switch focus to “${task.getString("title")}”?")
-            .setMessage(if (previous.getBoolean("resting")) Design.skipHint else Design.switchHint)
+            .setMessage(
+                when {
+                    previous.getBoolean("resting") -> Design.skipHint
+                    previous.getString("task").isEmpty() -> Design.switchFreeHint
+                    else -> Design.switchHint
+                }
+            )
             .setNegativeButton("Cancel", null)
             .setPositiveButton(Design.switchFocus) { _, _ -> start() }
             .show()
@@ -909,20 +914,8 @@ class Agenda : Surfaces() {
                                     paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
                         }
                     )
-                    val info = mutableListOf<String>()
-                    if (!preview && t.getString("day") < selectedDay())
-                        info +=
-                            LocalDate.parse(t.getString("day"))
-                                .format(DateTimeFormatter.ofPattern("MMM d"))
-                    if (!t.isNull("minute")) {
-                        val start = LocalTime.ofSecondOfDay(t.getLong("minute") * 60)
-                        info +=
-                            "${clockText(start)}–${clockText(start.plusMinutes(t.getLong("minutes")))}"
-                    }
-                    info += "${t.getInt("minutes")} min"
-                    if (t.getString("repeat") != "none")
-                        info += t.getString("repeat").replaceFirstChar(Char::uppercase)
-                    val details = label(info.joinToString("  ·  "), Design.metadata, muted)
+                    val showDay = !preview && t.getString("day") < selectedDay()
+                    val details = label(taskDetails(t, showDay), Design.metadata, muted)
                     if (inbox && !done) {
                         val day = selected
                         val target =

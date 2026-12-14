@@ -30,7 +30,8 @@ struct Item: Codable, Identifiable, Equatable {
         var parts = [String]()
         if let minute {
             func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
-            parts.append("\(clock(minute))–\(clock(minute+minutes))")
+            let end = minute + minutes
+            parts.append("\(clock(minute))–\(clock(end))" + (end >= 1440 ? " " + Design.nextDay : ""))
         }
         parts.append("\(minutes) min")
         if self.repeat != "none" { parts.append(self.repeat.capitalized) }

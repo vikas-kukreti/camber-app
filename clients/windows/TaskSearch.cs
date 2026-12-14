@@ -18,19 +18,7 @@ sealed partial class Agenda
     sealed record Match(JsonNode Task)
     {
         public string Title => Task["title"]!.ToString();
-        public string Details
-        {
-            get
-            {
-                var day = Task["day"]!.ToString();
-                var label = day == "" ? Design.Inbox : day == Today ? "Today" :
-                    DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("MMM d, yyyy");
-                if (Task["minute"] is { } time) label += $" · {DateTime.Today.AddMinutes((int)time):HH:mm}";
-                label += $" · {Task["minutes"]} min";
-                var repeat = Task["repeat"]!.ToString();
-                return repeat == "none" ? label : label + " · " + RepeatName(repeat);
-            }
-        }
+        public string Details => TaskDetails(Task, true);
         public override string ToString() => $"{Title}, {Details}";
     }
 
@@ -54,7 +42,7 @@ sealed partial class Agenda
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results, Design.SearchTasks);
         body.Children.Add(results);
-        var cancel = Btn("Cancel", dialog.Close, Paper);
+        var cancel = Btn("Cancel", null, Paper);
         cancel.IsCancel = true;
         cancel.HorizontalAlignment = HorizontalAlignment.Right;
         body.Children.Add(cancel);

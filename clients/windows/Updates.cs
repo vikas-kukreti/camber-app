@@ -19,7 +19,8 @@ static class Updates
     static readonly string Cache = Path.Combine(Local, "app.focuscore.planner", "Updates");
     static readonly string Setup = Path.Combine(Cache, "setup.exe");
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(5), MaxResponseContentBufferSize = 16384 };
-    static int checking;
+    static readonly object Gate = new();
+    static Task<string>? checking;
     static byte[]? ready;
 
     public static bool Installed => string.Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),
@@ -36,9 +37,18 @@ static class Updates
         }
     }
 
-    public static async Task<string?> Check()
+    public static Task<string> Check()
     {
-        if (Interlocked.Exchange(ref checking, 1) != 0) return null;
+        // A Settings check can join the automatic launch check.
+        lock (Gate)
+        {
+            if (checking is not { IsCompleted: false }) checking = CheckOnce();
+            return checking;
+        }
+    }
+
+    static async Task<string> CheckOnce()
+    {
         try
         {
             return await Task.Run(Download);
@@ -48,7 +58,6 @@ static class Updates
             Debug.WriteLine(e);
             return "Couldn’t check for updates. Try again later.";
         }
-        finally { Volatile.Write(ref checking, 0); }
     }
 
     static async Task<string> Download()

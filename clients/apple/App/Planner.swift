@@ -359,7 +359,8 @@ struct Agenda: View {
             Button(Design.switchFocus) { startFocus(request.task, replacing: request.previous.id) }
             Button("Cancel", role: .cancel) {}
         } message: { request in
-            Text(request.previous.resting ? Design.skipHint : Design.switchHint)
+            Text(request.previous.resting ? Design.skipHint :
+                 request.previous.task.isEmpty ? Design.switchFreeHint : Design.switchHint)
         }
         .alert(
             appName,
@@ -393,7 +394,8 @@ struct Agenda: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(task.title).font(Design.taskHeading)
-                                Text(task.details).foregroundStyle(muted).font(.subheadline)
+                                Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details)
+                                    .foregroundStyle(muted).font(.subheadline)
                             }
                             Spacer()
                             Image(systemName: "play.fill").foregroundStyle(accent)

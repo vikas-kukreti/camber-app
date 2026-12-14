@@ -291,13 +291,13 @@ sealed partial class Agenda
             Docked(line, Glyph("\uE768", Accent), Dock.Right);
             var body = new StackPanel();
             body.Children.Add(Text(t["title"]!.ToString(), Design.TaskTitle, Ink, true));
-            var time = t["minute"] is { } m ? $"{DateTime.Today.AddMinutes((int)m):HH:mm} · " : "";
-            body.Children.Add(Text($"{time}{t["minutes"]} min", Design.Metadata, Muted));
+            var details = TaskDetails(t, t["day"]!.ToString() != Today);
+            body.Children.Add(Text(details, Design.Metadata, Muted));
             line.Children.Add(body);
             var pick = Btn(line, () => Act("start", t), Surface);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
-            AutomationProperties.SetName(pick, "Start " + t["title"]);
+            AutomationProperties.SetName(pick, $"Start {t["title"]}, {details}");
             panel.Children.Add(pick);
         }
         var add = Btn(Design.AddTask, async () =>

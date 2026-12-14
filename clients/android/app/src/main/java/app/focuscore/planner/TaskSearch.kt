@@ -6,9 +6,6 @@ import android.text.TextWatcher
 import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.widget.*
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import org.json.JSONObject
 
 /** Filter only while the window is open. Reuse native rows for long lists. */
@@ -20,7 +17,6 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
     private val status = agenda.label("", Design.metadata, agenda.muted)
     private var tasks = emptyList<JSONObject>()
     private var matches = emptyList<JSONObject>()
-    private val date = DateTimeFormatter.ofPattern("MMM d, uuuu")
 
     private val rows = object : BaseAdapter() {
         override fun getCount() = matches.size
@@ -34,18 +30,8 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
                 add(label("", Design.metadata, muted), gap = 4)
             }
             val item = getItem(position)
-            val day = item.getString("day")
-            val where = when (day) {
-                "" -> Design.inbox
-                LocalDate.now().toString() -> "Today"
-                else -> LocalDate.parse(day).format(date)
-            }
-            val details = mutableListOf(where)
-            if (!item.isNull("minute")) details += clockText(LocalTime.ofSecondOfDay(item.getLong("minute") * 60))
-            details += "${item.getInt("minutes")} min"
-            if (item.getString("repeat") != "none") details += item.getString("repeat").replaceFirstChar(Char::uppercase)
             (row.getChildAt(0) as TextView).text = item.getString("title")
-            (row.getChildAt(1) as TextView).text = details.joinToString(" · ")
+            (row.getChildAt(1) as TextView).text = taskDetails(item, showDay = true)
             row
         }
     }

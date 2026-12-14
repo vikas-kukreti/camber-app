@@ -71,6 +71,8 @@ object Design {
     const val endSession = "End session"
     const val switchFocus = "Switch focus"
     const val switchHint = "The current timer will end. The task will stay open."
+    const val switchFreeHint = "Free focus will end. Your focus time will be saved."
+    const val nextDay = "next day"
     const val skipHint = "Your break will end and the new timer will start."
     const val emptyDay = "Your day is open"
     const val emptyInbox = "Your inbox is clear"

@@ -109,6 +109,8 @@ enum Design {
     static let endSession = "End session"
     static let switchFocus = "Switch focus"
     static let switchHint = "The current timer will end. The task will stay open."
+    static let switchFreeHint = "Free focus will end. Your focus time will be saved."
+    static let nextDay = "next day"
     static let skipHint = "Your break will end and the new timer will start."
     static let emptyDay = "Your day is open"
     static let emptyInbox = "Your inbox is clear"

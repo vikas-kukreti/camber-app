@@ -415,28 +415,18 @@ fun Agenda.nextTask(
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
                 tasks.forEach { task ->
                     val title = task.getString("title")
+                    val details = taskDetails(task, task.getString("day") != today)
                     add(
                         row().apply {
                             pad(16, 12)
                             feedback(card, Design.cardRadius)
                             isFocusable = true
-                            contentDescription = "Start $title, ${task.getInt("minutes")} min"
+                            contentDescription = "Start $title, $details"
                             setOnClickListener { start(task) }
                             add(
                                 column().apply {
                                     add(label(title, Design.taskTitle, ink, true))
-                                    val at =
-                                        if (task.isNull("minute")) ""
-                                        else
-                                            clockText(
-                                                java.time.LocalTime.ofSecondOfDay(
-                                                    task.getLong("minute") * 60
-                                                )
-                                            ) + " · "
-                                    add(
-                                        label("$at${task.getInt("minutes")} min", 14, muted),
-                                        gap = 4,
-                                    )
+                                    add(label(details, Design.metadata, muted), gap = 4)
                                 },
                                 1f,
                             )

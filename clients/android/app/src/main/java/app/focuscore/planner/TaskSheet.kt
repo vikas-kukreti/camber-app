@@ -27,6 +27,29 @@ fun Agenda.clockText(value: LocalTime): String =
         DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a")
     )
 
+fun Agenda.taskDetails(task: JSONObject, showDay: Boolean): String {
+    val parts = mutableListOf<String>()
+    if (showDay) {
+        val day = task.getString("day")
+        parts += when (day) {
+            "" -> Design.inbox
+            LocalDate.now().toString() -> "Today"
+            else -> LocalDate.parse(day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+        }
+    }
+    val minutes = task.getLong("minutes")
+    if (!task.isNull("minute")) {
+        val minute = task.getLong("minute")
+        val start = LocalTime.ofSecondOfDay(minute * 60)
+        val suffix = if (minute + minutes >= 1440) " ${Design.nextDay}" else ""
+        parts += "${clockText(start)}–${clockText(start.plusMinutes(minutes))}$suffix"
+    }
+    parts += "$minutes min"
+    if (task.getString("repeat") != "none")
+        parts += task.getString("repeat").replaceFirstChar(Char::uppercase)
+    return parts.joinToString(" · ")
+}
+
 private fun Agenda.pick(title: String, options: List<String>, current: Int, select: (Int) -> Unit) {
     AlertDialog.Builder(this)
         .setTitle(title)
