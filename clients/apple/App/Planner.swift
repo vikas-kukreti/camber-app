@@ -185,6 +185,37 @@ struct Agenda: View {
     }
 
     var body: some View {
+        #if os(iOS)
+            NavigationStack {
+                workspace
+                    .navigationTitle("Plan")
+                    .toolbar(.hidden, for: .navigationBar)
+                    .navigationDestination(isPresented: $settings) {
+                        Preferences(store: store, url: store.plan.url)
+                            .navigationTitle("Settings")
+                            .toolbar(.visible, for: .navigationBar)
+                    }
+            }.tint(accent)
+        #else
+            ZStack {
+                workspace.opacity(settings ? 0 : 1).allowsHitTesting(!settings).accessibilityHidden(settings)
+                if settings {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button { settings = false } label: {
+                            Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: 40)
+                        }.buttonStyle(Press()).foregroundStyle(muted)
+                        Text("Settings").font(.largeTitle.bold())
+                        Preferences(store: store, url: store.plan.url) { settings = false }
+                    }.frame(maxWidth: 600).padding(Design.desktopGutter)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Design.canvas(scheme)).tint(accent)
+                        .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
+                }
+            }.animation(motion, value: settings)
+        #endif
+    }
+
+    private var workspace: some View {
         ZStack {
             Design.canvas(scheme).ignoresSafeArea()
             if let prompt = store.plan.breakPrompt {
@@ -277,10 +308,12 @@ struct Agenda: View {
         }
         #if os(macOS)
             .onReceive(NotificationCenter.default.publisher(for: .focusQuickEntry)) { _ in
+                settings = false
                 expanded = false
                 focusEntry.toggle()
             }
             .onExitCommand {
+                if settings { settings = false; return }
                 if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]) }
                 expanded = false
             }
@@ -299,9 +332,6 @@ struct Agenda: View {
             store.objectWillChange.send()
         }
         .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
-        .sheet(isPresented: $settings) {
-            Preferences(store: store, url: store.plan.url).tint(accent)
-        }
         .alert("Switch focus to “\(pendingSwitch?.task.title ?? "")”?", isPresented: Binding(
             get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }
         ), presenting: pendingSwitch) { request in

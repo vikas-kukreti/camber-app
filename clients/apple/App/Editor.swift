@@ -202,6 +202,7 @@ struct Preferences: View {
     #endif
     @ObservedObject var store: Store
     @State var url: String
+    var close: (() -> Void)? = nil
     @State private var showSync = false
     @State private var token = ""
     @Environment(\.dismiss) private var dismiss
@@ -242,19 +243,20 @@ struct Preferences: View {
                 }
             #endif
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
-            HStack {
-                if editingSync { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
-                Spacer()
-                Button(editingSync ? "Save sync" : "Done") {
-                    if editingSync {
-                        store.send("connect", ["url": url, "token": token]) { dismiss() }
-                    } else { dismiss() }
-                }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
-            }.buttonStyle(.bordered)
+            if editingSync {
+                HStack {
+                    Button("Cancel") { url = store.plan.url; token = "" }
+                    Spacer()
+                    Button("Save sync") {
+                        store.send("connect", ["url": url, "token": token]) {
+                            if let close { close() } else { dismiss() }
+                        }
+                    }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
+                }.buttonStyle(.bordered)
+            }
         }.formStyle(.grouped)
             #if os(macOS)
-                .frame(width: 420, height: showSync ? 410 : 245)
-                .onExitCommand { dismiss() }
+                .onExitCommand { close?() }
             #endif
     }
 }

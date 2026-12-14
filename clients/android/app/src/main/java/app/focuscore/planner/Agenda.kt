@@ -17,9 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class Agenda : Surfaces() {
-    val app
-        get() = application as DayApp
-
+    private val observe: (JSONObject) -> Unit = { draw() }
     private var inbox = false
     private var date: LocalDate? = null
     private val selected
@@ -58,8 +56,47 @@ class Agenda : Surfaces() {
         pending = saved?.getBundle("draft")
         setContentView(root)
         systemBars()
-        if (Build.VERSION.SDK_INT >= 33)
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(0) { back() }
+    }
+
+    // Leave root navigation to the system so it can preview the launcher.
+    private var registeredBack = false
+    private val backHandler by lazy {
+        if (Build.VERSION.SDK_INT >= 34) animatedBack()
+        else android.window.OnBackInvokedCallback { back() }
+    }
+
+    @android.annotation.TargetApi(34)
+    private fun animatedBack(): android.window.OnBackInvokedCallback =
+        object : android.window.OnBackAnimationCallback {
+            override fun onBackStarted(event: android.window.BackEvent) {
+                root.animate().cancel()
+            }
+
+            override fun onBackProgressed(event: android.window.BackEvent) {
+                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
+                val direction = if (event.swipeEdge == android.window.BackEvent.EDGE_LEFT) 1 else -1
+                root.translationX = direction * dp(24) * event.progress
+                root.scaleX = 1 - .06f * event.progress
+                root.scaleY = root.scaleX
+            }
+
+            override fun onBackCancelled() {
+                root.animate().translationX(0f).scaleX(1f).scaleY(1f).setDuration(160).start()
+            }
+
+            override fun onBackInvoked() {
+                onBackCancelled()
+                back()
+            }
+        }
+
+    private fun updateBack() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val intercept = immersive || inbox || date != null
+        if (intercept == registeredBack) return
+        registeredBack = intercept
+        if (intercept) onBackInvokedDispatcher.registerOnBackInvokedCallback(0, backHandler)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backHandler)
     }
 
     @Suppress("DEPRECATION")
@@ -117,7 +154,7 @@ class Agenda : Surfaces() {
 
     override fun onStart() {
         super.onStart()
-        app.listener = { draw() }
+        app.listener = observe
         app.reconcile()
         draw()
         Updates.check(this)
@@ -131,7 +168,7 @@ class Agenda : Surfaces() {
 
     override fun onStop() {
         lastSession = null
-        app.listener = null
+        if (app.listener === observe) app.listener = null
         app.reconcile()
         super.onStop()
     }
@@ -380,7 +417,7 @@ class Agenda : Surfaces() {
                         card,
                         ink,
                     ) {
-                        settings(state)
+                        startActivity(android.content.Intent(this@Agenda, SettingsPage::class.java))
                     },
                     48,
                     6,
@@ -409,6 +446,7 @@ class Agenda : Surfaces() {
         lastSession = s?.getString("id")
         val prompt = if (state.isNull("breakPrompt")) null else state.getString("breakPrompt")
         if (s == null) immersive = prompt != null
+        updateBack()
         val switching = immersive != (scroll.visibility == View.GONE)
         if (switching) {
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE

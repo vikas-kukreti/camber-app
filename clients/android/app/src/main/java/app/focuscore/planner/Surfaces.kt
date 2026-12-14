@@ -16,6 +16,8 @@ import java.time.LocalDate
 
 /** Shared native controls for the planner and its sheets. */
 abstract class Surfaces : Activity() {
+    val app
+        get() = application as DayApp
     private var activeSheet: Dialog? = null
 
     override fun onDestroy() {

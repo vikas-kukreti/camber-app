@@ -6,7 +6,7 @@ import android.view.View
 import android.widget.ProgressBar
 
 /** Agenda and Settings follow the same download, including after a configuration change. */
-internal fun Agenda.updatePanel(settings: Boolean = false): View {
+internal fun Surfaces.updatePanel(settings: Boolean = false): View {
     val panel = column()
     val message =
         label("", 14, accent, true).apply {

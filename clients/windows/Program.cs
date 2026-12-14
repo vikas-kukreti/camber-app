@@ -70,6 +70,7 @@ sealed partial class Agenda : Window
     Dial? focusDial, miniDial;
     readonly TextBlock status = Text("", 13, Muted);
     Action? refreshSettings;
+    Action? leaveSettings;
     Window? overlay;
     bool needsDraw;
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null;
@@ -170,8 +171,15 @@ sealed partial class Agenda : Window
         Content = shell;
         PreviewKeyDown += (_, e) =>
         {
+            if (leaveSettings != null && (e.Key == Key.Escape || e.Key == Key.BrowserBack ||
+                (e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)))
+            {
+                leaveSettings();
+                e.Handled = true;
+                return;
+            }
             if (state == null || Keyboard.Modifiers != ModifierKeys.Control) return;
-            if (e.Key == Key.N || e.Key == Key.K) input.Focus();
+            if (e.Key == Key.N || e.Key == Key.K) { leaveSettings?.Invoke(); input.Focus(); }
             else if (e.Key == Key.OemComma) Settings();
             else return;
             e.Handled = true;
@@ -277,7 +285,7 @@ sealed partial class Agenda : Window
         {
             Appear(player);
             if (previous != null && (bool)session["resting"]! && session["pause"] == null &&
-                IsActive && !quickEntryFocused && input.Text.Length == 0) Expand();
+                leaveSettings == null && IsActive && !quickEntryFocused && input.Text.Length == 0) Expand();
         }
         return true;
     }
@@ -651,8 +659,24 @@ sealed partial class Agenda : Window
     }
     void Settings()
     {
-        if (state == null) return;
-        var body = new StackPanel(); var dialog = Sheet("Settings", body);
+        if (state == null || leaveSettings != null || overlay != null) return;
+        var plan = (FrameworkElement)Content;
+        var body = new StackPanel { MaxWidth = 560, Margin = new Thickness(Design.DesktopGutter, 24, Design.DesktopGutter, 32) };
+        void Back()
+        {
+            refreshSettings = null;
+            leaveSettings = null;
+            Content = plan;
+            Appear(plan);
+        }
+        leaveSettings = Back;
+        var back = Btn("‹  " + Design.BackToPlan, Back, Paper, Muted);
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        back.Padding = new Thickness(0, 6, 8, 6);
+        body.Children.Add(back);
+        var heading = Text("Settings", Design.PageTitle, Ink, true);
+        heading.Margin = new Thickness(0, 16, 0, 16);
+        body.Children.Add(heading);
         var rest = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
         Field(body, "Break after focus", rest);
         foreach (var minutes in new[] { 0, 5, 10 })
@@ -686,7 +710,6 @@ sealed partial class Agenda : Window
             }
         };
         refreshSettings();
-        dialog.Closed += (_, _) => refreshSettings = null;
         Field(sync, url.Text == "" ? "Server URL" : "Server URL · clear to disconnect", url);
         Field(sync, "Pairing token", token);
         body.Children.Add(new Expander {
@@ -694,19 +717,30 @@ sealed partial class Agenda : Window
             Content = sync, Margin = new Thickness(0, 18, 0, 18)
         });
         bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
-        var done = Btn("Done", async () =>
+        var done = Btn("Save sync", async () =>
         {
             if (EditingSync() &&
                 !await Send(new { op = "connect", url = url.Text, token = token.Password })) return;
-            dialog.Close();
+            Back();
         }, Forest, White);
-        void RefreshAction() => done.Content = EditingSync() ? "Save sync" : "Done";
+        void RefreshAction() => done.Visibility = EditingSync() ? Visibility.Visible : Visibility.Collapsed;
+        RefreshAction();
         url.TextChanged += (_, _) => RefreshAction();
         token.PasswordChanged += (_, _) => RefreshAction();
         done.IsDefault = true;
         done.HorizontalAlignment = HorizontalAlignment.Right;
         done.MinWidth = 92;
         body.Children.Add(done);
-        dialog.ShowDialog();
+        if (Updates.Installed)
+        {
+            var updates = Btn("Check for updates", async () =>
+            {
+                if (await Updates.Check() is { } message) NotifyUpdate(message);
+            }, Surface);
+            body.Children.Add(updates);
+        }
+        Content = new ScrollViewer { Content = body, Background = Paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        back.Focus();
+        Appear(body);
     }
 }

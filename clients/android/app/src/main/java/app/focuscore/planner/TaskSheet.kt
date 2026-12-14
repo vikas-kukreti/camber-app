@@ -295,7 +295,7 @@ fun Agenda.taskSheet(
     }
 }
 
-private fun Agenda.timerSettings() {
+private fun SettingsPage.timerSettings() {
     val manager = getSystemService(NotificationManager::class.java)
     val general =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -320,11 +320,7 @@ private fun Agenda.timerSettings() {
     }
 }
 
-private fun Agenda.backToSettings() {
-    if (!isFinishing && !isDestroyed) app.view?.let { settings(it) }
-}
-
-private fun Agenda.notificationOptions() {
+private fun SettingsPage.notificationOptions() {
     val chip =
         Switch(this).apply {
             text = "Text countdown"
@@ -340,10 +336,10 @@ private fun Agenda.notificationOptions() {
             add(label("Turn on if the pill shows the task name instead of time left.", 14, muted))
             add(button("Live Update settings") { timerSettings() }, gap = 18)
         }
-    sheet("Timer notifications", options, dismissed = ::backToSettings)
+    sheet("Timer notifications", options)
 }
 
-private fun Agenda.syncSettings(state: JSONObject) {
+private fun SettingsPage.syncSettings(state: JSONObject) {
     val url =
         field("Server URL", state.getString("url")).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -380,7 +376,7 @@ private fun Agenda.syncSettings(state: JSONObject) {
                 )
             )
         }
-    sheet("Sync devices", body, dismissed = ::backToSettings) { dialog, save ->
+    sheet("Sync devices", body) { dialog, save ->
         save.isEnabled = false
         val failed = { save.isEnabled = true }
         fun finish() {
@@ -400,7 +396,7 @@ private fun Agenda.syncSettings(state: JSONObject) {
     }
 }
 
-private fun Agenda.breakOptions(initial: Int): LinearLayout {
+private fun SettingsPage.breakOptions(initial: Int): LinearLayout {
     val choices = row()
     fun select(minutes: Int) {
         choices.removeAllViews()
@@ -428,7 +424,7 @@ private fun Agenda.breakOptions(initial: Int): LinearLayout {
     return choices
 }
 
-private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
+private fun SettingsPage.syncLabel(state: JSONObject, detail: Boolean = false) =
     label("", 14, muted).apply {
         val key = if (detail) "syncDetail" else "status"
         fun update(value: JSONObject) {
@@ -450,7 +446,7 @@ private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
         )
     }
 
-private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
+private fun SettingsPage.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
         feedback(card, 12)
         pad(2, 12)
@@ -468,40 +464,122 @@ private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit)
         setOnClickListener { action() }
     }
 
-fun Agenda.settings(state: JSONObject) {
-    lateinit var dialog: android.app.Dialog
-    val manager = getSystemService(NotificationManager::class.java)
-    val importance = manager.getNotificationChannel("timer")?.importance ?: 0
-    val notifications =
-        when {
+class SettingsPage : Surfaces() {
+    private val status by lazy { label("", 14, muted) }
+    private val mode by lazy { label("", 14, muted) }
+    private var loaded = false
+    private val observe: (JSONObject) -> Unit = { state ->
+        status.text = state.getString("status")
+        if (!loaded) buildPage(state)
+    }
+
+    override fun onCreate(saved: Bundle?) {
+        if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
+        super.onCreate(saved)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(paper))
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light =
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        app.listener = observe
+        app.view?.let(observe)
+        app.reconcile()
+    }
+
+    override fun onStop() {
+        if (app.listener === observe) app.listener = null
+        app.reconcile()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mode.text = notificationStatus()
+        app.live?.refresh()
+    }
+
+    private fun notificationStatus(): String {
+        val manager = getSystemService(NotificationManager::class.java)
+        val importance = manager.getNotificationChannel("timer")?.importance ?: 0
+        return when {
             !manager.areNotificationsEnabled() || importance == 0 -> "Off"
             Build.VERSION.SDK_INT >= 36 &&
                 importance > NotificationManager.IMPORTANCE_MIN &&
                 manager.canPostPromotedNotifications() -> "Live"
             else -> "Standard"
         }
-    val body =
-        column().apply {
-            add(label("Break after focus", 15, ink, true))
-            add(breakOptions(state.getInt("rest")), gap = 12)
-            add(
-                settingRow("Timer notifications", label(notifications, 14, muted)) {
-                    if (Build.VERSION.SDK_INT < 36) timerSettings()
-                    else {
-                        dialog.dismiss()
-                        notificationOptions()
-                    }
-                },
-                gap = 16,
-            )
-            divider()
-            add(
-                settingRow("Sync devices", syncLabel(state)) {
-                    dialog.dismiss()
-                    syncSettings(app.view ?: state)
+    }
+
+    private fun buildPage(state: JSONObject) {
+        loaded = true
+        val page =
+            column().apply {
+                setBackgroundColor(paper)
+                setOnApplyWindowInsetsListener { v, i ->
+                    val gutter = maxOf(dp(Design.mobileGutter), (v.width - dp(580)) / 2)
+                    @Suppress("DEPRECATION")
+                    v.setPadding(
+                        gutter + i.systemWindowInsetLeft,
+                        i.systemWindowInsetTop + dp(8),
+                        gutter + i.systemWindowInsetRight,
+                        i.systemWindowInsetBottom + dp(16),
+                    )
+                    i
                 }
-            )
-            if (Updates.enabled(this@settings)) add(updatePanel(settings = true), gap = 12)
-        }
-    dialog = sheet("Settings", body)
+                add(
+                    button(Design.backToPlan, paper, muted) { finish() }
+                        .apply {
+                            leading(R.drawable.back, muted)
+                            gravity = Gravity.CENTER_VERTICAL
+                            pad(0, 6)
+                        }
+                )
+                add(label("Settings", Design.pageTitle, ink, true), gap = 14)
+                add(
+                    column().apply {
+                        background = shape(card, Design.cardRadius)
+                        pad(16, 14)
+                        add(label("Break after focus", 16, ink, true))
+                        add(breakOptions(state.getInt("rest")), gap = 12)
+                        add(
+                            settingRow("Timer notifications", mode) {
+                                if (Build.VERSION.SDK_INT < 36) timerSettings()
+                                else notificationOptions()
+                            },
+                            gap = 8,
+                        )
+                    },
+                    gap = 22,
+                )
+                add(
+                    column().apply {
+                        background = shape(card, Design.cardRadius)
+                        pad(16, 4)
+                        add(settingRow("Sync devices", status) { syncSettings(app.view ?: state) })
+                    },
+                    gap = 14,
+                )
+                if (Updates.enabled(this@SettingsPage))
+                    add(
+                        column().apply {
+                            background = shape(card, Design.cardRadius)
+                            pad(16, 12)
+                            add(updatePanel(settings = true))
+                        },
+                        gap = 14,
+                    )
+            }
+        setContentView(
+            ScrollView(this).apply {
+                isFillViewport = true
+                addView(page)
+            }
+        )
+    }
 }
