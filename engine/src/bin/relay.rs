@@ -7,7 +7,7 @@ use axum::{
 use planner_engine::*;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -20,6 +20,10 @@ struct Database {
     board: Board,
     revision: String,
     ack: BTreeMap<String, u64>,
+    // A fresh pairing may carry an older backup. Keep retractions on the
+    // relay, outside the board sent on every synchronization.
+    #[serde(default)]
+    undone: BTreeSet<String>,
 }
 
 struct Relay {
@@ -47,7 +51,7 @@ impl Relay {
             let mut next = data.clone();
             if let Some(seed) = initial {
                 next.board.advance(clock);
-                next.board.history.import(&seed.history);
+                next.board.history.import(&seed.history, &next.undone);
                 for (key, task) in &seed.tasks {
                     if !task.valid() || task.id != *key || key.is_empty() || key.len() > 64 {
                         return Err(StatusCode::BAD_REQUEST);
@@ -83,7 +87,11 @@ impl Relay {
                 let mut event = e.clone();
                 event.at = event.at.min(clock);
                 // A delayed offline start must not replace a newer live session.
-                conflict |= next.board.apply(&event).is_err();
+                if next.board.apply(&event).is_err() {
+                    conflict = true;
+                } else if event.command.op == "undoRepeat" {
+                    next.undone.insert(event.command.version);
+                }
                 ack = e.seq;
             }
             next.board.advance(clock);

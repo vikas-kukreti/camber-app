@@ -109,8 +109,23 @@ with tempfile.TemporaryDirectory() as folder:
         assert log == dict(send(b, "dayLog", **bounds), asOf=log["asOf"], until=log["until"])
         successor = send(b)["tasks"][0]
         assert send(b)["repeatUndo"][task["id"]] == task["version"]
+        backup = json.loads(Path(folder, "a.json").read_text())["board"]
         send(b, "undoRepeat", target=task["id"], version=successor["version"])
         restored = expect(a, lambda s: s["tasks"][0]["day"] == task["day"])["tasks"][0]
+        # Pair an old local backup under a new device ID. Its focus spans
+        # still count once, but the retracted completion must stay gone.
+        Path(folder, "backup.json").write_text(json.dumps(dict(
+            device="backup", board=backup, pending=[], seq=0, url="", token="",
+            revision="", offset=0, rest=5)))
+        imported = launch("backup")
+        try:
+            send(imported, "connect", url=url, token=token)
+            expect(imported, lambda s: s["status"] == "Live" and s["tasks"][0] == restored)
+            after = send(imported, "dayLog", **bounds)
+            assert not after["completed"] and after["total"] == log["total"]
+        finally:
+            imported.terminate()
+            imported.wait()
         for device in (a, b):
             after = send(device, "dayLog", **bounds)
             assert not after["completed"] and after["total"] == log["total"]

@@ -1,5 +1,11 @@
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::Write, path::Path, time::SystemTime};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Write,
+    path::Path,
+    time::SystemTime,
+};
 use time::{macros::format_description, Date, Duration, Month, Weekday};
 
 pub fn now() -> i64 {
@@ -285,13 +291,16 @@ impl History {
             .collect()
     }
 
-    pub fn import(&mut self, other: &Self) {
+    pub fn import(&mut self, other: &Self, undone: &BTreeSet<String>) {
         for (key, span) in &other.spans {
             self.spans
                 .entry(key.clone())
                 .or_insert_with(|| span.clone());
         }
         for (key, item) in &other.completed {
+            if undone.contains(key) {
+                continue;
+            }
             self.completed
                 .entry(key.clone())
                 .or_insert_with(|| item.clone());
