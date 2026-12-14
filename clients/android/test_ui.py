@@ -112,11 +112,12 @@ def swipe_paused_timer():
     owner = "com.android.systemui"
     find("Write project brief", owner=owner)
     capture("06-before-swipe")
-    left, top, right, bottom = find("Write project brief", owner=owner)
+    _, top, _, bottom = find("Write project brief", owner=owner)
     before = timer_record()
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (top + bottom) // 2
-    device.swipe((left + right) // 2, y, width - 1, y, duration=.18)
+    # Cross the distance threshold even if the emulator drops velocity samples.
+    shell("input", "swipe", width // 8, y, width * 19 // 20, y, 300)
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:
         time.sleep(.4)
@@ -124,6 +125,7 @@ def swipe_paused_timer():
         if restored and restored.split(":")[0] != before.split(":")[0]:
             break
     else:
+        (out / "06-after-swipe.txt").write_text(restored.split("publicNotification=")[0])
         capture("06-swipe-failed")
         raise AssertionError("Paused timer notification was not replaced after dismissal")
     assert re.search(r"Paused · [\d:]+ left", before)[0] in restored
@@ -195,7 +197,8 @@ def idle_expiry():
     device(packageName=package, className="android.widget.EditText", focused=True).set_text("1")
     tap("Set")
     find("1m")
-    tap("Save")
+    # The sheet moves as the custom duration keyboard closes.
+    shell("input", "keyevent", "ENTER")
     tap("Start Idle deadline")
     tap("Back to plan")
     find("Pause")
