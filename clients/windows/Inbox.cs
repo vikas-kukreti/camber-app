@@ -71,7 +71,7 @@ sealed partial class Agenda
             Docked(line, play, Dock.Right);
         }
         var label = Text(title, 14, done ? Muted : Ink, true);
-        label.MaxHeight = 40;
+        label.MaxHeight = 80;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var edit = Btn(label, () => Editor(task), Brushes.Transparent);

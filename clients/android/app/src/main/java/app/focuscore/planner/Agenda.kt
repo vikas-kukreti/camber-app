@@ -543,25 +543,7 @@ class Agenda : Surfaces() {
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        val row = taskRow(task, session)
-                        val entry =
-                            if (inbox && !completed)
-                                column().apply {
-                                    add(row)
-                                    val target =
-                                        if (selected == LocalDate.now()) "Today"
-                                        else selected.format(DateTimeFormatter.ofPattern("MMM d"))
-                                    add(
-                                        button("Add to $target") { schedule(task, selected) }
-                                            .apply {
-                                                contentDescription =
-                                                    "Schedule ${task.getString("title")} for $target"
-                                            }
-                                    )
-                                    setPadding(0, 0, 0, dp(8))
-                                }
-                            else row
-                        entry.also { if (animate) it.arrive() }
+                        taskRow(task, session).also { if (animate) it.arrive() }
                     }
                 (item.parent as? ViewGroup)?.removeView(item)
                 group.add(item)
@@ -631,7 +613,35 @@ class Agenda : Surfaces() {
                     info += "${t.getInt("minutes")} min"
                     if (t.getString("repeat") != "none")
                         info += t.getString("repeat").replaceFirstChar(Char::uppercase)
-                    add(label(info.joinToString("  ·  "), Design.metadata, muted), gap = 5)
+                    val details = label(info.joinToString("  ·  "), Design.metadata, muted)
+                    if (inbox && !done) {
+                        val day = selected
+                        val target =
+                            if (day == LocalDate.now()) "Today"
+                            else day.format(DateTimeFormatter.ofPattern("MMM d"))
+                        add(
+                            row().apply {
+                                add(details, 1f)
+                                add(
+                                    button(target) { schedule(t, day) }
+                                        .apply {
+                                            leading(R.drawable.calendar, accent, 5)
+                                            contentDescription = "Schedule $title for $target"
+                                            pad(10, 4)
+                                            background =
+                                                android.graphics.drawable.InsetDrawable(
+                                                    background,
+                                                    0,
+                                                    dp(4),
+                                                    0,
+                                                    dp(4),
+                                                )
+                                        }
+                                )
+                            },
+                            gap = 4,
+                        )
+                    } else add(details, gap = 5)
                 },
                 1f,
             )

@@ -46,7 +46,7 @@
                 HStack(spacing: 7) {
                     Image(systemName: "calendar")
                     if inHeader {
-                        Text(selection, format: .dateTime.weekday(.wide).month(.wide).day().year())
+                        Text(selection, format: .dateTime.month(.wide).day().year())
                     } else {
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
                     }

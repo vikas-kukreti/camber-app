@@ -13,6 +13,7 @@ struct InboxList: View {
         Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
     }
     private var background: Color { sidebar ? Design.canvas(scheme) : Design.surface(scheme) }
+    private var controlSize: CGFloat { sidebar ? 34 : Design.mobileTarget }
 
     var body: some View {
         let open = items.filter { !$0.done }
@@ -53,16 +54,17 @@ struct InboxList: View {
             HStack(spacing: 4) {
                 Button { store.act("done", task) } label: {
                     Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                        .font(.title3).frame(width: 32, height: 36)
+                        .font(.title3).frame(width: controlSize, height: controlSize)
                 }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
                 Button { edit(task) } label: {
                     Text(task.title).font(.body.weight(.semibold)).strikethrough(task.done)
-                        .lineLimit(2).multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                }.help("Edit task")
+                        .lineLimit(4).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)
+                }.help(task.title)
                 if !task.done && store.plan.session == nil {
                     Button { store.act("start", task) } label: {
-                        Image(systemName: "play.fill").frame(width: 32, height: 36)
+                        Image(systemName: "play.fill").frame(width: controlSize, height: controlSize)
                     }.accessibilityLabel("Start \(task.title)").help("Start focus")
                 }
             }

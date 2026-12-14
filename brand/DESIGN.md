@@ -10,7 +10,7 @@ Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `pytho
 - **Inbox:** Keep undated tasks beside the agenda on desktop. On phones, open Inbox from the bottom bar without losing the selected day. The calendar action on a task schedules it directly on that day. Exclude undated tasks from the day's totals.
 - **Capture:** Add task and desktop quick entry use the selected day. Add to Inbox saves without a date. Empty days use the same controls as busy days.
 - **Duration:** Opening the quick-entry menu shows minute choices immediately. Mark the selected value. Choosing a duration preserves the draft and returns focus to the title. Editors expose the common presets directly and accept 1–1,440 minutes. Use `25m` on compact chips and `25 min` in menus and task details.
-- **Tasks:** Group by Overdue, Schedule, Anytime or Unscheduled, then Completed. Start with the completion button, put the editable title and metadata in the middle, and put play on the right. Show Undo after completion or View for the next occurrence.
+- **Tasks:** Group the day by Overdue, Schedule, Anytime, then Completed. Keep completed Inbox tasks in a separate collapsed group. Start with the completion button, put the editable title and metadata in the middle, and put play on the right. Show Undo after scheduling or completion and View for the next occurrence.
 - **Focus:** Lime marks the running state and the primary timer action. Back to plan leaves the session running or paused. Finish task completes it. Use the native clock and respect reduced motion.
 
 ## Visual review

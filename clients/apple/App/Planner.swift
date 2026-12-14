@@ -342,8 +342,11 @@ struct Agenda: View {
                     Text(title).font(.system(size: Design.pageTitle, weight: .bold, design: .rounded))
                         .lineLimit(1).minimumScaleFactor(0.7)
                     if !today {
-                        Button("Today") { choose(.now) }
-                            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+                        Button { choose(.now) } label: {
+                            Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
+                                .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
+                                .background(Design.selection(scheme), in: Capsule())
+                        }.buttonStyle(Press(radius: 16))
                     }
                 }
                 #if os(macOS)

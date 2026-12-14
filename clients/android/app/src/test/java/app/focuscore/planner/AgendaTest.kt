@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
 import java.time.LocalDate
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -161,5 +162,29 @@ class AgendaTest {
         root().button("View").performClick()
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
+        // The selected day stays put while consulting the Inbox during a session.
+        root().button("Inbox · 1").performClick()
+        root().button("Start Inbox idea").performClick()
+        until { root().tree().any { it.contentDescription == "Expand timer" } }
+        val session = app.view!!.getJSONObject("session").getString("id")
+        root().button("Back to day").performClick()
+        root().button("Tomorrow")
+        root().button("Today").performClick()
+        assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
+        root().button("Stop").performClick()
+        until { app.view!!.isNull("session") }
+        val overdue =
+            JSONObject()
+                .put("title", "Overdue task")
+                .put("day", today.minusDays(1).toString())
+                .put("minutes", 15)
+                .put("repeat", "none")
+        app.send(command("save").put("task", overdue))
+        until { root().tree().any { it.contentDescription == "Start Overdue task" } }
+        root().button("Overdue")
+        root().button("1 hr left")
+        root().button("Complete Overdue task").performClick()
+        until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
+        root().button("45 min left")
     }
 }

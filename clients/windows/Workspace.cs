@@ -70,16 +70,21 @@ sealed partial class Agenda
         };
         titles.Children.Add(Text(title, Design.PageTitle, Ink, true));
         var line = new WrapPanel();
-        var calendar = new System.Windows.Controls.Calendar { SelectedDate = selected, DisplayDate = selected };
-        var popup = new Popup { Child = calendar, Placement = PlacementMode.Bottom, StaysOpen = false };
-        var pick = Btn(selected.ToString("MMM d, yyyy") + "  ▾", () => popup.IsOpen = true);
+        var pick = Btn(selected.ToString("MMM d, yyyy") + "  ▾", null);
         pick.ToolTip = "Jump to date";
-        popup.PlacementTarget = pick;
-        calendar.SelectedDatesChanged += (_, _) =>
+        pick.Click += (_, _) =>
         {
-            if (calendar.SelectedDate is not { } value) return;
-            popup.IsOpen = false;
-            SelectDay(value);
+            var calendar = new System.Windows.Controls.Calendar { SelectedDate = selected, DisplayDate = selected };
+            var popup = new Popup { Child = calendar, Placement = PlacementMode.Bottom, PlacementTarget = pick, StaysOpen = false };
+            calendar.SelectedDatesChanged += (_, _) =>
+            {
+                if (calendar.SelectedDate is not { } value) return;
+                popup.IsOpen = false;
+                SelectDay(value);
+            };
+            calendar.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) popup.IsOpen = false; };
+            popup.IsOpen = true;
+            calendar.Focus();
         };
         line.Children.Add(pick);
         if (selected != DateTime.Today) line.Children.Add(Btn("Today", () => SelectDay(DateTime.Today), Paper));
@@ -117,7 +122,7 @@ sealed partial class Agenda
             labels.Children.Add(new Border
             {
                 Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 3, 0, 0),
-                Background = busy.Contains(d.ToString("yyyy-MM-dd")) ? (active ? Lime : Accent) : Brushes.Transparent
+                Background = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) ? (active ? Lime : Accent) : Brushes.Transparent
             });
             var button = Btn(labels, () => SelectDay(d), active ? Forest : Paper, active ? White : Accent);
             AutomationProperties.SetName(button, d.ToLongDateString());
