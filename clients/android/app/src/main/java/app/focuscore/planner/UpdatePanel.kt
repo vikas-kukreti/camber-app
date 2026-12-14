@@ -19,10 +19,18 @@ internal fun Agenda.updatePanel(settings: Boolean = false): View {
             indeterminateTintList = progressTintList
             progressBackgroundTintList = ColorStateList.valueOf(stroke)
         }
-    val action = button("Check for updates") { Updates.check(this, manual = true) }
+    val action = button("Check for updates", card) { Updates.check(this, manual = true) }
+    val footer = row()
+    if (settings) {
+        @Suppress("DEPRECATION")
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        footer.add(label("v$version", 14, muted))
+        footer.add(android.widget.Space(this), 1f)
+    }
+    footer.add(action)
     panel.add(message)
     panel.add(bar)
-    panel.add(action)
+    panel.add(footer)
     val render: (Updates.Status) -> Unit = { status ->
         val ready = status is Updates.Status.Ready
         val download = status as? Updates.Status.Downloading
@@ -47,7 +55,8 @@ internal fun Agenda.updatePanel(settings: Boolean = false): View {
         bar.visibility = if (busy) View.VISIBLE else View.GONE
         bar.isIndeterminate = download?.percent == null
         download?.percent?.let { bar.progress = it }
-        action.visibility = if (busy) View.GONE else View.VISIBLE
+        footer.visibility = if (busy) View.GONE else View.VISIBLE
+        action.feedback(if (ready) mint else card)
         if (status is Updates.Status.Ready) {
             action.text = "Install update · ${status.version}"
             action.setOnClickListener { Updates.install(this) }

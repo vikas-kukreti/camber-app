@@ -70,10 +70,11 @@ class AgendaTest {
         text("Back to plan")!!.performClick()
         control("Resume")!!.performClick()
         until { control("Pause") != null }
-        control("Stop")!!.performClick()
-        until { control("Pause") == null }
+        control("Expand timer")!!.performClick()
+        text("End session")!!.performClick()
+        until { text("Back to plan") == null && control("Start Review") != null }
         assertTrue(text("Review") != null)
-        text("Inbox")!!.performClick()
+        control("Inbox")!!.performClick()
         control("Add to Inbox")!!.performClick()
         val inbox = ShadowDialog.getLatestDialog().window!!.decorView
         assertTrue(inbox.tree().any { it.contentDescription == "Date: Inbox" })
@@ -81,6 +82,9 @@ class AgendaTest {
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
         until { control("Complete Inbox idea") != null }
+        assertTrue(control("Start Inbox idea") == null)
+        assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
+        text("Back to day")!!.performClick()
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
@@ -94,6 +98,7 @@ class AgendaTest {
         val picker = ShadowDialog.getLatestDialog() as android.app.DatePickerDialog
         picker.updateDate(tomorrow.year, tomorrow.monthValue - 1, tomorrow.dayOfMonth)
         picker.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        control("Inbox · 1")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
         control("Schedule Inbox idea for $target")!!.performClick()
         until { text("Added to $target") != null }
@@ -165,16 +170,18 @@ class AgendaTest {
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
         // The selected day stays put while consulting the Inbox during a session.
-        root().button("Inbox · 1").performClick()
-        root().button("Start Inbox idea").performClick()
+        root().button("Today").performClick()
+        root().button("Start Review").performClick()
         until { root().tree().any { it is TextView && it.text == "Back to plan" } }
         root().button("Back to plan").performClick()
         val session = app.view!!.getJSONObject("session").getString("id")
+        root().button("Inbox · 1").performClick()
+        root().button("Schedule Inbox idea for Today")
         root().button("Back to day").performClick()
-        root().button("Tomorrow")
-        root().button("Today").performClick()
+        root().button("Today")
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
-        root().button("Stop").performClick()
+        root().button("Expand timer").performClick()
+        root().button("End session").performClick()
         until { app.view!!.isNull("session") }
         val overdue =
             JSONObject()

@@ -34,7 +34,12 @@ private fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
     else "$rest min break at $finish"
 }
 
-private fun Agenda.controls(s: JSONObject) =
+private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
+    if (s.getBoolean("resting")) app.send(command("stop").put("target", s.getString("id")))
+    else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it) }
+}
+
+private fun Agenda.controls(state: JSONObject, s: JSONObject) =
     row().apply {
         val running = s.isNull("pause")
         fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
@@ -45,11 +50,15 @@ private fun Agenda.controls(s: JSONObject) =
                 .apply {
                     pad(10, 8)
                 },
-            1.2f,
+            1f,
         )
         add(
-            button(if (s.getBoolean("resting")) "Skip break" else "Stop", card, ink) {
-                    act("stop")
+            button(
+                    if (s.getBoolean("resting")) "Skip break" else Design.finishTask,
+                    sessionField(s),
+                    signal(s),
+                ) {
+                    finishSession(state, s)
                 }
                 .apply { pad(8, 8) },
             1f,
@@ -82,7 +91,13 @@ private fun Agenda.clock(state: JSONObject, s: JSONObject, ring: ProgressRing) =
         }
     }
 
-fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
+fun Agenda.timer(
+    state: JSONObject,
+    s: JSONObject,
+    addLabel: String,
+    capture: () -> Unit,
+    expand: () -> Unit,
+) =
     column().apply {
         setBackgroundColor(card)
         divider()
@@ -93,15 +108,16 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
         fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
         add(
             row().apply {
-                pad(14, 10)
+                pad(10, 9)
                 ring.addView(
                     iconButton(
-                        R.drawable.expand,
-                        Design.expandTimer,
-                        Color.TRANSPARENT,
-                        color,
-                        expand,
-                    )
+                            R.drawable.chevron,
+                            Design.expandTimer,
+                            Color.TRANSPARENT,
+                            color,
+                            expand,
+                        )
+                        .apply { rotation = 180f }
                 )
                 square(ring, 48)
                 add(
@@ -109,15 +125,24 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
                         feedback(card, 10)
                         setOnClickListener { expand() }
                         add(
-                            row().apply {
-                                add(
-                                    clock(state, s, ring).apply {
-                                        textSize = 21f
-                                        setTextColor(color)
-                                    }
+                            (if (
+                                    resources.configuration.screenWidthDp < 380 ||
+                                        resources.configuration.fontScale > 1.1f
                                 )
-                                add(label(s.phase(), 14, color, true), 1f, 8)
-                            }
+                                    column()
+                                else row())
+                                .apply {
+                                    add(
+                                        clock(state, s, ring).apply {
+                                            textSize = 21f
+                                            setTextColor(color)
+                                        }
+                                    )
+                                    add(
+                                        label(s.phase(), 14, color, true),
+                                        gap = if (orientation == LinearLayout.VERTICAL) 0 else 6,
+                                    )
+                                }
                         )
                         add(
                             label(if (rest) Design.breakTitle else s.getString("title"), 14, ink)
@@ -129,7 +154,7 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
                         )
                     },
                     1f,
-                    12,
+                    8,
                 )
                 square(
                     iconButton(
@@ -144,11 +169,17 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
                     6,
                 )
                 square(
-                    iconButton(R.drawable.stop, if (rest) "Skip break" else "Stop", card, muted) {
-                        act("stop")
+                    iconButton(
+                        if (rest) R.drawable.stop else R.drawable.check,
+                        if (rest) "Skip break" else Design.finishTask,
+                        card,
+                        color,
+                    ) {
+                        finishSession(state, s)
                     },
                     48,
                 )
+                square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture), 48)
             }
         )
         val service = app.live
@@ -249,16 +280,16 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                     gap = 36,
                 )
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
-                add(controls(s))
+                add(controls(state, s))
                 if (!s.getBoolean("resting")) {
-                    val task = state.tasks().find { it.getString("id") == s.getString("task") }
-                    if (task != null)
-                        add(
-                            button(Design.finishTask, Color.TRANSPARENT, accent) {
-                                complete(task)
-                            },
-                            gap = 10,
-                        )
+                    add(
+                        button(Design.endSession, Color.TRANSPARENT, muted) {
+                            app.send(command("stop").put("target", s.getString("id"))) {
+                                app.message("Session ended. Task left open.")
+                            }
+                        },
+                        gap = 10,
+                    )
                 }
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(24)))
             }

@@ -42,6 +42,10 @@ static class Design
     public const string BreakHint = "Stretch or rest your eyes.";
     public const string BackToPlan = "Back to plan";
     public const string FinishTask = "Finish task";
+    public const string EndSession = "End session";
+    public const string SwitchFocus = "Switch focus";
+    public const string SwitchHint = "The current timer will end. The task will stay open.";
+    public const string SkipHint = "Your break will end and the new timer will start.";
     public const string EmptyDay = "Your day is open";
     public const string EmptyInbox = "Your inbox is clear";
     public const string DayHint = "What would you like to get done?";

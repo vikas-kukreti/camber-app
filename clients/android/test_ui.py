@@ -78,7 +78,7 @@ def timer_notification(name, paused=False):
         return name in flags.split("|")
 
     assert has("ONGOING_EVENT", 0x2) and has("NO_CLEAR", 0x20) and has("FOREGROUND_SERVICE", 0x40)
-    assert ("Resume" if paused else "Pause") in record and "Stop" in record
+    assert ("Resume" if paused else "Pause") in record and "Finish task" in record and "End session" in record
     if paused:
         assert "Paused · " in record and "android.showChronometer=Boolean (true)" not in record
     else:
@@ -111,7 +111,7 @@ def live_update():
     tap("Done")
     find("Pause")
     shell("input", "keyevent", "HOME")
-    for action in ("Pause", "Resume", "Stop"):
+    for action in ("Pause", "Resume", "Finish task"):
         time.sleep(4)  # Allow System UI to transition from the app to its status chip.
         paused = action == "Resume"
         before = timer_notification(action, paused)
@@ -127,7 +127,7 @@ def live_update():
         time.sleep(1)
         shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
-    find("Start Write project brief")
+    find("Reopen Write project brief")
     assert not any(f"pkg={package} " in line and "channel=timer" in line
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line)
 
@@ -177,8 +177,19 @@ def scenario():
     capture("06-paused-card")
     tap("Resume")
     find("Pause")
-    tap("Stop")
-    tap("Complete Write project brief")
+    tap("Switch focus to Water the plants")
+    tap("Cancel")
+    find("Focusing · Write project brief")
+    tap("Switch focus to Water the plants")
+    capture("06-switch")
+    tap("Switch focus")
+    find("Back to plan")
+    find("Water the plants")
+    tap("End session")
+    find("Start Water the plants")
+    tap("Start Write project brief")
+    tap("Back to plan")
+    tap("Finish task")
     find("Reopen Write project brief")
     capture("07-done")
     tap("Undo")
@@ -214,6 +225,12 @@ def scenario():
     find("Added to Today")
     find("Start Write project brief")
     tap("Undo")
+    find("Schedule Plan summer trip for Today")
+    tap("Plan summer trip")
+    find("Date: Inbox")
+    tap("45m")
+    capture("09-edit-inbox")
+    tap("Save")
     find("Schedule Plan summer trip for Today")
     tap("Plan summer trip")
     tap("Date: Inbox")

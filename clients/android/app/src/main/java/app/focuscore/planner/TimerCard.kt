@@ -64,7 +64,12 @@ internal class TimerCard(
     val timer: TimerDisplay,
 ) {
     val animates = timer.enabled && timer.pausedLeft == null
-    private val accent = context.getColor(R.color.primary)
+    private val accent =
+        when {
+            timer.pausedLeft != null -> Design.pauseSignal(false)
+            timer.resting -> Design.breakSignal(false)
+            else -> Design.focusSignal(false)
+        }
     private var lastDial = -1
 
     init {
@@ -115,11 +120,17 @@ internal class TimerCard(
                     else DateUtils.formatElapsedTime(seconds)
                 builder.setShortCriticalText(text)
             }
-            builder.setStyle(
-                Notification.ProgressStyle()
-                    .addProgressSegment(Notification.ProgressStyle.Segment(100).setColor(accent))
-                    .setProgress(progress)
-            )
+            val style = Notification.ProgressStyle().setStyledByProgress(false)
+            if (progress > 0)
+                style.addProgressSegment(
+                    Notification.ProgressStyle.Segment(progress).setColor(accent)
+                )
+            if (progress < 100)
+                style.addProgressSegment(
+                    Notification.ProgressStyle.Segment(100 - progress)
+                        .setColor(Design.divider(false))
+                )
+            builder.setStyle(style.setProgress(progress))
         } else {
             builder.setProgress(100, progress, false)
         }

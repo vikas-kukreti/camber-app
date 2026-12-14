@@ -25,14 +25,19 @@ has its own timer.
   set the repeat schedule right in the quick entry bar.
 - **Built-in Pomodoro timer.** Press play to open the timer full screen.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
+  To switch tasks, press play on another task and confirm **Switch focus**.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Native system integration.** Control a session from the macOS menu bar,
   Windows system tray, or Android notification.
 
 When the timer ends, Camber checks off the task or moves a recurring task to
-its next date. Stopping early leaves it open. In Settings, choose a 5- or
-10-minute break or turn breaks off.
+its next date. Choose **Finish task** to check it off early. **End session**
+stops the timer and leaves the task open. In Settings, choose a 5- or 10-minute
+break or turn breaks off.
+
+On Mac, press **Command-N** to jump to quick entry. On Windows, press
+**Ctrl-N**. Choose **Anytime** to set a start time, then press Enter to save.
 
 ## Zero web wrappers. Just your day in order.
 

@@ -28,7 +28,7 @@ sealed partial class Agenda
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
-    bool folded, saving;
+    bool folded, saving, quickEntryFocused;
 
     static TextBlock Glyph(string symbol, Brush color) => new()
     {
@@ -143,19 +143,29 @@ sealed partial class Agenda
         var hint = Text(Design.DayHint, 15, Muted);
         hint.TextAlignment = TextAlignment.Center;
         body.Children.Add(hint);
-        return body;
+        var prompt = Btn(body, () => input.Focus(), Brushes.Transparent);
+        AutomationProperties.SetName(prompt, Design.AddTask);
+        return prompt;
     }
 
     FrameworkElement QuickEntry()
     {
         int minutes = Design.DefaultMinutes;
         string recurrence = "none";
+        var time = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 98,
+            VerticalAlignment = VerticalAlignment.Center, MaxDropDownHeight = 260, TabIndex = 1 };
+        time.Items.Add("Anytime");
+        for (int m = 0; m < 1440; m += 30) time.Items.Add($"{m / 60:00}:{m % 60:00}");
+        time.SelectedIndex = 0;
+        time.ToolTip = "Choose or type a start time, such as 09:15";
+        AutomationProperties.SetName(time, "Start time");
+        string Start() => time.Text.Trim() == "Anytime" ? "" : time.Text.Trim();
         var repeats = new ContextMenu();
         var repeat = Btn("Repeat", () => repeats.IsOpen = true, Surface);
         var details = Btn(Glyph("\uE787", Accent), () =>
         {
             if (!saving && state != null)
-                Editor(null, draft: new QuickDraft(input.Text, minutes, recurrence), onSaved: ClearTask);
+                Editor(null, draft: new QuickDraft(input.Text, minutes, recurrence, Start()), onSaved: ClearTask);
             input.Focus();
         }, Surface);
         details.ToolTip = "Set date, time, duration and repeat";
@@ -179,7 +189,7 @@ sealed partial class Agenda
             repeats.Items.Add(option);
         }
         SetRepeat("none");
-        void ClearTask() { input.Clear(); SetRepeat("none"); }
+        void ClearTask() { input.Clear(); SetRepeat("none"); time.SelectedIndex = 0; }
         var panel = new DockPanel();
         var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
         placeholder.TextWrapping = TextWrapping.NoWrap;
@@ -196,6 +206,8 @@ sealed partial class Agenda
         submit.Padding = new Thickness(8);
         AutomationProperties.SetName(submit, "Save task");
         AutomationProperties.SetName(input, "Quick add a task");
+        input.TabIndex = 0;
+        input.ToolTip = "Quick add (Ctrl+N)";
         void Refresh()
         {
             placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
@@ -205,7 +217,18 @@ sealed partial class Agenda
         {
             if (state == null || saving || string.IsNullOrWhiteSpace(input.Text)) return;
             var title = input.Text;
-            var task = new { title, day, minutes, repeat = recurrence };
+            int? minute = null;
+            if (Start() != "")
+            {
+                if (!TimeOnly.TryParse(Start(), out var slot))
+                {
+                    MessageBox.Show(this, "Enter a time like 09:15 or choose Anytime.", "Start time");
+                    time.Focus();
+                    return;
+                }
+                minute = slot.Hour * 60 + slot.Minute;
+            }
+            var task = new { title, day, minute, minutes, repeat = recurrence };
             saving = true;
             Refresh();
             if (await Send(new { op = "save", task }) && title == input.Text) ClearTask();
@@ -254,6 +277,11 @@ sealed partial class Agenda
             lengths.Items.Add(option);
         }
         Docked(panel, length, Dock.Right);
+        Docked(panel, time, Dock.Right);
+        length.TabIndex = 2;
+        repeat.TabIndex = 3;
+        details.TabIndex = 4;
+        submit.TabIndex = 5;
         panel.Children.Add(field);
         Refresh();
         var outer = new Border
@@ -262,7 +290,12 @@ sealed partial class Agenda
             CornerRadius = new CornerRadius(Design.CardRadius), BorderThickness = new Thickness(1),
             Margin = new Thickness(Design.DesktopGutter, 12, Design.DesktopGutter, 16), MaxWidth = Design.DesktopWidth
         };
-        input.IsKeyboardFocusedChanged += (_, _) => outer.BorderBrush = input.IsKeyboardFocused ? Accent : null;
+        outer.IsKeyboardFocusWithinChanged += (_, _) =>
+        {
+            quickEntryFocused = outer.IsKeyboardFocusWithin;
+            outer.BorderBrush = quickEntryFocused ? Accent : null;
+        };
+        outer.SizeChanged += (_, _) => repeat.Visibility = outer.ActualWidth < 530 ? Visibility.Collapsed : Visibility.Visible;
         return outer;
     }
 

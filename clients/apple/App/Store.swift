@@ -81,6 +81,7 @@ struct Plan: Decodable {
     var offset: Int64 = 0
     var url = ""
     var status = "On device"
+    var syncDetail = ""
     var issue = ""
     var rest = 5
     func end(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.end - offset) / 1000) }

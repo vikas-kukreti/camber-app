@@ -181,27 +181,18 @@ class Agenda : Surfaces() {
         draft = taskSheet(task, selectedDay(), restore) { draft = null }
     }
 
-    private fun actionBar(count: Int) {
+    private val addLabel
+        get() = if (inbox) Design.addToInbox else Design.addTask
+
+    private fun actionBar() {
         actions.removeAllViews()
-        actions.setBackgroundColor(card)
-        actions.pad(14, 10)
-        val label = if (inbox) Design.backToDay else Design.inbox
-        actions.add(
-            button(if (!inbox && count > 0) "$label · $count" else label, card, accent) {
-                    showInbox(!inbox)
-                }
-                .apply {
-                    leading(if (inbox) R.drawable.back else R.drawable.inbox, accent)
-                    pad(6, 8)
-                }
-        )
+        actions.pad(Design.mobileGutter, 10)
         actions.add(Space(this), 1f)
-        val add = if (inbox) Design.addToInbox else Design.addTask
         actions.add(
-            button(add, forest, Color.WHITE) { edit() }
+            button(addLabel, forest, Color.WHITE) { edit() }
                 .apply {
                     leading(R.drawable.add, Color.WHITE)
-                    contentDescription = add
+                    contentDescription = addLabel
                 }
         )
     }
@@ -256,6 +247,20 @@ class Agenda : Surfaces() {
 
     private fun header(state: JSONObject, value: LocalDate, all: List<JSONObject>) {
         headingArea.removeAllViews()
+        val count = all.count { it.getString("day").isEmpty() && !it.getBoolean("done") }
+        if (inbox) {
+            headingArea.add(
+                button(Design.backToDay, paper, accent) { showInbox(false) }
+                    .apply {
+                        leading(R.drawable.back, accent)
+                        gravity = Gravity.CENTER_VERTICAL
+                        pad(0, 6)
+                    }
+            )
+            headingArea.add(label(Design.inbox, Design.pageTitle, ink, true), gap = 8)
+            headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
+            return
+        }
         headingArea.add(
             row().apply {
                 add(
@@ -296,7 +301,6 @@ class Agenda : Surfaces() {
                             },
                             gap = 3,
                         )
-                        feedback(paper, 12)
                         contentDescription = "Choose date, $text"
                         isFocusable = true
                         setOnClickListener { chooseDate(value, ::select) }
@@ -304,8 +308,28 @@ class Agenda : Surfaces() {
                     1f,
                 )
                 if (value != LocalDate.now()) {
-                    add(button("Today") { select(LocalDate.now()) })
+                    add(button("Today") { select(LocalDate.now()) }.apply { pad(8, 8) })
                 }
+                val inboxLabel = if (count > 0) "Inbox · $count" else Design.inbox
+                val compact =
+                    value != LocalDate.now() ||
+                        resources.configuration.screenWidthDp < 365 ||
+                        resources.configuration.fontScale > 1.2f
+                add(
+                    button(
+                            if (compact) (if (count > 0) "$count" else "") else inboxLabel,
+                            card,
+                            accent,
+                        ) {
+                            showInbox(true)
+                        }
+                        .apply {
+                            contentDescription = inboxLabel
+                            leading(R.drawable.inbox, accent, if (text.isEmpty()) 0 else 5)
+                            pad(12, 8)
+                        },
+                    gap = 6,
+                )
                 square(
                     iconButton(
                         R.drawable.settings,
@@ -316,6 +340,7 @@ class Agenda : Surfaces() {
                         settings(state)
                     },
                     48,
+                    6,
                 )
             }
         )
@@ -343,12 +368,12 @@ class Agenda : Surfaces() {
         val switching = immersive != (scroll.visibility == View.GONE)
         if (switching) {
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
-            actions.visibility = scroll.visibility
             undo.visibility = View.GONE
             systemBars()
         }
         if (root.childCount > 4) root.removeViewAt(4)
         player.removeAllViews()
+        actions.visibility = if (s == null) View.VISIBLE else View.GONE
         scene.removeAllViews()
         if (immersive && s != null) {
             val focus = focusScreen(state, s) { back() }
@@ -369,7 +394,7 @@ class Agenda : Surfaces() {
                     !it.getBoolean("done"))
         }
         val moved = lastInbox != inbox || lastDay != value.toString()
-        actionBar(all.count { it.getString("day").isEmpty() && !it.getBoolean("done") })
+        if (s == null) actionBar()
         if (moved) undo.visibility = View.GONE
         lastInbox = inbox
         lastDay = value.toString()
@@ -381,7 +406,7 @@ class Agenda : Surfaces() {
         scene.visibility = if (empty) View.VISIBLE else View.GONE
         if (empty) scene.addView(emptyState())
         if (s != null) {
-            player.addView(timer(state, s) { expandTimer() })
+            player.addView(timer(state, s, addLabel, { edit() }) { expandTimer() })
             if (phaseChanged || switching) player.arrive()
         }
         if (empty && (changed || switching || moved)) scene.arrive()
@@ -397,6 +422,7 @@ class Agenda : Surfaces() {
 
     private fun emptyState() =
         column().apply {
+            setOnClickListener { edit() }
             gravity = Gravity.CENTER
             pad(0, 22)
             addView(
@@ -429,14 +455,29 @@ class Agenda : Surfaces() {
     }
 
     private fun startFocus(task: JSONObject) {
-        taskAction("start", task) {
-            if (isDestroyed || isFinishing || app.listener == null) return@taskAction
-            val session = app.view?.optJSONObject("session") ?: return@taskAction
-            if (session.getString("task") == task.getString("id")) {
-                expandTimer()
-                requestAlerts()
+        val previous = app.view?.optJSONObject("session")
+        fun start() {
+            val request =
+                command(if (previous == null) "start" else "switch")
+                    .put("target", task.getString("id"))
+                    .put("version", task.getString("version"))
+                    .put("previous", previous?.getString("id"))
+            app.send(request) {
+                if (isDestroyed || isFinishing || app.listener == null) return@send
+                val session = app.view?.optJSONObject("session") ?: return@send
+                if (session.getString("task") == task.getString("id")) {
+                    expandTimer()
+                    requestAlerts()
+                }
             }
         }
+        if (previous == null) return start()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Switch focus to “${task.getString("title")}”?")
+            .setMessage(if (previous.getBoolean("resting")) Design.skipHint else Design.switchHint)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(Design.switchFocus) { _, _ -> start() }
+            .show()
     }
 
     private fun durationText(minutes: Int) =
@@ -495,7 +536,6 @@ class Agenda : Surfaces() {
             }
         }
         if (inbox && Design.inbox !in groups) {
-            list.add(label(Design.inbox, 18, ink, true), gap = 16)
             list.add(
                 column().apply {
                     background = shape(card, Design.cardRadius)
@@ -509,32 +549,33 @@ class Agenda : Surfaces() {
         for ((heading, items) in groups) {
             val completed = heading == "Completed"
             val collapsed = if (inbox) inboxFolded else folded
-            list.add(
-                row().apply {
-                    add(label(heading, 17, if (heading == "Overdue") danger else ink, true))
-                    add(label("${items.size}", 14, muted), gap = 8)
-                    if (completed) {
-                        minimumHeight = dp(48)
-                        feedback(paper, 12)
-                        addView(Space(this@Agenda), LinearLayout.LayoutParams(0, 1, 1f))
-                        square(
-                            ImageView(this@Agenda).apply {
-                                setImageDrawable(icon(R.drawable.chevron, muted))
-                                rotation = if (collapsed) -90f else 0f
-                            },
-                            24,
-                        )
-                        isFocusable = true
-                        contentDescription =
-                            if (collapsed) "Show completed tasks" else "Hide completed tasks"
-                        setOnClickListener {
-                            if (inbox) inboxFolded = !inboxFolded else folded = !folded
-                            draw()
+            if (heading != Design.inbox)
+                list.add(
+                    row().apply {
+                        add(label(heading, 17, if (heading == "Overdue") danger else ink, true))
+                        add(label("${items.size}", 14, muted), gap = 8)
+                        if (completed) {
+                            minimumHeight = dp(48)
+                            feedback(paper, 12)
+                            addView(Space(this@Agenda), LinearLayout.LayoutParams(0, 1, 1f))
+                            square(
+                                ImageView(this@Agenda).apply {
+                                    setImageDrawable(icon(R.drawable.chevron, muted))
+                                    rotation = if (collapsed) -90f else 0f
+                                },
+                                24,
+                            )
+                            isFocusable = true
+                            contentDescription =
+                                if (collapsed) "Show completed tasks" else "Hide completed tasks"
+                            setOnClickListener {
+                                if (inbox) inboxFolded = !inboxFolded else folded = !folded
+                                draw()
+                            }
                         }
-                    }
-                },
-                gap = if (completed) 8 else 22,
-            )
+                    },
+                    gap = if (completed) 8 else 22,
+                )
             if (completed && collapsed) continue
             val group =
                 column().apply {
@@ -674,9 +715,14 @@ class Agenda : Surfaces() {
                             setPadding(dp(7), dp(6), dp(19), dp(6))
                         }
                 )
-            else if (!done && s == null)
+            else if (!done && !inbox && !active)
                 square(
-                    iconButton(R.drawable.play, "Start $title", if (next) mint else card, accent) {
+                    iconButton(
+                            R.drawable.play,
+                            if (s == null) "Start $title" else "Switch focus to $title",
+                            if (next) mint else card,
+                            if (s == null) accent else muted,
+                        ) {
                             startFocus(t)
                         }
                         .apply {

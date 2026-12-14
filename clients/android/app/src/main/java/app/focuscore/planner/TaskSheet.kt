@@ -363,14 +363,19 @@ private fun Agenda.syncSettings(state: JSONObject) {
         }
     val body =
         column().apply {
-            val hint =
-                if (state.getString("url").isBlank())
-                    "Use the same server and token on each device."
-                else "Clear the server URL to disconnect."
-            add(label(hint, 14, muted))
+            add(syncLabel(state, detail = true))
+            if (state.getString("url").isNotBlank())
+                add(label("Clear the server URL to disconnect.", 14, muted), gap = 6)
             add(url, gap = 12)
             add(token, gap = 8)
             add(listen, gap = 8)
+            add(
+                label(
+                    "Show a timer here when you start focus on another device, even when Camber is closed.",
+                    14,
+                    muted,
+                )
+            )
         }
     sheet("Sync devices", body, dismissed = ::backToSettings) { dialog, save ->
         save.isEnabled = false
@@ -420,13 +425,35 @@ private fun Agenda.breakOptions(initial: Int): LinearLayout {
     return choices
 }
 
-private fun Agenda.settingRow(name: String, value: String, action: () -> Unit) =
+private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
+    label("", 14, muted).apply {
+        val key = if (detail) "syncDetail" else "status"
+        fun update(value: JSONObject) {
+            text = value.getString(key)
+        }
+        update(state)
+        val observe: (JSONObject) -> Unit = ::update
+        addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    app.syncListener = observe
+                    app.view?.let(::update)
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (app.syncListener === observe) app.syncListener = null
+                }
+            }
+        )
+    }
+
+private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
         feedback(card, 12)
         pad(2, 12)
         minimumHeight = dp(56)
         add(label(name, 16, ink, true), 1f)
-        add(label(value, 14, muted), gap = 8)
+        add(value, gap = 8)
         add(
             ImageView(this@settingRow).apply {
                 setImageDrawable(icon(R.drawable.back, muted))
@@ -448,14 +475,14 @@ fun Agenda.settings(state: JSONObject) {
             Build.VERSION.SDK_INT >= 36 &&
                 importance > NotificationManager.IMPORTANCE_MIN &&
                 manager.canPostPromotedNotifications() -> "Live"
-            else -> "On"
+            else -> "Standard"
         }
     val body =
         column().apply {
             add(label("Break after focus", 15, ink, true))
             add(breakOptions(state.getInt("rest")), gap = 12)
             add(
-                settingRow("Timer notifications", notifications) {
+                settingRow("Timer notifications", label(notifications, 14, muted)) {
                     if (Build.VERSION.SDK_INT < 36) timerSettings()
                     else {
                         dialog.dismiss()
@@ -466,7 +493,7 @@ fun Agenda.settings(state: JSONObject) {
             )
             divider()
             add(
-                settingRow("Sync devices", state.getString("status")) {
+                settingRow("Sync devices", syncLabel(state)) {
                     dialog.dismiss()
                     syncSettings(app.view ?: state)
                 }

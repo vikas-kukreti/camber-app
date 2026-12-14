@@ -7,7 +7,6 @@ struct InboxList: View {
     let sidebar: Bool
     let edit: (Item) -> Void
     let schedule: (Item) -> Void
-    let start: (Item) -> Void
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
     private var target: String {
@@ -21,15 +20,20 @@ struct InboxList: View {
         let done = items.filter(\.done)
         LazyVStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Label(Design.inbox, systemImage: "tray").font(.title3.bold())
-                Text("\(open.count)").font(.headline).foregroundStyle(Design.muted(scheme))
-                Spacer()
                 if sidebar {
+                    Label(Design.inbox, systemImage: "tray").font(.title3.bold())
+                    Text("\(open.count)").font(.headline).foregroundStyle(Design.muted(scheme))
+                    Spacer()
                     Button { edit(Item()) } label: {
                         Image(systemName: "plus").font(.headline).frame(width: 34, height: 34)
                             .background(Design.selection(scheme), in: Circle())
                     }.buttonStyle(Press(radius: 17)).accessibilityLabel(Design.addToInbox)
                         .help(Design.addToInbox)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(Design.inbox).font(.largeTitle.bold())
+                        Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
+                    }
                 }
             }.padding(.leading, 6)
             if open.isEmpty {
@@ -63,11 +67,6 @@ struct InboxList: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)
                 }.help(task.title)
-                if !task.done && store.plan.session == nil {
-                    Button { start(task) } label: {
-                        Image(systemName: "play.fill").frame(width: controlSize, height: controlSize)
-                    }.accessibilityLabel("Start \(task.title)").help("Start focus")
-                }
             }
             if !task.done {
                 HStack {

@@ -28,6 +28,12 @@ struct PlannerApp: App {
                     #endif
             }.defaultSize(width: 940, height: 740).windowStyle(.hiddenTitleBar)
                 .commands {
+                    CommandGroup(replacing: .newItem) {
+                        Button(Design.addTask) {
+                            openPlan()
+                            NotificationCenter.default.post(name: .focusQuickEntry, object: nil)
+                        }.keyboardShortcut("n")
+                    }
                     CommandGroup(after: .appInfo) {
                         if case .ready = updates.phase {
                             Button("Restart to Update", action: updates.restart)
@@ -58,6 +64,10 @@ struct PlannerApp: App {
                 }
         #endif
     }
+    #if os(macOS)
+        @Environment(\.openWindow) private var openWindow
+        private func openPlan() { openWindow(id: "plan") }
+    #endif
 }
 
 #if os(macOS)
@@ -81,7 +91,7 @@ struct PlannerApp: App {
                 if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
                     Button(Design.finishTask, systemImage: "checkmark.circle") { store.act("done", task) }
                 }
-                Button(session.resting ? "Skip break" : "Stop", systemImage: "stop.fill") {
+                Button(session.resting ? "Skip break" : Design.endSession, systemImage: "stop.fill") {
                     store.send("stop", ["target": session.id])
                 }
             } else {
@@ -119,6 +129,12 @@ struct Agenda: View {
     @State private var expanded = false
     @State private var folded = false
     @State private var draft = Draft()
+    @State private var focusEntry = false
+    private struct SwitchRequest {
+        let task: Item
+        let previous: Session
+    }
+    @State private var pendingSwitch: SwitchRequest?
     #if os(macOS)
         @State private var expandedWindow: NSWindow?
         private let desktop = true
@@ -146,8 +162,13 @@ struct Agenda: View {
         date = Calendar.current.isDateInToday(value) ? nil : value
     }
 
-    private func startFocus(_ task: Item) {
-        store.send("start", ["target": task.id, "version": task.version]) {
+    private func startFocus(_ task: Item, replacing previous: String? = nil) {
+        if let current = store.plan.session, previous == nil {
+            pendingSwitch = SwitchRequest(task: task, previous: current)
+            return
+        }
+        store.send(previous == nil ? "start" : "switch",
+                   ["target": task.id, "version": task.version, "previous": previous ?? ""]) {
             if store.plan.session?.task == task.id && phase == .active {
                 expanded = true
             }
@@ -181,7 +202,10 @@ struct Agenda: View {
                     VStack(spacing: 0) {
                         agenda
                         if let session = store.plan.session {
-                            TimerCard(store: store, session: session, expanded: false) { expanded = true }
+                            HStack(spacing: 0) {
+                                TimerCard(store: store, session: session, expanded: false) { expanded = true }
+                                if !desktop { addTask.padding(.trailing, 12) }
+                            }.background(surface.ignoresSafeArea()).overlay(alignment: .top) { Divider() }
                                 .frame(maxWidth: Design.desktopWidth)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -219,7 +243,7 @@ struct Agenda: View {
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                         if desktop {
-                            QuickEntry(store: store, day: day, draft: draft)
+                            QuickEntry(store: store, day: day, draft: draft, focusEntry: focusEntry)
                                 .background(
                                     surface, in: RoundedRectangle(cornerRadius: Design.cardRadius)
                                 )
@@ -227,26 +251,9 @@ struct Agenda: View {
                                     .horizontal, Design.desktopGutter
                                 ).padding(.vertical, 14)
                         }
-                        if !desktop {
-                            Divider()
-                            HStack(spacing: 12) {
-                                Button {
-                                    inboxOpen.toggle()
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: showingInbox ? "chevron.backward" : "tray")
-                                        Text(showingInbox ? Design.backToDay : Design.inbox)
-                                        if !showingInbox {
-                                            let count = inbox.filter { !$0.done }.count
-                                            if count > 0 { Text("\(count)").monospacedDigit() }
-                                        }
-                                    }.font(.headline).foregroundStyle(accent)
-                                        .frame(minHeight: Design.mobileTarget).contentShape(Rectangle())
-                                }.buttonStyle(Press())
-                                Spacer(minLength: 0)
-                                addTask
-                            }.padding(.horizontal, 12).padding(.vertical, 10)
-                                .background(surface.ignoresSafeArea())
+                        if !desktop && store.plan.session == nil {
+                            addTask.frame(maxWidth: .infinity, alignment: .trailing)
+                                .padding(.horizontal, Design.mobileGutter).padding(.vertical, 10)
                         }
                     }
                 }.tint(accent).foregroundStyle(Design.ink(scheme))
@@ -262,6 +269,10 @@ struct Agenda: View {
             }
         }
         #if os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: .focusQuickEntry)) { _ in
+                expanded = false
+                focusEntry.toggle()
+            }
             .onExitCommand { expanded = false }
             .onChange(of: expanded) { _, active in
                 if active, let window = NSApp.keyWindow, !window.styleMask.contains(.fullScreen) {
@@ -280,6 +291,14 @@ struct Agenda: View {
         .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
         .sheet(isPresented: $settings) {
             Preferences(store: store, url: store.plan.url).tint(accent)
+        }
+        .alert("Switch focus to “\(pendingSwitch?.task.title ?? "")”?", isPresented: Binding(
+            get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }
+        ), presenting: pendingSwitch) { request in
+            Button(Design.switchFocus) { startFocus(request.task, replacing: request.previous.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            Text(request.previous.resting ? Design.skipHint : Design.switchHint)
         }
         .alert(
             appName,
@@ -331,25 +350,21 @@ struct Agenda: View {
     private var inboxList: some View {
         InboxList(
             store: store, items: inbox, date: selected, sidebar: desktop,
-            edit: { editing = $0 }, schedule: schedule, start: startFocus)
+            edit: { editing = $0 }, schedule: schedule)
     }
 
     private var addTask: some View {
         let label = showingInbox ? Design.addToInbox : Design.addTask
+        let compact = store.plan.session != nil
         return Button {
             editing = Item(day: showingInbox ? "" : day)
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "plus")
-                Text(label)
-            }.font(.headline).foregroundStyle(.white).padding(.horizontal, 18)
-                .frame(
-                    minHeight: desktop ? Design.desktopTarget : Design.mobileTarget
-                )
-                .background(
-                    forest,
-                    in: RoundedRectangle(cornerRadius: desktop ? Design.bannerRadius : Design.cardRadius)
-                )
+                if !compact { Text(label) }
+            }.font(.headline).foregroundStyle(.white).padding(.horizontal, compact ? 0 : 18)
+                .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
+                .background(forest, in: Capsule())
         }.buttonStyle(Press(radius: Design.bannerRadius)).accessibilityLabel(label).keyboardShortcut("n")
             .help("Add a task with details")
     }
@@ -376,9 +391,17 @@ struct Agenda: View {
                 #endif
             }.layoutPriority(1)
             Spacer()
-            if desktop {
-                addTask
-            } else {
+            if !desktop {
+                Button { inboxOpen = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "tray")
+                        let count = inbox.filter { !$0.done }.count
+                        if count > 0 { Text("\(count)").monospacedDigit() }
+                    }.font(.headline).foregroundStyle(accent).padding(.horizontal, 10)
+                        .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
+                        .background(surface, in: Capsule())
+                }.buttonStyle(Press()).accessibilityLabel(Design.inbox)
+                    .accessibilityValue("\(inbox.filter { !$0.done }.count) open")
                 Button {
                     settings = true
                 } label: {
@@ -401,13 +424,22 @@ struct Agenda: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
-                    heading
-                    WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
                     if showingInbox {
+                        Button { inboxOpen = false } label: {
+                            Label(Design.backToDay, systemImage: "chevron.backward")
+                                .font(.headline).foregroundStyle(accent).frame(minHeight: Design.mobileTarget)
+                        }.buttonStyle(Press())
                         inboxList
-                    } else if items.isEmpty && store.plan.session == nil {
-                        OpenDay()
                     } else {
+                        heading
+                        WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
+                        if items.isEmpty && store.plan.session == nil {
+                            Button {
+                                if desktop { focusEntry.toggle() } else { editing = Item(day: day) }
+                            } label: {
+                                OpenDay().contentShape(Rectangle())
+                            }.buttonStyle(Press())
+                        }
                         if !open.isEmpty {
                             DayProgress(count: count, total: items.count, remaining: remaining)
                         } else if !items.isEmpty {

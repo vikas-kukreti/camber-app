@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension Notification.Name {
+    static let focusQuickEntry = Notification.Name("Camber.focusQuickEntry")
+}
+
 struct Press: ButtonStyle {
     var radius: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -91,15 +95,17 @@ struct WeekStrip: View {
 @Observable
 final class Draft {
     var title = ""
+    var minute: Int?
     var minutes = Design.defaultMinutes
     var recurrence = "none"
 
     func task(on day: String) -> Item {
-        Item(title: title, day: day, minutes: minutes, repeat: recurrence)
+        Item(title: title, day: day, minute: minute, minutes: minutes, repeat: recurrence)
     }
 
     func clearTask() {
         title = ""
+        minute = nil
         recurrence = "none"
     }
 }
@@ -108,7 +114,10 @@ struct QuickEntry: View {
     @ObservedObject var store: Store
     let day: String
     @Bindable var draft: Draft
+    let focusEntry: Bool
     @State private var saving = false
+    @State private var choosingTime = false
+    @State private var time = Date()
     @State private var configuring: Item?
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -124,11 +133,41 @@ struct QuickEntry: View {
             saving = false
         }
     }
+    private var timeSlot: some View {
+        let label = draft.minute.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } ?? "Anytime"
+        return Button {
+            let minutes = draft.minute ?? 540
+            time = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
+            choosingTime = true
+        } label: {
+            HStack(spacing: 4) {
+                Text(label).monospacedDigit()
+                Image(systemName: "chevron.down").font(.caption)
+            }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
+        }.buttonStyle(Press()).fixedSize().accessibilityLabel("Start time").accessibilityValue(label)
+            .help("Choose a start time")
+            .popover(isPresented: $choosingTime) {
+                VStack(spacing: 14) {
+                    DatePicker("Start", selection: $time, displayedComponents: .hourAndMinute)
+                    HStack {
+                        Button("Anytime") { draft.minute = nil; choosingTime = false }
+                        Spacer()
+                        Button("Set time") {
+                            draft.minute = Calendar.current.component(.hour, from: time) * 60
+                                + Calendar.current.component(.minute, from: time)
+                            choosingTime = false
+                        }.keyboardShortcut(.defaultAction)
+                    }
+                }.padding().frame(minWidth: 220)
+            }
+    }
     var body: some View {
         HStack(spacing: 6) {
             TextField(Design.quickAdd, text: $draft.title).textFieldStyle(.plain)
                 .font(.system(size: Design.taskTitle)).focused($focused).onSubmit(save).submitLabel(
                     .done)
+                .onChange(of: focusEntry) { _, _ in focused = true }
+            timeSlot
             // A Picker inside a Menu becomes another submenu on macOS.
             Menu {
                 ForEach(Design.quickMinutes, id: \.self) { minutes in
@@ -174,22 +213,22 @@ struct QuickEntry: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "repeat")
-                        Text(draft.recurrence == "none" ? "Repeat" : Item.repeatLabel(draft.recurrence))
+                        if draft.recurrence != "none" { Text(Item.repeatLabel(draft.recurrence)) }
                     }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
                 }.menuOrder(.fixed).menuStyle(.borderlessButton).modifier(MacHover())
                     .fixedSize().accessibilityLabel("Repeat")
                     .accessibilityValue(Item.repeatLabel(draft.recurrence)).help("Repeat task")
-                Button {
-                    configuring = draft.task(on: day)
-                } label: {
-                    Image(systemName: "calendar.badge.clock")
-                        .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                }.buttonStyle(Press()).disabled(saving)
-                    .accessibilityLabel("Task details").help("Set date, time, duration and repeat")
-                    .sheet(item: $configuring, onDismiss: { focused = true }) { task in
-                        Editor(store: store, item: task, sourceDay: day, onSaved: draft.clearTask)
-                    }
             #endif
+            Button {
+                configuring = draft.task(on: day)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: Design.desktopTarget, height: Design.desktopTarget)
+            }.buttonStyle(Press()).disabled(saving)
+                .accessibilityLabel("Task details").help("Set date, time, duration and repeat")
+                .sheet(item: $configuring, onDismiss: { focused = true }) { task in
+                    Editor(store: store, item: task, sourceDay: day, onSaved: draft.clearTask)
+                }
             Button(action: save) {
                 Image(systemName: "arrow.up").font(.headline).foregroundStyle(.white)
                     .frame(width: 36, height: 36).background(forest, in: Circle())
@@ -331,6 +370,14 @@ struct TimerCard: View {
         let time = store.plan.end(session).formatted(date: .omitted, time: .shortened)
         return session.resting || session.rest == 0 ? "Ends \(time)" : "\(session.rest) min break at \(time)"
     }
+    private var finishLabel: String { session.resting ? "Skip break" : Design.finishTask }
+    private func finish() {
+        if session.resting {
+            store.send("stop", ["target": session.id])
+        } else if let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
+            store.act("done", task)
+        }
+    }
     private var controls: some View {
         let running = session.pause == nil
         return HStack(spacing: 10) {
@@ -341,13 +388,9 @@ struct TimerCard: View {
                     .foregroundStyle(session.field(scheme)).padding(.horizontal, 16).frame(minHeight: 44)
                     .background(signal, in: Capsule())
             }
-            Button {
-                store.send("stop", ["target": session.id])
-            } label: {
-                Text(session.resting ? "Skip break" : "Stop").padding(.horizontal, 18).frame(
-                    minHeight: 44
-                )
-                .background(Design.surface(scheme), in: Capsule())
+            Button(action: finish) {
+                Text(finishLabel).padding(.horizontal, 18).frame(minHeight: 44)
+                    .foregroundStyle(signal).background(session.field(scheme), in: Capsule())
             }
         }.buttonStyle(Press(radius: 22)).font(.headline)
     }
@@ -364,35 +407,44 @@ struct TimerCard: View {
         }
     }
     private var strip: some View {
-        let running = session.pause == nil
         return HStack(spacing: 8) {
             Button { expand?() } label: {
-                HStack(spacing: 12) {
+                HStack(spacing: 8) {
                     progress.frame(width: 44, height: 44)
-                        .overlay(Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(signal))
+                        .overlay(Image(systemName: "chevron.up").foregroundStyle(signal))
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            clock
-                            Text(session.phase).font(.subheadline.bold())
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                clock
+                                Text(session.phase).font(.subheadline.bold())
+                            }.fixedSize()
+                            VStack(alignment: .leading, spacing: 1) {
+                                clock
+                                Text(session.phase).font(.caption.bold())
+                            }
                         }.foregroundStyle(signal)
                         Text(session.resting ? Design.breakTitle : session.title)
                             .lineLimit(1).font(.subheadline)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
-            Button {
-                store.send(running ? "pause" : "resume", ["target": session.id])
-            } label: {
-                Image(systemName: running ? "pause.fill" : "play.fill")
-                    .foregroundStyle(signal).frame(width: 44, height: 44)
-                    .background(session.field(scheme), in: Circle())
-            }.accessibilityLabel(running ? "Pause" : "Resume").help(running ? "Pause" : "Resume")
-            Button { store.send("stop", ["target": session.id]) } label: {
-                Image(systemName: "stop.fill").frame(width: 44, height: 44)
-            }.accessibilityLabel(session.resting ? "Skip break" : "Stop")
-                .help(session.resting ? "Skip break" : "Stop")
-        }.buttonStyle(Press()).padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Design.surface(scheme)).overlay(alignment: .top) { Divider() }
+            #if os(macOS)
+                controls
+            #else
+                let running = session.pause == nil
+                Button {
+                    store.send(running ? "pause" : "resume", ["target": session.id])
+                } label: {
+                    Image(systemName: running ? "pause.fill" : "play.fill")
+                        .foregroundStyle(signal).frame(width: 44, height: 44)
+                        .background(session.field(scheme), in: Circle())
+                }.accessibilityLabel(running ? "Pause" : "Resume")
+                Button(action: finish) {
+                    Image(systemName: session.resting ? "forward.end.fill" : "checkmark")
+                        .foregroundStyle(signal).frame(width: 44, height: 44)
+                }.accessibilityLabel(finishLabel)
+            #endif
+        }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
     }
     var body: some View {
         Group {
@@ -417,9 +469,12 @@ struct TimerCard: View {
                         }.padding(.horizontal, 24)
                     }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
                     controls
-                    if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
-                        Button(Design.finishTask) { store.act("done", task) }.buttonStyle(Press()).frame(
-                            minHeight: 40)
+                    if !session.resting {
+                        Button(Design.endSession) {
+                            store.send("stop", ["target": session.id]) {
+                                store.show(Store.Notice(message: "Session ended. Task left open."))
+                            }
+                        }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme)).frame(minHeight: 44)
                     }
                 }
             } else { strip }
@@ -459,17 +514,21 @@ struct TaskRow: View {
                 )
                 .contentShape(Rectangle())
             }.help("Edit task")
-            if !task.done && session == nil {
+            if !task.done && !active {
+                let primary = next && session == nil
                 Button {
                     act("start")
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "play.fill")
-                        if next { Text(Design.startFocus).font(.subheadline.bold()).lineLimit(1) }
+                        if primary { Text(Design.startFocus).font(.subheadline.bold()).lineLimit(1) }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
-                        .background(next ? Design.selection(scheme) : Color.clear, in: Capsule())
-                        .foregroundStyle(.tint).frame(minWidth: 44, minHeight: 44)
-                }.buttonStyle(Press(radius: 22)).accessibilityLabel("Start \(task.title)").help("Start focus")
+                        .background(primary ? Design.selection(scheme) : Color.clear, in: Capsule())
+                        .foregroundStyle(session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .frame(minWidth: 44, minHeight: 44)
+                }.buttonStyle(Press(radius: 22))
+                    .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
+                    .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active {
                 Image(systemName: session?.pause == nil ? "timer" : "pause.fill")
                     .foregroundStyle(.tint).padding(.trailing, 12)

@@ -220,7 +220,11 @@ struct Preferences: View {
             }
             Section {
                 DisclosureGroup(isExpanded: $showSync) {
+                    Text(store.plan.syncDetail).font(.callout).foregroundStyle(.secondary)
                     TextField("Server URL", text: $url).autocorrectionDisabled()
+                        #if os(iOS)
+                            .textInputAutocapitalization(.never).keyboardType(.URL)
+                        #endif
                     SecureField("Pairing token", text: $token)
                     if !store.plan.url.isEmpty {
                         Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
@@ -249,7 +253,7 @@ struct Preferences: View {
             }.buttonStyle(.bordered)
         }.formStyle(.grouped)
             #if os(macOS)
-                .frame(width: 420, height: showSync ? 360 : 245)
+                .frame(width: 420, height: showSync ? 410 : 245)
                 .onExitCommand { dismiss() }
             #endif
     }

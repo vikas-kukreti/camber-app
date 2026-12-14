@@ -39,6 +39,23 @@ struct Client {
     state: Mutex<Runtime>,
     changed: Condvar,
 }
+
+impl Disk {
+    fn apply(&mut self, command: Command, at: i64) -> Result<(), String> {
+        let event = Event {
+            command,
+            at,
+            seq: self.seq + 1,
+            key: id(),
+        };
+        self.board.apply(&event)?;
+        if self.paired {
+            self.seq = event.seq;
+            self.pending.push(event);
+        }
+        Ok(())
+    }
+}
 static CLIENT: OnceLock<Client> = OnceLock::new();
 static NETWORK: Once = Once::new();
 
@@ -58,9 +75,24 @@ impl Runtime {
                 &t.title,
             )
         });
+        let (status, detail) = if d.url.is_empty() {
+            (
+                "On device",
+                "Use the same server and pairing token on each device.",
+            )
+        } else if !self.online {
+            (
+                "Offline",
+                "Changes are saved here and will sync when connected.",
+            )
+        } else if !d.pending.is_empty() || d.seed.is_some() {
+            ("Sending", "Syncing your changes…")
+        } else {
+            ("Live", "Connected. Your plan is up to date.")
+        };
         json!({"tasks":tasks,"session":d.board.session,"serial":self.serial,"offset":d.offset,
             "url":d.url,"rest":d.rest,"issue":self.issue,
-            "status":if d.url.is_empty() {"On device"} else if !self.online {"Offline"} else if !d.pending.is_empty() {"Sending"} else {"Live"}})
+            "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
     }
     fn commit(&mut self, disk: Disk) -> Result<(), String> {
         persist(&self.path, &disk)?;
@@ -109,20 +141,39 @@ impl Runtime {
                 };
             }
             _ => {
+                let at = self.clock();
+                let previous = input["previous"].as_str().unwrap_or_default().to_owned();
                 let mut command: Command =
                     serde_json::from_value(input).map_err(|e| e.to_string())?;
                 command.rest = d.rest;
-                let event = Event {
-                    command,
-                    at: self.clock(),
-                    seq: d.seq + 1,
-                    key: id(),
-                };
-                d.board.apply(&event)?;
-                if d.paired {
-                    d.seq = event.seq;
-                    d.pending.push(event);
+                // Validate both halves on the private snapshot, then persist and publish once.
+                // Existing relays understand the two ordinary, ordered session commands.
+                if command.op == "switch" {
+                    d.apply(
+                        Command {
+                            op: "stop".into(),
+                            target: previous,
+                            ..Default::default()
+                        },
+                        at,
+                    )?;
+                    command.op = "start".into();
+                } else if command.op == "finish" {
+                    // A delayed notification action must never finish the next occurrence.
+                    d.board.advance(at);
+                    let task = d
+                        .board
+                        .session
+                        .as_ref()
+                        .filter(|s| !s.resting && s.id == command.target)
+                        .and_then(|s| d.board.tasks.get(&s.task))
+                        .filter(|t| !t.done)
+                        .ok_or("This session has already ended.")?;
+                    command.op = "done".into();
+                    command.target.clone_from(&task.id);
+                    command.version.clone_from(&task.version);
                 }
+                d.apply(command, at)?;
             }
         }
         self.commit(d)?;

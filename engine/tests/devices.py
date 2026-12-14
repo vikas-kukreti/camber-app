@@ -21,11 +21,11 @@ if len(sys.argv) == 2:
         lib.day_free(result)
     sys.exit()
 
-def send(client, op="read", **fields):
+def send(client, op="read", *, reject=False, **fields):
     client.stdin.write(json.dumps(dict(op=op, **fields)) + "\n")
     client.stdin.flush()
     state = json.loads(client.stdout.readline())
-    assert "error" not in state, state
+    assert ("error" in state) == reject, state
     return state
 
 def expect(client, test):
@@ -62,8 +62,17 @@ with tempfile.TemporaryDirectory() as folder:
         expect(b, lambda s: s["session"]["pause"])
         send(b, "resume", target=session["id"])
         expect(a, lambda s: not s["session"]["pause"])
-        send(a, "stop", target=session["id"])
+        other = send(a)["tasks"][1]
+        send(a, "switch", previous=session["id"], target=other["id"], version="stale", reject=True)
+        assert send(a)["session"]["id"] == session["id"]
+        send(a, "switch", previous=session["id"], target=other["id"], version=other["version"])
+        replacement = expect(b, lambda s: s["session"] and s["session"]["task"] == other["id"])["session"]
+        send(b, "finish", target=session["id"], reject=True)
+        send(b, "switch", previous=session["id"], target=task["id"], version=task["version"], reject=True)
+        assert send(b)["session"]["id"] == replacement["id"]
+        send(a, "finish", target=replacement["id"])
         expect(b, lambda s: not s["session"])
+        assert send(b)["tasks"][1]["done"] and not send(b)["tasks"][0]["done"]
         send(b, "visible", value=False)
         send(b, "done", target=task["id"], version=task["version"], today=task["day"])
         b.terminate()
@@ -71,7 +80,7 @@ with tempfile.TemporaryDirectory() as folder:
         b = launch("b")
         expect(a, lambda s: s["tasks"][0]["day"] == "2026-12-14")
         assert len(send(b)["tasks"]) == 2
-        print("Two devices: create, start, pause, resume, stop, offline repeat + restart passed")
+        print("Two devices: start, pause, resume, switch, stale actions, finish, offline repeat + restart passed")
     finally:
         for p in (a, b, relay):
             p.terminate()

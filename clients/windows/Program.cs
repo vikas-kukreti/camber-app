@@ -68,6 +68,7 @@ sealed partial class Agenda : Window
     readonly Border player = new();
     Dial? focusDial, miniDial;
     readonly TextBlock status = Text("", 13, Muted);
+    Action? refreshSettings;
     Window? overlay;
     bool needsDraw;
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null;
@@ -168,8 +169,7 @@ sealed partial class Agenda : Window
         PreviewKeyDown += (_, e) =>
         {
             if (state == null || Keyboard.Modifiers != ModifierKeys.Control) return;
-            if (e.Key == Key.N) Editor(null);
-            else if (e.Key == Key.K) { input.Focus(); input.SelectAll(); }
+            if (e.Key == Key.N || e.Key == Key.K) input.Focus();
             else if (e.Key == Key.OemComma) Settings();
             else return;
             e.Handled = true;
@@ -222,8 +222,16 @@ sealed partial class Agenda : Window
     void Control(string op, JsonNode s) => _ = Send(new { op, target = s["id"] });
     async void Act(string op, JsonNode t)
     {
-        if (!await Send(new { op, target = t["id"], version = t["version"], today = Today })) return;
-        if (op == "start" && IsActive && session?["task"]?.ToString() == t["id"]!.ToString()) Expand();
+        var previous = session?["id"]?.ToString();
+        if (op == "start" && session is { } current)
+        {
+            var hint = (bool)current["resting"]! ? Design.SkipHint : Design.SwitchHint;
+            if (MessageBox.Show(this, $"Switch focus to “{t["title"]}”?\n\n{hint}", Design.SwitchFocus,
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            op = "switch";
+        }
+        if (!await Send(new { op, previous, target = t["id"], version = t["version"], today = Today })) return;
+        if ((op == "start" || op == "switch") && IsActive && session?["task"]?.ToString() == t["id"]!.ToString()) Expand();
     }
 
     bool Accept(JsonNode next)
@@ -235,6 +243,7 @@ sealed partial class Agenda : Window
         var change = previous?["id"]?.ToString() != session?["id"]?.ToString();
         var issue = next["issue"]!.ToString();
         status.Text = issue == "" ? next["status"]!.ToString() : issue;
+        refreshSettings?.Invoke();
         if (change || previous?["pause"]?.ToString() != session?["pause"]?.ToString())
         {
             var label = session == null ? Brand.Name : Phase(session) + " · " + session["title"];
@@ -257,7 +266,7 @@ sealed partial class Agenda : Window
         {
             Appear(player);
             if (previous != null && (bool)session["resting"]! && session["pause"] == null &&
-                IsActive && !input.IsKeyboardFocused && input.Text.Length == 0) Expand();
+                IsActive && !quickEntryFocused && input.Text.Length == 0) Expand();
         }
         return true;
     }
@@ -308,18 +317,24 @@ sealed partial class Agenda : Window
         if (display.Parent is Panel old) old.Children.Remove(display);
         var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
             expanded ? signal : SessionField(s), expanded ? SessionField(s) : signal);
-        var stop = Btn(rest ? "Skip break" : "Stop", () => Control("stop", s), Surface, Ink);
+        var finish = Btn(rest ? "Skip break" : Design.FinishTask, () =>
+        {
+            if (rest) { Control("stop", s); return; }
+            var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
+                .FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString());
+            if (active != null) Complete(active);
+        }, expanded ? SessionField(s) : Surface, signal);
         if (!expanded)
         {
             var strip = new DockPanel { Margin = new Thickness(14, 8, 14, 8) };
             miniDial = new Dial(44, 3, signal);
-            var expand = Btn(Glyph("\uE740", signal), Expand, Brushes.Transparent);
+            var expand = Btn(Glyph("\uE70E", signal), Expand, Brushes.Transparent);
             expand.Padding = new Thickness(0);
             expand.ToolTip = Design.ExpandTimer;
             System.Windows.Automation.AutomationProperties.SetName(expand, Design.ExpandTimer);
             miniDial.Children.Add(expand);
             Docked(strip, miniDial, Dock.Left);
-            Docked(strip, stop, Dock.Right);
+            Docked(strip, finish, Dock.Right);
             Docked(strip, toggle, Dock.Right);
             var details = new StackPanel { Margin = new Thickness(12, 0, 6, 0) };
             var line = new StackPanel { Orientation = Orientation.Horizontal };
@@ -335,10 +350,12 @@ sealed partial class Agenda : Window
             return new Border { Background = Surface, BorderBrush = Divider,
                 BorderThickness = new Thickness(0, 1, 0, 0), Child = strip };
         }
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 540 };
+        var layout = new DockPanel { Background = Paper };
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620 };
         var back = Btn(Design.BackToPlan, () => overlay?.Close(), Paper, Muted);
         back.HorizontalAlignment = HorizontalAlignment.Left;
-        stack.Children.Add(back);
+        back.Margin = new Thickness(20, 14, 0, 4);
+        Docked(layout, back, Dock.Top);
         void Center(StackPanel parent, TextBlock text)
         {
             text.TextAlignment = TextAlignment.Center;
@@ -349,7 +366,7 @@ sealed partial class Agenda : Window
         heading.MaxHeight = 132;
         Center(stack, heading);
         if (rest) Center(stack, Text(Design.BreakHint, 16, Muted));
-        focusDial = new Dial(310, 8, signal) { Margin = new Thickness(0, 22, 0, 26) };
+        focusDial = new Dial(310, 8, signal);
         var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         Center(face, Text(Phase(s), 18, signal, true));
         Center(face, display);
@@ -358,14 +375,25 @@ sealed partial class Agenda : Window
             rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
         Center(face, Text(detail, 15, Muted));
         focusDial.Children.Add(face);
-        stack.Children.Add(focusDial);
+        var dial = new Viewbox { Child = focusDial, Height = 310, Margin = new Thickness(0, 22, 0, 26) };
+        layout.SizeChanged += (_, _) => dial.Height = Math.Clamp(layout.ActualHeight * 0.4, 212, 540);
+        stack.Children.Add(dial);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        toggle.MinHeight = finish.MinHeight = 48;
+        toggle.MinWidth = finish.MinWidth = 140;
+        toggle.FontSize = finish.FontSize = 17;
         controls.Children.Add(toggle);
-        controls.Children.Add(stop);
+        controls.Children.Add(finish);
         stack.Children.Add(controls);
-        var active = state["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString());
-        if (!rest && active != null) stack.Children.Add(Btn(Design.FinishTask, () => Complete(active), Paper, Accent));
-        return new ScrollViewer { Content = stack, Background = Paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        if (!rest)
+        {
+            var endSession = Btn(Design.EndSession, () => Control("stop", s), Paper, Muted);
+            endSession.ToolTip = "End the timer and leave the task open";
+            endSession.HorizontalAlignment = HorizontalAlignment.Center;
+            stack.Children.Add(endSession);
+        }
+        layout.Children.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        return layout;
     }
 
     void Draw()
@@ -374,12 +402,6 @@ sealed partial class Agenda : Window
         needsDraw = false;
         header.Children.Clear(); rows.Children.Clear();
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        var add = Btn("+  " + Design.AddTask, () => Editor(null), Forest, White);
-        add.MinHeight = Design.DesktopTarget;
-        add.VerticalAlignment = VerticalAlignment.Center;
-        System.Windows.Automation.AutomationProperties.SetName(add, Design.AddTask);
-        add.ToolTip = "New task (Ctrl+N)";
-        Docked(heading, add, Dock.Right);
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
         DrawInbox(tasks.Where(t => t["day"]!.ToString() == "").ToList());
         var list = tasks.Where(t =>
@@ -429,13 +451,13 @@ sealed partial class Agenda : Window
             check.ToolTip = done ? "Reopen task" : "Complete task";
             System.Windows.Automation.AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + t["title"]);
             Docked(row, check, Dock.Left);
-            if (!done && session == null)
+            if (!done && (session == null || (bool)session["resting"]! || session["task"]!.ToString() != t["id"]!.ToString()))
             {
-                var next = t == open[0];
-                var play = Btn(next ? Design.StartFocus : Glyph("\uE768", Accent), () => Act("start", t),
+                var next = session == null && t == open[0];
+                var play = Btn(next ? Design.StartFocus : Glyph("\uE768", session == null ? Accent : Muted), () => Act("start", t),
                     next ? Mint : Brushes.Transparent);
                 play.Padding = new Thickness(8);
-                play.ToolTip = "Start " + t["title"];
+                play.ToolTip = (session == null ? "Start " : "Switch focus to ") + t["title"];
                 System.Windows.Automation.AutomationProperties.SetName(play, play.ToolTip.ToString());
                 Docked(row, play, Dock.Right);
             }
@@ -489,7 +511,7 @@ sealed partial class Agenda : Window
     }
     static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
-    sealed record QuickDraft(string Title, int Minutes, string Repeat);
+    sealed record QuickDraft(string Title, int Minutes, string Repeat, string Start);
 
     void Editor(JsonNode? t, bool capture = false, QuickDraft? draft = null, Action? onSaved = null)
     {
@@ -499,7 +521,7 @@ sealed partial class Agenda : Window
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         Field(body, "Date · leave empty for Inbox", date);
-        var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
+        var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : draft?.Start ?? "" };
         Field(body, "Start · HH:mm or leave empty for Anytime", start);
         var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? (draft?.Minutes ?? Design.DefaultMinutes).ToString() };
         Field(body, Design.FocusDuration + " (min)", duration);
@@ -582,25 +604,44 @@ sealed partial class Agenda : Window
     {
         if (state == null) return;
         var body = new StackPanel(); var dialog = Sheet("Settings", body);
-        var breaks = new[] { 0, 5, 10 };
-        var rest = new ComboBox { ItemsSource = breaks.Select(n => new { Value = n, Label = n == 0 ? "No break" : $"{n} minutes" }),
-            DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = (int)state["rest"]! };
+        var rest = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
         Field(body, "Break after focus", rest);
-        rest.SelectionChanged += async (_, _) =>
+        foreach (var minutes in new[] { 0, 5, 10 })
         {
-            if (!rest.IsEnabled || rest.SelectedValue == null) return;
-            rest.IsEnabled = false;
-            if (!await Send(new { op = "rest", minutes = rest.SelectedValue }))
-                rest.SelectedValue = (int)state["rest"]!;
-            rest.IsEnabled = true;
-        };
+            var choice = Btn(minutes == 0 ? "Off" : $"{minutes} min", async () =>
+            {
+                if ((int)state["rest"]! == minutes) return;
+                rest.IsEnabled = false;
+                await Send(new { op = "rest", minutes });
+                rest.IsEnabled = true;
+            });
+            choice.Tag = minutes;
+            rest.Children.Add(choice);
+        }
         var url = new TextBox { Text = state["url"]!.ToString() };
         var token = new PasswordBox();
         var sync = new StackPanel();
+        var summary = Text("", 15, Ink, true);
+        var detail = Text("", 14, Muted);
+        sync.Children.Add(detail);
+        refreshSettings = () =>
+        {
+            summary.Text = $"Sync devices   ·   {state["status"]}";
+            detail.Text = state["syncDetail"]!.ToString();
+            foreach (Button choice in rest.Children)
+            {
+                bool chosen = (int)choice.Tag == (int)state["rest"]!;
+                choice.Background = chosen ? Forest : Surface;
+                choice.Foreground = chosen ? White : Ink;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(choice, chosen ? "Selected" : "");
+            }
+        };
+        refreshSettings();
+        dialog.Closed += (_, _) => refreshSettings = null;
         Field(sync, url.Text == "" ? "Server URL" : "Server URL · clear to disconnect", url);
         Field(sync, "Pairing token", token);
         body.Children.Add(new Expander {
-            Header = Text($"Sync devices   ·   {state["status"]}", 15, Ink, true),
+            Header = summary,
             Content = sync, Margin = new Thickness(0, 18, 0, 18)
         });
         bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
@@ -614,6 +655,8 @@ sealed partial class Agenda : Window
         url.TextChanged += (_, _) => RefreshAction();
         token.PasswordChanged += (_, _) => RefreshAction();
         done.IsDefault = true;
+        done.HorizontalAlignment = HorizontalAlignment.Right;
+        done.MinWidth = 92;
         body.Children.Add(done);
         dialog.ShowDialog();
     }

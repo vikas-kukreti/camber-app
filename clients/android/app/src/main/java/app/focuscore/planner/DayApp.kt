@@ -42,6 +42,7 @@ class DayApp : Application() {
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
+    var syncListener: ((JSONObject) -> Unit)? = null
     var live: Live? = null
     private var syncing = true
     private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
@@ -117,6 +118,7 @@ class DayApp : Application() {
         view = state
         if (
             before != null &&
+                current?.optBoolean("resting") != false &&
                 current?.optString("id") != before.getString("id") &&
                 before.isNull("pause") &&
                 state.remaining(before) < 1500
@@ -137,6 +139,7 @@ class DayApp : Application() {
                 )
         }
         listener?.invoke(state)
+        syncListener?.invoke(state)
         TodayWidget.update(this, state)
         reconcile()
     }
@@ -309,7 +312,11 @@ class Live : Service() {
         }
         n.setDeleteIntent(intent("dismiss", timer.id))
         if (timer.pausedLeft == null) action("Pause", "pause") else action("Resume", "resume")
-        action(if (timer.resting) "Skip break" else "Stop", "stop")
+        if (timer.resting) action("Skip break", "stop")
+        else {
+            action(Design.finishTask, "finish")
+            action(Design.endSession, "stop")
+        }
         val current = TimerCard(this, n, timer)
         card = current
         val remaining = timer.remaining()

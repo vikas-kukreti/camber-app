@@ -62,14 +62,6 @@ sealed partial class Agenda
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);
-        if (!done && session == null)
-        {
-            var play = Btn(Glyph("\uE768", Accent), () => Act("start", task), Brushes.Transparent);
-            play.Padding = new Thickness(1);
-            play.ToolTip = "Start " + title;
-            AutomationProperties.SetName(play, "Start " + title);
-            Docked(line, play, Dock.Right);
-        }
         var label = Text(title, 14, done ? Muted : Ink, true);
         label.MaxHeight = 80;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
