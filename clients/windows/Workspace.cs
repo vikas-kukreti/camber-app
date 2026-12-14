@@ -621,10 +621,12 @@ sealed partial class Agenda
         notice.Child = null;
     }
 
-    void ShowNotice(string message, string label, Action action)
+    void ShowNotice(string message, string label, Action action, Action? undo = null)
     {
         DismissNotice();
         var panel = new DockPanel();
+        if (undo != null)
+            Docked(panel, Btn("Undo", () => { DismissNotice(); undo(); }, Forest, Lime), Dock.Right);
         Docked(panel, Btn(label, () => { DismissNotice(); action(); }, Forest, Lime), Dock.Right);
         panel.Children.Add(Text(message, 15, White));
         notice.Child = panel;
@@ -633,11 +635,11 @@ sealed partial class Agenda
         clearNotice.Start();
     }
 
-    void Destination(string target, bool recurring = false)
+    void Destination(string target, bool recurring = false, Action? undo = null)
     {
         var date = DateTime.ParseExact(target, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         ShowNotice((recurring ? "Next: " : "Saved to ") + date.ToString("ddd, MMM d"), "View",
-            () => SelectDay(date));
+            () => SelectDay(date), undo);
     }
 
     async void Complete(JsonNode task)
@@ -648,7 +650,12 @@ sealed partial class Agenda
         if ((bool)task["done"]!) return;
         var updated = state!["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t => t["id"]!.ToString() == id);
         if (updated == null) return;
-        if ((bool)updated["done"]!) ShowNotice("Task completed", "Undo", () => Complete(updated));
-        else if (task["repeat"]!.ToString() != "none") Destination(updated["day"]!.ToString(), true);
+        if (task["repeat"]!.ToString() != "none")
+        {
+            var reversible = state["repeatUndo"]?[id]?.ToString() == task["version"]!.ToString();
+            Destination(updated["day"]!.ToString(), true, reversible
+                ? () => _ = Send(new { op = "undoRepeat", target = id, version = updated["version"] }) : null);
+        }
+        else if ((bool)updated["done"]!) ShowNotice("Task completed", "Undo", () => Complete(updated));
     }
 }

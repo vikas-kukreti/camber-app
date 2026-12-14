@@ -259,6 +259,10 @@ class AgendaTest {
         root().button("View").performClick()
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
+        root().button("Undo").performClick()
+        until { review()?.getString("day") == today.plusDays(1).toString() }
+        root().button("Complete Weekly review").performClick()
+        until { review()?.getString("day") == today.plusDays(8).toString() }
         // The selected day stays put while consulting the Inbox during a session.
         root().button("Today").performClick()
         root().button("Start Review").performClick()

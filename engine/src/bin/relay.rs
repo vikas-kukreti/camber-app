@@ -100,6 +100,7 @@ impl Relay {
         }
         Ok(Some(Reply {
             history_sync: true,
+            repeat_undo: true,
             revision: data.revision.clone(),
             board: data.board.clone(),
             ack,

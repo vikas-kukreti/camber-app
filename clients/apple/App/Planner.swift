@@ -256,12 +256,6 @@ struct Agenda: View {
                                         store.notice = nil
                                         store.save(task) { if !desktop { inboxOpen = true } }
                                     }.keyboardShortcut("z")
-                                } else if let task = notice.undo {
-                                    Button("Undo") {
-                                        store.notice = nil
-                                        store.act("done", task)
-                                    }
-                                    .keyboardShortcut("z")
                                 } else if let destination = notice.destination {
                                     Button("View") {
                                         if let d = Date.localDay.date(from: destination) {
@@ -272,6 +266,12 @@ struct Agenda: View {
                                         }
                                         store.notice = nil
                                     }
+                                }
+                                if let task = notice.undo {
+                                    Button("Undo") {
+                                        store.notice = nil
+                                        store.act(notice.destination == nil ? "done" : "undoRepeat", task)
+                                    }.keyboardShortcut("z")
                                 }
                             }.buttonStyle(Press()).font(.headline).foregroundStyle(.white)
                                 .padding(.horizontal, 18).frame(maxWidth: 680, minHeight: 48)

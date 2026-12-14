@@ -107,6 +107,26 @@ with tempfile.TemporaryDirectory() as folder:
         log = send(a, "dayLog", **bounds)
         assert log["completed"][0]["title"] == "Review" and log["total"] > 0
         assert log == dict(send(b, "dayLog", **bounds), asOf=log["asOf"], until=log["until"])
+        successor = send(b)["tasks"][0]
+        assert send(b)["repeatUndo"][task["id"]] == task["version"]
+        send(b, "undoRepeat", target=task["id"], version=successor["version"])
+        restored = expect(a, lambda s: s["tasks"][0]["day"] == task["day"])["tasks"][0]
+        for device in (a, b):
+            after = send(device, "dayLog", **bounds)
+            assert not after["completed"] and after["total"] == log["total"]
+        # Complete overdue work, restore the scheduled day, then edit the next
+        # occurrence from the second device before trying the stale action.
+        send(a, "done", target=task["id"], version=restored["version"], today="2026-12-15")
+        successor = expect(b, lambda s: s["tasks"][0]["day"] == "2026-12-16")["tasks"][0]
+        send(b, "undoRepeat", target=task["id"], version=successor["version"])
+        restored = expect(a, lambda s: s["tasks"][0]["day"] == task["day"])["tasks"][0]
+        send(a, "done", target=task["id"], version=restored["version"], today=task["day"])
+        successor = expect(b, lambda s: s["tasks"][0]["day"] == "2026-12-14")["tasks"][0]
+        send(b, "save", task=dict(successor, title="Revised"))
+        expect(a, lambda s: s["tasks"][0]["title"] == "Revised")
+        send(a, "undoRepeat", target=task["id"], version=successor["version"], reject=True)
+        assert send(a, "dayLog", **bounds)["completed"][0]["title"] == "Review"
+        assert send(a)["tasks"][0]["title"] == "Revised"
         free = send(b, "free", minutes=25, today=task["day"])["session"]
         assert free["task"] == "" and free["end"]-free["start"] == 1500000
         expect(a, lambda s: s["session"] and s["session"]["id"] == free["id"])
@@ -116,7 +136,7 @@ with tempfile.TemporaryDirectory() as folder:
             result = send(device, "dayLog", **bounds)
             assert any(r["free"] and r["title"] == "Free focus" and r["ms"] > 0 for r in result["entries"])
             assert len(send(device)["tasks"]) == 2
-        print("Two devices: start, pause, resume, switch, stale actions, finish, offline repeat + restart passed")
+        print("Two devices: timers, offline repeat + restart, undo, overdue recovery and stale edit protection passed")
     finally:
         for p in (a, b, relay):
             p.terminate()

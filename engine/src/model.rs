@@ -265,9 +265,26 @@ pub struct History {
     // The closing event (or the timer ID at expiry) is the same on every device.
     spans: BTreeMap<String, Span>,
     completed: BTreeMap<String, Item>,
+    // Only the latest, untouched successor can be rolled back. The displayed
+    // completion date can differ from the scheduled day for overdue work.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reversible: BTreeMap<String, PriorOccurrence>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PriorOccurrence {
+    day: String,
+    version: String,
 }
 
 impl History {
+    pub(crate) fn reversible(&self) -> BTreeMap<&str, &str> {
+        self.reversible
+            .iter()
+            .map(|(id, prior)| (id.as_str(), prior.version.as_str()))
+            .collect()
+    }
+
     pub fn import(&mut self, other: &Self) {
         for (key, span) in &other.spans {
             self.spans
@@ -463,16 +480,46 @@ impl Board {
                 if let Some(s) = self.session.as_mut().filter(|s| s.task == item.id) {
                     s.title.clone_from(&item.title);
                 }
+                self.history.reversible.remove(&item.id);
                 self.tasks.insert(item.id.clone(), item);
+            }
+            "undoRepeat" => {
+                let t = self.tasks.get_mut(&c.target).ok_or(stale)?;
+                let prior = self.history.reversible.get(&c.target).ok_or(stale)?;
+                if t.version != c.version
+                    || !self.history.completed.contains_key(&t.version)
+                    || self
+                        .session
+                        .as_ref()
+                        .is_some_and(|s| s.task == c.target && !s.resting)
+                {
+                    return Err(stale);
+                }
+                // Retract exactly this completion. Never unwind time already worked.
+                t.day.clone_from(&prior.day);
+                t.done = false;
+                self.history.completed.remove(&t.version);
+                self.history.reversible.remove(&c.target);
+                t.version.clone_from(&e.key);
             }
             "done" | "delete" => {
                 let t = self.tasks.get_mut(&c.target).ok_or(stale)?;
                 if t.version != c.version {
                     return Err(stale);
                 }
+                self.history.reversible.remove(&c.target);
                 if c.op == "delete" {
                     self.tasks.remove(&c.target);
                 } else {
+                    if t.repeat != "none" && !t.done {
+                        self.history.reversible.insert(
+                            c.target.clone(),
+                            PriorOccurrence {
+                                day: t.day.clone(),
+                                version: t.version.clone(),
+                            },
+                        );
+                    }
                     self.history.complete(t, &c.today, &e.key);
                 }
                 if self
@@ -508,6 +555,7 @@ impl Board {
                 if !matches!(c.rest, 0 | 5 | 10) {
                     return Err(stale);
                 }
+                self.history.reversible.remove(&task);
                 self.session = Some(Session {
                     id: e.key.clone(),
                     task,
@@ -565,6 +613,8 @@ pub struct Request {
 pub struct Reply {
     #[serde(default)]
     pub history_sync: bool,
+    #[serde(default)]
+    pub repeat_undo: bool,
     pub revision: String,
     pub board: Board,
     pub ack: u64,

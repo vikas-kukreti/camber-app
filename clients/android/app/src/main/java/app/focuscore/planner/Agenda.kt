@@ -1087,12 +1087,15 @@ class Agenda : Surfaces() {
             val updated =
                 app.view?.tasks()?.find { it.getString("id") == t.getString("id") }
                     ?: return@taskAction
-            if (updated.getBoolean("done")) notice("Task completed", "Undo") { complete(updated) }
-            else showDestination(updated.getString("day"), true)
+            if (t.getString("repeat") != "none") {
+                val reversible = app.view?.optJSONObject("repeatUndo")?.optString(t.getString("id")) ==
+                    t.getString("version")
+                showDestination(updated.getString("day"), true, updated.takeIf { reversible })
+            } else if (updated.getBoolean("done")) notice("Task completed", "Undo") { complete(updated) }
         }
     }
 
-    fun showDestination(day: String, recurring: Boolean = false) {
+    fun showDestination(day: String, recurring: Boolean = false, undoRepeat: JSONObject? = null) {
         val target =
             when (day) {
                 "" -> "Inbox"
@@ -1100,7 +1103,7 @@ class Agenda : Surfaces() {
                 LocalDate.now().plusDays(1).toString() -> "Tomorrow"
                 else -> LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
             }
-        notice(if (recurring) "Next: $target" else "Saved to $target", "View") {
+        notice(if (recurring) "Next: $target" else "Saved to $target", "View", undoRepeat) {
             if (day.isEmpty()) showInbox(true)
             else {
                 inbox = false
@@ -1109,7 +1112,7 @@ class Agenda : Surfaces() {
         }
     }
 
-    private fun notice(message: String, action: String, click: () -> Unit) {
+    private fun notice(message: String, action: String, undoRepeat: JSONObject? = null, click: () -> Unit) {
         undo.removeCallbacks(dismissUndo)
         undo.removeAllViews()
         undo.background = shape(getColor(R.color.deep), 18)
@@ -1122,6 +1125,12 @@ class Agenda : Surfaces() {
                 click()
             }
         )
+        if (undoRepeat != null) {
+            undo.add(button("Undo", Color.TRANSPARENT, lime) {
+                undo.visibility = View.GONE
+                taskAction("undoRepeat", undoRepeat)
+            })
+        }
         undo.visibility = View.VISIBLE
         undo.arrive()
         val timeout =

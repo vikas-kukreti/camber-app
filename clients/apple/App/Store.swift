@@ -82,6 +82,7 @@ struct Session: Decodable, Identifiable {
 
 struct Plan: Decodable {
     var tasks = [Item]()
+    var repeatUndo: [String: String]?
     var session: Session?
     var serial: Int64 = 0
     var offset: Int64 = 0
@@ -252,10 +253,10 @@ final class Store: ObservableObject {
         show(Notice(message: "Added to \(target)", returnToInbox: item))
     }
 
-    func destination(_ day: String, recurring: Bool = false) {
+    func destination(_ day: String, recurring: Bool = false, undo: Item? = nil) {
         let date = Date.localDay.date(from: day)
         let label = date?.formatted(.dateTime.weekday().month().day()) ?? "Inbox"
-        show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, destination: day))
+        show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, undo: undo, destination: day))
     }
 
     func act(_ op: String, _ t: Item) {
@@ -263,10 +264,11 @@ final class Store: ObservableObject {
             guard op == "done" else { return }
             self.notice = nil
             guard !t.done, let updated = self.plan.tasks.first(where: { $0.id == t.id }) else { return }
-            if updated.done {
+            if t.repeat != "none" {
+                let reversible = self.plan.repeatUndo?[t.id] == t.version
+                self.destination(updated.day, recurring: true, undo: reversible ? updated : nil)
+            } else if updated.done {
                 self.show(Notice(message: "Task completed", undo: updated))
-            } else if t.repeat != "none" {
-                self.destination(updated.day, recurring: true)
             }
         }
     }

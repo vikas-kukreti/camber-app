@@ -99,6 +99,44 @@ fn completed_repeats_stay_on_the_day_without_mutating_the_next_task() {
 }
 
 #[test]
+fn repeat_undo_retracts_only_the_last_completion_and_keeps_time_and_anchor() {
+    let mut b = plan("monthly");
+    action(&mut b, "done", 61_000, "write").unwrap();
+    let mut b: Board = serde_json::from_slice(&serde_json::to_vec(&b).unwrap()).unwrap();
+    let feb = b.tasks["write"].version.clone();
+    action(&mut b, "done", 62_000, "write").unwrap();
+    let stale = Event {
+        command: Command {
+            op: "undoRepeat".into(),
+            target: "write".into(),
+            version: feb,
+            ..Default::default()
+        },
+        at: 63_000,
+        seq: 3,
+        key: id(),
+    };
+    assert!(b.apply(&stale).is_err());
+    action(&mut b, "undoRepeat", 64_000, "write").unwrap();
+    assert_eq!(b.tasks["write"].day, "2026-02-28");
+    let jan = b.day_log("2026-01-31", 0, 86_400_000, 65_000);
+    assert_eq!(jan["total"], 60_000);
+    assert_eq!(jan["completed"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        b.day_log("2026-02-28", 0, 86_400_000, 65_000)["completed"],
+        serde_json::json!([])
+    );
+    assert!(action(&mut b, "undoRepeat", 65_000, "write").is_err());
+    action(&mut b, "done", 66_000, "write").unwrap();
+    assert_eq!(b.tasks["write"].day, "2026-03-31");
+    action(&mut b, "start", 67_000, "write").unwrap();
+    let session = b.session.as_ref().unwrap().id.clone();
+    assert!(action(&mut b, "undoRepeat", 68_000, "write").is_err());
+    action(&mut b, "stop", 69_000, &session).unwrap();
+    assert!(action(&mut b, "undoRepeat", 70_000, "write").is_err());
+}
+
+#[test]
 fn focus_splits_at_midnight_and_survives_pause_resume_delete_and_restart() {
     let mut b = plan("daily");
     let sid = b.session.as_ref().unwrap().id.clone();

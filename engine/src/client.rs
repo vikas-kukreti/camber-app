@@ -21,6 +21,8 @@ struct Disk {
     paired: bool,
     #[serde(default)]
     legacy_relay: bool,
+    #[serde(default)]
+    repeat_undo: bool,
     seq: u64,
     url: String,
     token: String,
@@ -44,6 +46,10 @@ struct Client {
 }
 
 impl Disk {
+    fn can_undo_repeat(&self) -> bool {
+        !self.paired || self.repeat_undo
+    }
+
     fn apply(&mut self, command: Command, at: i64) -> Result<(), String> {
         let event = Event {
             command,
@@ -106,6 +112,7 @@ impl Runtime {
             ("Live", "Connected. Your plan is up to date.")
         };
         json!({"tasks":tasks,"session":d.board.session,"serial":self.serial,"offset":d.offset,
+            "repeatUndo":d.can_undo_repeat().then(|| d.board.history.reversible()),
             "url":d.url,"rest":d.rest,"issue":self.issue,"breakPrompt":self.break_prompt,
             "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
     }
@@ -159,6 +166,7 @@ impl Runtime {
                     d.seed = Some(d.board.clone());
                 }
                 d.url = url.into();
+                d.repeat_undo = false;
                 d.token = if url.is_empty() {
                     String::new()
                 } else {
@@ -181,6 +189,9 @@ impl Runtime {
                 command.rest = d.rest;
                 if command.op == "free" && d.legacy_relay && !d.url.is_empty() {
                     return Err("Update your sync relay to use Free focus.".into());
+                }
+                if command.op == "undoRepeat" && !d.can_undo_repeat() {
+                    return Err("Connect to an updated sync relay to undo a repeat.".into());
                 }
                 // Validate both halves on the private snapshot, then persist and publish once.
                 // Existing relays understand the two ordinary, ordered session commands.
@@ -223,6 +234,7 @@ impl Runtime {
         }
         d.seed = None;
         d.legacy_relay = !reply.history_sync;
+        d.repeat_undo = reply.repeat_undo;
         let old = d.board;
         d.board = reply.board;
         if d.legacy_relay {

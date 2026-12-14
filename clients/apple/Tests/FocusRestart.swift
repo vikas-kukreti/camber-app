@@ -57,6 +57,9 @@
             precondition(saved.day == start.day && saved.minutes == 60 && draft.recurrence == "none")
             store.act("done", saved)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == nextDay && !$0.done } }
+            await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
+            store.act("undoRepeat", store.notice!.undo!)
+            await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
         exit(0)
