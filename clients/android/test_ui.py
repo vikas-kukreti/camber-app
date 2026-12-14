@@ -82,13 +82,15 @@ def edge_back():
 def cancel_back(label, axis, name):
     # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
     before = find(label)
-    # On busy emulators a stalled first MOVE can turn an edge drag into a long press.
-    # Cross touch slop immediately; record System UI diagnostics for an unrecognized drag.
-    for attempt in range(2):
+    # On a busy emulator System UI can time out before the first MOVE arrives.
+    # Retry only gestures that never reached Android's Back dispatcher.
+    for attempt in range(4):
+        previous = shell("logcat", "-d", "-s", "CoreBackPreview")
+        touch = device.touch
         try:
-            device.touch.down(1, 950)
+            touch.down(1, 950)
             for x in range(72, 505, 36):
-                device.touch.move(x, 950)
+                touch.move(x, 950)
                 time.sleep(.02)
             time.sleep(.45)
             during = find(label)
@@ -97,18 +99,21 @@ def cancel_back(label, axis, name):
             shot = name if moved else f"{name}-miss-{attempt}"
             (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
             if not moved:
-                (out / f"{shot}.txt").write_text(shell("logcat", "-d", "-s", "CoreBackPreview",
-                    "WindowOnBackDispatcher", "BackAnimationController", "EdgeBackGestureHandler"))
+                log = shell("logcat", "-d", "-s", "CoreBackPreview", "WindowOnBackDispatcher",
+                            "BackAnimationController", "EdgeBackGestureHandler")
+                (out / f"{shot}.txt").write_text(log)
+                if any("startBackNavigation" in line and line not in previous for line in log.splitlines()):
+                    raise AssertionError(f"Android dispatched Back but {label} did not move")
         finally:
             for x in range(480, 0, -32):
-                device.touch.move(x, 950)
+                touch.move(x, 950)
                 time.sleep(.02)
-            device.touch.up(1, 950)
+            touch.up(1, 950)
         time.sleep(.7)
-        assert find(label) == before, "Cancelled swipe did not restore the original layout"
+        assert find(label, top=before[1]) == before, "Cancelled swipe did not restore the original layout"
         if moved:
             return
-    raise AssertionError("Back preview did not move with the finger")
+    raise AssertionError("System UI did not recognize the edge gesture")
 
 
 def keyboard_and_back():
