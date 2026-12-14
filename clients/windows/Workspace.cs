@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
 namespace Planner;
@@ -530,33 +531,64 @@ sealed partial class Agenda
     sealed class Dial : Grid
     {
         readonly Pen track, arc;
+        readonly bool large;
+        static readonly DependencyProperty RevealProperty = DependencyProperty.Register(
+            "Reveal", typeof(double), typeof(Dial),
+            new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
         double value;
         public double Fraction
         {
             set { if (this.value != value) { this.value = value; InvalidateVisual(); } }
         }
-        public Dial(int size, int stroke, Brush signal)
+        public Dial(int size, int stroke, Brush signal, bool reveal = false)
         {
             Width = Height = size;
-            track = new Pen(Divider, stroke);
+            large = size == Design.DialSize;
+            var tint = signal.Clone();
+            tint.Opacity = .21;
+            track = new Pen(tint, stroke);
             arc = new Pen(signal, stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            if (reveal && SystemParameters.ClientAreaAnimation)
+                BeginAnimation(RevealProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Design.DialMs))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                    FillBehavior = FillBehavior.Stop
+                });
         }
         protected override void OnRender(DrawingContext dc)
         {
             var c = Width / 2;
-            var r = c - arc.Thickness / 2;
+            var r = c - (large ? Design.DialInset : arc.Thickness / 2);
             dc.DrawEllipse(null, value >= 1 ? arc : track, new Point(c, c), r, r);
-            // Subpixel arcs can round back to their starting point in WPF.
-            if (value * Math.Tau * r < 1 || value >= 1) return;
-            var path = new StreamGeometry();
-            using (var context = path.Open())
+            var angle = value * Math.Tau;
+            Point At(double length) => new(c + length * Math.Sin(angle), c - length * Math.Cos(angle));
+            if (value < 1 && value * Math.Tau * r >= 1)
             {
-                context.BeginFigure(new Point(c, c - r), false, false);
-                var angle = value * Math.Tau;
-                context.ArcTo(new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle)),
-                    new Size(r, r), 0, value > .5, SweepDirection.Clockwise, true, false);
+                var path = new StreamGeometry();
+                using (var context = path.Open())
+                {
+                    context.BeginFigure(new Point(c, c - r), false, false);
+                    context.ArcTo(At(r), new Size(r, r), 0, value > .5, SweepDirection.Clockwise, true, false);
+                }
+                dc.DrawGeometry(null, arc, path);
             }
-            dc.DrawGeometry(null, arc, path);
+            if (!large) return;
+            var reveal = (double)GetValue(RevealProperty);
+            var tick = new Pen(arc.Brush, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var edge = r - 18 + 6 * reveal;
+            for (int i = 0; i < 12; i++)
+            {
+                bool major = i % 3 == 0;
+                dc.PushTransform(new RotateTransform(30 * i, c, c));
+                dc.PushOpacity((major ? .49 : .27) * reveal);
+                dc.DrawLine(tick, new Point(c, c - edge), new Point(c, c - edge + (major ? 6 : 3)));
+                dc.Pop();
+                dc.Pop();
+            }
+            if (value <= 0) return;
+            dc.DrawEllipse(Paper, null, At(r), 9, 9);
+            var dot = 4 + reveal * 2;
+            dc.DrawEllipse(arc.Brush, null, At(r), dot, dot);
         }
     }
 
@@ -567,7 +599,7 @@ sealed partial class Agenda
             var finished = new DockPanel();
             Docked(finished, new Image { Source = meadow, Width = 84, Height = 52 }, Dock.Right);
             Docked(finished, Glyph("\uE73E", Accent), Dock.Left);
-            finished.Children.Add(Text("  All caught up", Design.SummaryTitle, Accent, true));
+            finished.Children.Add(Text("  " + Design.CaughtUp, Design.SummaryTitle, Accent, true));
             return finished;
         }
         var panel = new StackPanel();

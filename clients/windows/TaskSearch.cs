@@ -26,10 +26,20 @@ sealed partial class Agenda
     {
         if (state == null || leaveSettings != null || state["breakPrompt"] != null) return;
         var body = new StackPanel();
-        var dialog = Sheet(Design.SearchTasks, body);
+        var cancel = Btn("Cancel", null, Surface);
+        cancel.IsCancel = true;
+        cancel.HorizontalAlignment = HorizontalAlignment.Right;
+        var dialog = Sheet(Design.SearchTasks, body, this, cancel);
         dialog.Width = 490;
         var query = new TextBox { Padding = new Thickness(8) };
-        Field(body, Design.SearchHint, query);
+        var search = new DockPanel();
+        var clear = Btn(Glyph("\uE711", Muted), () => { query.Clear(); query.Focus(); }, Surface);
+        clear.ToolTip = Design.ClearSearch;
+        AutomationProperties.SetName(clear, Design.ClearSearch);
+        Docked(search, clear, Dock.Right);
+        search.Children.Add(query);
+        Field(body, Design.SearchHint, search);
+        AutomationProperties.SetName(query, Design.SearchHint);
         var count = Text("", Design.Metadata, Muted);
         count.Margin = new Thickness(0, 10, 0, 10);
         AutomationProperties.SetLiveSetting(count, System.Windows.Automation.AutomationLiveSetting.Polite);
@@ -42,12 +52,9 @@ sealed partial class Agenda
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results, Design.SearchTasks);
         body.Children.Add(results);
-        var cancel = Btn("Cancel", null, Paper);
-        cancel.IsCancel = true;
-        cancel.HorizontalAlignment = HorizontalAlignment.Right;
-        body.Children.Add(cancel);
         void Filter()
         {
+            clear.Visibility = query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             var term = query.Text.Trim();
             var matches = state["tasks"]!.AsArray().OfType<JsonNode>()
                 .Where(t => !(bool)t["done"]! && t["title"]!.ToString().Contains(term, StringComparison.CurrentCultureIgnoreCase))
@@ -83,7 +90,7 @@ sealed partial class Agenda
                 results.Focus();
                 e.Handled = true;
             }
-            else if (e.Key == Key.Enter && !cancel.IsKeyboardFocused)
+            else if (e.Key == Key.Enter && !cancel.IsKeyboardFocused && !clear.IsKeyboardFocused)
             {
                 e.Handled = true;
                 Open((Match)(results.SelectedItem ?? results.Items[0]));

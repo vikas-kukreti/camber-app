@@ -65,7 +65,7 @@ def generate(check=False):
                   f"        scheme == .dark ? {rgb(dark)} : {rgb(light)}", "    }"]
         kotlin.append(f"    fun {key}(dark: Boolean) = if (dark) 0xff{dark[1:]}.toInt() else 0xff{light[1:]}.toInt()")
         cs.append(f'    public static string {title}(bool dark) => dark ? "{dark}" : "{light}";')
-    for key, value in (spec["metrics"] | spec["labels"] | spec["focus"]).items():
+    for key, value in (spec["metrics"] | spec["motion"] | spec["labels"] | spec["focus"]).items():
         title = key[0].upper() + key[1:]
         literal = json.dumps(value, ensure_ascii=False)
         size = ": CGFloat" if key in spec["metrics"] else ""

@@ -108,7 +108,7 @@ fun Agenda.taskSheet(
     dismissed: () -> Unit,
 ): () -> Bundle {
     val title =
-        field("What needs doing?")
+        field(Design.titleHint)
             .apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 typeface = Typeface.DEFAULT_BOLD
@@ -267,7 +267,7 @@ fun Agenda.taskSheet(
             task.getString("version")
     val focus = title.takeIf { saved?.getBoolean("focused") ?: (task == null) }
     val dialog =
-        sheet(if (task == null) "New task" else "Edit task", body, dismissed, ::dirty, focus) { sheet, save ->
+        sheet(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus) { sheet, save ->
             if (title.text.isBlank()) {
                 title.error = "Enter a task name"
                 title.beginEditing()
@@ -418,7 +418,9 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
                 )
             )
         }
-    sheet("Sync devices", body) { dialog, save ->
+    fun changed() = url.text.toString() != state.getString("url") ||
+        token.text.isNotEmpty() || listen.isChecked != app.companionEnabled
+    sheet(Design.syncDevices, body, confirmDiscard = ::changed) { dialog, save ->
         save.isEnabled = false
         val failed = { save.isEnabled = true }
         fun finish() {
@@ -588,7 +590,7 @@ class SettingsPage : Surfaces() {
                     column().apply {
                         background = shape(card, Design.cardRadius)
                         pad(16, 14)
-                        add(label("Break after focus", 16, ink, true))
+                        add(label(Design.breakAfter, Design.sectionTitle, ink, true))
                         add(breakOptions(state.getInt("rest")), gap = 12)
                         add(
                             settingRow("Timer notifications", mode) {
@@ -604,7 +606,7 @@ class SettingsPage : Surfaces() {
                     column().apply {
                         background = shape(card, Design.cardRadius)
                         pad(16, 4)
-                        add(settingRow("Sync devices", status) { syncSettings(app.view ?: state) })
+                        add(settingRow(Design.syncDevices, status) { syncSettings(app.view ?: state) })
                     },
                     gap = 14,
                 )

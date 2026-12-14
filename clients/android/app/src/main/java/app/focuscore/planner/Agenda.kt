@@ -551,9 +551,9 @@ class Agenda : Surfaces() {
             return
         }
         if (immersive && s != null) {
-            val focus = focusScreen(state, s) { back() }
+            val focus = focusScreen(state, s, switching || phaseChanged || changed) { back() }
             root.addView(focus, LinearLayout.LayoutParams(-1, -1))
-            if (switching || phaseChanged) focus.arrive()
+            if (switching) focus.arrive()
             return
         }
         renderPlan(plan, state, s, inbox, selected, changed, switching, phaseChanged)
@@ -741,7 +741,7 @@ class Agenda : Surfaces() {
             list.add(
                 row().apply {
                     add(
-                        label("All caught up", Design.summaryTitle, accent, true).apply {
+                        label(Design.caughtUp, Design.summaryTitle, accent, true).apply {
                             leading(R.drawable.check, accent)
                         },
                         1f,

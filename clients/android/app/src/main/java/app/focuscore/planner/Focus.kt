@@ -223,7 +223,7 @@ internal fun Agenda.focusTime(
 
 private fun JSONObject.finishLabel() =
     when {
-        getBoolean("resting") -> "Skip break"
+        getBoolean("resting") -> Design.skipBreak
         getString("task").isEmpty() -> Design.endSession
         else -> Design.finishTask
     }
@@ -446,13 +446,13 @@ fun Agenda.nextTask(
         )
     }
 
-fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
+fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismiss: () -> Unit) =
     ScrollView(this).apply {
         isFillViewport = true
         addView(
             column().apply {
                 gravity = Gravity.CENTER
-                pad(26, 22)
+                pad(Design.mobileGutter, 16)
                 add(
                     button(Design.backToPlan, Color.TRANSPARENT, muted, dismiss).apply {
                         leading(R.drawable.chevron, muted)
@@ -465,7 +465,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                     label(
                             if (s.getBoolean("resting")) Design.breakTitle
                             else s.getString("title"),
-                            26,
+                            Design.timerTitle,
                             ink,
                             true,
                         )
@@ -483,16 +483,19 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                         gap = 8,
                     )
                 val color = signal(s)
-                val ring = ProgressRing(this@focusScreen, color, 7)
+                val ring = ProgressRing(this@focusScreen, color, Design.dialStroke, paper)
+                if (reveal) ring.revealPhase()
                 ring.addView(
                     column().apply {
                         gravity = Gravity.CENTER
-                        pad(20, 0)
+                        pad(34, 0)
                         add(
                             row().apply {
                                 gravity = Gravity.CENTER
                                 add(
-                                    label(s.phase(), 18, color, true).apply {
+                                    label(s.phase(), Design.phaseLabel, color, true).apply {
+                                        background = shape(sessionField(s), 22)
+                                        pad(14, 7)
                                         leading(
                                             when {
                                                 !s.isNull("pause") -> R.drawable.pause
@@ -509,7 +512,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                             clock(state, s, ring).apply {
                                 setAutoSizeTextTypeUniformWithConfiguration(
                                     18,
-                                    60,
+                                                    Design.timerDigits,
                                     1,
                                     android.util.TypedValue.COMPLEX_UNIT_SP,
                                 )
@@ -517,7 +520,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                             LinearLayout.LayoutParams(-1, dp(82)),
                         )
                         add(
-                            label(phaseDetail(state, s), 14, muted).apply {
+                            label(phaseDetail(state, s), Design.metadata, muted).apply {
                                 gravity = Gravity.CENTER
                             }
                         )
@@ -529,10 +532,11 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                         gravity = Gravity.CENTER
                         square(
                             ring,
-                            (resources.configuration.screenWidthDp - 68).coerceIn(156, 300),
+                            (resources.configuration.screenWidthDp - Design.mobileGutter * 2)
+                                .coerceIn(156, Design.dialSize),
                         )
                     },
-                    gap = 36,
+                    gap = 22,
                 )
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
                 add(controls(state, s))

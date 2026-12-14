@@ -620,8 +620,8 @@ struct Agenda: View {
 
     private var caughtUp: some View {
         HStack {
-            Label("All caught up", systemImage: "checkmark.circle.fill")
-                .font(.custom("Manrope-ExtraBold", size: Design.summaryTitle, relativeTo: .title3))
+            Label(Design.caughtUp, systemImage: "checkmark.circle.fill")
+                .font(Design.summaryHeading)
                 .foregroundStyle(accent)
             Spacer()
             OpenDay.meadow?.resizable().scaledToFit().frame(width: 84, height: 52).accessibilityHidden(true)

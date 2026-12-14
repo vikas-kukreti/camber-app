@@ -11,7 +11,11 @@ import org.json.JSONObject
 class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open: (JSONObject) -> Unit) :
     PlannerDialog(agenda) {
     private val field = agenda.field(Design.searchHint)
-    val query get() = this.field.text.toString()
+    private val query get() = this.field.text.toString()
+    private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, agenda.paper, agenda.muted) {
+        field.text.clear()
+        field.beginEditing()
+    }
     private val results = ListView(agenda)
     private val status = agenda.label("", Design.metadata, agenda.muted)
     private var tasks = emptyList<JSONObject>()
@@ -37,6 +41,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
 
     init {
         setTitle(Design.searchTasks)
+        fieldAction = clear
         results.adapter = rows
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
         field.imeOptions = EditorInfo.IME_ACTION_SEARCH
@@ -58,7 +63,11 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
                     add(label(Design.searchTasks, Design.summaryTitle, ink, true), 1f)
                     add(button("Cancel", card, accent) { dismiss() }.apply { pad(6, 4) })
                 })
-                add(field, gap = 8)
+                add(row().apply {
+                    field.leading(R.drawable.search, muted)
+                    add(field, 1f)
+                    square(clear, Design.mobileTarget, 6)
+                }, gap = 8)
                 add(status, gap = 12)
                 addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
             }
@@ -75,6 +84,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
     }
 
     private fun filter() {
+        clear.visibility = if (field.text.isEmpty()) View.GONE else View.VISIBLE
         val term = query.trim()
         matches = if (term.isEmpty()) tasks else tasks.filter { it.getString("title").contains(term, ignoreCase = true) }
         status.text = when {

@@ -74,7 +74,7 @@ abstract class Surfaces : Activity() {
         if (!ValueAnimator.areAnimatorsEnabled()) return
         alpha = .5f
         translationY = dp(7).toFloat()
-        animate().alpha(1f).translationY(0f).setDuration(190).start()
+        animate().alpha(1f).translationY(0f).setDuration(Design.arrivalMs.toLong()).start()
     }
 
     fun LinearLayout.add(v: View, weight: Float = 0f, gap: Int = 0) {
@@ -158,8 +158,8 @@ abstract class Surfaces : Activity() {
             setTextColor(ink)
             setHintTextColor(muted)
             background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), shape(paper, 14, accent))
-                addState(intArrayOf(), shape(paper, 14))
+                addState(intArrayOf(android.R.attr.state_focused), shape(paper, Design.fieldRadius, accent))
+                addState(intArrayOf(), shape(paper, Design.fieldRadius))
             }
             pad(12, 8)
             textSize = 16f

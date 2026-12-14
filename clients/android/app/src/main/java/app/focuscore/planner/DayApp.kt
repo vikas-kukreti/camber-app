@@ -32,9 +32,9 @@ fun JSONObject.remaining(s: JSONObject) =
 
 fun JSONObject.phase() =
     when {
-        !isNull("pause") -> "Paused"
-        getBoolean("resting") -> "Break"
-        else -> "Focusing"
+        !isNull("pause") -> Design.paused
+        getBoolean("resting") -> Design.onBreak
+        else -> Design.focusing
     }
 
 class DayApp : Application() {
@@ -351,7 +351,7 @@ class Live : Service() {
         }
         n.setDeleteIntent(intent("dismiss", timer.id))
         if (timer.pausedLeft == null) action("Pause", "pause") else action("Resume", "resume")
-        if (timer.resting) action("Skip break", "stop")
+        if (timer.resting) action(Design.skipBreak, "stop")
         else {
             if (session.getString("task").isNotEmpty()) action(Design.finishTask, "finish")
             action(Design.endSession, "stop")

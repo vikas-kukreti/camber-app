@@ -25,7 +25,9 @@ struct Editor: View {
     @State private var duration: String
     let sourceDay: String
     let onSaved: (() -> Void)?
-    @FocusState private var enteringTitle: Bool
+    private enum Input { case title, minutes }
+    @FocusState private var input: Input?
+    @Environment(\.colorScheme) private var scheme
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
     @State private var confirmCopy = false
@@ -72,7 +74,7 @@ struct Editor: View {
                     + Calendar.current.component(.minute, from: $0)
             })
     }
-    private var title: String { item.id.isEmpty ? "New task" : "Edit task" }
+    private var title: String { item.id.isEmpty ? Design.newTask : Design.editTask }
     private var canSave: Bool {
         !saving && !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !invalidMinutes && !item.nameTooLong
@@ -188,19 +190,20 @@ struct Editor: View {
     var body: some View {
         Form {
             Section {
-                TextField("What needs doing?", text: $item.title).focused($enteringTitle).font(.headline)
+                TextField(Design.titleHint, text: $item.title).focused($input, equals: .title).font(Design.taskHeading)
                     .submitLabel(.done).onSubmit(save)
-                if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(.red) }
+                if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
                 HStack {
                     ForEach(Design.presets, id: \.self) { length in
                         Button {
                             duration = String(length)
+                            input = nil
                         } label: {
                             Text("\(length)m").font(.body.weight(.semibold))
                                 .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
-                                .foregroundStyle(minutes == length ? Color.white : Color.primary)
+                                .foregroundStyle(minutes == length ? Color.white : Design.ink(scheme))
                                 .background(
-                                    minutes == length ? forest : Color.secondary.opacity(0.1),
+                                    minutes == length ? forest : Design.canvas(scheme),
                                     in: Capsule())
                         }.buttonStyle(Press(radius: 22))
                             .accessibilityLabel("\(length) minutes")
@@ -210,6 +213,7 @@ struct Editor: View {
                 LabeledContent(Design.focusDuration) {
                     HStack(spacing: 4) {
                         TextField("Minutes", text: $duration)
+                            .focused($input, equals: .minutes)
                             .labelsHidden().accessibilityLabel("Minutes")
                             .multilineTextAlignment(.trailing).frame(maxWidth: 90)
                             #if os(iOS)
@@ -218,7 +222,7 @@ struct Editor: View {
                         Text("min").foregroundStyle(.secondary)
                     }
                 }
-                if invalidMinutes { Text(Design.durationRange).foregroundStyle(.red) }
+                if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
             } header: {
                 #if os(macOS)
                     Text(title)
@@ -231,7 +235,8 @@ struct Editor: View {
                 deleteTask
             #endif
         }.formStyle(.grouped)
-            .onAppear { enteringTitle = item.id.isEmpty }
+            .scrollContentBackground(.hidden).background(Design.canvas(scheme))
+            .onAppear { if item.id.isEmpty { input = .title } }
             .disabled(saving)
             .interactiveDismissDisabled(dirty || saving)
             .alert(Design.taskChanged, isPresented: $confirmCopy) {
@@ -246,6 +251,15 @@ struct Editor: View {
             #if os(macOS)
                 .frame(width: 460, height: 460)
             #else
+                .scrollDismissesKeyboard(.interactively)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        if input == .minutes {
+                            Spacer()
+                            Button("Done") { input = nil }
+                        }
+                    }
+                }
                 .safeAreaInset(edge: .top, spacing: 0) {
                     actions.disabled(saving).padding(.horizontal, Design.mobileGutter).padding(.vertical, 12)
                         .background(.bar)
@@ -255,6 +269,9 @@ struct Editor: View {
 }
 
 struct Preferences: View {
+    @Environment(\.colorScheme) private var scheme
+    private enum Input { case url, token }
+    @FocusState private var input: Input?
     #if os(iOS)
         @AppStorage("previewBuild") private var previewBuild = 0
     #endif
@@ -267,8 +284,8 @@ struct Preferences: View {
     private var editingSync: Bool { url != store.plan.url || !token.isEmpty }
     var body: some View {
         Form {
-            Section("Break after focus") {
-                Picker("Break after focus", selection: Binding(
+            Section(Design.breakAfter) {
+                Picker(Design.breakAfter, selection: Binding(
                     get: { store.plan.rest },
                     set: { store.send("rest", ["minutes": $0]) })
                 ) {
@@ -281,15 +298,19 @@ struct Preferences: View {
                 DisclosureGroup(isExpanded: $showSync) {
                     Text(store.plan.syncDetail).font(.callout).foregroundStyle(.secondary)
                     TextField("Server URL", text: $url).autocorrectionDisabled()
+                        .focused($input, equals: .url).submitLabel(.next)
+                        .onSubmit { input = .token }
                         #if os(iOS)
                             .textInputAutocapitalization(.never).keyboardType(.URL)
                         #endif
                     SecureField("Pairing token", text: $token)
+                        .focused($input, equals: .token).submitLabel(.done)
+                        .onSubmit { input = nil }
                     if !store.plan.url.isEmpty {
                         Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
                     }
                 } label: {
-                    LabeledContent("Sync devices", value: store.plan.status)
+                    LabeledContent(Design.syncDevices, value: store.plan.status)
                 }
             }
             #if os(iOS)
@@ -300,7 +321,7 @@ struct Preferences: View {
                     }
                 }
             #endif
-            if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
+            if !store.error.isEmpty { Text(store.error).foregroundStyle(Design.danger(scheme)) }
             if editingSync {
                 HStack {
                     Button("Cancel") { url = store.plan.url; token = "" }
@@ -313,8 +334,11 @@ struct Preferences: View {
                 }.buttonStyle(.bordered)
             }
         }.formStyle(.grouped)
+            .scrollContentBackground(.hidden).background(Design.canvas(scheme))
             #if os(macOS)
                 .onExitCommand { close?() }
+            #else
+                .scrollDismissesKeyboard(.interactively)
             #endif
     }
 }

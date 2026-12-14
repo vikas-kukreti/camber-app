@@ -4,6 +4,8 @@ extension Design {
     static var pageHeading: Font { .custom("Manrope-ExtraBold", size: pageTitle, relativeTo: .largeTitle) }
     static var sectionHeading: Font { .custom("Manrope-SemiBold", size: sectionTitle, relativeTo: .headline) }
     static var taskHeading: Font { .custom("Manrope-SemiBold", size: taskTitle, relativeTo: .body) }
+    static var summaryHeading: Font { .custom("Manrope-ExtraBold", size: summaryTitle, relativeTo: .title3) }
+    static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
 }
 
 extension Notification.Name {
@@ -20,7 +22,7 @@ struct Press: ButtonStyle {
             #endif
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
-            .animation(reduced ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
+            .animation(reduced ? nil : .easeOut(duration: Double(Design.pressMs) / 1000), value: configuration.isPressed)
     }
 }
 
@@ -286,15 +288,48 @@ struct OpenDay: View {
 
 private struct Dial: View {
     let fraction: Double
-    let weight: CGFloat
+    let expanded: Bool
     let signal: Color
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var revealed = false
+
     var body: some View {
+        let weight: CGFloat = expanded ? Design.dialStroke : 3
+        let inset = expanded ? Design.dialInset : weight / 2
+        let progress = min(1, max(0, fraction))
         ZStack {
-            Circle().strokeBorder(signal.opacity(0.21), lineWidth: weight)
-            Circle().inset(by: weight / 2).trim(from: 0, to: CGFloat(max(0, min(fraction, 1))))
+            Circle().inset(by: inset).stroke(signal.opacity(0.21), lineWidth: weight)
+            Circle().inset(by: inset).trim(from: 0, to: CGFloat(progress))
                 .stroke(signal, style: StrokeStyle(lineWidth: weight, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-        }.accessibilityHidden(true)
+            if expanded {
+                GeometryReader { proxy in
+                    let radius = proxy.size.width / 2 - inset
+                    ForEach(0..<12, id: \.self) { i in
+                        let major = i.isMultiple(of: 3)
+                        Capsule().fill(signal.opacity(major ? 0.49 : 0.27))
+                            .frame(width: 2, height: major ? 8 : 5)
+                            .offset(y: -radius + (major ? 15 : 13.5) + (revealed ? 0 : 6))
+                            .rotationEffect(.degrees(Double(i * 30)))
+                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                            .opacity(revealed ? 1 : 0)
+                    }
+                    if progress > 0 {
+                        Circle().fill(signal).frame(width: 12, height: 12)
+                            .scaleEffect(revealed ? 1 : 0.67)
+                            .background(Design.canvas(scheme), in: Circle().inset(by: -3))
+                            .offset(y: -radius).rotationEffect(.degrees(360 * progress))
+                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                    }
+                }
+            }
+        }.accessibilityHidden(true).onAppear {
+            guard expanded else { return }
+            withAnimation(reduced ? nil : .easeOut(duration: Double(Design.dialMs) / 1000)) {
+                revealed = true
+            }
+        }
     }
 }
 
@@ -347,7 +382,8 @@ struct Clock: View {
     var body: some View {
         SessionTime(session: session, end: end) { remaining in
             Text(verbatim: Session.clockText(Int(ceil(remaining))))
-        }.monospacedDigit().fixedSize()
+                .lineLimit(1).minimumScaleFactor(0.56)
+        }.monospacedDigit()
     }
 }
 
@@ -372,7 +408,7 @@ struct TimerCard: View {
     private var signal: Color { session.signal(scheme) }
     private var symbol: String {
         if session.pause != nil { return "pause.fill" }
-        return session.resting ? "cup.and.saucer.fill" : "timer"
+        return session.resting ? "sun.max" : "clock"
     }
     private var detail: String {
         if session.pause != nil {
@@ -382,7 +418,7 @@ struct TimerCard: View {
         return session.resting || session.rest == 0 ? "Ends \(time)" : "\(session.rest) min break at \(time)"
     }
     private var finishLabel: String {
-        session.resting ? "Skip break" : session.task.isEmpty ? Design.endSession : Design.finishTask
+        session.resting ? Design.skipBreak : session.task.isEmpty ? Design.endSession : Design.finishTask
     }
     private func finish() {
         if session.resting || session.task.isEmpty {
@@ -398,11 +434,11 @@ struct TimerCard: View {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
-                    .foregroundStyle(session.field(scheme)).padding(.horizontal, 16).frame(minHeight: 44)
+                    .foregroundStyle(session.field(scheme)).padding(.horizontal, 16).frame(minHeight: Design.mobileTarget)
                     .background(signal, in: Capsule())
             }
             Button(action: finish) {
-                Text(finishLabel).padding(.horizontal, 18).frame(minHeight: 44)
+                Text(finishLabel).padding(.horizontal, 18).frame(minHeight: Design.mobileTarget)
                     .foregroundStyle(signal).background(session.field(scheme), in: Capsule())
             }
         }.buttonStyle(Press(radius: 22)).font(.headline)
@@ -410,13 +446,13 @@ struct TimerCard: View {
 
     private var clock: some View {
         Clock(session: session, end: store.plan.end(session))
-            .font(.system(size: expanded ? 60 : 21, weight: .semibold, design: .rounded))
+            .font(.system(size: expanded ? Design.timerDigits : 21, weight: .semibold, design: .rounded))
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
     private var progress: some View {
         SessionTime(session: session, end: store.plan.end(session)) { remaining in
             let fraction = min(1, remaining / duration)
-            Dial(fraction: fraction, weight: expanded ? 8 : 3, signal: signal)
+            Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase)
         }
     }
     private var strip: some View {
@@ -472,16 +508,20 @@ struct TimerCard: View {
                         Spacer()
                     }
                     Text(session.resting ? Design.breakTitle : session.title)
-                        .font(Design.pageHeading).lineLimit(2).multilineTextAlignment(.center)
-                    if session.resting { Text(Design.breakHint) }
+                        .font(.custom("Manrope-ExtraBold", size: Design.timerTitle, relativeTo: .title))
+                        .lineLimit(3).multilineTextAlignment(.center)
+                    if session.resting { Text(Design.breakHint).foregroundStyle(Design.muted(scheme)) }
                     ZStack {
                         progress
                         VStack(spacing: 10) {
-                            Label(session.phase, systemImage: symbol).foregroundStyle(signal).font(.headline)
-                            clock.frame(maxWidth: 236).minimumScaleFactor(0.65)
-                            Text(detail).font(.callout).multilineTextAlignment(.center)
-                        }.padding(.horizontal, 24)
-                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
+                            Label(session.phase, systemImage: symbol).foregroundStyle(signal)
+                                .font(Design.sectionHeading).padding(.horizontal, 14).padding(.vertical, 7)
+                                .background(session.field(scheme), in: Capsule())
+                            clock
+                            Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
+                                .multilineTextAlignment(.center)
+                        }.padding(.horizontal, 34)
+                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: Design.dialSize).padding(.vertical, 14)
                     controls
                     if !session.resting && !session.task.isEmpty {
                         Button(Design.endSession) {
@@ -493,7 +533,7 @@ struct TimerCard: View {
                 }
             } else { strip }
         }.foregroundStyle(Design.ink(scheme))
-            .animation(reduced ? nil : .easeInOut(duration: 0.16), value: session.phase)
+            .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
     }
 }
 

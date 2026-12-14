@@ -32,6 +32,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private var fullHeight = false
     private var keyboardVisible = false
     private var initialField: EditText? = null
+    protected var fieldAction: View? = null
     private val bounds = Rect()
     private var tappedOutside = false
     private var downX = 0f
@@ -116,7 +117,9 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
                 downX = event.x
                 downY = event.y
                 tappedOutside = !inside(panel)
-                touchedField = (currentFocus as? EditText)?.takeUnless { inside(it) }
+                touchedField = (currentFocus as? EditText)?.takeUnless {
+                    inside(it) || fieldAction?.let(::inside) == true
+                }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) {

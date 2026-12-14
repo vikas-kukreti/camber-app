@@ -14,7 +14,7 @@ struct TaskSearch: View {
         let results = term.isEmpty ? tasks : tasks.filter { $0.title.localizedCaseInsensitiveContains(term) }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(Design.searchTasks).font(.title3.bold())
+                Text(Design.searchTasks).font(Design.summaryHeading)
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -26,10 +26,15 @@ struct TaskSearch: View {
                 if !query.isEmpty {
                     Button { query = ""; focused = true } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
-                    }.buttonStyle(Press()).accessibilityLabel("Clear search")
+                    }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
                 }
-            }.padding(.leading, 12).frame(minHeight: 46)
-                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: 12))
+            }.padding(.leading, 12).frame(minHeight: Design.mobileTarget)
+                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Design.fieldRadius)
+                        .strokeBorder(focused ? Design.focusSignal(scheme) : Design.divider(scheme))
+                        .allowsHitTesting(false)
+                }
             Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
                 "\(Design.searchScope) · \(results.count)")
                 .font(.subheadline).foregroundStyle(Design.muted(scheme))

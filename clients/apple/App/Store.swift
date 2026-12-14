@@ -45,10 +45,13 @@ struct Session: Decodable, Identifiable {
     let pause: Int64?
     let resting: Bool
     let rest: Int
-    var phase: String { pause != nil ? "Paused" : resting ? "Break" : "Focusing" }
+    var phase: String { pause != nil ? Design.paused : resting ? Design.onBreak : Design.focusing }
     var frozen: Int? { pause.map { Int(max(0, end - $0 + 999) / 1000) } }
     static func clockText(_ seconds: Int) -> String {
-        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+        if seconds >= 3600 {
+            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+        }
+        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 }
 
