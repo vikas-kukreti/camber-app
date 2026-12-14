@@ -88,9 +88,25 @@ def set_minutes(value, screenshot=None):
     find(f"{value}m")
 
 
+def back_dispatches():
+    return [line for line in shell("logcat", "-d", "-s", "CoreBackPreview").splitlines()
+            if "startBackNavigation" in line]
+
+
 def edge_back():
-    shell("input", "swipe", 1, 950, 635, 950, 480)
-    time.sleep(.7)
+    # A completed input command doesn't mean System UI recognized a gesture.
+    # Never repeat a dispatched Back, even if the expected UI hasn't appeared.
+    for attempt in range(4):
+        previous = set(back_dispatches())
+        shell("input", "swipe", 1, 950, 635, 950, 320)
+        time.sleep(.7)
+        dispatched = [line for line in back_dispatches() if line not in previous]
+        with (out / "back-dispatch.txt").open("a") as log:
+            print(f"Swipe {attempt + 1}:", *dispatched or ["not dispatched"], file=log)
+        if dispatched:
+            return
+        print("No Back dispatch for swipe", attempt + 1, flush=True)
+    raise AssertionError("System UI did not recognize the edge gesture")
 
 
 def cancel_back(label, axis, name):
@@ -99,7 +115,7 @@ def cancel_back(label, axis, name):
     # On a busy emulator System UI can time out before the first MOVE arrives.
     # Retry only gestures that never reached Android's Back dispatcher.
     for attempt in range(4):
-        previous = shell("logcat", "-d", "-s", "CoreBackPreview")
+        previous = set(back_dispatches())
         touch = device.touch
         try:
             touch.down(1, 950)
@@ -698,6 +714,10 @@ if __name__ == "__main__":
     except Exception:
         capture("failure")
         (out / "failure.xml").write_text(device.dump_hierarchy())
+        # First-boot services can fill the last 1,200 log lines in seconds.
+        (out / "back-failure.txt").write_text(shell(
+            "logcat", "-d", "-s", "CoreBackPreview", "WindowOnBackDispatcher",
+            "BackAnimationController", "EdgeBackGestureHandler", "ImeTracker"))
         (out / "crashes.txt").write_text(shell("logcat", "-b", "crash", "-d"))
         (out / "actions.txt").write_text(shell("logcat", "-d", "-t", "1200"))
         raise
