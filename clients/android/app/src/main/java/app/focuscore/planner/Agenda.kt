@@ -285,24 +285,30 @@ class Agenda : Surfaces() {
                             }
                         )
                         val text = value.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
+                        val subtitle =
+                            label(text, 14, muted).apply {
+                                setCompoundDrawablesWithIntrinsicBounds(
+                                    null,
+                                    null,
+                                    icon(R.drawable.chevron, muted),
+                                    null,
+                                )
+                                compoundDrawablePadding = dp(3)
+                            }
                         add(
                             row().apply {
-                                add(
-                                    label(text, 14, muted).apply {
-                                        setCompoundDrawablesWithIntrinsicBounds(
-                                            null,
-                                            null,
-                                            icon(R.drawable.chevron, muted),
-                                            null,
-                                        )
-                                        compoundDrawablePadding = dp(3)
-                                    }
-                                )
+                                add(subtitle)
                             },
                             gap = 3,
                         )
                         contentDescription = "Choose date, $text"
                         isFocusable = true
+                        defaultFocusHighlightEnabled = false
+                        setOnFocusChangeListener { _, focused ->
+                            subtitle.setTextColor(if (focused) accent else muted)
+                            subtitle.paint.isUnderlineText = focused
+                            subtitle.invalidate()
+                        }
                         setOnClickListener { chooseDate(value, ::select) }
                     },
                     1f,

@@ -121,10 +121,21 @@ def live_update():
         device.open_notification()
         find(action, owner="com.android.systemui")
         capture(action + "-shade")
-        # A new notification frame can invalidate a cached UiObject between wait and click.
-        left, top, right, bottom = find(action, owner="com.android.systemui")
-        shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
-        time.sleep(1)
+        # A countdown refresh can replace the System UI view during the injected tap.
+        # Reacquire the named action only if the notification still offers it.
+        for attempt in range(2):
+            left, top, right, bottom = find(action, owner="com.android.systemui")
+            print("Notification tap:", action, left, top, right, bottom, flush=True)
+            device.click((left + right) // 2, (top + bottom) // 2)
+            time.sleep(2)
+            records = shell("dumpsys", "notification", "--noredact").split("NotificationRecord(")
+            record = next((r for r in records if f"pkg={package} " in r.splitlines()[0]
+                           and "channel=timer" in r.splitlines()[0]), "")
+            if f'"{action}" ->' not in record:
+                break
+        else:
+            capture("action-not-applied")
+            raise AssertionError("Notification still offers " + action)
         shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Reopen Write project brief")
@@ -286,6 +297,7 @@ if __name__ == "__main__":
         capture("failure")
         (out / "failure.xml").write_text(device.dump_hierarchy())
         (out / "crashes.txt").write_text(shell("logcat", "-b", "crash", "-d"))
+        (out / "actions.txt").write_text(shell("logcat", "-d", "-t", "1200"))
         raise
     finally:
         (out / "memory.txt").write_text(shell("dumpsys", "meminfo", package))
