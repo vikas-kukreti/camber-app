@@ -515,6 +515,8 @@ class SettingsPage : Surfaces() {
         val page =
             column().apply {
                 setBackgroundColor(paper)
+                // On non-edge-to-edge windows the decor may consume all insets.
+                pad(Design.mobileGutter, 12)
                 setOnApplyWindowInsetsListener { v, i ->
                     val gutter = maxOf(dp(Design.mobileGutter), (v.width - dp(580)) / 2)
                     @Suppress("DEPRECATION")
