@@ -652,6 +652,7 @@ struct TaskRow: View {
     let act: (String) -> Void
     @State private var hovered = false
     @ScaledMetric(relativeTo: .subheadline) private var detailSize = Design.metadata
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
@@ -692,7 +693,9 @@ struct TaskRow: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "play.fill")
-                        if primary { Text(Design.startFocus).font(.subheadline.weight(.semibold)).lineLimit(1) }
+                        if primary && typeSize < .xxxLarge {
+                            Text(Design.startFocus).font(.subheadline.weight(.semibold)).fixedSize()
+                        }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
                         .background(primary ? Design.selection(scheme) : Color.clear, in: Capsule())
                         .foregroundStyle(session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))

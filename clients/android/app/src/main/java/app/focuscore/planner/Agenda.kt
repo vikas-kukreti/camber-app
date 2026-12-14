@@ -636,8 +636,9 @@ class Agenda : Surfaces() {
         scene.layoutParams = params
         scene.visibility = if (empty) View.VISIBLE else View.GONE
         if (empty) scene.addView(emptyState())
-        if (s != null) {
-            surface.player.addView(timer(state, s, addLabel, { edit() }) { expandTimer() })
+        val clock = s?.let { SessionClock(this, state, it) }
+        if (s != null && clock != null) {
+            surface.player.addView(timer(state, s, clock, addLabel, { edit() }) { expandTimer() })
             if (phaseChanged || switching) surface.player.arrive()
         }
         if (empty && (changed || switching || moved)) scene.arrive()
@@ -645,7 +646,7 @@ class Agenda : Surfaces() {
         if (changed || switching || moved) {
             surface.scroll.scrollTo(0, 0)
         }
-        showList(surface, inbox, value, items, s, live && !moved && !switching && !changed, previews, log)
+        showList(surface, inbox, value, items, s, live && !moved && !switching && !changed, previews, log, clock)
     }
 
     private fun emptyState() =
@@ -733,6 +734,7 @@ class Agenda : Surfaces() {
         animate: Boolean,
         previews: Set<String>,
         log: JSONObject?,
+        clock: SessionClock?,
     ) {
         val list = surface.list
         val rowCache = surface.rowCache
@@ -809,7 +811,7 @@ class Agenda : Surfaces() {
         fun summary() {
             if (log != null && log.optJSONArray("entries")?.let { it.length() > 0 } == true)
                 list.add(
-                    focusTime(log, showTimes, revealTimes) {
+                    focusTime(log, clock, showTimes, revealTimes) {
                         showTimes = !showTimes
                         revealTimes = showTimes
                         draw()

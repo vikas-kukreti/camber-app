@@ -82,6 +82,7 @@ private class FocusChart(agenda: Agenda, val colors: IntArray) : View(agenda) {
 
 internal fun Agenda.focusTime(
     log: JSONObject,
+    sessionClock: SessionClock?,
     expanded: Boolean,
     reveal: Boolean,
     toggle: () -> Unit,
@@ -89,16 +90,15 @@ internal fun Agenda.focusTime(
     column().apply {
         val entries = log.getJSONArray("entries")
         val total = log.getLong("total")
-        val limit = (log.getLong("until") - log.getLong("asOf")).coerceAtLeast(0)
-        val start = SystemClock.elapsedRealtime()
+        val asOf = log.getLong("asOf")
+        val limit = (log.getLong("until") - asOf).coerceAtLeast(0)
         val updates = mutableListOf<(Long) -> Unit>()
         val clock =
-            Chronometer(this@focusTime).apply {
+            TextView(this@focusTime).apply {
                 textSize = 16f
                 includeFontPadding = false
                 setTextColor(accent)
                 fontFeatureSettings = "tnum"
-                base = start - total
             }
         val rows = List(entries.length()) { entries.getJSONObject(it) }
         add(
@@ -211,13 +211,8 @@ internal fun Agenda.focusTime(
             updates.forEach { it(delta) }
         }
         refresh(0)
-        if (rows.any { it.getBoolean("running") }) {
-            clock.setOnChronometerTickListener {
-                val delta = SystemClock.elapsedRealtime() - start
-                if (delta >= limit) it.stop()
-                refresh(minOf(delta, limit))
-            }
-            clock.start()
+        if (sessionClock != null && rows.any { it.getBoolean("running") }) {
+            sessionClock.onTick = { now -> refresh((now - asOf).coerceIn(0L, limit)) }
         }
     }
 
@@ -267,35 +262,61 @@ private fun Agenda.controls(state: JSONObject, s: JSONObject) =
         )
     }
 
-private fun Agenda.clock(state: JSONObject, s: JSONObject, ring: ProgressRing) =
-    Chronometer(this).apply {
-        val remaining = state.remaining(s)
-        val duration = (s.getLong("end") - s.getLong("start")).coerceAtLeast(1)
-        isCountDown = true
+/** One visible tick updates the countdown, arc and optional daily total in the same frame. */
+internal class SessionClock(
+    activity: Agenda,
+    state: JSONObject,
+    session: JSONObject,
+    expanded: Boolean = false,
+) : TextView(activity) {
+    private val end = session.getLong("end")
+    private val duration = (end - session.getLong("start")).coerceAtLeast(1)
+    private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
+    private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
+    private val tick = Runnable { refresh() }
+    val ring = if (expanded)
+        ProgressRing(activity, activity.signal(session), Design.dialStroke, activity.paper)
+    else ProgressRing(activity, activity.signal(session), 3)
+    var onTick: ((Long) -> Unit)? = null
+
+    init {
         fontFeatureSettings = "tnum"
         includeFontPadding = false
         typeface = Typeface.DEFAULT_BOLD
-        setTextColor(ink)
+        setTextColor(activity.ink)
         gravity = Gravity.CENTER
         setSingleLine()
         setHorizontallyScrolling(false)
-        base = SystemClock.elapsedRealtime() + remaining
-        fun update() {
-            ring.fraction = state.remaining(s).toFloat() / duration
-        }
-        update()
-        if (s.isNull("pause")) {
-            setOnChronometerTickListener { update() }
-            start()
-        } else {
-            val sec = (remaining + 999) / 1000
-            text = DateUtils.formatElapsedTime(sec)
-        }
+        refresh(schedule = false)
     }
 
-fun Agenda.timer(
+    private fun refresh(schedule: Boolean = true) {
+        val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
+        val remaining = (end - now).coerceAtLeast(0)
+        // Chronometer rounds down, making the clock jump forward on pause and reach zero early.
+        text = DateUtils.formatElapsedTime((remaining + 999) / 1000)
+        ring.fraction = remaining.toFloat() / duration
+        onTick?.invoke(now)
+        if (schedule && pausedAt == null && remaining > 0)
+            postDelayed(tick, (remaining - 1) % 1000 + 1)
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        removeCallbacks(tick)
+        if (isVisible) refresh()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        super.onDetachedFromWindow()
+    }
+}
+
+internal fun Agenda.timer(
     state: JSONObject,
     s: JSONObject,
+    clock: SessionClock,
     addLabel: String,
     capture: () -> Unit,
     expand: () -> Unit,
@@ -304,7 +325,7 @@ fun Agenda.timer(
         setBackgroundColor(card)
         divider()
         val color = signal(s)
-        val ring = ProgressRing(this@timer, color, 3)
+        val ring = clock.ring
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
         fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
@@ -336,7 +357,7 @@ fun Agenda.timer(
                                 else textRow())
                                 .apply {
                                     add(
-                                        clock(state, s, ring).apply {
+                                        clock.apply {
                                             gravity = Gravity.START or Gravity.CENTER_VERTICAL
                                             textSize = 21f
                                             setAutoSizeTextTypeUniformWithConfiguration(
@@ -494,7 +515,8 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                         gap = 8,
                     )
                 val color = signal(s)
-                val ring = ProgressRing(this@focusScreen, color, Design.dialStroke, paper)
+                val clock = SessionClock(this@focusScreen, state, s, expanded = true)
+                val ring = clock.ring
                 if (reveal) ring.revealPhase()
                 val size = (resources.configuration.screenWidthDp - Design.mobileGutter * 2)
                     .coerceIn(156, Design.dialSize)
@@ -524,7 +546,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                         pad(34, 0)
                         if (!outside) add(badge)
                         addView(
-                            clock(state, s, ring).apply {
+                            clock.apply {
                                 setAutoSizeTextTypeUniformWithConfiguration(
                                     dp(16), dp(Design.timerDigits), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
                                 )

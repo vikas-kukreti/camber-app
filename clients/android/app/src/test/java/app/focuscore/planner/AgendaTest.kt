@@ -43,6 +43,48 @@ class AgendaTest {
     }
 
     @Test
+    fun countdownKeepsPartialSecondsAndStopsWhenHiddenOrPaused() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val host = activity.findViewById<ViewGroup>(android.R.id.content)
+        val state = JSONObject().put("offset", 2000)
+        val now = System.currentTimeMillis() + 2000
+        val session = JSONObject().put("start", now - 58500).put("end", now + 1500).put("resting", false)
+        val clock = SessionClock(activity, state, session)
+        var ticks = 0
+        clock.onTick = { ticks++ }
+        host.addView(clock)
+        // Drive window visibility explicitly; Robolectric has no real foreground window.
+        clock.onVisibilityAggregated(true)
+        val main = shadowOf(Looper.getMainLooper())
+        main.idle()
+        assertEquals("00:02", clock.text.toString())
+        val first = ticks
+        assertTrue("Countdown should be active when shown", first > 0)
+        main.idleFor(Duration.ofMillis(750))
+        assertEquals("00:01", clock.text.toString())
+        assertEquals(first + 1, ticks)
+        clock.onVisibilityAggregated(false)
+        val hidden = ticks
+        main.idleFor(Duration.ofSeconds(2))
+        assertEquals(hidden, ticks)
+        clock.onVisibilityAggregated(true)
+        main.idle()
+        assertEquals("00:00", clock.text.toString())
+        host.removeView(clock)
+        val paused = SessionClock(activity, state, session.put("pause", now + 750))
+        paused.onTick = { ticks++ }
+        host.addView(paused)
+        paused.onVisibilityAggregated(true)
+        main.idle()
+        val frozen = ticks
+        main.idleFor(Duration.ofSeconds(2))
+        assertEquals(frozen, ticks)
+        assertEquals("00:01", paused.text.toString())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun startFromTodayAndLeaveFullscreenWithoutCancelling() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()

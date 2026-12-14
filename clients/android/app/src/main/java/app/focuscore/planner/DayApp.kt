@@ -405,7 +405,8 @@ class TodayWidget : AppWidgetProvider() {
             if (s != null) {
                 views.setChronometer(
                     R.id.timer,
-                    SystemClock.elapsedRealtime() + state.remaining(s),
+                    // RemoteViews' countdown truncates; display partial seconds like the app.
+                    SystemClock.elapsedRealtime() + state.remaining(s) + 999,
                     null,
                     s.isNull("pause"),
                 )
