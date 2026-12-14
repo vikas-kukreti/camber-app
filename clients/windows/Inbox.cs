@@ -62,8 +62,8 @@ sealed partial class Agenda
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);
-        var label = Text(title, 14, done ? Muted : Ink, true);
-        label.MaxHeight = 80;
+        var label = Text(title, Design.SectionTitle, done ? Muted : Ink, true);
+        label.MaxHeight = 92;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var edit = Btn(label, () => Editor(task), Brushes.Transparent);
@@ -84,7 +84,7 @@ sealed partial class Agenda
             schedule.ToolTip = "Add to " + target;
             AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
             Docked(details, schedule, Dock.Right);
-            details.Children.Add(Text($"{task["minutes"]} min", 13, Muted));
+            details.Children.Add(Text($"{task["minutes"]} min", Design.Metadata, Muted));
             body.Children.Add(details);
         }
         inboxRows.Children.Add(new Border {

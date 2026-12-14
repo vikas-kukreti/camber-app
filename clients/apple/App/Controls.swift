@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension Font {
+    static var pageHeading: Font { .custom("Manrope-ExtraBold", size: Design.pageTitle, relativeTo: .largeTitle) }
+    static var sectionHeading: Font { .custom("Manrope-SemiBold", size: Design.sectionTitle, relativeTo: .headline) }
+    static var taskHeading: Font { .custom("Manrope-SemiBold", size: Design.taskTitle, relativeTo: .body) }
+}
+
 extension Notification.Name {
     static let focusQuickEntry = Notification.Name("Camber.focusQuickEntry")
 }
@@ -52,9 +58,10 @@ struct WeekStrip: View {
                     } label: {
                         VStack(spacing: 4) {
                             Text(value, format: .dateTime.weekday(.abbreviated))
-                                .font(.caption.weight(.medium)).opacity(active ? 0.9 : 0.75)
+                                .font(.system(size: Design.weekday, weight: .medium))
+                                .foregroundStyle(active ? .white : Design.muted(scheme))
                             Text(value, format: .dateTime.day()).font(
-                                .system(size: 17, weight: .semibold))
+                                .custom("Manrope-SemiBold", size: 17))
                             Circle().fill(active ? lime : accent).frame(width: 4, height: 4).opacity(
                                 dot ? 1 : 0)
                         }.lineLimit(1).minimumScaleFactor(0.7).padding(.top, 9).padding(.bottom, 6)
@@ -258,7 +265,7 @@ private func artwork(_ name: String) -> Image? {
 }
 
 struct OpenDay: View {
-    private static let meadow = artwork("meadow")
+    static let meadow = artwork("meadow")
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 10) {
@@ -267,7 +274,7 @@ struct OpenDay: View {
                     .frame(maxWidth: 248, maxHeight: 154).accessibilityHidden(true)
             }
             Text(Design.emptyDay)
-                .font(.system(size: Design.emptyTitle, weight: .bold, design: .rounded))
+                .font(.custom("Manrope-ExtraBold", size: Design.emptyTitle, relativeTo: .title2))
             Text(Design.dayHint)
                 .font(.body).foregroundStyle(Design.muted(scheme))
         }.multilineTextAlignment(.center).padding(.vertical, 22).frame(maxWidth: .infinity)
@@ -462,7 +469,7 @@ struct TimerCard: View {
                         Spacer()
                     }
                     Text(session.resting ? Design.breakTitle : session.title)
-                        .font(.largeTitle.bold()).lineLimit(2).multilineTextAlignment(.center)
+                        .font(.pageHeading).lineLimit(2).multilineTextAlignment(.center)
                     if session.resting { Text(Design.breakHint) }
                     ZStack {
                         progress
@@ -491,6 +498,8 @@ struct FocusTime: View {
     let log: DayLog
     let offset: Int64
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var scheme
     private func duration(_ ms: Int64) -> String {
         let s = ms / 1000
         return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60)
@@ -504,23 +513,31 @@ struct FocusTime: View {
             VStack(spacing: 0) {
                 Button { expanded.toggle() } label: {
                     HStack {
-                        Text(Design.focusTime).font(.headline)
+                        Text(Design.focusTime).font(.sectionHeading)
                         Spacer()
-                        Text(duration(log.total + delta)).monospacedDigit()
-                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                        Text(duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
+                        Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.buttonStyle(Press())
                 if expanded {
-                    ForEach(log.entries.indices, id: \.self) { i in
-                        let row = log.entries[i]
-                        HStack {
-                            Text(row.title)
-                            Spacer()
-                            Text(duration(row.ms + (row.running ? delta : 0))).monospacedDigit()
-                        }.padding(.horizontal, 12).padding(.vertical, 8)
-                    }
+                    VStack(spacing: 14) {
+                        ForEach(log.entries.indices, id: \.self) { i in
+                            let row = log.entries[i]
+                            let elapsed = row.ms + (row.running ? delta : 0)
+                            VStack(spacing: 5) {
+                                HStack {
+                                    Text(row.title)
+                                    Spacer()
+                                    Text(duration(elapsed)).monospacedDigit().foregroundStyle(.tint)
+                                }
+                                ProgressView(value: Double(elapsed), total: Double(max(1, log.total + delta)))
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }.padding(16).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                        .transition(.opacity.combined(with: .offset(y: -5)))
                 }
-            }
+            }.animation(reduced ? nil : .snappy(duration: 0.22), value: expanded)
         }
     }
 }
@@ -534,6 +551,7 @@ struct TaskRow: View {
     let edit: () -> Void
     let act: (String) -> Void
     @State private var hovered = false
+    @ScaledMetric(relativeTo: .subheadline) private var detailSize = Design.metadata
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
@@ -554,11 +572,11 @@ struct TaskRow: View {
             }
             Button(action: edit) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(task.title).font(.system(size: Design.taskTitle, weight: .semibold))
+                    Text(task.title).font(.taskHeading).lineSpacing(2)
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                     Text((overdue ? task.day + "   ·   " : "") + task.details)
-                        .font(.system(size: Design.metadata)).foregroundStyle(Design.muted(scheme))
+                        .font(.system(size: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
                 }.multilineTextAlignment(.leading).frame(
                     maxWidth: .infinity, minHeight: 44, alignment: .leading
                 )
@@ -574,7 +592,7 @@ struct TaskRow: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "play.fill")
-                        if primary { Text(Design.startFocus).font(.subheadline.bold()).lineLimit(1) }
+                        if primary { Text(Design.startFocus).font(.subheadline.weight(.semibold)).lineLimit(1) }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
                         .background(primary ? Design.selection(scheme) : Color.clear, in: Capsule())
                         .foregroundStyle(session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))

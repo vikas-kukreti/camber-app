@@ -5,7 +5,7 @@ object Design {
     fun canvas(dark: Boolean) = if (dark) 0xff101815.toInt() else 0xffF6F6F0.toInt()
     fun surface(dark: Boolean) = if (dark) 0xff1C2824.toInt() else 0xffFFFFFF.toInt()
     fun ink(dark: Boolean) = if (dark) 0xffF3F5ED.toInt() else 0xff162F29.toInt()
-    fun muted(dark: Boolean) = if (dark) 0xffACC1B8.toInt() else 0xff536960.toInt()
+    fun muted(dark: Boolean) = if (dark) 0xffBDD0C7.toInt() else 0xff465D55.toInt()
     fun divider(dark: Boolean) = if (dark) 0xff31413B.toInt() else 0xffE2EAE3.toInt()
     fun selection(dark: Boolean) = if (dark) 0xff244439.toInt() else 0xffE2F1E8.toInt()
     fun focusField(dark: Boolean) = if (dark) 0xff244439.toInt() else 0xffE2F1E8.toInt()
@@ -15,11 +15,13 @@ object Design {
     fun breakField(dark: Boolean) = if (dark) 0xff10394B.toInt() else 0xffE1F2F9.toInt()
     fun breakSignal(dark: Boolean) = if (dark) 0xffAAEDFA.toInt() else 0xff116080.toInt()
     fun danger(dark: Boolean) = if (dark) 0xffFFB7A9.toInt() else 0xffA23425.toInt()
-    const val pageTitle = 32
+    const val pageTitle = 34
     const val emptyTitle = 24
     const val summaryTitle = 20
-    const val taskTitle = 16
-    const val metadata = 13
+    const val sectionTitle = 16
+    const val taskTitle = 17
+    const val metadata = 14
+    const val weekday = 13
     const val dayRadius = 16
     const val cardRadius = 18
     const val bannerRadius = 22

@@ -29,7 +29,7 @@ struct Item: Codable, Identifiable {
         }
         parts.append("\(minutes) min")
         if self.repeat != "none" { parts.append(self.repeat.capitalized) }
-        return parts.joined(separator: "   ·   ")
+        return parts.joined(separator: "  ·  ")
     }
 }
 
@@ -178,15 +178,25 @@ final class Store: ObservableObject {
         var busy = Set<String>()
     }
 
+    // A SwiftUI render can run for every keystroke. Only query the ledger when
+    // the plan or the local day changes; FocusTime advances its own live row.
+    private var lastLog: (serial: Int64, interval: DateInterval, log: DayLog)?
     func dayLog(_ date: Date) -> DayLog {
         guard plan.serial > 0, let interval = Calendar.current.dateInterval(of: .day, for: date)
         else { return DayLog() }
+        if let cached = lastLog, cached.serial == plan.serial, cached.interval == interval {
+            return cached.log
+        }
         let request: [String: Any] = [
             "op": "dayLog", "day": date.day,
             "from": Int64(interval.start.timeIntervalSince1970 * 1000),
             "to": Int64(interval.end.timeIntervalSince1970 * 1000)
         ]
-        return (try? Store.decode(JSONSerialization.data(withJSONObject: request))) ?? DayLog()
+        guard let log: DayLog = try? Store.decode(JSONSerialization.data(withJSONObject: request)) else {
+            return DayLog()
+        }
+        lastLog = (plan.serial, interval, log)
+        return log
     }
 
     func occurrences(on day: String) -> Occurrences {

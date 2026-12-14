@@ -7,7 +7,6 @@ import android.app.Dialog
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.*
@@ -18,6 +17,7 @@ import java.time.LocalDate
 abstract class Surfaces : Activity() {
     val app
         get() = application as DayApp
+
     private var activeSheet: Dialog? = null
 
     override fun onDestroy() {
@@ -101,16 +101,18 @@ abstract class Surfaces : Activity() {
         )
     }
 
+    private val headline by lazy { resources.getFont(R.font.manrope_800) }
+    private val semibold by lazy { resources.getFont(R.font.manrope_600) }
+
     fun label(value: String, size: Int = 15, color: Int = ink, bold: Boolean = false) =
         TextView(this).apply {
             text = value
             textSize = size.toFloat()
             setTextColor(color)
             includeFontPadding = false
-            if (bold) {
-                typeface = Typeface.DEFAULT_BOLD
-                letterSpacing = if (size >= 22) -.027f else -.01f
-            }
+            if (bold) typeface = if (size >= Design.summaryTitle) headline else semibold
+            if (size >= Design.emptyTitle) letterSpacing = -.025f
+            if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
     fun button(value: String, bg: Int = mint, fg: Int = accent, action: () -> Unit) =

@@ -12,7 +12,7 @@ enum Design {
         scheme == .dark ? Color(red: 243/255, green: 245/255, blue: 237/255) : Color(red: 22/255, green: 47/255, blue: 41/255)
     }
     static func muted(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 172/255, green: 193/255, blue: 184/255) : Color(red: 83/255, green: 105/255, blue: 96/255)
+        scheme == .dark ? Color(red: 189/255, green: 208/255, blue: 199/255) : Color(red: 70/255, green: 93/255, blue: 85/255)
     }
     static func divider(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 49/255, green: 65/255, blue: 59/255) : Color(red: 226/255, green: 234/255, blue: 227/255)
@@ -41,11 +41,13 @@ enum Design {
     static func danger(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 255/255, green: 183/255, blue: 169/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
     }
-    static let pageTitle: CGFloat = 32
+    static let pageTitle: CGFloat = 34
     static let emptyTitle: CGFloat = 24
     static let summaryTitle: CGFloat = 20
-    static let taskTitle: CGFloat = 16
-    static let metadata: CGFloat = 13
+    static let sectionTitle: CGFloat = 16
+    static let taskTitle: CGFloat = 17
+    static let metadata: CGFloat = 14
+    static let weekday: CGFloat = 13
     static let dayRadius: CGFloat = 16
     static let cardRadius: CGFloat = 18
     static let bannerRadius: CGFloat = 22

@@ -204,7 +204,7 @@ struct Agenda: View {
                         Button { settings = false } label: {
                             Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: 40)
                         }.buttonStyle(Press()).foregroundStyle(muted)
-                        Text("Settings").font(.largeTitle.bold())
+                        Text("Settings").font(.pageHeading)
                         Preferences(store: store, url: store.plan.url) { settings = false }
                     }.frame(maxWidth: 600).padding(Design.desktopGutter)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -365,13 +365,13 @@ struct Agenda: View {
                 }.foregroundStyle(muted)
                 Label(Design.breakComplete, systemImage: "sun.max")
                     .font(.headline).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
-                Text(Design.whatsNext).font(.largeTitle.bold())
+                Text(Design.whatsNext).font(.pageHeading)
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
                 ForEach(tasks) { task in
                     Button { startFocus(task) } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(task.title).font(.headline)
+                                Text(task.title).font(.taskHeading)
                                 Text(task.details).foregroundStyle(muted).font(.subheadline)
                             }
                             Spacer()
@@ -473,8 +473,7 @@ struct Agenda: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
-                    Text(title).font(.system(size: Design.pageTitle, weight: .bold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(title).font(.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.65)
                     if !today {
                         Button { choose(.now) } label: {
                             Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
@@ -551,10 +550,7 @@ struct Agenda: View {
                         }
                         if !open.isEmpty {
                             DayProgress(count: count, total: items.count, remaining: remaining)
-                        } else if !items.isEmpty {
-                            Label("All caught up", systemImage: "checkmark.circle.fill")
-                                .font(.headline).foregroundStyle(accent)
-                        }
+                        } else if !items.isEmpty { caughtUp }
                         taskList(items, key: key, next: next, previews: previews, log: log)
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
@@ -563,10 +559,20 @@ struct Agenda: View {
                     .bottom, 12
                 ).frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter).frame(
                     maxWidth: .infinity
-                ).id("top")
+                ).id("top").animation(motion, value: open.isEmpty)
             }.onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: showingInbox) { _, _ in proxy.scrollTo("top", anchor: .top) }
         }
+    }
+
+    private var caughtUp: some View {
+        HStack {
+            Label("All caught up", systemImage: "checkmark.circle.fill")
+                .font(.custom("Manrope-ExtraBold", size: Design.summaryTitle, relativeTo: .title3))
+                .foregroundStyle(accent)
+            Spacer()
+            OpenDay.meadow?.resizable().scaledToFit().frame(width: 84, height: 52).accessibilityHidden(true)
+        }.transition(.opacity.combined(with: .scale(scale: 0.97)))
     }
 
     private func taskList(_ items: [Item], key: String, next: String?, previews: Set<String>, log: DayLog) -> some View {
@@ -583,7 +589,7 @@ struct Agenda: View {
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {
-                        Text(name).font(.system(size: Design.taskTitle, weight: .semibold))
+                        Text(name).font(.sectionHeading)
                             .foregroundStyle(
                                 name == "Overdue" ? Design.danger(scheme) : Design.ink(scheme))
                         Text("\(tasks.count)").font(.subheadline).foregroundStyle(muted)

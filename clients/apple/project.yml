@@ -14,14 +14,14 @@ settings:
   base:
     ARCHS: arm64
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 30
-    MARKETING_VERSION: "0.7.3"
+    CURRENT_PROJECT_VERSION: 31
+    MARKETING_VERSION: "0.7.4"
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 targetTemplates:
   Client:
     type: application
-    sources: [App, Symbols.xcassets, ../shared/meadow.png]
+    sources: [App, Symbols.xcassets, ../shared/meadow.png, ../shared/font, ../shared/raw/manrope_ofl.txt]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner
@@ -46,6 +46,7 @@ targets:
         SUFeedURL: https://github.com/vikas-kukreti/camber-app/releases/latest/download/appcast.xml
         SUPublicEDKey: "/8Q+joFm9ljyKOb+zXR8ie77nm0ZpGClrzboP+/4/BE="
         SUEnableAutomaticChecks: true
+        ATSApplicationFontsPath: "."
         SUAutomaticallyUpdate: true
         SUVerifyUpdateBeforeExtraction: true
     settings:
@@ -62,6 +63,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
+        UIAppFonts: [manrope_600.ttf, manrope_800.ttf]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

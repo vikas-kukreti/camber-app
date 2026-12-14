@@ -29,7 +29,7 @@ sealed partial class Agenda
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
     bool folded, saving, quickEntryFocused;
-    bool showTimes;
+    bool showTimes, completedVisible, revealTimes;
     Action? updateFocusTime;
 
     void FocusTime(JsonNode log)
@@ -37,6 +37,8 @@ sealed partial class Agenda
         var entries = log["entries"]!.AsArray();
         if (entries.Count == 0) return;
         var live = new List<(TextBlock label, long ms)>();
+        var bars = new List<(ProgressBar bar, long ms, bool running)>();
+        long total = (long)log["total"]!;
         static string Duration(long ms) => ms >= 3600000
             ? $"{ms / 3600000}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}"
             : $"{ms / 60000:00}:{ms / 1000 % 60:00}";
@@ -46,11 +48,17 @@ sealed partial class Agenda
             var value = Text(Duration(ms), 15, Accent);
             if (running) live.Add((value, ms));
             Docked(line, value, Dock.Right);
-            line.Children.Add(Text(title, heading ? 16 : 15, Ink, heading));
+            line.Children.Add(Text(title, heading ? Design.SectionTitle : 15, Ink, heading));
             return line;
         }
-        var button = Btn(Line(Design.FocusTime + (showTimes ? "   ⌄" : "   ›"), (long)log["total"]!,
-            entries.Any(e => (bool)e!["running"]!), true), () => { showTimes = !showTimes; Draw(); }, Paper);
+        var button = Btn(Line(Design.FocusTime + (showTimes ? "   ⌄" : "   ›"), total,
+            entries.Any(e => (bool)e!["running"]!), true), () =>
+            {
+                showTimes = !showTimes;
+                revealTimes = showTimes;
+                Draw();
+                revealTimes = false;
+            }, Paper);
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         button.Padding = new Thickness(0, 8, 0, 8);
         button.Margin = new Thickness(0, 12, 0, 0);
@@ -61,11 +69,18 @@ sealed partial class Agenda
             var body = new StackPanel();
             foreach (var entry in entries.OfType<JsonNode>())
             {
-                var line = Line(entry["title"]!.ToString(), (long)entry["ms"]!, (bool)entry["running"]!);
-                line.Margin = new Thickness(16, 8, 16, 8);
+                var ms = (long)entry["ms"]!;
+                var running = (bool)entry["running"]!;
+                var line = Line(entry["title"]!.ToString(), ms, running);
+                line.Margin = new Thickness(16, 10, 16, 5);
                 body.Children.Add(line);
+                var bar = new ProgressBar { Maximum = Math.Max(total, 1), Value = ms, Height = 4,
+                    Background = Divider, Foreground = Accent, Margin = new Thickness(16, 0, 16, 10) };
+                body.Children.Add(bar);
+                bars.Add((bar, ms, running));
             }
             rows.Children.Add(new Border { Child = body, Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius) });
+            if (revealTimes) Appear(body);
         }
         if (live.Count == 0) return;
         updateFocusTime = () =>
@@ -73,6 +88,11 @@ sealed partial class Agenda
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!;
             long delta = Math.Max(0, Math.Min(now, (long)log["until"]!) - (long)log["asOf"]!);
             foreach (var (label, ms) in live) label.Text = Duration(ms + delta);
+            foreach (var (bar, ms, running) in bars)
+            {
+                bar.Maximum = Math.Max(1, total + delta);
+                if (running) bar.Value = ms + delta;
+            }
         };
     }
 
@@ -179,7 +199,7 @@ sealed partial class Agenda
             var d = start.AddDays(i);
             bool active = d == date;
             var labels = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            var shortDay = Text(d.ToString("ddd"), 12, active ? White : Muted);
+            var shortDay = Text(d.ToString("ddd"), Design.Weekday, active ? White : Muted);
             shortDay.TextAlignment = TextAlignment.Center;
             labels.Children.Add(shortDay);
             var number = Text(d.Day.ToString(), 17, active ? White : Ink, true);
@@ -444,7 +464,7 @@ sealed partial class Agenda
 
     static TextBlock SectionLabel(string name, int count)
     {
-        var label = Text($"{name}   {count}", Design.TaskTitle, name == "Overdue" ? Danger : Ink, true);
+        var label = Text($"{name}   {count}", Design.SectionTitle, name == "Overdue" ? Danger : Ink, true);
         label.Margin = new Thickness(0, 19, 0, 9);
         return label;
     }
@@ -484,7 +504,14 @@ sealed partial class Agenda
 
     FrameworkElement Progress(int total, int done, int minutes)
     {
-        if (done == total) return Text("All caught up", 16, Accent, true);
+        if (done == total)
+        {
+            var finished = new DockPanel();
+            Docked(finished, new Image { Source = meadow, Width = 84, Height = 52 }, Dock.Right);
+            Docked(finished, Glyph("\uE73E", Accent), Dock.Left);
+            finished.Children.Add(Text("  All caught up", Design.SummaryTitle, Accent, true));
+            return finished;
+        }
         var panel = new StackPanel();
         var copy = new DockPanel();
         var time = minutes < 60 ? $"{minutes} min" :

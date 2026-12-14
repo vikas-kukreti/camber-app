@@ -47,16 +47,24 @@ internal fun dayLog(day: LocalDate): JSONObject {
     )
 }
 
-internal fun Agenda.focusTime(log: JSONObject, expanded: Boolean, toggle: () -> Unit) =
+internal fun Agenda.focusTime(
+    log: JSONObject,
+    expanded: Boolean,
+    reveal: Boolean,
+    toggle: () -> Unit,
+) =
     column().apply {
         val entries = log.getJSONArray("entries")
-        fun time(ms: Long, running: Boolean) =
+        val total = log.getLong("total")
+        val limit = (log.getLong("until") - log.getLong("asOf")).coerceAtLeast(0)
+        val start = SystemClock.elapsedRealtime()
+        val updates = mutableListOf<(Long) -> Unit>()
+        val clock =
             Chronometer(this@focusTime).apply {
-                textSize = 15f
+                textSize = 16f
                 setTextColor(accent)
                 fontFeatureSettings = "tnum"
-                base = SystemClock.elapsedRealtime() - ms
-                if (running) start() else text = DateUtils.formatElapsedTime(ms / 1000)
+                base = start - total
             }
         val rows = List(entries.length()) { entries.getJSONObject(it) }
         add(
@@ -65,8 +73,8 @@ internal fun Agenda.focusTime(log: JSONObject, expanded: Boolean, toggle: () -> 
                 feedback(paper, 12)
                 isFocusable = true
                 setOnClickListener { toggle() }
-                add(label(Design.focusTime, 16, ink, true), 1f)
-                add(time(log.getLong("total"), rows.any { it.getBoolean("running") }))
+                add(label(Design.focusTime, Design.sectionTitle, ink, true), 1f)
+                add(clock)
                 square(
                     ImageView(this@focusTime).apply {
                         setImageDrawable(icon(R.drawable.chevron, muted))
@@ -81,16 +89,62 @@ internal fun Agenda.focusTime(log: JSONObject, expanded: Boolean, toggle: () -> 
             add(
                 column().apply {
                     background = shape(card, Design.cardRadius)
-                    pad(14, 6)
-                    for (entry in rows) add(
-                        row().apply {
-                            pad(0, 10)
-                            add(label(entry.getString("title"), 15, ink), 1f)
-                            add(time(entry.getLong("ms"), entry.getBoolean("running")), gap = 10)
+                    pad(16, 12)
+                    for (entry in rows) {
+                        val ms = entry.getLong("ms")
+                        val running = entry.getBoolean("running")
+                        val value =
+                            label(DateUtils.formatElapsedTime(ms / 1000), 15, accent).apply {
+                                fontFeatureSettings = "tnum"
+                            }
+                        add(
+                            row().apply {
+                                add(label(entry.getString("title"), 15, ink), 1f)
+                                add(value, gap = 10)
+                            },
+                            gap = if (childCount == 0) 0 else 14,
+                        )
+                        val bar =
+                            ProgressBar(
+                                    this@focusTime,
+                                    null,
+                                    android.R.attr.progressBarStyleHorizontal,
+                                )
+                                .apply {
+                                    max = 1000
+                                    importantForAccessibility =
+                                        android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                    progressTintList =
+                                        android.content.res.ColorStateList.valueOf(accent)
+                                    progressBackgroundTintList =
+                                        android.content.res.ColorStateList.valueOf(stroke)
+                                }
+                        addView(
+                            bar,
+                            LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(3) },
+                        )
+                        updates.add { delta ->
+                            val elapsed = ms + if (running) delta else 0
+                            if (running) value.text = DateUtils.formatElapsedTime(elapsed / 1000)
+                            bar.progress = (elapsed * 1000 / maxOf(1L, total + delta)).toInt()
                         }
-                    )
+                    }
+                    if (reveal) arrive()
                 }
             )
+        fun refresh(delta: Long) {
+            clock.text = DateUtils.formatElapsedTime((total + delta) / 1000)
+            updates.forEach { it(delta) }
+        }
+        refresh(0)
+        if (rows.any { it.getBoolean("running") }) {
+            clock.setOnChronometerTickListener {
+                val delta = SystemClock.elapsedRealtime() - start
+                if (delta >= limit) it.stop()
+                refresh(minOf(delta, limit))
+            }
+            clock.start()
+        }
     }
 
 private fun JSONObject.finishLabel() =

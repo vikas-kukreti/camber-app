@@ -1,6 +1,10 @@
 package app.focuscore.planner
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,6 +22,10 @@ import org.json.JSONObject
 
 class Agenda : Surfaces() {
     private val observe: (JSONObject) -> Unit = { draw() }
+    private val dayChanged =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = draw()
+        }
     private var inbox = false
     private var date: LocalDate? = null
     private val selected
@@ -53,6 +61,7 @@ class Agenda : Surfaces() {
         date = saved?.getString("date")?.let(LocalDate::parse)
         immersive = saved?.getBoolean("immersive") ?: false
         folded = saved?.getBoolean("folded") ?: false
+        showTimes = saved?.getBoolean("showTimes") ?: false
         pending = saved?.getBundle("draft")
         setContentView(root)
         systemBars()
@@ -129,6 +138,7 @@ class Agenda : Surfaces() {
         out.putString("date", date?.toString())
         out.putBoolean("immersive", immersive)
         out.putBoolean("folded", folded)
+        out.putBoolean("showTimes", showTimes)
         out.putBundle("draft", draft?.invoke() ?: pending)
     }
 
@@ -147,13 +157,20 @@ class Agenda : Surfaces() {
         } else moveTaskToBack(true)
     }
 
-    // Android 13+ uses the native OnBackInvokedDispatcher registered in onCreate.
+    // Android 13+ registers a callback only for in-app destinations.
     @SuppressLint("GestureBackNavigation")
     @Deprecated("Back navigation on Android 12 and earlier")
     override fun onBackPressed() = back()
 
     override fun onStart() {
         super.onStart()
+        registerReceiver(
+            dayChanged,
+            IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+            },
+        )
         app.listener = observe
         app.reconcile()
         draw()
@@ -167,6 +184,7 @@ class Agenda : Surfaces() {
     }
 
     override fun onStop() {
+        unregisterReceiver(dayChanged)
         lastSession = null
         if (app.listener === observe) app.listener = null
         app.reconcile()
@@ -282,10 +300,21 @@ class Agenda : Surfaces() {
                         isFocusable = true
                         setOnClickListener { select(d) }
                         add(
-                            label(d.format(short), 12, if (selected) Color.WHITE else muted).apply {
-                                gravity = Gravity.CENTER
-                                maxLines = 1
-                            }
+                            label(
+                                    d.format(short),
+                                    Design.weekday,
+                                    if (selected) Color.WHITE else muted,
+                                )
+                                .apply {
+                                    gravity = Gravity.CENTER
+                                    maxLines = 1
+                                    setAutoSizeTextTypeUniformWithConfiguration(
+                                        10,
+                                        Design.weekday,
+                                        1,
+                                        android.util.TypedValue.COMPLEX_UNIT_SP,
+                                    )
+                                }
                         )
                         add(
                             label("${d.dayOfMonth}", 17, tint, true).apply {
@@ -534,6 +563,7 @@ class Agenda : Surfaces() {
             if (phaseChanged || switching) player.arrive()
         }
         if (empty && (changed || switching || moved)) scene.arrive()
+        if (moved || switching) list.arrive()
         if (changed || switching || moved) {
             scroll.scrollTo(0, 0)
         }
@@ -629,10 +659,20 @@ class Agenda : Surfaces() {
         val first = open.firstOrNull { it.getString("id") !in previews }
         if (!inbox && tasks.isNotEmpty() && open.isEmpty()) {
             list.add(
-                label("All caught up", 16, accent, true).apply {
-                    leading(R.drawable.check, accent)
+                row().apply {
+                    add(
+                        label("All caught up", Design.summaryTitle, accent, true).apply {
+                            leading(R.drawable.check, accent)
+                        },
+                        1f,
+                    )
+                    addView(
+                        ImageView(this@Agenda).apply { setImageResource(R.drawable.meadow) },
+                        LinearLayout.LayoutParams(dp(84), dp(52)),
+                    )
+                    if (animate && !caughtUp) arrive()
                 },
-                gap = 20,
+                gap = 14,
             )
         } else if (!inbox && open.isNotEmpty()) {
             list.add(
@@ -661,6 +701,7 @@ class Agenda : Surfaces() {
                 gap = 3,
             )
         }
+        caughtUp = !inbox && tasks.isNotEmpty() && open.isEmpty()
         val groups = tasks.groupBy {
             when {
                 it.getBoolean("done") -> "Completed"
@@ -684,9 +725,11 @@ class Agenda : Surfaces() {
         fun summary() {
             if (log != null && log.optJSONArray("entries")?.let { it.length() > 0 } == true)
                 list.add(
-                    focusTime(log, showTimes) {
+                    focusTime(log, showTimes, revealTimes) {
                         showTimes = !showTimes
+                        revealTimes = showTimes
                         draw()
+                        revealTimes = false
                     },
                     gap = 12,
                 )
@@ -698,7 +741,14 @@ class Agenda : Surfaces() {
             if (heading != Design.inbox)
                 list.add(
                     row().apply {
-                        add(label(heading, 17, if (heading == "Overdue") danger else ink, true))
+                        add(
+                            label(
+                                heading,
+                                Design.sectionTitle,
+                                if (heading == "Overdue") danger else ink,
+                                true,
+                            )
+                        )
                         add(label("${items.size}", 14, muted), gap = 8)
                         if (completed) {
                             minimumHeight = dp(48)
@@ -747,6 +797,9 @@ class Agenda : Surfaces() {
         if ("Completed" !in groups) summary()
         rowCache.keys.retainAll(keys)
     }
+
+    private var caughtUp = false
+    private var revealTimes = false
 
     private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean, preview: Boolean) =
         row().apply {
@@ -806,6 +859,7 @@ class Agenda : Surfaces() {
                     if (!archived) setOnClickListener { if (preview) viewSeries() else edit(t) }
                     add(
                         label(title, Design.taskTitle, if (done) muted else ink, true).apply {
+                            setLineSpacing(dp(2).toFloat(), 1f)
                             maxLines = 3
                             ellipsize = TextUtils.TruncateAt.END
                             if (done)

@@ -89,6 +89,8 @@ sealed partial class Agenda : Window
         Divider = Color(Design.Divider(Dark)), Danger = Color(Design.Danger(Dark)),
         Mint = Color(Design.Selection(Dark)), Forest = Color(Brand.Primary), Lime = Color(Brand.Highlight),
         White = Brushes.White, Accent = Dark ? Lime : Forest;
+    static readonly FontFamily Manrope = new(new Uri("pack://application:,,,/"), "./font/#Manrope, Segoe UI");
+    static readonly FontFamily Body = new("Segoe UI Variable Text, Segoe UI");
     static TextBlock Text(string label, double size = 15, Brush? color = null, bool strong = false) => new()
     {
         Text = label,
@@ -96,7 +98,9 @@ sealed partial class Agenda : Window
         FontSize = size,
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center,
-        FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal
+        FontFamily = strong && size is >= Design.SectionTitle and <= Design.PageTitle ? Manrope : Body,
+        FontWeight = !strong ? FontWeights.Normal : size is >= Design.SummaryTitle and <= Design.PageTitle
+            ? FontWeights.ExtraBold : FontWeights.SemiBold
     };
 
     static Button Btn(object label, Action? action, Brush? fill = null, Brush? fg = null)
@@ -135,10 +139,16 @@ sealed partial class Agenda : Window
 
     public Agenda()
     {
-        Title = Brand.Name; Width = 930; Height = 750; MinWidth = 740; MinHeight = 510;
+        Title = Brand.Name; MinWidth = 740; MinHeight = 510;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        Width = Math.Min(930, SystemParameters.WorkArea.Width);
+        Height = Math.Min(750, SystemParameters.WorkArea.Height - 24);
+        UseLayoutRounding = true;
+        System.Windows.Documents.Typography.SetNumeralAlignment(this, FontNumeralAlignment.Tabular);
+        System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon!.Handle,
             Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
-        Background = Paper; FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Background = Paper; FontFamily = Body;
         var shell = new DockPanel();
         var side = new DockPanel { Width = Design.SidebarWidth, Background = Surface };
         var footer = new StackPanel { Margin = new Thickness(16) };
@@ -300,6 +310,7 @@ sealed partial class Agenda : Window
     }
     void UpdateClock()
     {
+        if (plannerVisible && lastDay != DateTime.Today) { lastDay = DateTime.Today; Draw(); }
         updateFocusTime?.Invoke();
         if (session == null) return;
         var remaining = Remaining(session);
@@ -474,7 +485,8 @@ sealed partial class Agenda : Window
                 if (done)
                 {
                     FocusTime(log);
-                    var toggle = Btn($"Completed   {counts[group]}   {(folded ? "›" : "⌄")}", () => { folded = !folded; Draw(); }, Paper, Muted);
+                    var toggle = Btn(Text($"Completed   {counts[group]}   {(folded ? "›" : "⌄")}", Design.SectionTitle, Ink, true),
+                        () => { folded = !folded; Draw(); }, Paper, Muted);
                     toggle.HorizontalAlignment = HorizontalAlignment.Left;
                     toggle.Padding = new Thickness(0, 6, 14, 6);
                     rows.Children.Add(toggle);
@@ -483,6 +495,7 @@ sealed partial class Agenda : Window
                 groupRows = new StackPanel();
                 if (!done || !folded) rows.Children.Add(new Border { Background = Surface,
                     CornerRadius = new CornerRadius(Design.CardRadius), Child = groupRows, Padding = new Thickness(8, 3, 8, 3) });
+                if (done && !folded && !completedVisible) Appear(groupRows);
             }
             if (done && folded) continue;
             var row = new DockPanel();
@@ -497,6 +510,7 @@ sealed partial class Agenda : Window
             if (archived)
             {
                 check.IsEnabled = false;
+                check.Opacity = 1;
                 check.ToolTip = "Completed";
                 System.Windows.Automation.AutomationProperties.SetName(check, "Completed " + t["title"]);
             }
@@ -524,6 +538,7 @@ sealed partial class Agenda : Window
             var body = new StackPanel();
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink, true);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
+            title.Margin = new Thickness(0, 0, 0, 3);
             body.Children.Add(title);
             body.Children.Add(Text(meta, Design.Metadata, Muted));
             var edit = Btn(body, preview ? ViewTask : () => Editor(t), Brushes.Transparent);
@@ -533,6 +548,7 @@ sealed partial class Agenda : Window
             if (archived)
             {
                 edit.IsEnabled = false;
+                edit.Opacity = 1;
                 System.Windows.Automation.AutomationProperties.SetName(edit, title.Text);
             }
             row.Children.Add(edit);
@@ -543,6 +559,7 @@ sealed partial class Agenda : Window
                     session["task"]!.ToString() == t["id"]!.ToString() ? SessionField(session) : Brushes.Transparent, Child = row });
         }
         if (!counts.ContainsKey("Completed")) FocusTime(log);
+        completedVisible = !folded && counts.ContainsKey("Completed");
     }
 
     Window Sheet(string title, StackPanel body)

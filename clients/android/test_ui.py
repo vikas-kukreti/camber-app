@@ -464,6 +464,9 @@ if __name__ == "__main__":
     if shell("getprop", "ro.kernel.qemu") != "1" and shell("getprop", "ro.boot.qemu") != "1":
         raise RuntimeError("Use a disposable emulator")
     device = u2.connect()
+    if int(shell("getprop", "ro.build.version.sdk")) >= 36:
+        shell("cmd", "overlay", "enable-exclusive", "--category",
+              "com.android.internal.systemui.navbar.gestural")
     # A running Chronometer emits accessibility changes every second. Never wait
     # for a completely idle window; instead wait for each specific control.
     device.jsonrpc.setConfigurator({"waitForIdleTimeout": 100})

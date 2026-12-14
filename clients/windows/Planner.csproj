@@ -2,7 +2,7 @@
   <Import Project="Brand.props"/>
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.7.3</Version>
+    <Version>0.7.4</Version>
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -13,6 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="../shared/meadow.png" Link="meadow.png"/>
+    <Resource Include="../shared/font/*.ttf" Link="font/%(Filename)%(Extension)"/>
+    <Resource Include="../shared/raw/manrope_ofl.txt" Link="font/manrope_ofl.txt"/>
     <EmbeddedResource Include="App.ico" LogicalName="Planner.App.ico"/>
     <Content Include="../../engine/target/release/planner_engine.dll" Link="planner_engine.dll"
       CopyToOutputDirectory="PreserveNewest" Condition="Exists('../../engine/target/release/planner_engine.dll')"/>

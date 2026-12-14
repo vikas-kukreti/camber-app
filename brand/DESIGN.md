@@ -4,6 +4,12 @@ Edit `design.json` for semantic colors, layout, type sizes, action labels and fo
 
 Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `python3 brand/generate.py` also includes this step when rebuilding artwork. CI runs `python3 brand/design.py --check` to verify the generated files, minimum 4.5:1 text contrast and preset consistency.
 
+## Typography
+
+Use Manrope ExtraBold for page titles (34) and completion headings (20), SemiBold for task titles (17) and sections (16). Keep secondary text at 14, with 13 for short weekday labels. Use the system text face for details, editing and clocks, with tabular figures for changing times.
+
+The two static faces in `clients/shared/font` come from [Manrope](https://github.com/google/fonts/tree/main/ofl/manrope) under the [SIL Open Font License](../clients/shared/raw/manrope_ofl.txt). To reproduce them, use `fonttools varLib.instancer 'Manrope[wght].ttf' wght=600 --update-name-table -o clients/shared/font/manrope_600.ttf` and repeat for 800. Source SHA-256: `3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6`.
+
 ## Interaction rules
 
 - **One agenda:** The date and week strip change the day in place. Show Today as a shortcut only when another date is selected. Include overdue work only on the current day.
@@ -13,6 +19,8 @@ Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `pytho
 - **Duration:** Opening the quick-entry menu shows minute choices immediately. Mark the selected value. Choosing a duration preserves the draft and returns focus to the title. Editors expose the common presets directly and accept 1–1,440 minutes. Use `25m` on compact chips and `25 min` in menus and task details.
 - **Tasks:** Group the day by Overdue, Schedule, Anytime, then Completed. Keep completed Inbox tasks in a separate collapsed group. Start with the completion button, put the editable title and metadata in the middle, and put play on the right. Show Undo after scheduling or completion and View for the next occurrence.
 - **Day progress:** Keep the task list directly below the week and a thin progress line. Put Start focus on the first open task when space allows.
+- **History:** Keep finished repeats in Completed and make each snapshot read-only. Put Focus time above Completed. Show time spent per task and Free focus as shares of the day's total, excluding pauses and breaks.
+- **Navigation:** Open Settings as a page. Return to the plan with system back, swipe back or the desktop back action. Keep motion brief and respect reduced motion.
 - **Focus:** Open the timer on a local start. Show a break when focus ends in the active app. Keep the canvas neutral and use green, amber and blue accents for focus, pause and break. Always label the state. Back to plan leaves the timer in a compact strip with a single add button on phones. Finish task completes the task. End session and switching focus leave it open. Confirm before switching. Use the native clock and respect reduced motion.
 - **Android Live Updates:** Request promotion for a focus session or break, never for idle sync. Use the leading icon for the remaining arc and pause state. Prefer the system countdown. On phones that show only text, supply the remaining time while the screen is on. Keep the task title and finish time in the expanded card. Automatically restore a dismissed timer notification while the same session is active or paused.
 - **Android updates:** Settings and the agenda share one check and download. Show progress as it arrives and offer installation only after verification.

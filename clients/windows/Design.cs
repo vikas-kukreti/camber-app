@@ -6,7 +6,7 @@ static class Design
     public static string Canvas(bool dark) => dark ? "#101815" : "#F6F6F0";
     public static string Surface(bool dark) => dark ? "#1C2824" : "#FFFFFF";
     public static string Ink(bool dark) => dark ? "#F3F5ED" : "#162F29";
-    public static string Muted(bool dark) => dark ? "#ACC1B8" : "#536960";
+    public static string Muted(bool dark) => dark ? "#BDD0C7" : "#465D55";
     public static string Divider(bool dark) => dark ? "#31413B" : "#E2EAE3";
     public static string Selection(bool dark) => dark ? "#244439" : "#E2F1E8";
     public static string FocusField(bool dark) => dark ? "#244439" : "#E2F1E8";
@@ -16,11 +16,13 @@ static class Design
     public static string BreakField(bool dark) => dark ? "#10394B" : "#E1F2F9";
     public static string BreakSignal(bool dark) => dark ? "#AAEDFA" : "#116080";
     public static string Danger(bool dark) => dark ? "#FFB7A9" : "#A23425";
-    public const int PageTitle = 32;
+    public const int PageTitle = 34;
     public const int EmptyTitle = 24;
     public const int SummaryTitle = 20;
-    public const int TaskTitle = 16;
-    public const int Metadata = 13;
+    public const int SectionTitle = 16;
+    public const int TaskTitle = 17;
+    public const int Metadata = 14;
+    public const int Weekday = 13;
     public const int DayRadius = 16;
     public const int CardRadius = 18;
     public const int BannerRadius = 22;
