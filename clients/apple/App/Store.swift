@@ -61,10 +61,7 @@ struct Session: Decodable, Identifiable {
         func update(_ plan: Plan) {
             timer?.invalidate()
             timer = nil
-            guard let session = plan.session else {
-                remaining = 0
-                return
-            }
+            guard let session = plan.session else { return }
             if let pause = session.pause {
                 remaining = max(0, Double(session.end - pause) / 1000)
                 return

@@ -2,7 +2,6 @@ import SwiftUI
 
 #if os(macOS)
     import AppKit
-    import Combine
 #endif
 
 let forest = Color("BrandPrimary")
@@ -17,7 +16,7 @@ struct PlannerApp: App {
     @Environment(\.scenePhase) private var phase
     #if os(macOS)
         @StateObject private var updates = MacUpdates()
-        @StateObject private var status = PlanStatus()
+        @State private var menuVisible = true
     #endif
 
     var body: some Scene {
@@ -25,21 +24,17 @@ struct PlannerApp: App {
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
                     .environmentObject(updates)
-                    #if FOCUS_SMOKE_TEST
-                        .environmentObject(status)
-                    #endif
-                    .onAppear { showMenu() }
                     // On Tahoe an active status item can leave AppKit's fullscreen
                     // snapshot over the live window. Restore it only after exit.
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in
                         if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
-                            status.hide()
+                            menuVisible = false
                         }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
-                        showMenu()
+                        menuVisible = true
                     }
-                    .onDisappear { showMenu() }
+                    .onDisappear { menuVisible = true }
             }.defaultSize(width: 940, height: 740).windowStyle(.hiddenTitleBar)
                 .commands {
                     CommandGroup(replacing: .newItem) {
@@ -57,9 +52,9 @@ struct PlannerApp: App {
                         }
                     }
                 }
-            // Before 14.4 AppKit cannot host the SwiftUI menu.
-            MenuBarExtra(isInserted: .constant(PlanStatus.needsLegacyMenu)) {
-                QuickPlan(store: store, openWindow: openWindow)
+            // Native menu tracking consumes the dismissing click, including on the wallpaper.
+            MenuBarExtra(isInserted: $menuVisible) {
+                QuickPlan(store: store)
             } label: {
                 if store.plan.session != nil {
                     MenuTime(clock: store.menuClock)
@@ -81,61 +76,25 @@ struct PlannerApp: App {
     #if os(macOS)
         @Environment(\.openWindow) private var openWindow
         private func openPlan() { openWindow(id: "plan") }
-        private func showMenu() {
-            if #available(macOS 14.4, *) {
-                status.show(store: store, openWindow: openWindow)
-            }
-        }
     #endif
 }
 
 #if os(macOS)
-    @MainActor
-    final class PlanStatus: ObservableObject {
-        static var needsLegacyMenu: Bool {
-            if #available(macOS 14.4, *) { return false }
-            return true
-        }
-
-        private(set) var item: NSStatusItem?
-        private var subscription: AnyCancellable?
-
-        @available(macOS 14.4, *)
-        func show(store: Store, openWindow: OpenWindowAction) {
-            guard item == nil else { return }
-            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            self.item = item
-            item.menu = NSHostingMenu(rootView: QuickPlan(store: store, openWindow: openWindow))
-            guard let button = item.button else { return }
-            button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-            // Write the status button directly on the shared tick, without waiting
-            // for a second SwiftUI scene to refresh its label.
-            subscription = store.menuClock.$remaining
-                .map { seconds in store.plan.session == nil ? nil : TimerStyle.clockText(Int(ceil(seconds))) }
-                .removeDuplicates()
-                .sink { [weak button] title in
-                    button?.image = title == nil ? NSImage(named: "BrandMark") : nil
-                    button?.title = title ?? ""
-                    button?.setAccessibilityLabel(title.map { "\(appName) \($0)" } ?? appName)
-                }
-        }
-
-        func hide() {
-            guard let item else { return }
-            subscription = nil
-            NSStatusBar.system.removeStatusItem(item)
-            self.item = nil
-        }
-    }
-
+    // A live SwiftUI timer in MenuBarExtra can continually invalidate the status button.
+    // Give the host a plain label, independent of the window's render schedule.
     private struct MenuTime: View {
         @ObservedObject var clock: MenuClock
-        var body: some View { Text(verbatim: clock.label) }
+        var body: some View {
+            #if FOCUS_SMOKE_TEST
+                let _ = ClockRenderProbe.menu(clock.label)
+            #endif
+            Text(verbatim: clock.label)
+        }
     }
 
     private struct QuickPlan: View {
         @ObservedObject var store: Store
-        let openWindow: OpenWindowAction
+        @Environment(\.openWindow) private var openWindow
         var body: some View {
             if let session = store.plan.session {
                 let running = session.pause == nil
@@ -195,9 +154,6 @@ struct Agenda: View {
     @State private var pendingSwitch: SwitchRequest?
     #if os(macOS)
         @State private var expandedWindow: NSWindow?
-        #if FOCUS_SMOKE_TEST
-            @EnvironmentObject private var status: PlanStatus
-        #endif
         private let desktop = true
     #else
         @Environment(\.horizontalSizeClass) private var size
@@ -277,7 +233,7 @@ struct Agenda: View {
                 }
             }.animation(motion, value: settings)
                 #if FOCUS_SMOKE_TEST
-                    .task { await checkFocusRestart(store, expanded: $expanded, status: status) }
+                    .task { await checkFocusRestart(store, expanded: $expanded) }
                 #endif
         #endif
     }

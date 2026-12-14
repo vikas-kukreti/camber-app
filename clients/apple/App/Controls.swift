@@ -388,7 +388,11 @@ struct Clock: View {
 
     var body: some View {
         SessionTime(session: session, end: end) { remaining in
-            Text(verbatim: TimerStyle.clockText(Int(ceil(remaining))))
+            let label = TimerStyle.clockText(Int(ceil(remaining)))
+            #if FOCUS_SMOKE_TEST
+                let _ = ClockRenderProbe.window(label)
+            #endif
+            Text(verbatim: label)
                 .lineLimit(1).minimumScaleFactor(0.56)
         }.monospacedDigit()
     }
@@ -459,6 +463,27 @@ struct TimerCard: View {
             Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase)
         }
     }
+    private var inlineTime: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            clock
+            Text(session.phase).font(.subheadline.bold()).fixedSize()
+        }
+    }
+    @ViewBuilder private var compactTime: some View {
+        #if os(macOS)
+            // The minimum window width fits this row. Probing alternate layouts
+            // remeasures the live clock many times before the menu bar can draw.
+            inlineTime
+        #else
+            ViewThatFits(in: .horizontal) {
+                inlineTime.fixedSize()
+                VStack(alignment: .leading, spacing: 1) {
+                    clock
+                    Text(session.phase).font(.caption.bold())
+                }
+            }
+        #endif
+    }
     private var strip: some View {
         return HStack(spacing: 8) {
             Button { expand?() } label: {
@@ -466,16 +491,7 @@ struct TimerCard: View {
                     progress.frame(width: 44, height: 44)
                         .overlay(Image(systemName: "chevron.up").foregroundStyle(signal))
                     VStack(alignment: .leading, spacing: 2) {
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                clock
-                                Text(session.phase).font(.subheadline.bold())
-                            }.fixedSize()
-                            VStack(alignment: .leading, spacing: 1) {
-                                clock
-                                Text(session.phase).font(.caption.bold())
-                            }
-                        }.foregroundStyle(signal)
+                        compactTime.foregroundStyle(signal)
                         Text(session.resting ? Design.breakTitle : session.title)
                             .lineLimit(1).font(.subheadline)
                     }

@@ -2,10 +2,21 @@
     import AppKit
     import SwiftUI
 
+    // Observe both SwiftUI render paths. Reading the shared model twice would
+    // miss repeated layout of the compact clock delaying the status label.
+    @MainActor
+    enum ClockRenderProbe {
+        static private(set) var windowLabels = [String: Int]()
+        static private(set) var menuLabels = Set<String>()
+
+        static func window(_ label: String) { windowLabels[label, default: 0] += 1 }
+        static func menu(_ label: String) { menuLabels.insert(label) }
+    }
+
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
-    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, status: PlanStatus) async {
+    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>) async {
         func waitFor(_ condition: () -> Bool) async {
             let deadline = Date().addingTimeInterval(5)
             while !condition() && Date() < deadline {
@@ -13,22 +24,12 @@
             }
             precondition(condition(), "Focus operation failed: \(store.error)")
         }
-        func checkButton() {
-            guard !PlanStatus.needsLegacyMenu else { return }
-            guard let button = status.item?.button else { preconditionFailure("Missing menu bar timer") }
-            if store.plan.session == nil {
-                precondition(button.image != nil && button.title.isEmpty)
-            } else {
-                precondition(button.image == nil && button.title == store.menuClock.label)
-            }
-        }
-        await waitFor { store.plan.serial > 0 && (PlanStatus.needsLegacyMenu || status.item != nil) }
+        await waitFor { store.plan.serial > 0 }
         precondition(TimerStyle.clockText(3599) == "59:59")
         precondition(TimerStyle.clockText(3600) == "1:00:00")
         precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         if !restarting {
-            checkButton()
             store.save(Item(title: "First task", day: Date.now.day)) {}
             await waitFor { store.plan.tasks.count == 1 }
             store.act("start", store.plan.tasks[0])
@@ -36,54 +37,60 @@
         await waitFor { store.plan.session != nil }
         let id = store.plan.session!.id
         precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
-        let initial = store.menuClock.label
         precondition(store.menuClock.remaining > 0)
-        checkButton()
-        var planWindow: NSWindow?
         if !restarting {
             NSApp.activate(ignoringOtherApps: true)
             await waitFor { NSApp.keyWindow != nil }
-            planWindow = NSApp.keyWindow
-            expanded.wrappedValue = true
-            await waitFor { planWindow?.styleMask.contains(.fullScreen) == true }
-        }
-        try! await Task.sleep(for: .seconds(3))
-        if planWindow != nil && ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
-            precondition(status.item == nil)
-        }
-        precondition(store.menuClock.label != initial)
-        store.send("pause", ["target": id])
-        await waitFor { store.plan.session?.pause != nil }
-        let paused = store.menuClock.label
-        let frozen = store.menuClock.remaining
-        precondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
-        try! await Task.sleep(for: .milliseconds(1300))
-        precondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
-        if let planWindow {
-            expanded.wrappedValue = false
-            await waitFor { !planWindow.styleMask.contains(.fullScreen) }
-            // The style mask changes before the fullscreen snapshot is removed.
-            try! await Task.sleep(for: .seconds(1))
-            await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
-            precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
-            checkButton()
-        }
-        store.send("resume", ["target": id])
-        await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
-        if let planWindow {
-            var previous = paused
-            for _ in 0..<6 {
-                await waitFor { store.menuClock.label != previous }
-                checkButton()
-                previous = store.menuClock.label
-                precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
+            let window = NSApp.keyWindow!
+            for cycle in 1...2 {
+                await checkCycle(window)
+                print("Fullscreen exit \(cycle): menu and compact timer matched six resumed ticks")
             }
-            print("Menu button matched the first six resumed ticks")
+        } else {
+            await checkCycle(nil)
+        }
+
+        func checkCycle(_ planWindow: NSWindow?) async {
+            let initial = store.menuClock.label
+            if let planWindow {
+                expanded.wrappedValue = true
+                await waitFor { planWindow.styleMask.contains(.fullScreen) }
+            }
+            try! await Task.sleep(for: .seconds(3))
+            precondition(store.menuClock.label != initial)
+            store.send("pause", ["target": id])
+            await waitFor { store.plan.session?.pause != nil }
+            let paused = store.menuClock.label
+            let frozen = store.menuClock.remaining
+            precondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
+            try! await Task.sleep(for: .milliseconds(1300))
+            precondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
+            if let planWindow {
+                expanded.wrappedValue = false
+                await waitFor { !planWindow.styleMask.contains(.fullScreen) }
+                // The style mask changes before the fullscreen snapshot is removed.
+                try! await Task.sleep(for: .seconds(1))
+                await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
+                precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
+            }
+            store.send("resume", ["target": id])
+            await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
+            guard let planWindow else { return }
+            var previous = paused
+            for _ in 1...6 {
+                await waitFor { store.menuClock.label != previous }
+                let tick = store.menuClock.label
+                await waitFor { ClockRenderProbe.menuLabels.contains(tick) && ClockRenderProbe.windowLabels[tick] != nil }
+                precondition(store.menuClock.label == tick, "A display missed a countdown tick")
+                // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.
+                precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
+                precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
+                previous = tick
+            }
         }
         if restarting {
             store.act("done", store.plan.tasks[0])
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
-            checkButton()
             store.act("done", store.notice!.undo!)
             await waitFor { !store.plan.tasks[0].done }
             let draft = Draft()
