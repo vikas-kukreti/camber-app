@@ -260,7 +260,7 @@ struct Agenda: View {
         }
         .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
         .sheet(isPresented: $settings) {
-            Preferences(store: store, url: store.plan.url, rest: store.plan.rest).tint(accent)
+            Preferences(store: store, url: store.plan.url).tint(accent)
         }
         .alert(
             appName,

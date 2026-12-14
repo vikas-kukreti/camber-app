@@ -568,15 +568,35 @@ sealed partial class Agenda : Window
         var rest = new ComboBox { ItemsSource = breaks.Select(n => new { Value = n, Label = n == 0 ? "No break" : $"{n} minutes" }),
             DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = (int)state["rest"]! };
         Field(body, "Break after focus", rest);
+        rest.SelectionChanged += async (_, _) =>
+        {
+            if (!rest.IsEnabled || rest.SelectedValue == null) return;
+            rest.IsEnabled = false;
+            if (!await Send(new { op = "rest", minutes = rest.SelectedValue }))
+                rest.SelectedValue = (int)state["rest"]!;
+            rest.IsEnabled = true;
+        };
         var url = new TextBox { Text = state["url"]!.ToString() };
         var token = new PasswordBox();
-        Field(body, "Server URL · clear to disconnect", url); Field(body, "Pairing token", token);
-        body.Children.Add(Btn("Save", async () =>
+        var sync = new StackPanel();
+        Field(sync, url.Text == "" ? "Server URL" : "Server URL · clear to disconnect", url);
+        Field(sync, "Pairing token", token);
+        body.Children.Add(new Expander {
+            Header = Text($"Sync devices   ·   {state["status"]}", 15, Ink, true),
+            Content = sync, Margin = new Thickness(0, 18, 0, 18)
+        });
+        bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
+        var done = Btn("Done", async () =>
         {
-            if ((url.Text != state["url"]!.ToString() || token.Password != "") &&
-               !await Send(new { op = "connect", url = url.Text, token = token.Password })) return;
-            if (await Send(new { op = "rest", minutes = rest.SelectedValue })) dialog.Close();
-        }, Forest, White));
+            if (EditingSync() &&
+                !await Send(new { op = "connect", url = url.Text, token = token.Password })) return;
+            dialog.Close();
+        }, Forest, White);
+        void RefreshAction() => done.Content = EditingSync() ? "Save sync" : "Done";
+        url.TextChanged += (_, _) => RefreshAction();
+        token.PasswordChanged += (_, _) => RefreshAction();
+        done.IsDefault = true;
+        body.Children.Add(done);
         dialog.ShowDialog();
     }
 }

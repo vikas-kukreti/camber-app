@@ -45,10 +45,10 @@ platform's native controls instead of embedding Electron or a WebView.
 | Windows | WPF desktop app, system tray controls, and session notifications |
 | Android | Kotlin views, a live countdown notification, and a **Today** home screen widget |
 
-On Android 16 and later, allow notifications and open **Settings → Live Update
-settings** in Camber. Supported phones can show the countdown beside the camera
+On Android 16 and later, allow notifications and open **Settings → Timer notifications
+→ Live Update settings** in Camber. Supported phones can show the countdown beside the camera
 cutout or in the status bar. If the pill shows the task name instead, turn on
-**Pill countdown compatibility** in Camber's settings.
+**Settings → Timer notifications → Text countdown**.
 
 Swiping away the notification leaves the timer running. Tap **Restore timer
 notification** on the timer card to bring it back.

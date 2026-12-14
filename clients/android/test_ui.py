@@ -102,8 +102,13 @@ def live_update():
     time.sleep(1)
     timer_notification("native")
     tap("Settings.*")
-    tap("Pill countdown compatibility")
-    tap("Save")
+    find("Done")
+    capture("settings")
+    tap("Timer notifications")
+    tap("Text countdown")
+    tap("Done")
+    find("Break after focus")
+    tap("Done")
     find("Pause")
     shell("input", "keyevent", "HOME")
     for action in ("Pause", "Resume", "Stop"):
@@ -234,8 +239,18 @@ def scenario():
     find("Add task")
     capture("11-small")
     tap("Settings.*")
-    find("Save")
+    find("Done")
     capture("12-settings")
+    tap("10 min")
+    tap("Sync devices")
+    find("Listen for sessions in the background")
+    capture("13-sync")
+    tap("Cancel")
+    find("Break after focus")
+    tap("Done")
+    tap("Settings.*")
+    find("Break after focus")
+    assert device(text="10 min", selected=True).exists, "Break length was not saved"
 
 
 if __name__ == "__main__":

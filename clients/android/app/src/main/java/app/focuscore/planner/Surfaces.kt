@@ -20,6 +20,7 @@ abstract class Surfaces : Activity() {
 
     override fun onDestroy() {
         activeSheet?.dismiss()
+        activeSheet = null
         super.onDestroy()
     }
 
@@ -167,7 +168,7 @@ abstract class Surfaces : Activity() {
         name: String,
         body: LinearLayout,
         dismissed: () -> Unit = {},
-        save: (Dialog, View) -> Unit,
+        save: ((Dialog, View) -> Unit)? = null,
     ): Dialog {
         val dialog = Dialog(this)
         activeSheet = dialog
@@ -183,12 +184,23 @@ abstract class Surfaces : Activity() {
                 pad(18, 14)
                 add(
                     row().apply {
-                        add(button("Cancel", card, muted) { dialog.dismiss() }.apply { pad(3, 5) })
-                        add(label(name, 17, ink, true).apply { gravity = Gravity.CENTER }, 1f)
-                        val done = button("Save", forest, Color.WHITE) {}
-                        done.tag = "save"
-                        done.setOnClickListener { save(dialog, done) }
-                        add(done)
+                        if (save == null) {
+                            add(label(name, Design.summaryTitle, ink, true), 1f)
+                            add(
+                                button("Done", card, accent) { dialog.dismiss() }
+                                    .apply { pad(4, 5) }
+                            )
+                        } else {
+                            add(
+                                button("Cancel", card, muted) { dialog.dismiss() }
+                                    .apply { pad(3, 5) }
+                            )
+                            add(label(name, 17, ink, true).apply { gravity = Gravity.CENTER }, 1f)
+                            val done = button("Save", forest, Color.WHITE) {}
+                            done.tag = "save"
+                            done.setOnClickListener { save(dialog, done) }
+                            add(done)
+                        }
                     }
                 )
                 addView(

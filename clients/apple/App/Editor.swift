@@ -202,20 +202,32 @@ struct Preferences: View {
     #endif
     @ObservedObject var store: Store
     @State var url: String
-    @State var rest: Int
+    @State private var showSync = false
     @State private var token = ""
     @Environment(\.dismiss) private var dismiss
+    private var editingSync: Bool { url != store.plan.url || !token.isEmpty }
     var body: some View {
         Form {
-            Picker("Break after focus", selection: $rest) {
-                Text("No break").tag(0)
-                Text("5 minutes").tag(5)
-                Text("10 minutes").tag(10)
+            Section("Break after focus") {
+                Picker("Break after focus", selection: Binding(
+                    get: { store.plan.rest },
+                    set: { store.send("rest", ["minutes": $0]) })
+                ) {
+                    Text("Off").tag(0)
+                    Text("5 min").tag(5)
+                    Text("10 min").tag(10)
+                }.pickerStyle(.segmented).labelsHidden()
             }
-            Section("Sync devices") {
-                TextField("Server URL", text: $url).autocorrectionDisabled()
-                SecureField("Pairing token", text: $token)
-                Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
+            Section {
+                DisclosureGroup(isExpanded: $showSync) {
+                    TextField("Server URL", text: $url).autocorrectionDisabled()
+                    SecureField("Pairing token", text: $token)
+                    if !store.plan.url.isEmpty {
+                        Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
+                    }
+                } label: {
+                    LabeledContent("Sync devices", value: store.plan.status)
+                }
             }
             #if os(iOS)
                 if previewBuild > PreviewUpdates.installed {
@@ -227,20 +239,18 @@ struct Preferences: View {
             #endif
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
             HStack {
-                Button("Cancel") { dismiss() }
+                if editingSync { Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction) }
                 Spacer()
-                Button("Save") {
-                    let save = { store.send("rest", ["minutes": rest]) { dismiss() } }
-                    if url != store.plan.url || !token.isEmpty {
-                        store.send("connect", ["url": url, "token": token], success: save)
-                    } else {
-                        save()
-                    }
+                Button(editingSync ? "Save sync" : "Done") {
+                    if editingSync {
+                        store.send("connect", ["url": url, "token": token]) { dismiss() }
+                    } else { dismiss() }
                 }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
             }.buttonStyle(.bordered)
         }.formStyle(.grouped)
             #if os(macOS)
-                .frame(width: 440, height: 360)
+                .frame(width: 420, height: showSync ? 360 : 245)
+                .onExitCommand { dismiss() }
             #endif
     }
 }

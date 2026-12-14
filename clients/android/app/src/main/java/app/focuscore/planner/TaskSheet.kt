@@ -320,31 +320,30 @@ private fun Agenda.timerSettings() {
     }
 }
 
-fun Agenda.settings(state: JSONObject) {
-    val rests = listOf(0, 5, 10)
-    val names = listOf("No break", "5 minutes", "10 minutes")
-    var rest = rests.indexOf(state.getInt("rest")).coerceAtLeast(0)
-    val breaks = row()
-    fun showBreaks() {
-        breaks.removeAllViews()
-        names.forEachIndexed { index, name ->
-            val selected = index == rest
-            breaks.add(
-                button(name, if (selected) forest else paper, if (selected) Color.WHITE else ink) {
-                        rest = index
-                        showBreaks()
-                    }
-                    .apply {
-                        isSelected = selected
-                        textSize = 14f
-                        pad(3, 8)
-                    },
-                1f,
-                if (index > 0) 6 else 0,
-            )
+private fun Agenda.backToSettings() {
+    if (!isFinishing && !isDestroyed) app.view?.let { settings(it) }
+}
+
+private fun Agenda.notificationOptions() {
+    val chip =
+        Switch(this).apply {
+            text = "Text countdown"
+            setTextColor(ink)
+            textSize = 16f
+            isChecked = app.textCountdown
+            minimumHeight = dp(48)
+            setOnCheckedChangeListener { _, checked -> app.textCountdown = checked }
         }
-    }
-    showBreaks()
+    val options =
+        column().apply {
+            add(chip)
+            add(label("Turn on if the pill shows the task name instead of time left.", 14, muted))
+            add(button("Live Update settings") { timerSettings() }, gap = 18)
+        }
+    sheet("Timer notifications", options, dismissed = ::backToSettings)
+}
+
+private fun Agenda.syncSettings(state: JSONObject) {
     val url =
         field("Server URL", state.getString("url")).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -362,55 +361,23 @@ fun Agenda.settings(state: JSONObject) {
             minimumHeight = dp(56)
             switchPadding = dp(14)
         }
-    val chip =
-        if (Build.VERSION.SDK_INT >= 36)
-            Switch(this).apply {
-                text = "Pill countdown compatibility"
-                setTextColor(ink)
-                textSize = 15f
-                isChecked = app.textCountdown
-                minimumHeight = dp(48)
-                switchPadding = dp(14)
-            }
-        else null
     val body =
         column().apply {
-            add(label("Break after focus", 15, ink, true))
-            add(breaks, gap = 12)
-            val notifications =
-                if (Build.VERSION.SDK_INT >= 36) "Live Update settings" else "Timer notifications"
-            add(button(notifications, paper, accent) { timerSettings() }, gap = 12)
-            if (chip != null) {
-                add(chip, gap = 6)
-                add(
-                    label(
-                        "Turn on if the pill shows the task name instead of time left.",
-                        13,
-                        muted,
-                    )
-                )
-            }
-            add(
-                row().apply {
-                    add(label("Sync devices", 15, ink, true), 1f)
-                    add(label(state.getString("status"), 13, accent, true))
-                },
-                gap = 24,
-            )
+            val hint =
+                if (state.getString("url").isBlank())
+                    "Use the same server and token on each device."
+                else "Clear the server URL to disconnect."
+            add(label(hint, 14, muted))
             add(url, gap = 12)
             add(token, gap = 8)
             add(listen, gap = 8)
-            if (Updates.enabled(this@settings)) add(updatePanel(settings = true), gap = 12)
         }
-    sheet("Settings", body) { dialog, save ->
+    sheet("Sync devices", body, dismissed = ::backToSettings) { dialog, save ->
         save.isEnabled = false
         val failed = { save.isEnabled = true }
         fun finish() {
-            if (chip != null) app.textCountdown = chip.isChecked
-            app.companionEnabled = listen.isChecked
-            app.send(command("rest").put("minutes", rests[rest]), failure = failed) {
-                dialog.dismiss()
-            }
+            app.companionEnabled = listen.isChecked && url.text.isNotBlank()
+            dialog.dismiss()
         }
         if (url.text.toString() == state.getString("url") && token.text.isBlank()) finish()
         else
@@ -423,4 +390,88 @@ fun Agenda.settings(state: JSONObject) {
                 finish()
             }
     }
+}
+
+private fun Agenda.breakOptions(initial: Int): LinearLayout {
+    val choices = row()
+    fun select(minutes: Int) {
+        choices.removeAllViews()
+        listOf(0, 5, 10).forEach { value ->
+            val chosen = minutes == value
+            val name = if (value == 0) "Off" else "$value min"
+            val choice =
+                button(name, if (chosen) forest else paper, if (chosen) Color.WHITE else ink) {
+                    if (!chosen) {
+                        select(value)
+                        app.send(
+                            command("rest").put("minutes", value),
+                            failure = {
+                                select(app.view?.optInt("rest") ?: initial)
+                            },
+                        )
+                    }
+                }
+            choice.isSelected = chosen
+            choice.pad(3, 8)
+            choices.add(choice, 1f, if (value == 0) 0 else 6)
+        }
+    }
+    select(initial)
+    return choices
+}
+
+private fun Agenda.settingRow(name: String, value: String, action: () -> Unit) =
+    row().apply {
+        feedback(card, 12)
+        pad(2, 12)
+        minimumHeight = dp(56)
+        add(label(name, 16, ink, true), 1f)
+        add(label(value, 14, muted), gap = 8)
+        add(
+            ImageView(this@settingRow).apply {
+                setImageDrawable(icon(R.drawable.back, muted))
+                rotation = 180f
+            },
+            gap = 6,
+        )
+        isFocusable = true
+        setOnClickListener { action() }
+    }
+
+fun Agenda.settings(state: JSONObject) {
+    lateinit var dialog: android.app.Dialog
+    val manager = getSystemService(NotificationManager::class.java)
+    val importance = manager.getNotificationChannel("timer")?.importance ?: 0
+    val notifications =
+        when {
+            !manager.areNotificationsEnabled() || importance == 0 -> "Off"
+            Build.VERSION.SDK_INT >= 36 &&
+                importance > NotificationManager.IMPORTANCE_MIN &&
+                manager.canPostPromotedNotifications() -> "Live"
+            else -> "On"
+        }
+    val body =
+        column().apply {
+            add(label("Break after focus", 15, ink, true))
+            add(breakOptions(state.getInt("rest")), gap = 12)
+            add(
+                settingRow("Timer notifications", notifications) {
+                    if (Build.VERSION.SDK_INT < 36) timerSettings()
+                    else {
+                        dialog.dismiss()
+                        notificationOptions()
+                    }
+                },
+                gap = 16,
+            )
+            divider()
+            add(
+                settingRow("Sync devices", state.getString("status")) {
+                    dialog.dismiss()
+                    syncSettings(app.view ?: state)
+                }
+            )
+            if (Updates.enabled(this@settings)) add(updatePanel(settings = true), gap = 12)
+        }
+    dialog = sheet("Settings", body)
 }
