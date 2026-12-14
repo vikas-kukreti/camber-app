@@ -150,10 +150,11 @@ internal fun Agenda.focusTime(
                             resources.configuration.screenWidthDp < 350
                     for ((i, entry) in rows.withIndex()) {
                         val ms = entry.getLong("ms")
+                        val displayMs = entry.getLong("displayMs")
                         val running = entry.getBoolean("running")
                         val percent = label("", 14, muted)
                         val value =
-                            label(DateUtils.formatElapsedTime(ms / 1000), 15, ink).apply {
+                            label(DateUtils.formatElapsedTime(displayMs / 1000), 15, ink).apply {
                                 fontFeatureSettings = "tnum"
                                 gravity = Gravity.END
                                 minWidth =
@@ -189,7 +190,7 @@ internal fun Agenda.focusTime(
                         )
                         updates.add { delta ->
                             val elapsed = ms + if (running) delta else 0
-                            if (running) value.text = DateUtils.formatElapsedTime(elapsed / 1000)
+                            if (running) value.text = DateUtils.formatElapsedTime((displayMs + delta) / 1000)
                             val share = elapsed.toFloat() / maxOf(1L, total + delta)
                             chart.shares[i] = share
                             val rounded = (share * 100 + .5f).toInt()

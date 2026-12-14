@@ -539,13 +539,13 @@ private struct FocusBreakdown: View {
 
     private struct Segment {
         let title: String
-        let elapsed: Int64
+        let displayMs: Int64
         let share: CGFloat
         let color: Color
 
         var percent: String {
             let n = Int((share * 100).rounded())
-            if n == 0 && elapsed > 0 { return "<1%" }
+            if n == 0 && share > 0 { return "<1%" }
             if n == 100 && share < 1 { return ">99%" }
             return "\(n)%"
         }
@@ -558,9 +558,9 @@ private struct FocusBreakdown: View {
         return log.entries.map { entry in
             let color = entry.free ? Design.chartFree(scheme) : palette[task % palette.count]
             if !entry.free { task += 1 }
-            let ms = entry.ms + (entry.running ? delta : 0)
-            return Segment(title: entry.title, elapsed: ms,
-                           share: CGFloat(ms) / CGFloat(max(1, log.total + delta)), color: color)
+            let advance = entry.running ? delta : 0
+            return Segment(title: entry.title, displayMs: entry.displayMs + advance,
+                           share: CGFloat(entry.ms + advance) / CGFloat(max(1, log.total + delta)), color: color)
         }
     }
 
@@ -587,7 +587,7 @@ private struct FocusBreakdown: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         let share = Text(part.percent).font(.subheadline).foregroundStyle(Design.muted(scheme))
-                        let time = Text(FocusTime.duration(part.elapsed)).font(.callout)
+                        let time = Text(FocusTime.duration(part.displayMs)).font(.callout)
                         if typeSize >= .xxLarge {
                             VStack(alignment: .leading, spacing: 3) {
                                 name

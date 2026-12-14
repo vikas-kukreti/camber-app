@@ -99,6 +99,7 @@ struct DayLog: Decodable {
     struct Entry: Decodable {
         let title: String
         let ms: Int64
+        let displayMs: Int64
         let running: Bool
         let free: Bool
     }

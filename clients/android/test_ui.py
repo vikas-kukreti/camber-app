@@ -393,8 +393,14 @@ def daily_history():
     find("Completed DSA")
     assert device(text="Free focus").count == 2
     assert device(text="DSA").count == 2
-    shares = [int(node.get_text().rstrip("%")) for node in device(packageName=package, textMatches=r"\d+%")]
+    labels = [node.get("text", "") for node in ET.fromstring(device.dump_hierarchy()).iter("node")
+              if node.get("package") == package]
+    shares = [int(s[:-1]) for s in labels if re.fullmatch(r"\d+%", s)]
     assert len(shares) == 2 and abs(sum(shares) - 100) <= 1, shares
+    # The only clocks in this fixture are the total and two legend rows.
+    durations = [int(s[:2]) * 60 + int(s[3:]) for s in labels if re.fullmatch(r"\d\d:\d\d", s)]
+    assert len(durations) == 3 and durations[0] == sum(durations[1:]), durations
+    print("Focus seconds: total and two rows", durations, flush=True)
     capture("16-focus-history")
 
 

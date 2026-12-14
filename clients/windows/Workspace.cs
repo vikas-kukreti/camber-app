@@ -93,7 +93,7 @@ sealed partial class Agenda
             var palette = new[] { Color(Design.ChartPine(Dark)), Color(Design.ChartSky(Dark)),
                 Color(Design.ChartClay(Dark)), Color(Design.ChartIris(Dark)), Color(Design.ChartMoss(Dark)) };
             int task = 0;
-            var legend = new List<(TextBlock time, TextBlock percent, long ms, bool running)>();
+            var legend = new List<(TextBlock time, TextBlock percent, long ms, long displayMs, bool running)>();
             foreach (var entry in entries.OfType<JsonNode>())
             {
                 var dye = (bool)entry["free"]! ? Color(Design.ChartFree(Dark)) : palette[task++ % palette.Length];
@@ -110,19 +110,20 @@ sealed partial class Agenda
                 Docked(line, percent, Dock.Right);
                 line.Children.Add(Text(entry["title"]!.ToString(), 15, Ink, true));
                 body.Children.Add(line);
-                legend.Add((time, percent, (long)entry["ms"]!, (bool)entry["running"]!));
+                legend.Add((time, percent, (long)entry["ms"]!, (long)entry["displayMs"]!, (bool)entry["running"]!));
             }
             refreshChart = delta =>
             {
                 for (int i = 0; i < legend.Count; i++)
                 {
-                    var (time, percent, ms, running) = legend[i];
-                    long elapsed = ms + (running ? delta : 0);
+                    var (time, percent, ms, displayMs, running) = legend[i];
+                    long advance = running ? delta : 0;
+                    long elapsed = ms + advance;
                     double share = (double)elapsed / Math.Max(1, total + delta);
                     chart.Parts[i] = (chart.Parts[i].dye, share);
                     int n = (int)(share * 100 + .5);
                     percent.Text = n == 0 && elapsed > 0 ? "<1%" : n == 100 && share < 1 ? ">99%" : $"{n}%";
-                    time.Text = Duration(elapsed);
+                    time.Text = Duration(displayMs + advance);
                 }
                 chart.InvalidateVisual();
             };

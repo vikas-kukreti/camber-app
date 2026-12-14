@@ -137,6 +137,41 @@ fn repeat_undo_retracts_only_the_last_completion_and_keeps_time_and_anchor() {
 }
 
 #[test]
+fn focus_labels_add_up_across_live_ticks_and_pause_without_rounding_the_ledger() {
+    let mut b = plan("none");
+    let sid = b.session.as_ref().unwrap().id.clone();
+    action(&mut b, "stop", 4_600, &sid).unwrap();
+    b.apply(&Event {
+        command: Command {
+            op: "free".into(),
+            minutes: 25,
+            ..Default::default()
+        },
+        key: "free".into(),
+        at: 5_000,
+        seq: 0,
+    })
+    .unwrap();
+    let log = b.day_log("d", 0, 86_400_000, 7_399);
+    let rows = &log["entries"];
+    assert_eq!(rows[0]["ms"], 3_600);
+    assert_eq!(rows[1]["ms"], 2_399);
+    assert_eq!(log["total"], 5_999);
+    let fixed = rows[0]["displayMs"].as_i64().unwrap() / 1000;
+    let live = rows[1]["displayMs"].as_i64().unwrap();
+    for delta in [0, 1, 2350] {
+        assert_eq!(fixed + (live + delta) / 1000, (5_999 + delta) / 1000);
+    }
+    action(&mut b, "pause", 9_749, "free").unwrap();
+    let paused = b.day_log("d", 0, 86_400_000, 12_000);
+    assert_eq!(paused["total"], 8_349);
+    // Free focus has moved to the top of the legend.
+    assert_eq!(paused["entries"][0]["ms"], 4_749);
+    assert_eq!(paused["entries"][0]["displayMs"], live + 2350);
+    assert_eq!(paused["entries"][1]["displayMs"], rows[0]["displayMs"]);
+}
+
+#[test]
 fn focus_splits_at_midnight_and_survives_pause_resume_delete_and_restart() {
     let mut b = plan("daily");
     let sid = b.session.as_ref().unwrap().id.clone();

@@ -359,9 +359,13 @@ pub struct Event {
 }
 
 #[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct FocusTotal {
     title: String,
     ms: i64,
+    display_ms: i64,
+    #[serde(skip)]
+    last: i64,
     running: bool,
     free: bool,
 }
@@ -386,6 +390,7 @@ impl Board {
                     .clone();
             }
             row.ms += ms;
+            row.last = row.last.max(span.to.min(to));
             total += ms;
         }
         if let Some(s) = self
@@ -400,6 +405,7 @@ impl Board {
                 let row = entries.entry(&s.task).or_default();
                 row.title.clone_from(&s.title);
                 row.ms += ms;
+                row.last = now.min(end);
                 total += ms;
                 row.running = now < end;
             }
@@ -408,6 +414,15 @@ impl Board {
             free.free = true;
         }
         let mut rows: Vec<_> = entries.into_values().collect();
+        // Carry fractional seconds forward instead of truncating every row.
+        // The live row goes last so it ticks with the total without changing
+        // any finished labels. Chart shares still use the exact milliseconds.
+        rows.sort_by_key(|row| (row.running, row.last));
+        let mut carry = 0;
+        for row in &mut rows {
+            row.display_ms = row.ms + carry;
+            carry = row.display_ms % 1000;
+        }
         rows.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.title.cmp(&b.title)));
         let completed: Vec<_> = self
             .history
