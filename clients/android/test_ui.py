@@ -78,23 +78,33 @@ def edge_back():
 def cancel_back(label, axis, name):
     # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
     before = find(label)
-    try:
-        device.touch.down(1, 950)
-        for x in range(32, 505, 32):
-            device.touch.move(x, 950)
-            time.sleep(.02)
-        time.sleep(.35)
-        (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
-        during = find(label)
-        print("Back progress:", label, before, during, flush=True)
-        assert during[axis] > before[axis] + 10, "Back preview did not move with the finger"
-    finally:
-        for x in range(480, 0, -32):
-            device.touch.move(x, 950)
-            time.sleep(.02)
-        device.touch.up(1, 950)
-    time.sleep(.7)
-    assert find(label) == before, "Cancelled swipe did not restore the original layout"
+    # On busy emulators a stalled first MOVE can turn an edge drag into a long press.
+    # Cross touch slop immediately; record System UI diagnostics for an unrecognized drag.
+    for attempt in range(2):
+        try:
+            device.touch.down(1, 950)
+            for x in range(72, 505, 36):
+                device.touch.move(x, 950)
+                time.sleep(.02)
+            time.sleep(.45)
+            during = find(label)
+            moved = during[axis] > before[axis] + 10
+            print("Back progress:", label, before, during, flush=True)
+            shot = name if moved else f"{name}-miss-{attempt}"
+            (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+            if not moved:
+                (out / f"{shot}.txt").write_text(shell("logcat", "-d", "-s", "CoreBackPreview",
+                    "WindowOnBackDispatcher", "BackAnimationController", "EdgeBackGestureHandler"))
+        finally:
+            for x in range(480, 0, -32):
+                device.touch.move(x, 950)
+                time.sleep(.02)
+            device.touch.up(1, 950)
+        time.sleep(.7)
+        assert find(label) == before, "Cancelled swipe did not restore the original layout"
+        if moved:
+            return
+    raise AssertionError("Back preview did not move with the finger")
 
 
 def keyboard_and_back():
@@ -370,6 +380,8 @@ def break_picker():
     tap("Resume")
     find("What’s next\\?")
     find("Back to plan")
+    # Let the system's heads-up completion alert clear the navigation action.
+    time.sleep(5)
     capture("next-task")
     tap("Start Review design notes, 25 min")
     find("Focusing")
@@ -579,6 +591,28 @@ def scenario():
     shell("settings", "put", "system", "font_scale", "1.2")
     find("Add task")
     capture("11-small")
+    tap("Review design notes")
+    expect_field(False)
+    tap("Custom duration, .*")
+    find("Set")
+    expect_field(True)
+    type_title("90")
+    shell("input", "keyevent", "ENTER")
+    find("90m")
+    time.sleep(.65)
+    tap("Save")
+    tap("Start Review design notes")
+    find(r"1:\d\d:\d\d")
+    capture("11-small-long-focus")
+    tap("Back to plan")
+    find("Expand timer")
+    tap("Pause")
+    find("Paused")
+    find(r"1:\d\d:\d\d")
+    capture("11-small-long-pause")
+    tap("Expand timer")
+    tap("End session")
+    find("Add task")
     tap("Settings.*")
     find("Back to plan")
     capture("12-settings")

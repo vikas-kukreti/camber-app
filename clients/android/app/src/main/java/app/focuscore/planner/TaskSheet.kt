@@ -1,6 +1,5 @@
 package app.focuscore.planner
 
-import android.app.AlertDialog
 import android.app.NotificationManager
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
@@ -50,14 +49,13 @@ fun Agenda.taskDetails(task: JSONObject, showDay: Boolean): String {
 }
 
 private fun Agenda.pick(title: String, options: List<String>, current: Int, select: (Int) -> Unit) {
-    AlertDialog.Builder(this)
-        .setTitle(title)
+    prompt(title)
         .setSingleChoiceItems(options.toTypedArray(), current) { dialog, index ->
             dialog.dismiss()
             select(index)
         }
         .setNegativeButton("Cancel", null)
-        .show()
+        .present()
 }
 
 private fun Agenda.option(symbol: Int, action: () -> Unit) =
@@ -292,11 +290,11 @@ fun Agenda.taskSheet(
                 }
             }
             if (stale())
-                AlertDialog.Builder(this)
+                prompt("${Design.saveCopy}?")
                     .setMessage(Design.taskChanged)
                     .setNegativeButton(Design.keepEditing, null)
                     .setPositiveButton(Design.saveCopy) { _, _ -> submit(true) }
-                    .show()
+                    .present()
             else submit(false)
         }
     if (task != null)
@@ -309,14 +307,13 @@ fun Agenda.taskSheet(
                     if (session?.getString("task") == task.getString("id") && !session.getBoolean("resting"))
                         add(Design.deleteTimer)
                 }
-                AlertDialog.Builder(this)
-                    .setTitle(if (repeating) Design.deleteSeries else "Delete this task?")
+                prompt(if (repeating) Design.deleteSeries else "Delete this task?")
                     .setMessage(message.joinToString("\n\n").ifEmpty { null })
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
                         taskAction("delete", task) { dialog.dismiss() }
                     }
-                    .show()
+                    .present(destructive = true)
             },
             gap = 8,
         )

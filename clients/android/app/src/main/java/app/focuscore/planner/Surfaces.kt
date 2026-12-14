@@ -2,12 +2,14 @@ package app.focuscore.planner
 
 import android.animation.ValueAnimator
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Dialog
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.*
@@ -176,6 +178,40 @@ abstract class Surfaces : Activity() {
             )
             .show()
 
+    /** Retain the system choice list, button stacking, accessibility and Back behavior. */
+    fun prompt(title: String) = AlertDialog.Builder(this).setCustomTitle(
+        label(title, Design.summaryTitle, ink, true).apply {
+            setPadding(dp(22), dp(20), dp(22), dp(8))
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }
+    )
+
+    fun AlertDialog.Builder.present(destructive: Boolean = false) {
+        val dialog = create()
+        sheets.add(dialog)
+        dialog.setOnDismissListener { sheets.remove(dialog) }
+        dialog.window?.setBackgroundDrawable(InsetDrawable(shape(card, Design.bannerRadius), dp(12)))
+        dialog.show()
+        dialog.findViewById<TextView>(android.R.id.message)?.apply {
+            setTextColor(muted)
+            textSize = 15f
+        }
+        fun style(which: Int, color: Int) {
+            dialog.getButton(which)?.apply {
+                isAllCaps = false
+                typeface = semibold
+                setTextColor(color)
+                minHeight = dp(Design.mobileTarget)
+                feedback(Color.TRANSPARENT)
+                pad(14, 8)
+            }
+        }
+        style(AlertDialog.BUTTON_NEGATIVE, if (destructive) accent else muted)
+        style(AlertDialog.BUTTON_POSITIVE, if (destructive) danger else accent)
+    }
+
     /** Keep actions outside the scrollable form, including with a short screen and the IME open. */
     fun sheet(
         name: String,
@@ -189,11 +225,10 @@ abstract class Surfaces : Activity() {
         val dialog = object : PlannerDialog(this) {
             override fun cancel() {
                 if (confirmDiscard?.invoke() != true) return super.cancel()
-                android.app.AlertDialog.Builder(this@Surfaces)
-                    .setTitle(Design.discardChanges)
+                prompt(Design.discardChanges)
                     .setNegativeButton(Design.keepEditing, null)
                     .setPositiveButton("Discard") { _, _ -> dismiss() }
-                    .show()
+                    .present(destructive = true)
             }
         }
         sheets.add(dialog)

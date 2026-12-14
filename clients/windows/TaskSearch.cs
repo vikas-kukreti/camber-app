@@ -31,13 +31,13 @@ sealed partial class Agenda
         cancel.HorizontalAlignment = HorizontalAlignment.Right;
         var dialog = Sheet(Design.SearchTasks, body, this, cancel);
         dialog.Width = 490;
-        var query = new TextBox { Padding = new Thickness(8) };
+        var query = new TextBox();
         var search = new DockPanel();
         var clear = Btn(Glyph("\uE711", Muted), () => { query.Clear(); query.Focus(); }, Surface);
         clear.ToolTip = Design.ClearSearch;
         AutomationProperties.SetName(clear, Design.ClearSearch);
         Docked(search, clear, Dock.Right);
-        search.Children.Add(query);
+        search.Children.Add(InputFrame(query));
         Field(body, Design.SearchHint, search);
         AutomationProperties.SetName(query, Design.SearchHint);
         var count = Text("", Design.Metadata, Muted);
@@ -47,19 +47,24 @@ sealed partial class Agenda
         var results = new ListBox
         {
             Height = Math.Min(320, dialog.MaxHeight * .55),
+            Background = Surface, Foreground = Ink, BorderThickness = new Thickness(0),
             ItemTemplate = (DataTemplate)Application.Current.FindResource("TaskMatch")
         };
+        results.Resources["TaskHeading"] = Manrope;
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results, Design.SearchTasks);
         body.Children.Add(results);
         void Filter()
         {
+            var selected = (results.SelectedItem as Match)?.Task["id"]?.ToString();
             clear.Visibility = query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             var term = query.Text.Trim();
             var matches = state["tasks"]!.AsArray().OfType<JsonNode>()
                 .Where(t => !(bool)t["done"]! && t["title"]!.ToString().Contains(term, StringComparison.CurrentCultureIgnoreCase))
                 .Select(t => new Match(t)).ToArray();
             results.ItemsSource = matches;
+            if (selected != null)
+                results.SelectedItem = matches.FirstOrDefault(m => m.Task["id"]?.ToString() == selected);
             count.Text = matches.Length > 0 ? $"{Design.SearchScope} · {matches.Length}" :
                 state["tasks"]!.AsArray().Any(t => !(bool)t!["done"]!) ? Design.NoMatches : Design.NoOpenTasks;
         }
@@ -90,10 +95,15 @@ sealed partial class Agenda
                 results.Focus();
                 e.Handled = true;
             }
-            else if (e.Key == Key.Enter && !cancel.IsKeyboardFocused && !clear.IsKeyboardFocused)
+            else if (e.Key == Key.Up && results.SelectedIndex == 0 && results.IsKeyboardFocusWithin)
+            {
+                query.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && (query.IsKeyboardFocused || results.IsKeyboardFocusWithin))
             {
                 e.Handled = true;
-                Open((Match)(results.SelectedItem ?? results.Items[0]));
+                Open((Match)(query.IsKeyboardFocused ? results.Items[0] : results.SelectedItem ?? results.Items[0]));
             }
         };
         dialog.Loaded += (_, _) => query.Focus();

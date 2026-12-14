@@ -654,11 +654,28 @@ sealed partial class Agenda : Window
         dialog.Loaded += (_, _) => keep.Focus();
         return dialog.ShowDialog() == true;
     }
+    static Border InputFrame(Control input)
+    {
+        input.Background = Brushes.Transparent;
+        input.BorderThickness = new Thickness(0);
+        input.Foreground = Ink;
+        input.Padding = new Thickness(10, 6, 10, 6);
+        input.VerticalContentAlignment = VerticalAlignment.Center;
+        var frame = new Border
+        {
+            Child = input, Background = Surface, CornerRadius = new CornerRadius(Design.FieldRadius),
+            BorderThickness = new Thickness(1.5), BorderBrush = Divider, MinHeight = 42
+        };
+        input.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = input.IsKeyboardFocusWithin ? Accent : Divider;
+        return frame;
+    }
     static void Field(StackPanel body, string title, FrameworkElement input)
     {
         var label = Text(title, 14, Muted); label.Margin = new Thickness(0, 10, 0, 4);
         System.Windows.Automation.AutomationProperties.SetLabeledBy(input, label);
-        body.Children.Add(label); input.MinHeight = 38; body.Children.Add(input);
+        body.Children.Add(label);
+        input.MinHeight = 38;
+        body.Children.Add(input is TextBox or PasswordBox ? InputFrame((Control)input) : input);
     }
     static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
@@ -692,7 +709,8 @@ sealed partial class Agenda : Window
         var actions = new DockPanel();
         var footer = new StackPanel();
         var dialog = Sheet(t == null ? Design.NewTask : Design.EditTask, body, this, footer);
-        var title = new TextBox { Text = t?["title"]?.ToString() ?? draft?.Title ?? "", Padding = new Thickness(5) };
+        var title = new TextBox { Text = t?["title"]?.ToString() ?? draft?.Title ?? "",
+            FontFamily = Manrope, FontWeight = FontWeights.SemiBold, FontSize = Design.TaskTitle };
         Field(body, "Task", title);
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
@@ -711,6 +729,7 @@ sealed partial class Agenda : Window
                 bool selected = duration.Text == n.ToString();
                 chip.Background = selected ? Forest : Surface;
                 chip.Foreground = selected ? White : Ink;
+                System.Windows.Automation.AutomationProperties.SetItemStatus(chip, selected ? "Selected" : "");
             }
             duration.TextChanged += (_, _) => Highlight();
             Highlight();

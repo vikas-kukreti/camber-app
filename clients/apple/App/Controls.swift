@@ -394,6 +394,7 @@ struct TimerCard: View {
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var signal: Color { session.style.signal(scheme) }
     private var field: Color { session.style.field(scheme) }
     private var detail: String {
@@ -415,7 +416,8 @@ struct TimerCard: View {
     }
     private var controls: some View {
         let running = session.pause == nil
-        return HStack(spacing: 10) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
             Button {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
@@ -435,6 +437,15 @@ struct TimerCard: View {
             .font(.system(size: expanded ? Design.timerDigits : 21, weight: .semibold, design: .rounded))
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
+    private var phaseBadge: some View {
+        Label(session.phase, systemImage: session.style.symbol).foregroundStyle(signal)
+            .font(Design.sectionHeading).padding(.horizontal, 14).padding(.vertical, 7)
+            .background(field, in: Capsule())
+    }
+    private var phaseDetail: some View {
+        Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
+            .multilineTextAlignment(.center)
+    }
     private var progress: some View {
         SessionTime(session: session, end: store.plan.end(session)) { remaining in
             let fraction = min(1, remaining / duration)
@@ -497,17 +508,16 @@ struct TimerCard: View {
                         .font(.custom("Manrope-ExtraBold", size: Design.timerTitle, relativeTo: .title))
                         .lineLimit(3).multilineTextAlignment(.center)
                     if session.resting { Text(Design.breakHint).foregroundStyle(Design.muted(scheme)) }
+                    if typeSize.isAccessibilitySize { phaseBadge }
                     ZStack {
                         progress
                         VStack(spacing: 10) {
-                            Label(session.phase, systemImage: session.style.symbol).foregroundStyle(signal)
-                                .font(Design.sectionHeading).padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(field, in: Capsule())
+                            if !typeSize.isAccessibilitySize { phaseBadge }
                             clock
-                            Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
-                                .multilineTextAlignment(.center)
+                            if !typeSize.isAccessibilitySize { phaseDetail }
                         }.padding(.horizontal, 34)
                     }.aspectRatio(1, contentMode: .fit).frame(maxWidth: Design.dialSize).padding(.vertical, 14)
+                    if typeSize.isAccessibilitySize { phaseDetail }
                     controls
                     if !session.resting && !session.task.isEmpty {
                         Button(Design.endSession) {

@@ -293,8 +293,7 @@ class Agenda : Surfaces() {
             actions.add(
                 button(Design.freeFocus, card, accent) {
                         val options = Design.presets.map { "$it min" }.toTypedArray()
-                        android.app.AlertDialog.Builder(this)
-                            .setTitle("Focus without a task")
+                        prompt("Focus without a task")
                             .setItems(options) { _, index ->
                                 startTimer(
                                     command("free").put("minutes", Design.presets[index]),
@@ -302,7 +301,7 @@ class Agenda : Surfaces() {
                                 )
                             }
                             .setNegativeButton("Cancel", null)
-                            .show()
+                            .present()
                     }
                     .apply {
                         leading(R.drawable.clock, accent)
@@ -699,8 +698,7 @@ class Agenda : Surfaces() {
             startTimer(request, task.getString("id"))
         }
         if (previous == null) return start()
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Switch focus to “${task.getString("title")}”?")
+        prompt("Switch focus to “${task.getString("title")}”?")
             .setMessage(
                 when {
                     previous.getBoolean("resting") -> Design.skipHint
@@ -710,7 +708,7 @@ class Agenda : Surfaces() {
             )
             .setNegativeButton("Cancel", null)
             .setPositiveButton(Design.switchFocus) { _, _ -> start() }
-            .show()
+            .present()
     }
 
     private fun durationText(minutes: Int) =

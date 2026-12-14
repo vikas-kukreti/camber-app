@@ -272,6 +272,7 @@ private fun Agenda.clock(state: JSONObject, s: JSONObject, ring: ProgressRing) =
         setTextColor(ink)
         gravity = Gravity.CENTER
         setSingleLine()
+        setHorizontallyScrolling(false)
         base = SystemClock.elapsedRealtime() + remaining
         fun update() {
             ring.fraction = state.remaining(s).toFloat() / duration
@@ -322,6 +323,7 @@ fun Agenda.timer(
                         add(
                             (if (
                                     resources.configuration.screenWidthDp < 380 ||
+                                        state.remaining(s) >= 3600000 ||
                                         resources.configuration.fontScale > 1.1f
                                 )
                                     column()
@@ -331,6 +333,9 @@ fun Agenda.timer(
                                         clock(state, s, ring).apply {
                                             gravity = Gravity.START or Gravity.CENTER_VERTICAL
                                             textSize = 21f
+                                            setAutoSizeTextTypeUniformWithConfiguration(
+                                                dp(12), dp(24), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
+                                            )
                                             setTextColor(color)
                                         }
                                     )
@@ -485,59 +490,53 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                 val color = signal(s)
                 val ring = ProgressRing(this@focusScreen, color, Design.dialStroke, paper)
                 if (reveal) ring.revealPhase()
+                val size = (resources.configuration.screenWidthDp - Design.mobileGutter * 2)
+                    .coerceIn(156, Design.dialSize)
+                val outside = size < 270 || resources.configuration.fontScale > 1.3f
+                val badge = row().apply {
+                    gravity = Gravity.CENTER
+                    add(label(s.phase(), Design.phaseLabel, color, true).apply {
+                        background = shape(sessionField(s), 22)
+                        pad(14, 7)
+                        leading(
+                            when {
+                                !s.isNull("pause") -> R.drawable.pause
+                                s.getBoolean("resting") -> R.drawable.sun
+                                else -> R.drawable.clock
+                            },
+                            color,
+                        )
+                    })
+                }
+                val detail = label(phaseDetail(state, s), Design.metadata, muted).apply {
+                    gravity = Gravity.CENTER
+                }
+                if (outside) add(badge, gap = 14)
                 ring.addView(
                     column().apply {
                         gravity = Gravity.CENTER
                         pad(34, 0)
-                        add(
-                            row().apply {
-                                gravity = Gravity.CENTER
-                                add(
-                                    label(s.phase(), Design.phaseLabel, color, true).apply {
-                                        background = shape(sessionField(s), 22)
-                                        pad(14, 7)
-                                        leading(
-                                            when {
-                                                !s.isNull("pause") -> R.drawable.pause
-                                                s.getBoolean("resting") -> R.drawable.sun
-                                                else -> R.drawable.clock
-                                            },
-                                            color,
-                                        )
-                                    }
-                                )
-                            }
-                        )
+                        if (!outside) add(badge)
                         addView(
                             clock(state, s, ring).apply {
                                 setAutoSizeTextTypeUniformWithConfiguration(
-                                    18,
-                                    Design.timerDigits,
-                                    1,
-                                    android.util.TypedValue.COMPLEX_UNIT_SP,
+                                    dp(16), dp(Design.timerDigits), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
                                 )
                             },
                             LinearLayout.LayoutParams(-1, dp(82)),
                         )
-                        add(
-                            label(phaseDetail(state, s), Design.metadata, muted).apply {
-                                gravity = Gravity.CENTER
-                            }
-                        )
+                        if (!outside) add(detail)
                     },
                     FrameLayout.LayoutParams(-1, -1),
                 )
                 add(
                     row().apply {
                         gravity = Gravity.CENTER
-                        square(
-                            ring,
-                            (resources.configuration.screenWidthDp - Design.mobileGutter * 2)
-                                .coerceIn(156, Design.dialSize),
-                        )
+                        square(ring, size)
                     },
                     gap = 22,
                 )
+                if (outside) add(detail, gap = 12)
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
                 add(controls(state, s))
                 if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
