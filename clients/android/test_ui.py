@@ -156,6 +156,49 @@ def live_update(prefix="", text=False):
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line)
 
 
+def idle_expiry():
+    tap("Add task")
+    find("Save")
+    type_title("Idle deadline")
+    tap("Custom duration, .*")
+    find("Set")
+    device(packageName=package, className="android.widget.EditText", focused=True).set_text("1")
+    tap("Set")
+    find("1m")
+    tap("Save")
+    tap("Start Idle deadline")
+    tap("Back to plan")
+    find("Pause")
+    shell("input", "keyevent", "HOME")
+    assert "1 min focus" in timer_record()
+    (out / "alarms.txt").write_text(shell("dumpsys", "alarm"))
+    try:
+        shell("dumpsys", "battery", "unplug")
+        shell("input", "keyevent", "SLEEP")
+        assert "idle" in shell("dumpsys", "deviceidle", "force-idle").lower()
+        # Verify the foreground card *before* waking the screen or opening Camber.
+        time.sleep(63)
+        record = timer_record()
+        (out / "idle-break.txt").write_text(record.split("publicNotification=")[0])
+        assert "Skip break" in record and "5 min break" in record and "Finish task" not in record
+    finally:
+        shell("dumpsys", "deviceidle", "unforce")
+        shell("dumpsys", "battery", "reset")
+        shell("input", "keyevent", "WAKEUP")
+        shell("wm", "dismiss-keyguard")
+    time.sleep(3)
+    capture("break-chip")
+    device.open_notification()
+    find("Skip break", owner="com.android.systemui")
+    capture("break-shade")
+    shell("cmd", "statusbar", "collapse")
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    tap("Skip break")
+    find("Reopen Idle deadline")
+    capture("after-break")
+    assert not timer_record(), "Stale timer still visible after the break"
+
+
 def scenario():
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
@@ -184,7 +227,8 @@ def scenario():
         tap("Done")
         find("Break after focus")
         tap("Done")
-        return live_update("text-", text=True)
+        live_update("text-", text=True)
+        return idle_expiry()
     for title in ["Review design notes", "Water the plants"]:
         time.sleep(1)  # Let the previous keyboard finish closing.
         tap("Add task")

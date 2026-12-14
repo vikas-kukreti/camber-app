@@ -120,7 +120,7 @@ class Agenda : Surfaces() {
     override fun onResume() {
         super.onResume()
         // The first notification grant can resume the activity without another onStart.
-        app.live?.refresh()
+        app.live?.refresh(force = true)
     }
 
     override fun onStop() {

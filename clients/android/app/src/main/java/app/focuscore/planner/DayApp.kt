@@ -177,11 +177,14 @@ class Live : Service() {
     private var foreground = false
     private var dismissed: String? = null
     private val tick = Runnable { updateCard() }
+    private val deadline = Runnable { refresh(force = true) }
     private val screen =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 app.main.removeCallbacks(tick)
-                if (intent.action == Intent.ACTION_SCREEN_ON) updateCard()
+                // Handler delays and the engine's timed wait can both sleep through
+                // a deadline. Rebase the alarm and chip even if the session ID is unchanged.
+                if (intent.action != Intent.ACTION_SCREEN_OFF) refresh(force = true)
             }
         }
 
@@ -192,14 +195,18 @@ class Live : Service() {
             screen,
             IntentFilter(Intent.ACTION_SCREEN_ON).apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
             },
         )
     }
 
     override fun onDestroy() {
         app.main.removeCallbacks(tick)
+        app.main.removeCallbacks(deadline)
         unregisterReceiver(screen)
         getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
+        stopForeground(STOP_FOREGROUND_REMOVE)
         app.live = null
         super.onDestroy()
     }
@@ -215,10 +222,11 @@ class Live : Service() {
             if (!foreground) stopSelf(startId)
             return START_STICKY
         }
-        refresh()
-        if (i?.action == "wake") app.send(command("read"))
-        else if (i?.action != null)
+        refresh(force = i?.action == "wake")
+        if (i?.action != null && i.action != "wake")
             app.send(command(i.action!!).put("target", i.getStringExtra("target")))
+        // A late alarm can recreate the service after the session already ended.
+        if (displayed == null && app.view != null) app.reconcile()
         return START_STICKY
     }
 
@@ -239,12 +247,15 @@ class Live : Service() {
         app.view?.let { app.listener?.invoke(it) }
     }
 
-    // Visual ticks never reschedule an alarm, touch the engine or restart the foreground service.
+    // Visual ticks stay local. Only the deadline needs an engine transition.
     private fun updateCard() {
         val current = card ?: return
         if (dismissed != null || !current.animates || !power.isInteractive) return
         val remaining = current.timer.remaining()
-        if (remaining <= 0) return
+        if (remaining <= 0) {
+            refresh()
+            return
+        }
         manager.notify(1, current.render(remaining))
         scheduleTick(current, remaining)
     }
@@ -256,7 +267,25 @@ class Live : Service() {
         }
     }
 
-    fun refresh() {
+    private fun scheduleDeadline(remaining: Long) {
+        val alarm = getSystemService(AlarmManager::class.java)
+        val wake = intent("wake", "")
+        val at = SystemClock.elapsedRealtime() + remaining
+        // Keep an in-process deadline too: the idle alarm quota can defer a
+        // short break immediately after the focus alarm. This never wakes the CPU.
+        app.main.postDelayed(deadline, remaining)
+        if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) {
+            try {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
+                return
+            } catch (_: SecurityException) {
+                // Alarm access can change between the capability check and set.
+            }
+        }
+        alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
+    }
+
+    fun refresh(force: Boolean = false) {
         val state = app.view
         val session = state?.optJSONObject("session")
         val timer = session?.let {
@@ -277,20 +306,15 @@ class Live : Service() {
                 promote && app.textCountdown,
             )
         }
-        if (foreground && displayed == timer) return
+        val remaining = timer?.remaining() ?: 0L
+        val expired = timer != null && timer.pausedLeft == null && remaining == 0L
+        if (foreground && displayed == timer && !force && (!expired || card == null)) return
         displayed = timer
         app.main.removeCallbacks(tick)
+        app.main.removeCallbacks(deadline)
         if (timer?.id != dismissed) dismissed = null
-        val alarm = getSystemService(AlarmManager::class.java)
-        val wake = intent("wake", "")
-        alarm.cancel(wake)
-        if (timer != null && timer.pausedLeft == null) {
-            alarm.setAndAllowWhileIdle(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + timer.remaining(),
-                wake,
-            )
-        }
+        if (timer != null && timer.pausedLeft == null && !expired) scheduleDeadline(remaining)
+        else getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
         val n =
             Notification.Builder(this, "timer")
                 .setSmallIcon(R.drawable.status_mark)
@@ -300,6 +324,18 @@ class Live : Service() {
                 .setShowWhen(false)
         if (Build.VERSION.SDK_INT >= 31)
             n.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        if (expired) {
+            // Never leave a native Chronometer counting below zero while the
+            // engine advances focus, a possible break and any recurrence.
+            card = null
+            if (dismissed == null) {
+                n.setContentTitle(timer.title).setContentText("Updating timer…")
+                startForeground(1, n.build())
+                foreground = true
+            }
+            app.send(command("read"))
+            return
+        }
         if (timer == null) {
             card = null
             n.setContentTitle(getString(R.string.app_name))
@@ -321,7 +357,6 @@ class Live : Service() {
         }
         val current = TimerCard(this, n, timer)
         card = current
-        val remaining = timer.remaining()
         startForeground(1, current.render(remaining))
         foreground = true
         scheduleTick(current, remaining)
