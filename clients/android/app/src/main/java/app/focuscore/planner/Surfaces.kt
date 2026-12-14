@@ -238,7 +238,9 @@ abstract class Surfaces : Activity() {
         dialog.setTitle(name)
         val content =
             column().apply {
-                pad(18, 14)
+                pad(Design.mobileGutter, 14)
+                val stacked = save != null && resources.configuration.fontScale > 1.3f
+                if (stacked) add(label(name, Design.summaryTitle, ink, true))
                 add(
                     row().apply {
                         if (save == null) {
@@ -252,7 +254,8 @@ abstract class Surfaces : Activity() {
                                 button("Cancel", card, muted) { dialog.cancel() }
                                     .apply { pad(3, 5) }
                             )
-                            add(label(name, 17, ink, true).apply { gravity = Gravity.CENTER }, 1f)
+                            if (stacked) add(Space(this@Surfaces), 1f)
+                            else add(label(name, Design.taskTitle, ink, true).apply { gravity = Gravity.CENTER }, 1f)
                             val done = button(saveLabel, forest, Color.WHITE) {}
                             done.tag = "save"
                             done.setOnClickListener { save(dialog, done) }

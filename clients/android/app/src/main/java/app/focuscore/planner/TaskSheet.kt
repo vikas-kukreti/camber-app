@@ -122,7 +122,7 @@ fun Agenda.taskSheet(
         saved?.getInt("repeat")
             ?: rules.indexOf(task?.getString("repeat") ?: "none").coerceAtLeast(0)
     val schedule = row()
-    val lengths = row()
+    val lengths = column()
     val repetition = row()
     fun refresh() {
         schedule.removeAllViews()
@@ -196,10 +196,23 @@ fun Agenda.taskSheet(
             10,
         )
         val presets = Design.presets
-        for (length in presets + 0) {
+        // A four-digit custom duration needs more room than a preset. Reflow
+        // the buttons instead of reducing the user's chosen text size.
+        val config = resources.configuration
+        val columns = when {
+            config.fontScale > 1.6f -> 2
+            config.fontScale > 1.3f || config.screenWidthDp < 360 -> 4
+            else -> 5
+        }
+        lateinit var line: LinearLayout
+        for ((index, length) in (presets + 0).withIndex()) {
+            if (index % columns == 0) {
+                line = row()
+                lengths.add(line, gap = if (index == 0) 0 else 6)
+            }
             val active = if (length == 0) duration !in presets else duration == length
             val value = if (length != 0) "${length}m" else if (active) "${duration}m" else "More"
-            lengths.add(
+            line.add(
                 button(value, if (active) forest else paper, if (active) Color.WHITE else ink) {
                         if (length > 0) {
                             duration = length
@@ -219,7 +232,7 @@ fun Agenda.taskSheet(
                             else "$length minutes"
                     },
                 1f,
-                if (length == presets.first()) 0 else 5,
+                if (index % columns == 0) 0 else 5,
             )
         }
         repetition.add(

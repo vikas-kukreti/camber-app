@@ -20,12 +20,17 @@ has its own timer.
   task a time slot or leave it under **Anytime**.
 - **Inbox.** Save tasks without a date. When you're ready, pick a day in the
   agenda and tap the date on an Inbox task to schedule it.
+- **Search.** Tap the magnifying glass or press **Command-F** on Mac or
+  **Ctrl-F** on Windows. Type part of a task name to search all dates and
+  Inbox. Select a result to see it in your plan.
 - **Repeating tasks.** Choose **Repeat** while adding a task. Camber fills in
   a start date if you haven't picked one. On Mac and Windows, you can also
   set the repeat schedule right in the quick entry bar. Future dates show
   the repeats right away. Select a preview to go to the next open task.
   Each time you finish a repeat, it stays in **Completed** at the bottom
   of that day's agenda. Tap the heading to collapse or expand the list.
+  If you check it off by mistake, choose **Undo** beside **View**. Camber
+  restores the original date and keeps the time you spent working.
 - **Built-in Pomodoro timer.** Press play to open the timer full screen.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
@@ -65,6 +70,9 @@ cutout or in the status bar. If the pill shows the task name instead, turn on
 If you swipe away the timer notification, Camber brings it back automatically,
 even when the timer is paused.
 
+On Android, swipe back once to hide the keyboard. Swipe again to leave the
+editor. If you changed the task, Camber asks whether to discard your edits.
+
 In **Settings → Sync devices**, turn on **Listen for sessions in the background** on Android to receive remote
 starts while the app is closed. Android may delay delivery in Doze mode. After
 a force-stop, reopen the app to reconnect.
@@ -99,6 +107,10 @@ Camber uses a separate database and sync protocol
 from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag/v0.3.16).
 
 ## Pair devices
+
+Already using sync? Update your relay first. Keep the same `DAY_FILE` and
+`DAY_TOKEN`. Undo for repeats requires the new relay. Once someone edits,
+starts, or completes the next occurrence, Camber keeps that change.
 
 Run the sync server (the relay) on a machine your devices can reach.
 If you downloaded the Linux archive, run `./relay` from the extracted folder with

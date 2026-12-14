@@ -289,7 +289,8 @@ class Agenda : Surfaces() {
     private fun actionBar(actions: LinearLayout, inbox: Boolean, selected: LocalDate, addLabel: String) {
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
-        if (!inbox && selected == LocalDate.now()) {
+        val withFreeFocus = !inbox && selected == LocalDate.now()
+        if (withFreeFocus) {
             actions.add(
                 button(Design.freeFocus, card, accent) {
                         val options = Design.presets.map { "$it min" }.toTypedArray()
@@ -310,6 +311,10 @@ class Agenda : Surfaces() {
             )
         }
         actions.add(Space(this), 1f)
+        if (withFreeFocus && resources.configuration.fontScale > 1.3f) {
+            actions.square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE) { edit() }, Design.mobileTarget)
+            return
+        }
         actions.add(
             button(addLabel, forest, Color.WHITE) { edit() }
                 .apply {

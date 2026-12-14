@@ -28,6 +28,7 @@ struct Editor: View {
     private enum Input { case title, minutes }
     @FocusState private var input: Input?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmDelete = false
     @State private var confirmDiscard = false
     @State private var confirmCopy = false
@@ -180,7 +181,7 @@ struct Editor: View {
                 }
             #if os(iOS)
                 Spacer()
-                Text(title).font(.headline)
+                if !typeSize.isAccessibilitySize { Text(title).font(.headline) }
                 Spacer()
             #endif
             Button("Save", action: save).buttonStyle(.borderedProminent).tint(forest)
@@ -190,10 +191,14 @@ struct Editor: View {
     var body: some View {
         Form {
             Section {
+                #if os(iOS)
+                    if typeSize.isAccessibilitySize { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
+                #endif
                 TextField(Design.titleHint, text: $item.title).focused($input, equals: .title).font(Design.taskHeading)
                     .submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
-                HStack {
+                let columns = typeSize.isAccessibilitySize ? 2 : 4
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
                     ForEach(Design.presets, id: \.self) { length in
                         Button {
                             duration = String(length)
