@@ -57,7 +57,7 @@ jobs:
       - name: Test, assemble and verify packaged ABIs
         working-directory: clients/android
         run: |
-          ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
+          ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --stacktrace
           for apk in app/build/outputs/apk/{debug/app-debug,release/app-release-unsigned}.apk; do
             for abi in arm64-v8a x86_64; do
               unzip -t "$apk" "lib/$abi/libplanner_engine.so"

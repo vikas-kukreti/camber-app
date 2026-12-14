@@ -1,6 +1,8 @@
 package app.focuscore.planner
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.*
 import android.text.TextUtils
@@ -104,7 +106,10 @@ class Agenda : Surfaces() {
         } else moveTaskToBack(true)
     }
 
-    @Deprecated("Legacy system callback") override fun onBackPressed() = back()
+    // Android 13+ uses the native OnBackInvokedDispatcher registered in onCreate.
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Back navigation on Android 12 and earlier")
+    override fun onBackPressed() = back()
 
     override fun onStart() {
         super.onStart()
@@ -667,7 +672,8 @@ class Agenda : Surfaces() {
     private fun requestAlerts() {
         if (
             Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != 0 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED &&
                 !getPreferences(MODE_PRIVATE).getBoolean("asked", false)
         ) {
             getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
