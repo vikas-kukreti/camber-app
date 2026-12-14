@@ -14,7 +14,6 @@ import android.text.InputType
 import android.text.format.DateFormat
 import android.view.*
 import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputMethodManager
 import android.widget.*
 import java.time.LocalDate
 import java.time.LocalTime
@@ -69,6 +68,38 @@ private fun Agenda.option(symbol: Int, action: () -> Unit) =
         pad(10, 8)
     }
 
+private fun EditText.submitWithKeyboard(dialog: android.app.Dialog) {
+    imeOptions = EditorInfo.IME_ACTION_DONE
+    setOnEditorActionListener { _, action, event ->
+        if (action != EditorInfo.IME_ACTION_DONE && event?.keyCode != KeyEvent.KEYCODE_ENTER)
+            return@setOnEditorActionListener false
+        if (event == null || event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val save = dialog.window?.decorView?.findViewWithTag<View>("save")
+            if (save?.isEnabled == true) save.performClick()
+        }
+        true
+    }
+}
+
+private fun Agenda.customDuration(duration: Int, change: (Int) -> Unit) {
+    val minutes = field("Minutes", duration.toString()).apply {
+        inputType = InputType.TYPE_CLASS_NUMBER
+        setSelectAllOnFocus(true)
+    }
+    val body = column().apply { add(minutes) }
+    val dialog = sheet(Design.focusDuration, body, focus = minutes, saveLabel = "Set") { form, _ ->
+        val number = minutes.text.toString().toIntOrNull() ?: 0
+        if (number !in 1..1440) {
+            minutes.error = Design.durationRange
+            minutes.beginEditing()
+        } else {
+            change(number)
+            form.dismiss()
+        }
+    }
+    minutes.submitWithKeyboard(dialog)
+}
+
 /** A single entry path for quick capture, dated work and routines. */
 fun Agenda.taskSheet(
     task: JSONObject?,
@@ -82,10 +113,9 @@ fun Agenda.taskSheet(
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 typeface = Typeface.DEFAULT_BOLD
                 textSize = 19f
-                background = null
-                pad(2, 8)
-                setSelection(text.length)
-                imeOptions = EditorInfo.IME_ACTION_DONE
+                val start = saved?.getInt("start") ?: text.length
+                val end = saved?.getInt("end") ?: text.length
+                setSelection(start.coerceIn(0, text.length), end.coerceIn(0, text.length))
             }
     var day = saved?.getString("day") ?: task?.getString("day") ?: selected
     var minute = saved?.getInt("minute") ?: task?.optInt("minute", -1) ?: -1
@@ -178,34 +208,9 @@ fun Agenda.taskSheet(
                         if (length > 0) {
                             duration = length
                             refresh()
-                        } else {
-                            val minutes =
-                                field("Minutes", duration.toString()).apply {
-                                    inputType = InputType.TYPE_CLASS_NUMBER
-                                    selectAll()
-                                }
-                            val custom =
-                                AlertDialog.Builder(this)
-                                    .setTitle(Design.focusDuration)
-                                    .setView(
-                                        column().apply {
-                                            pad(22, 10)
-                                            add(minutes)
-                                        }
-                                    )
-                                    .setNegativeButton("Cancel", null)
-                                    .setPositiveButton("Set", null)
-                                    .show()
-                            minutes.requestFocus()
-                            custom.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                                val number = minutes.text.toString().toIntOrNull() ?: 0
-                                if (number !in 1..1440) minutes.error = Design.durationRange
-                                else {
-                                    duration = number
-                                    refresh()
-                                    custom.dismiss()
-                                }
-                            }
+                        } else customDuration(duration) {
+                            duration = it
+                            refresh()
                         }
                     }
                     .apply {
@@ -262,16 +267,17 @@ fun Agenda.taskSheet(
     fun stale() = task != null &&
         app.view?.tasks()?.find { it.getString("id") == task.getString("id") }?.getString("version") !=
             task.getString("version")
+    val focus = title.takeIf { saved?.getBoolean("focused") ?: (task == null) }
     val dialog =
-        sheet(if (task == null) "New task" else "Edit task", body, dismissed, ::dirty) { sheet, save ->
+        sheet(if (task == null) "New task" else "Edit task", body, dismissed, ::dirty, focus) { sheet, save ->
             if (title.text.isBlank()) {
                 title.error = "Enter a task name"
-                title.requestFocus()
+                title.beginEditing()
                 return@sheet
             }
             if (title.text.toString().trim().toByteArray().size > 1024) {
                 title.error = Design.shortenTitle
-                title.requestFocus()
+                title.beginEditing()
                 return@sheet
             }
             fun submit(copy: Boolean) {
@@ -316,31 +322,14 @@ fun Agenda.taskSheet(
             },
             gap = 8,
         )
-    title.setOnEditorActionListener { _, action, event ->
-        if (
-            action == EditorInfo.IME_ACTION_DONE ||
-                event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-        ) {
-            val save = dialog.window?.decorView?.findViewWithTag<View>("save")
-            if (save?.isEnabled == true) save.performClick()
-            true
-        } else false
-    }
-    if (task == null) {
-        title.requestFocus()
-        dialog.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
-                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        )
-        title.post {
-            if (dialog.isShowing)
-                getSystemService(InputMethodManager::class.java).showSoftInput(title, 0)
-        }
-    }
+    title.submitWithKeyboard(dialog)
     return {
         Bundle().apply {
             putString("task", task?.toString())
             putString("title", title.text.toString())
+            putBoolean("focused", title.hasFocus())
+            putInt("start", title.selectionStart)
+            putInt("end", title.selectionEnd)
             putString("day", day)
             putInt("minute", minute)
             putInt("duration", duration)
@@ -397,6 +386,7 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
     val url =
         field("Server URL", state.getString("url")).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_NEXT
             setOnFocusChangeListener { _, focused ->
                 hint = if (focused) "https://sync.example.com" else "Server URL"
             }
@@ -404,7 +394,11 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
     val token =
         field("Pairing token").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            imeOptions = EditorInfo.IME_ACTION_DONE
         }
+    url.setOnEditorActionListener { _, action, _ ->
+        if (action == EditorInfo.IME_ACTION_NEXT) token.requestFocus() else false
+    }
     val listen =
         Switch(this).apply {
             text = "Listen for sessions in the background"

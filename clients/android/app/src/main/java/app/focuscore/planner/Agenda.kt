@@ -39,15 +39,20 @@ class Agenda : Surfaces() {
     private var lastDay = ""
     private var lastSession: String? = null
     private var lastPhase: String? = null
-    private val player by lazy { FrameLayout(this) }
-    private val headingArea by lazy { column() }
-    private val root by lazy { planner() }
-    private val scene by lazy { FrameLayout(this) }
-    private val list by lazy { column() }
-    private val actions by lazy { row() }
-    private val scroll by lazy { ScrollView(this) }
-    private val rowCache = mutableMapOf<String, View>()
-    private val undo by lazy { row().apply { visibility = View.GONE } }
+    private inner class Plan {
+        val player = FrameLayout(this@Agenda)
+        val headingArea = column()
+        val scene = FrameLayout(this@Agenda)
+        val list = column()
+        val actions = row()
+        val scroll = ScrollView(this@Agenda)
+        val rowCache = mutableMapOf<String, View>()
+        val undo = row().apply { visibility = View.GONE }
+        val root = planner(this)
+    }
+    private val plan by lazy { Plan() }
+    private val undo get() = plan.undo
+    private val pages by lazy { FrameLayout(this) }
     private val dismissUndo = Runnable { undo.visibility = View.GONE }
     private var draft: (() -> Bundle)? = null
     private var pending: Bundle? = null
@@ -63,7 +68,8 @@ class Agenda : Surfaces() {
         folded = saved?.getBoolean("folded") ?: false
         showTimes = saved?.getBoolean("showTimes") ?: false
         pending = saved?.getBundle("draft")
-        setContentView(root)
+        pages.addView(plan.root)
+        setContentView(pages)
         systemBars()
         saved?.getString("query")?.let { findTask(it) }
     }
@@ -82,28 +88,25 @@ class Agenda : Surfaces() {
 
     @android.annotation.TargetApi(34)
     private fun animatedBack(): android.window.OnBackInvokedCallback =
-        object : android.window.OnBackAnimationCallback {
-            override fun onBackStarted(event: android.window.BackEvent) {
-                root.animate().cancel()
-            }
+        BackMotion(plan.root, preview = ::previewPlan, clearPreview = {
+            if (pages.childCount > 1) pages.removeViewAt(0)
+        }, commit = ::back)
 
-            override fun onBackProgressed(event: android.window.BackEvent) {
-                if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return
-                val direction = if (event.swipeEdge == android.window.BackEvent.EDGE_LEFT) 1 else -1
-                root.translationX = direction * dp(24) * event.progress
-                root.scaleX = 1 - .06f * event.progress
-                root.scaleY = root.scaleX
-            }
-
-            override fun onBackCancelled() {
-                root.animate().translationX(0f).scaleX(1f).scaleY(1f).setDuration(160).start()
-            }
-
-            override fun onBackInvoked() {
-                onBackCancelled()
-                back()
-            }
-        }
+    // Render the destination once, behind the live page. Never switch the selected date,
+    // dismiss a break, or issue a session command until the gesture commits.
+    private fun previewPlan() {
+        val state = app.view ?: return
+        val destination = Plan()
+        destination.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        destination.root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        renderPlan(
+            destination, state, state.optJSONObject("session"),
+            inbox = immersive && inbox,
+            value = if (immersive || inbox) selected else LocalDate.now(),
+        )
+        pages.addView(destination.root, 0)
+        destination.root.requestApplyInsets()
+    }
 
     private fun updateBack() {
         if (Build.VERSION.SDK_INT < 33) return
@@ -198,7 +201,7 @@ class Agenda : Surfaces() {
         super.onStop()
     }
 
-    private fun planner() =
+    private fun planner(plan: Plan) =
         column().apply {
             setBackgroundColor(paper)
             setOnApplyWindowInsetsListener { v, i ->
@@ -212,38 +215,38 @@ class Agenda : Surfaces() {
                 )
                 i
             }
-            scroll.isVerticalScrollBarEnabled = false
-            scroll.isFillViewport = true
-            scroll.addView(
+            plan.scroll.isVerticalScrollBarEnabled = false
+            plan.scroll.isFillViewport = true
+            plan.scroll.addView(
                 column().apply {
                     pad(Design.mobileGutter)
-                    add(headingArea)
+                    add(plan.headingArea)
                     if (Updates.enabled(this@Agenda)) add(updatePanel(), gap = 10)
-                    add(scene, 1f, gap = 16)
-                    add(list)
+                    add(plan.scene, 1f, gap = 16)
+                    add(plan.list)
                 }
             )
-            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            add(player)
+            addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            add(plan.player)
             addView(
-                undo,
+                plan.undo,
                 LinearLayout.LayoutParams(-1, -2).apply {
                     setMargins(dp(12), dp(4), dp(12), dp(8))
                 },
             )
-            add(actions)
+            add(plan.actions)
         }
 
     private fun showInbox(open: Boolean) {
         inbox = open
         draw()
-        scroll.scrollTo(0, 0)
+        plan.scroll.scrollTo(0, 0)
     }
 
     private fun select(value: LocalDate) {
         date = value.takeUnless { it == LocalDate.now() }
         draw()
-        scroll.scrollTo(0, 0)
+        plan.scroll.scrollTo(0, 0)
     }
 
     private fun edit(task: JSONObject? = null, restore: Bundle? = null) {
@@ -255,7 +258,7 @@ class Agenda : Surfaces() {
             val day = task.getString("day")
             inbox = day.isEmpty()
             if (inbox) showInbox(true) else select(LocalDate.parse(day))
-            val row = list.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
+            val row = plan.list.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
             row.post {
                 row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
                 val outline = shape(Color.TRANSPARENT, 12, accent)
@@ -272,10 +275,7 @@ class Agenda : Surfaces() {
         findTask()
     }.apply { tooltipText = Design.searchTasks }
 
-    private val addLabel
-        get() = if (inbox) Design.addToInbox else Design.addTask
-
-    private fun actionBar() {
+    private fun actionBar(actions: LinearLayout, inbox: Boolean, selected: LocalDate, addLabel: String) {
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
         if (!inbox && selected == LocalDate.now()) {
@@ -373,6 +373,8 @@ class Agenda : Surfaces() {
         }
 
     private fun header(
+        headingArea: LinearLayout,
+        inbox: Boolean,
         state: JSONObject,
         value: LocalDate,
         all: List<JSONObject>,
@@ -494,6 +496,8 @@ class Agenda : Surfaces() {
 
     private fun draw() {
         val state = app.view ?: return
+        val root = plan.root
+        val scroll = plan.scroll
         val s = state.optJSONObject("session")
         val changed = lastSession != s?.getString("id")
         val phaseChanged = lastPhase != s?.phase()
@@ -519,9 +523,9 @@ class Agenda : Surfaces() {
             systemBars()
         }
         if (root.childCount > 4) root.removeViewAt(4)
-        player.removeAllViews()
-        actions.visibility = if (s == null && prompt == null) View.VISIBLE else View.GONE
-        scene.removeAllViews()
+        plan.player.removeAllViews()
+        plan.actions.visibility = if (s == null && prompt == null) View.VISIBLE else View.GONE
+        plan.scene.removeAllViews()
         if (prompt != null) {
             val picker =
                 nextTask(state, ::startFocus, ::back) {
@@ -541,8 +545,27 @@ class Agenda : Surfaces() {
             if (switching || phaseChanged) focus.arrive()
             return
         }
-        val day = selectedDay()
-        val value = selected
+        renderPlan(plan, state, s, inbox, selected, changed, switching, phaseChanged)
+        pending?.let {
+            pending = null
+            edit(it.getString("task")?.let(::JSONObject), it)
+        }
+    }
+
+    private fun renderPlan(
+        surface: Plan,
+        state: JSONObject,
+        s: JSONObject?,
+        inbox: Boolean,
+        value: LocalDate,
+        changed: Boolean = false,
+        switching: Boolean = false,
+        phaseChanged: Boolean = false,
+    ) {
+        val live = surface === plan
+        val scene = surface.scene
+        val day = if (inbox) "" else value.toString()
+        val addLabel = if (inbox) Design.addToInbox else Design.addTask
         val all = state.tasks()
         val series = all.filter {
             !inbox && !it.getBoolean("done") && it.getString("repeat") != "none"
@@ -582,12 +605,15 @@ class Agenda : Surfaces() {
         val items =
             if (completed == null || completed.length() == 0) tasks
             else tasks + List(completed.length()) { completed.getJSONObject(it) }
-        val moved = lastInbox != inbox || lastDay != value.toString()
-        if (s == null) actionBar()
-        if (moved) undo.visibility = View.GONE
-        lastInbox = inbox
-        lastDay = value.toString()
-        header(state, value, all, projected("busy"))
+        val moved = live && (lastInbox != inbox || lastDay != value.toString())
+        if (s == null) actionBar(surface.actions, inbox, value, addLabel)
+        else surface.actions.visibility = View.GONE
+        if (moved) {
+            undo.visibility = View.GONE
+            lastInbox = inbox
+            lastDay = value.toString()
+        }
+        header(surface.headingArea, inbox, state, value, all, projected("busy"))
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         val params = scene.layoutParams as LinearLayout.LayoutParams
         params.weight = if (empty) 1f else 0f
@@ -595,19 +621,15 @@ class Agenda : Surfaces() {
         scene.visibility = if (empty) View.VISIBLE else View.GONE
         if (empty) scene.addView(emptyState())
         if (s != null) {
-            player.addView(timer(state, s, addLabel, { edit() }) { expandTimer() })
-            if (phaseChanged || switching) player.arrive()
+            surface.player.addView(timer(state, s, addLabel, { edit() }) { expandTimer() })
+            if (phaseChanged || switching) surface.player.arrive()
         }
         if (empty && (changed || switching || moved)) scene.arrive()
-        if (moved || switching) list.arrive()
+        if (moved || switching) surface.list.arrive()
         if (changed || switching || moved) {
-            scroll.scrollTo(0, 0)
+            surface.scroll.scrollTo(0, 0)
         }
-        showList(items, s, !moved && !switching && !changed, previews, log)
-        pending?.let {
-            pending = null
-            edit(it.getString("task")?.let(::JSONObject), it)
-        }
+        showList(surface, inbox, value, items, s, live && !moved && !switching && !changed, previews, log)
     }
 
     private fun emptyState() =
@@ -688,15 +710,20 @@ class Agenda : Surfaces() {
         }
 
     private fun showList(
+        surface: Plan,
+        inbox: Boolean,
+        selected: LocalDate,
         tasks: List<JSONObject>,
         session: JSONObject?,
         animate: Boolean,
         previews: Set<String>,
         log: JSONObject?,
     ) {
+        val list = surface.list
+        val rowCache = surface.rowCache
         list.removeAllViews()
         val keys = hashSetOf<String>()
-        val day = selectedDay()
+        val day = if (inbox) "" else selected.toString()
         val open = tasks.filterNot { it.getBoolean("done") }
         val first = open.firstOrNull { it.getString("id") !in previews }
         if (!inbox && tasks.isNotEmpty() && open.isEmpty()) {
@@ -743,7 +770,7 @@ class Agenda : Surfaces() {
                 gap = 3,
             )
         }
-        caughtUp = !inbox && tasks.isNotEmpty() && open.isEmpty()
+        if (surface === plan) caughtUp = !inbox && tasks.isNotEmpty() && open.isEmpty()
         val groups = tasks.groupBy {
             when {
                 it.getBoolean("done") -> "Completed"
@@ -776,7 +803,10 @@ class Agenda : Surfaces() {
                     gap = 12,
                 )
         }
+        // The preview cannot scroll. Avoid building offscreen rows on the gesture path.
+        var remaining = if (surface === plan) Int.MAX_VALUE else resources.configuration.screenHeightDp / 48 + 1
         for ((heading, items) in groups) {
+            if (remaining <= 0) break
             val completed = heading == "Completed"
             if (completed) summary()
             val collapsed = if (inbox) inboxFolded else folded
@@ -825,6 +855,7 @@ class Agenda : Surfaces() {
                     clipToOutline = true
                 }
             for ((index, task) in items.withIndex()) {
+                if (remaining-- <= 0) break
                 if (index > 0) group.divider(52)
                 val next = !inbox && session == null && task === first
                 val preview = task.getString("id") in previews
@@ -833,7 +864,7 @@ class Agenda : Surfaces() {
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, session, next, preview).also { if (animate) it.arrive() }
+                        taskRow(task, session, next, preview, inbox, selected).also { if (animate) it.arrive() }
                     }
                 (item.parent as? ViewGroup)?.removeView(item)
                 group.add(item)
@@ -847,7 +878,8 @@ class Agenda : Surfaces() {
     private var caughtUp = false
     private var revealTimes = false
 
-    private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean, preview: Boolean) =
+    private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean, preview: Boolean,
+                        inbox: Boolean, selected: LocalDate) =
         row().apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
@@ -914,7 +946,7 @@ class Agenda : Surfaces() {
                                     paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
                         }
                     )
-                    val showDay = !preview && t.getString("day") < selectedDay()
+                    val showDay = !inbox && !preview && t.getString("day") < selected.toString()
                     val details = label(taskDetails(t, showDay), Design.metadata, muted)
                     if (inbox && !done) {
                         val day = selected

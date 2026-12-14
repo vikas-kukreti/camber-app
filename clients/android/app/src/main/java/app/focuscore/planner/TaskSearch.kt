@@ -1,6 +1,5 @@
 package app.focuscore.planner
 
-import android.app.Dialog
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.*
@@ -10,7 +9,7 @@ import org.json.JSONObject
 
 /** Filter only while the window is open. Reuse native rows for long lists. */
 class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObject) -> Unit) :
-    Dialog(agenda) {
+    PlannerDialog(agenda) {
     private val field = agenda.field(Design.searchHint, initial)
     val query get() = this.field.text.toString()
     private val results = ListView(agenda)
@@ -37,7 +36,6 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
     }
 
     init {
-        requestWindowFeature(Window.FEATURE_NO_TITLE)
         setTitle(Design.searchTasks)
         results.adapter = rows
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
@@ -53,7 +51,8 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
         })
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
-            this@TaskSearch.setContentView(column().apply {
+            val content = column().apply {
+                background = shape(card, 22)
                 pad(18, 12)
                 add(row().apply {
                     add(label(Design.searchTasks, Design.summaryTitle, ink, true), 1f)
@@ -62,15 +61,9 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
                 add(field, gap = 8)
                 add(status, gap = 12)
                 addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
-            })
-            this@TaskSearch.window?.apply {
-                setBackgroundDrawable(shape(card, 22))
-                setLayout(minOf(resources.displayMetrics.widthPixels, dp(580)), -1)
-                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
             }
+            install(content, expand = true, focus = field)
         }
-        field.requestFocus()
         refresh()
     }
 

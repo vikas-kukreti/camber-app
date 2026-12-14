@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.*
 import android.widget.*
 import java.time.LocalDate
@@ -18,11 +19,11 @@ abstract class Surfaces : Activity() {
     val app
         get() = application as DayApp
 
-    private var activeSheet: Dialog? = null
+    private val sheets = mutableSetOf<Dialog>()
 
     override fun onDestroy() {
-        activeSheet?.dismiss()
-        activeSheet = null
+        sheets.toList().asReversed().forEach { it.dismiss() }
+        sheets.clear()
         super.onDestroy()
     }
 
@@ -156,7 +157,10 @@ abstract class Surfaces : Activity() {
             includeFontPadding = false
             setTextColor(ink)
             setHintTextColor(muted)
-            background = shape(paper, 14)
+            background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_focused), shape(paper, 14, accent))
+                addState(intArrayOf(), shape(paper, 14))
+            }
             pad(12, 8)
             textSize = 16f
             minimumHeight = dp(52)
@@ -178,9 +182,11 @@ abstract class Surfaces : Activity() {
         body: LinearLayout,
         dismissed: () -> Unit = {},
         confirmDiscard: (() -> Boolean)? = null,
+        focus: EditText? = null,
+        saveLabel: String = "Save",
         save: ((Dialog, View) -> Unit)? = null,
     ): Dialog {
-        val dialog = object : Dialog(this) {
+        val dialog = object : PlannerDialog(this) {
             override fun cancel() {
                 if (confirmDiscard?.invoke() != true) return super.cancel()
                 android.app.AlertDialog.Builder(this@Surfaces)
@@ -190,14 +196,11 @@ abstract class Surfaces : Activity() {
                     .show()
             }
         }
-        activeSheet = dialog
+        sheets.add(dialog)
         dialog.setOnDismissListener {
-            if (activeSheet === dialog) {
-                activeSheet = null
-                dismissed()
-            }
+            if (sheets.remove(dialog)) dismissed()
         }
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setTitle(name)
         val content =
             column().apply {
                 pad(18, 14)
@@ -215,7 +218,7 @@ abstract class Surfaces : Activity() {
                                     .apply { pad(3, 5) }
                             )
                             add(label(name, 17, ink, true).apply { gravity = Gravity.CENTER }, 1f)
-                            val done = button("Save", forest, Color.WHITE) {}
+                            val done = button(saveLabel, forest, Color.WHITE) {}
                             done.tag = "save"
                             done.setOnClickListener { save(dialog, done) }
                             add(done)
@@ -230,22 +233,12 @@ abstract class Surfaces : Activity() {
                     LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = dp(14) },
                 )
             }
-        dialog.setContentView(content)
-        dialog.setCanceledOnTouchOutside(true)
-        dialog.window?.apply {
-            setGravity(Gravity.BOTTOM)
-            setBackgroundDrawable(
-                shape(card, 26).apply {
-                    val r = dp(26).toFloat()
-                    cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                }
-            )
-            setDimAmount(.34f)
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            setLayout(minOf(resources.displayMetrics.widthPixels, dp(580)), -2)
+        content.background = shape(card, 26).apply {
+            val r = dp(26).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
+        dialog.install(content, focus = focus)
         dialog.show()
-        content.arrive()
         return dialog
     }
 }

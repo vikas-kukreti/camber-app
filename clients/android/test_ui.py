@@ -65,6 +65,78 @@ def type_title(title):
     find(re.escape(title), ("text",))
 
 
+def expect_field(focused):
+    field = device(packageName=package, className="android.widget.EditText", focused=focused)
+    assert field.wait(timeout=5), f"Expected editor focus: {focused}"
+
+
+def edge_back():
+    shell("input", "swipe", 1, 950, 635, 950, 480)
+    time.sleep(.7)
+
+
+def cancel_back(label, axis, name):
+    # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
+    before = find(label)
+    try:
+        device.touch.down(1, 950)
+        for x in range(32, 505, 32):
+            device.touch.move(x, 950)
+            time.sleep(.02)
+        time.sleep(.35)
+        (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        during = find(label)
+        print("Back progress:", label, before, during, flush=True)
+        assert during[axis] > before[axis] + 10, "Back preview did not move with the finger"
+    finally:
+        for x in range(480, 0, -32):
+            device.touch.move(x, 950)
+            time.sleep(.02)
+        device.touch.up(1, 950)
+    time.sleep(.7)
+    assert find(label) == before, "Cancelled swipe did not restore the original layout"
+
+
+def keyboard_and_back():
+    tap("Add task")
+    find("Save")
+    expect_field(True)
+    type_title("Temporary draft")
+    capture("keyboard-open")
+    raised = find("Save")[1]
+    edge_back()
+    expect_field(False)
+    find("Temporary draft")
+    assert find("Save")[1] > raised + 100, "Sheet did not follow the keyboard down"
+    capture("keyboard-closed")
+    cancel_back("Save", 1, "back-sheet")
+    edge_back()
+    tap("Keep editing")
+    tap("Temporary draft")
+    expect_field(True)
+    time.sleep(.65)
+    tap("45m")
+    expect_field(False)
+    time.sleep(.6)
+    assert device(text="45m", selected=True).exists
+    edge_back()
+    tap("Discard")
+    find("Add task")
+    tap("Search open tasks")
+    expect_field(True)
+    type_title("project")
+    time.sleep(.7)
+    edge_back()
+    expect_field(False)
+    find("Write project brief")
+    edge_back()
+    tap("Inbox")
+    find("Your inbox is clear")
+    cancel_back("Back to day", 0, "back-inbox")
+    edge_back()
+    find("Start Write project brief")
+
+
 def timer_record():
     data = shell("dumpsys", "notification", "--noredact")
     records = data.split("NotificationRecord(")
@@ -194,10 +266,11 @@ def idle_expiry():
     minutes = device(packageName=package, className="android.widget.EditText", text="25")
     minutes.set_text("1")
     assert device(packageName=package, className="android.widget.EditText", text="1").wait(timeout=5)
-    device(packageName=package, resourceId="android:id/button1").click()
-    find("1m")
-    # The sheet moves as the custom duration keyboard closes.
     shell("input", "keyevent", "ENTER")
+    find("1m")
+    expect_field(False)
+    time.sleep(.65)
+    tap("Save")
     tap("Start Idle deadline")
     tap("Back to plan")
     find("Pause")
@@ -245,7 +318,7 @@ def daily_history():
     tap("Repeat: .*")
     tap("Daily")
     find("Repeat: Daily")
-    shell("input", "keyevent", "ENTER")
+    tap("Save")
     tap("Start DSA")
     find("Focusing")
     time.sleep(2)
@@ -308,11 +381,23 @@ def scenario():
     find("Save")
     capture("02-editor")
     type_title("Write project brief")
-    tap("45m")
     capture("03-keyboard")
+    tap("45m")
+    expect_field(False)
+    time.sleep(.5)
     tap("Save")
     find("Start Write project brief")
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
+        keyboard_and_back()
+        tap("Start Write project brief")
+        find("Focusing")
+        cancel_back("Back to plan", 0, "back-focus")
+        edge_back()
+        find("Expand timer")
+        timer_notification("back-preserved")
+        tap("Expand timer")
+        tap("End session")
+        find("Start Write project brief")
         live_update()
         tap("Reopen Write project brief")
         live_update("second-")
@@ -325,7 +410,7 @@ def scenario():
         tap("Done")
         find("Break after focus")
         # Exercise system back from a separate Settings activity on gesture navigation.
-        shell("input", "swipe", 1, 950, 635, 950, 480)
+        edge_back()
         find("Start Write project brief")
         live_update("text-", text=True)
         return idle_expiry()

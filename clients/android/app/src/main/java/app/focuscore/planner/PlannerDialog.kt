@@ -1,0 +1,181 @@
+package app.focuscore.planner
+
+import android.annotation.TargetApi
+import android.app.Dialog
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.view.*
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.window.OnBackInvokedDispatcher
+
+/** A fixed window lets the panel follow the IME instead of jumping between window sizes. */
+open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
+    private val frame = FrameLayout(host).apply {
+        // Give focus a neutral home so hiding the keyboard doesn't refocus the first field.
+        isFocusableInTouchMode = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private lateinit var panel: View
+    private var fullHeight = false
+    private var keyboardVisible = false
+    private var initialField: EditText? = null
+    private val bounds = Rect()
+    private var tappedOutside = false
+    private var touchedField: EditText? = null
+    private var unregisterBack: (() -> Unit)? = null
+
+    @Suppress("DEPRECATION")
+    fun install(content: View, expand: Boolean = false, focus: EditText? = null) {
+        panel = content
+        fullHeight = expand
+        initialField = focus
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        frame.addView(
+            content,
+            FrameLayout.LayoutParams(
+                minOf(host.resources.displayMetrics.widthPixels, host.dp(580)),
+                if (expand) -1 else -2,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+            ),
+        )
+        setContentView(frame)
+        window!!.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(-1, -1)
+            setDimAmount(.34f)
+            if (Build.VERSION.SDK_INT >= 30) {
+                setDecorFitsSystemWindows(false)
+                attributes = attributes.apply { setFitInsetsTypes(0) }
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                followKeyboard()
+            } else {
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                frame.viewTreeObserver.addOnGlobalLayoutListener {
+                    frame.getWindowVisibleDisplayFrame(bounds)
+                    keyboardChanged(frame.rootView.height - bounds.bottom > host.dp(100))
+                }
+            }
+        }
+        (focus ?: frame).requestFocus()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) initialField?.let {
+            initialField = null
+            it.beginEditing()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (Build.VERSION.SDK_INT >= 34) registerBack()
+    }
+
+    @TargetApi(34)
+    private fun registerBack() {
+        val callback = BackMotion(panel, bottomSheet = !fullHeight) {
+            if (keyboardVisible) blur() else cancel()
+        }
+        // Use default priority: Android's predictive IME callback takes precedence while typing.
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback
+        )
+        unregisterBack = { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+    }
+
+    override fun onStop() {
+        unregisterBack?.invoke()
+        unregisterBack = null
+        super.onStop()
+    }
+
+    private fun blur() {
+        if (Build.VERSION.SDK_INT >= 30) frame.windowInsetsController?.hide(WindowInsets.Type.ime())
+        else host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(frame.windowToken, 0)
+        frame.requestFocus()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        fun inside(view: View) = view.getGlobalVisibleRect(bounds) &&
+            bounds.contains(event.x.toInt(), event.y.toInt())
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tappedOutside = !inside(panel)
+                touchedField = (currentFocus as? EditText)?.takeUnless { inside(it) }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                tappedOutside = false
+                touchedField = null
+            }
+            MotionEvent.ACTION_UP -> {
+                // Wait for the tap to land before moving its target. Transferring focus
+                // between fields must not dismiss and reopen the keyboard.
+                if (tappedOutside && !inside(panel)) {
+                    if (keyboardVisible) blur() else cancel()
+                    return true
+                }
+                val previous = touchedField
+                touchedField = null
+                val handled = super.dispatchTouchEvent(event)
+                if (previous != null && previous.hasFocus() && isShowing) blur()
+                return handled
+            }
+        }
+        return super.dispatchTouchEvent(event) || tappedOutside
+    }
+
+    private fun keyboardChanged(visible: Boolean) {
+        if (keyboardVisible && !visible && frame.hasWindowFocus() && currentFocus is EditText)
+            frame.requestFocus()
+        keyboardVisible = visible
+    }
+
+    @TargetApi(30)
+    private fun followKeyboard() {
+        val ime = WindowInsets.Type.ime()
+        val safe = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        var running: WindowInsetsAnimation? = null
+        fun apply(insets: WindowInsets) {
+            val edges = insets.getInsets(safe or ime)
+            frame.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            if (running == null) keyboardChanged(insets.isVisible(ime))
+        }
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            // During an animation this is the *final* geometry, not the current frame.
+            if (running == null) apply(insets)
+            insets
+        }
+        frame.setWindowInsetsAnimationCallback(
+            object : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
+                override fun onPrepare(animation: WindowInsetsAnimation) {
+                    if (animation.typeMask and ime != 0) running = animation
+                }
+
+                override fun onProgress(
+                    insets: WindowInsets,
+                    runningAnimations: MutableList<WindowInsetsAnimation>,
+                ): WindowInsets {
+                    apply(insets)
+                    return insets
+                }
+
+                override fun onEnd(animation: WindowInsetsAnimation) {
+                    if (running !== animation) return
+                    running = null
+                    frame.rootWindowInsets?.let(::apply)
+                }
+            }
+        )
+    }
+}
+
+internal fun EditText.beginEditing() {
+    if (!requestFocus()) return
+    if (Build.VERSION.SDK_INT >= 30) windowInsetsController?.show(WindowInsets.Type.ime())
+    else context.getSystemService(InputMethodManager::class.java).showSoftInput(this, 0)
+}
