@@ -636,8 +636,12 @@ def scenario():
     expect_field(False)
     tap("Custom duration, .*")
     find("Set")
-    expect_field(True)
-    type_title("90")
+    # set_text clicks the old field bounds as the number pad rises. Type
+    # into the selected minutes instead, exercising select-all on entry.
+    find("25", focused=True)
+    shell("input", "keyevent", "KEYCODE_9", "KEYCODE_0")
+    find("90", focused=True)
+    capture("11-small-minutes")
     shell("input", "keyevent", "ENTER")
     find("90m")
     time.sleep(.65)
