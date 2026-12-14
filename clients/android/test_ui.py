@@ -25,7 +25,7 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label, fields=("text", "content-desc"), owner=package):
+def find(label, fields=("text", "content-desc"), owner=package, *, top=None):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
@@ -45,11 +45,13 @@ def find(label, fields=("text", "content-desc"), owner=package):
                 if elem.get("package") != owner:
                     continue
                 if any(re.fullmatch(label, elem.get(field, ""), re.I) for field in fields):
-                    return [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
+                    bounds = [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
+                    if top is None or bounds[1] == top:
+                        return bounds
         except ET.ParseError:
             pass
         time.sleep(.25)
-    raise AssertionError("Missing control: " + label)
+    raise AssertionError("Missing control: " + label + (f" at y={top}" if top is not None else ""))
 
 
 def tap(label):
@@ -117,17 +119,20 @@ def keyboard_and_back():
     edge_back()
     expect_field(False)
     find("Temporary draft")
-    assert find("Save")[1] > raised + 100, "Sheet did not follow the keyboard down"
+    lowered = find("Save")[1]
+    assert lowered > raised + 100, "Sheet did not follow the keyboard down"
     capture("keyboard-closed")
     cancel_back("Save", 1, "back-sheet")
     edge_back()
     tap("Keep editing")
     tap("Temporary draft")
     expect_field(True)
-    time.sleep(.65)
+    # Focus precedes Gboard. Wait for the sheet to return to its measured position
+    # before looking up the preset, or a slow IME can slide it out from under the tap.
+    find("Save", top=raised)
     tap("45m")
     expect_field(False)
-    time.sleep(.6)
+    find("Save", top=lowered)
     assert device(text="45m", selected=True).exists
     edge_back()
     tap("Discard")
