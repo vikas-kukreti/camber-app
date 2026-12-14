@@ -98,29 +98,34 @@ internal class TimerCard(
         }
     }
 
-    // System UI runs the live clock. Limit text-only chip refreshes so a shade
-    // action isn't rebound every second while the user is trying to press it.
+    // System UI runs the exact clock. On text-only islands update at minute
+    // boundaries, then in ten-second steps, to avoid rebinding the shade actions.
     fun nextTick(ms: Long): Long {
         val step =
             when {
                 !timer.textCountdown -> (timer.duration / 100).coerceIn(5000, 60000)
-                ms >= 36000000 -> 60000L
-                else -> 5000L
+                ms > 60000 -> 60000L
+                else -> 10000L
             }
-        val delay = (ms - 1) % step + 1
-        return if (delay < 1000) delay + step else delay
+        return ((ms - 1) % step + 1).coerceAtLeast(200)
+    }
+
+    internal fun chipText(ms: Long): String {
+        val seconds = (ms + 999) / 1000
+        val minutes = (seconds + 59) / 60
+        return when {
+            timer.pausedLeft != null && seconds < 36000 -> DateUtils.formatElapsedTime(seconds)
+            seconds <= 60 -> "${seconds}s"
+            minutes < 60 -> "$minutes min"
+            else -> "${minutes / 60}h ${minutes % 60}m"
+        }
     }
 
     fun render(ms: Long): Notification {
         val progress = ((timer.duration - ms) * 100 / timer.duration).toInt()
         if (Build.VERSION.SDK_INT >= 36) {
             if (timer.promote && (timer.textCountdown || timer.pausedLeft != null)) {
-                val seconds = (ms + 999) / 1000
-                // Seven characters fit even for the longest supported session.
-                val text =
-                    if (seconds >= 36000) "${seconds / 3600}h ${seconds / 60 % 60}m"
-                    else DateUtils.formatElapsedTime(seconds)
-                builder.setShortCriticalText(text)
+                builder.setShortCriticalText(chipText(ms))
             }
             val style = Notification.ProgressStyle().setStyledByProgress(false)
             if (progress > 0)

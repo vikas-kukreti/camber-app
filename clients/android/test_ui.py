@@ -59,7 +59,9 @@ def tap(label):
 
 
 def type_title(title):
-    shell("input", "text", title.replace(" ", "%s"))
+    # ADB's sequence of key events can lose characters while Gboard starts.
+    device(packageName=package, className="android.widget.EditText", focused=True).set_text(title)
+    find(re.escape(title), ("text",))
 
 
 def timer_record():
@@ -92,12 +94,13 @@ def timer_notification(name, paused=False, text=False):
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         assert has("PROMOTED_ONGOING", 0x40000), "Android did not promote the Live Update"
         assert "ProgressStyle" in record
-        chip = re.search(r"android.shortCriticalText=String \((\d\d:\d\d)\)", record)
-        if paused or text:
-            assert chip, "Expected remaining time, not the task title or a status label"
-            if paused:
-                assert f"Paused · {chip[1]} left" in record
+        chip = re.search(r"android.shortCriticalText=String \(([^)]+)\)", record)
+        if paused:
+            assert chip and f"Paused · {chip[1]} left" in record
             return chip[1]
+        if text:
+            assert chip and re.fullmatch(r"\d+ min", chip[1]), "Missing remaining minutes"
+            return int(chip[1].split()[0])
         assert not chip, "Native countdown should be driven by System UI"
 
 
@@ -112,10 +115,20 @@ def live_update(prefix="", text=False):
         before = timer_notification(name, paused, text)
         time.sleep(3)
         capture(name + "-chip")
-        if paused or text:
+        if paused:
             time.sleep(2)
-            after = timer_notification(name + "-later", paused, text)
-            assert (before == after if paused else before > after), "Incorrect pill countdown"
+            assert before == timer_notification(name + "-later", paused, text)
+        elif text and action == "Pause":
+            # Observe an actual minute boundary in the compatibility mode.
+            assert before == 45
+            deadline = time.monotonic() + 70
+            while time.monotonic() < deadline:
+                time.sleep(3)
+                if timer_notification(name + "-later", text=True) == 44:
+                    break
+            else:
+                raise AssertionError("Text countdown did not advance")
+            capture(name + "-later")
         device.open_notification()
         find(action, owner="com.android.systemui")
         capture(name + "-shade")

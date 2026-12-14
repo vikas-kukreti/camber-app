@@ -13,6 +13,19 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class TimerCardTest {
     @Test
+    fun textChipTracksDeadlineAcrossSleepAndTheLastMinute() {
+        val app = RuntimeEnvironment.getApplication()
+        val timer = TimerDisplay("id", "Notes", false, 5400000, 5400000, null, true, true, true)
+        val card = TimerCard(app, Notification.Builder(app, "timer"), timer)
+        assertEquals("1h 30m", card.chipText(5399900))
+        val remaining = timer.remaining(now = 5315000)
+        assertEquals("2 min", card.chipText(remaining))
+        val lastMinute = remaining - card.nextTick(remaining)
+        assertEquals("60s", card.chipText(lastMinute))
+        assertEquals("50s", card.chipText(lastMinute - card.nextTick(lastMinute)))
+    }
+
+    @Test
     fun breakUsesLocalDeadlineAndFreezesAtTheRemotePause() {
         val app = RuntimeEnvironment.getApplication()
         val session =
