@@ -42,6 +42,8 @@ object Design {
     const val breakComplete = "Break complete"
     const val whatsNext = "What’s next?"
     const val viewTask = "View task"
+    const val freeFocus = "Free focus"
+    const val focusTime = "Focus time"
     const val backToPlan = "Back to plan"
     const val finishTask = "Finish task"
     const val endSession = "End session"

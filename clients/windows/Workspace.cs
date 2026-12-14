@@ -29,6 +29,52 @@ sealed partial class Agenda
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
     bool folded, saving, quickEntryFocused;
+    bool showTimes;
+    Action? updateFocusTime;
+
+    void FocusTime(JsonNode log)
+    {
+        var entries = log["entries"]!.AsArray();
+        if (entries.Count == 0) return;
+        var live = new List<(TextBlock label, long ms)>();
+        static string Duration(long ms) => ms >= 3600000
+            ? $"{ms / 3600000}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}"
+            : $"{ms / 60000:00}:{ms / 1000 % 60:00}";
+        DockPanel Line(string title, long ms, bool running, bool heading = false)
+        {
+            var line = new DockPanel();
+            var value = Text(Duration(ms), 15, Accent);
+            if (running) live.Add((value, ms));
+            Docked(line, value, Dock.Right);
+            line.Children.Add(Text(title, heading ? 16 : 15, Ink, heading));
+            return line;
+        }
+        var button = Btn(Line(Design.FocusTime + (showTimes ? "   ⌄" : "   ›"), (long)log["total"]!,
+            entries.Any(e => (bool)e!["running"]!), true), () => { showTimes = !showTimes; Draw(); }, Paper);
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.Padding = new Thickness(0, 8, 0, 8);
+        button.Margin = new Thickness(0, 12, 0, 0);
+        AutomationProperties.SetName(button, Design.FocusTime);
+        rows.Children.Add(button);
+        if (showTimes)
+        {
+            var body = new StackPanel();
+            foreach (var entry in entries.OfType<JsonNode>())
+            {
+                var line = Line(entry["title"]!.ToString(), (long)entry["ms"]!, (bool)entry["running"]!);
+                line.Margin = new Thickness(16, 8, 16, 8);
+                body.Children.Add(line);
+            }
+            rows.Children.Add(new Border { Child = body, Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius) });
+        }
+        if (live.Count == 0) return;
+        updateFocusTime = () =>
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!;
+            long delta = Math.Max(0, Math.Min(now, (long)log["until"]!) - (long)log["asOf"]!);
+            foreach (var (label, ms) in live) label.Text = Duration(ms + delta);
+        };
+    }
 
     static TextBlock Glyph(string symbol, Brush color) => new()
     {
@@ -85,6 +131,27 @@ sealed partial class Agenda
             calendar.Focus();
         };
         line.Children.Add(pick);
+        if (selected == DateTime.Today && session == null)
+        {
+            var free = Btn(Design.FreeFocus + "  ▾", null, Paper);
+            free.ToolTip = "Focus without a task";
+            free.Click += (_, _) =>
+            {
+                var menu = new ContextMenu { PlacementTarget = free, Placement = PlacementMode.Bottom };
+                foreach (int minutes in Design.Presets)
+                {
+                    var option = new MenuItem { Header = $"{minutes} min" };
+                    option.Click += async (_, _) =>
+                    {
+                        if (await Send(new { op = "free", minutes, today = Today }) && session?["task"]?.ToString() == "" && IsActive)
+                            Expand();
+                    };
+                    menu.Items.Add(option);
+                }
+                menu.IsOpen = true;
+            };
+            line.Children.Add(free);
+        }
         if (selected != DateTime.Today) line.Children.Add(Btn("Today", () => SelectDay(DateTime.Today), Paper));
         titles.Children.Add(line);
         return titles;

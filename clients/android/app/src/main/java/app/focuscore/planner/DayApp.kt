@@ -353,7 +353,7 @@ class Live : Service() {
         if (timer.pausedLeft == null) action("Pause", "pause") else action("Resume", "resume")
         if (timer.resting) action("Skip break", "stop")
         else {
-            action(Design.finishTask, "finish")
+            if (session.getString("task").isNotEmpty()) action(Design.finishTask, "finish")
             action(Design.endSession, "stop")
         }
         val current = TimerCard(this, n, timer)

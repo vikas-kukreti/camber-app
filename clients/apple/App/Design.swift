@@ -68,6 +68,8 @@ enum Design {
     static let breakComplete = "Break complete"
     static let whatsNext = "What’s next?"
     static let viewTask = "View task"
+    static let freeFocus = "Free focus"
+    static let focusTime = "Focus time"
     static let backToPlan = "Back to plan"
     static let finishTask = "Finish task"
     static let endSession = "End session"

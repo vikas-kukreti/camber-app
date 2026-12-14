@@ -27,6 +27,7 @@ class Agenda : Surfaces() {
 
     private var immersive = false
     private var folded = false
+    private var showTimes = false
     private var inboxFolded = true
     private var lastInbox = false
     private var lastDay = ""
@@ -193,6 +194,27 @@ class Agenda : Surfaces() {
     private fun actionBar() {
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
+        if (!inbox && selected == LocalDate.now()) {
+            actions.add(
+                button(Design.freeFocus, card, accent) {
+                        val options = Design.presets.map { "$it min" }.toTypedArray()
+                        android.app.AlertDialog.Builder(this)
+                            .setTitle("Focus without a task")
+                            .setItems(options) { _, index ->
+                                startTimer(
+                                    command("free").put("minutes", Design.presets[index]),
+                                    "",
+                                )
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    .apply {
+                        leading(R.drawable.clock, accent)
+                        pad(6, 8)
+                    }
+            )
+        }
         actions.add(Space(this), 1f)
         actions.add(
             button(addLabel, forest, Color.WHITE) { edit() }
@@ -430,6 +452,8 @@ class Agenda : Surfaces() {
             return (0 until values.length()).mapTo(hashSetOf()) { values.getString(it) }
         }
         val previews = if (value == LocalDate.now()) emptySet() else projected("ids")
+        val log = if (inbox) null else dayLog(value)
+        val completed = log?.optJSONArray("completed")
         val tasks =
             all.filter {
                     val d = it.getString("day")
@@ -452,13 +476,16 @@ class Agenda : Surfaces() {
                             )
                         )
                 }
+        val items =
+            if (completed == null || completed.length() == 0) tasks
+            else tasks + List(completed.length()) { completed.getJSONObject(it) }
         val moved = lastInbox != inbox || lastDay != value.toString()
         if (s == null) actionBar()
         if (moved) undo.visibility = View.GONE
         lastInbox = inbox
         lastDay = value.toString()
         header(state, value, all, projected("busy"))
-        val empty = !inbox && tasks.isEmpty() && s == null
+        val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         val params = scene.layoutParams as LinearLayout.LayoutParams
         params.weight = if (empty) 1f else 0f
         scene.layoutParams = params
@@ -472,7 +499,7 @@ class Agenda : Surfaces() {
         if (changed || switching || moved) {
             scroll.scrollTo(0, 0)
         }
-        showList(tasks, s, !moved && !switching && !changed, previews)
+        showList(items, s, !moved && !switching && !changed, previews, log)
         pending?.let {
             pending = null
             edit(it.getString("task")?.let(::JSONObject), it)
@@ -513,6 +540,17 @@ class Agenda : Surfaces() {
         draw()
     }
 
+    private fun startTimer(request: JSONObject, id: String) {
+        app.send(request) {
+            if (isDestroyed || isFinishing || app.listener == null) return@send
+            val session = app.view?.optJSONObject("session") ?: return@send
+            if (session.getString("task") == id) {
+                expandTimer()
+                requestAlerts()
+            }
+        }
+    }
+
     private fun startFocus(task: JSONObject) {
         val previous = app.view?.optJSONObject("session")
         fun start() {
@@ -521,14 +559,7 @@ class Agenda : Surfaces() {
                     .put("target", task.getString("id"))
                     .put("version", task.getString("version"))
                     .put("previous", previous?.getString("id"))
-            app.send(request) {
-                if (isDestroyed || isFinishing || app.listener == null) return@send
-                val session = app.view?.optJSONObject("session") ?: return@send
-                if (session.getString("task") == task.getString("id")) {
-                    expandTimer()
-                    requestAlerts()
-                }
-            }
+            startTimer(request, task.getString("id"))
         }
         if (previous == null) return start()
         android.app.AlertDialog.Builder(this)
@@ -551,6 +582,7 @@ class Agenda : Surfaces() {
         session: JSONObject?,
         animate: Boolean,
         previews: Set<String>,
+        log: JSONObject?,
     ) {
         list.removeAllViews()
         val keys = hashSetOf<String>()
@@ -611,8 +643,19 @@ class Agenda : Surfaces() {
                 gap = 12,
             )
         }
+        fun summary() {
+            if (log != null && log.optJSONArray("entries")?.let { it.length() > 0 } == true)
+                list.add(
+                    focusTime(log, showTimes) {
+                        showTimes = !showTimes
+                        draw()
+                    },
+                    gap = 12,
+                )
+        }
         for ((heading, items) in groups) {
             val completed = heading == "Completed"
+            if (completed) summary()
             val collapsed = if (inbox) inboxFolded else folded
             if (heading != Design.inbox)
                 list.add(
@@ -663,6 +706,7 @@ class Agenda : Surfaces() {
             }
             list.add(group, gap = if (completed) 0 else 10)
         }
+        if ("Completed" !in groups) summary()
         rowCache.keys.retainAll(keys)
     }
 
@@ -670,6 +714,7 @@ class Agenda : Surfaces() {
         row().apply {
             val done = t.getBoolean("done")
             val title = t.getString("title")
+            val archived = t.getString("id").startsWith("history:")
             val active =
                 !preview &&
                     s?.getString("task") == t.getString("id") &&
@@ -689,9 +734,11 @@ class Agenda : Surfaces() {
                     )
                 else
                     FrameLayout(this@Agenda).apply {
-                        feedback(Color.TRANSPARENT)
-                        isFocusable = true
-                        contentDescription = if (done) "Reopen $title" else "Complete $title"
+                        if (!archived) feedback(Color.TRANSPARENT)
+                        isFocusable = !archived
+                        contentDescription =
+                            if (archived) "Completed $title"
+                            else if (done) "Reopen $title" else "Complete $title"
                         addView(
                             ImageView(this@Agenda).apply {
                                 background =
@@ -704,20 +751,21 @@ class Agenda : Surfaces() {
                             },
                             FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
                         )
-                        setOnClickListener {
-                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            complete(t)
-                        }
+                        if (!archived)
+                            setOnClickListener {
+                                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                                complete(t)
+                            }
                     }
             square(toggle, 48)
             add(
                 column().apply {
-                    feedback(Color.TRANSPARENT, 12)
-                    isFocusable = true
+                    if (!archived) feedback(Color.TRANSPARENT, 12)
+                    isFocusable = !archived
                     minimumHeight = dp(56)
                     setPadding(0, dp(6), dp(4), dp(6))
                     gravity = Gravity.CENTER_VERTICAL
-                    setOnClickListener { if (preview) viewSeries() else edit(t) }
+                    if (!archived) setOnClickListener { if (preview) viewSeries() else edit(t) }
                     add(
                         label(title, Design.taskTitle, if (done) muted else ink, true).apply {
                             maxLines = 3

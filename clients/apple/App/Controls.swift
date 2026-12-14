@@ -371,9 +371,11 @@ struct TimerCard: View {
         let time = store.plan.end(session).formatted(date: .omitted, time: .shortened)
         return session.resting || session.rest == 0 ? "Ends \(time)" : "\(session.rest) min break at \(time)"
     }
-    private var finishLabel: String { session.resting ? "Skip break" : Design.finishTask }
+    private var finishLabel: String {
+        session.resting ? "Skip break" : session.task.isEmpty ? Design.endSession : Design.finishTask
+    }
     private func finish() {
-        if session.resting {
+        if session.resting || session.task.isEmpty {
             store.send("stop", ["target": session.id])
         } else if let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
             store.act("done", task)
@@ -441,7 +443,7 @@ struct TimerCard: View {
                         .background(session.field(scheme), in: Circle())
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
-                    Image(systemName: session.resting ? "forward.end.fill" : "checkmark")
+                    Image(systemName: session.resting ? "forward.end.fill" : session.task.isEmpty ? "stop.fill" : "checkmark")
                         .foregroundStyle(signal).frame(width: 44, height: 44)
                         .background(session.field(scheme), in: Circle())
                 }.accessibilityLabel(finishLabel)
@@ -471,7 +473,7 @@ struct TimerCard: View {
                         }.padding(.horizontal, 24)
                     }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
                     controls
-                    if !session.resting {
+                    if !session.resting && !session.task.isEmpty {
                         Button(Design.endSession) {
                             store.send("stop", ["target": session.id]) {
                                 store.show(Store.Notice(message: "Session ended. Task left open."))
@@ -482,6 +484,44 @@ struct TimerCard: View {
             } else { strip }
         }.foregroundStyle(Design.ink(scheme))
             .animation(reduced ? nil : .easeInOut(duration: 0.16), value: session.phase)
+    }
+}
+
+struct FocusTime: View {
+    let log: DayLog
+    let offset: Int64
+    @State private var expanded = false
+    private func duration(_ ms: Int64) -> String {
+        let s = ms / 1000
+        return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60)
+            : String(format: "%02lld:%02lld", s / 60, s % 60)
+    }
+    var body: some View {
+        let live = log.entries.contains { $0.running }
+        TimelineView(.periodic(from: .now, by: live ? 1 : 86400)) { tick in
+            let now = Int64(tick.date.timeIntervalSince1970 * 1000) + offset
+            let delta = live ? max(0, min(now, log.until) - log.asOf) : 0
+            VStack(spacing: 0) {
+                Button { expanded.toggle() } label: {
+                    HStack {
+                        Text(Design.focusTime).font(.headline)
+                        Spacer()
+                        Text(duration(log.total + delta)).monospacedDigit()
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(Press())
+                if expanded {
+                    ForEach(log.entries.indices, id: \.self) { i in
+                        let row = log.entries[i]
+                        HStack {
+                            Text(row.title)
+                            Spacer()
+                            Text(duration(row.ms + (row.running ? delta : 0))).monospacedDigit()
+                        }.padding(.horizontal, 12).padding(.vertical, 8)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -499,7 +539,10 @@ struct TaskRow: View {
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
         HStack(spacing: 5) {
-            if preview {
+            if task.archived {
+                Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.tint)
+                    .frame(width: 44, height: 44).accessibilityLabel("Completed")
+            } else if preview {
                 Image(systemName: "repeat").foregroundStyle(Design.muted(scheme)).frame(width: 44, height: 44)
             } else {
                 Button {
@@ -520,7 +563,7 @@ struct TaskRow: View {
                     maxWidth: .infinity, minHeight: 44, alignment: .leading
                 )
                 .contentShape(Rectangle())
-            }.help(preview ? Design.viewTask : "Edit task")
+            }.disabled(task.archived).help(task.archived ? "Completed" : preview ? Design.viewTask : "Edit task")
             if preview {
                 Button(Design.viewTask, action: edit).font(.subheadline.bold()).foregroundStyle(.tint)
                     .frame(minHeight: 44)

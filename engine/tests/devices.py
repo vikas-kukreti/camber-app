@@ -102,6 +102,20 @@ with tempfile.TemporaryDirectory() as folder:
         b = launch("b")
         expect(a, lambda s: s["tasks"][0]["day"] == "2026-12-14")
         assert len(send(b)["tasks"]) == 2
+        now = int(time.time()*1000)
+        bounds = dict(day=task["day"], **{"from":now-60000, "to":now+60000})
+        log = send(a, "dayLog", **bounds)
+        assert log["completed"][0]["title"] == "Review" and log["total"] > 0
+        assert log == dict(send(b, "dayLog", **bounds), asOf=log["asOf"], until=log["until"])
+        free = send(b, "free", minutes=25, today=task["day"])["session"]
+        assert free["task"] == "" and free["end"]-free["start"] == 1500000
+        expect(a, lambda s: s["session"] and s["session"]["id"] == free["id"])
+        send(a, "stop", target=free["id"])
+        expect(b, lambda s: not s["session"])
+        for device in (a,b):
+            result = send(device, "dayLog", **bounds)
+            assert any(r["title"] == "Free focus" and r["ms"] > 0 for r in result["entries"])
+            assert len(send(device)["tasks"]) == 2
         print("Two devices: start, pause, resume, switch, stale actions, finish, offline repeat + restart passed")
     finally:
         for p in (a, b, relay):

@@ -19,6 +19,8 @@ struct Disk {
     seed: Option<Board>,
     #[serde(default)]
     paired: bool,
+    #[serde(default)]
+    legacy_relay: bool,
     seq: u64,
     url: String,
     token: String,
@@ -66,8 +68,19 @@ impl Runtime {
     }
     fn view(&self) -> Value {
         let d = &self.disk;
-        let mut tasks: Vec<_> = d.board.tasks.values().collect();
-        tasks.sort_by_key(|t| {
+        let mut tasks: Vec<_> = d
+            .board
+            .tasks
+            .values()
+            .map(|t| {
+                let mut row = std::borrow::Cow::Borrowed(t);
+                if let Some(day) = &t.completed_on {
+                    row.to_mut().day.clone_from(day);
+                }
+                row
+            })
+            .collect();
+        fn order(t: &Item) -> (bool, bool, &str, u16, &str) {
             (
                 t.done,
                 t.day.is_empty(),
@@ -75,7 +88,8 @@ impl Runtime {
                 t.minute.unwrap_or(1440),
                 &t.title,
             )
-        });
+        }
+        tasks.sort_by(|a, b| order(a).cmp(&order(b)));
         let (status, detail) = if d.url.is_empty() {
             (
                 "On device",
@@ -165,6 +179,9 @@ impl Runtime {
                 let mut command: Command =
                     serde_json::from_value(input).map_err(|e| e.to_string())?;
                 command.rest = d.rest;
+                if command.op == "free" && d.legacy_relay && !d.url.is_empty() {
+                    return Err("Update your sync relay to use Free focus.".into());
+                }
                 // Validate both halves on the private snapshot, then persist and publish once.
                 // Existing relays understand the two ordinary, ordered session commands.
                 if command.op == "switch" {
@@ -205,7 +222,18 @@ impl Runtime {
             return Err("Relay history does not match this device".into());
         }
         d.seed = None;
+        d.legacy_relay = !reply.history_sync;
+        let old = d.board;
         d.board = reply.board;
+        if d.legacy_relay {
+            // Older relays omit history. Preserve the local ledger across replies.
+            d.board.history = old.history;
+            if let (Some(prev), Some(s)) = (old.session, &mut d.board.session) {
+                if prev.id == s.id && prev.start == s.start {
+                    s.since = prev.since;
+                }
+            }
+        }
         d.offset = reply.now - now();
         d.revision = reply.revision;
         d.pending.retain(|e| e.seq > reply.ack);
@@ -340,6 +368,19 @@ fn dispatch(input: &str) -> Result<Value, String> {
     }
     let client = CLIENT.get().ok_or("Open the local store first")?;
     let mut rt = client.state.lock().unwrap();
+    if op == "dayLog" {
+        let from = v["from"].as_i64().ok_or("Missing day start")?;
+        let to = v["to"].as_i64().ok_or("Missing day end")?;
+        if to <= from || to.saturating_sub(from) > 172_800_000 {
+            return Err("Invalid day range".into());
+        }
+        return Ok(rt.disk.board.day_log(
+            v["day"].as_str().unwrap_or_default(),
+            from,
+            to,
+            rt.clock(),
+        ));
+    }
     if op == "wait" {
         while Some(rt.serial) == v["serial"].as_u64() {
             if let Some(end) = rt.disk.board.deadline() {

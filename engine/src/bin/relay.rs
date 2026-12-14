@@ -47,6 +47,7 @@ impl Relay {
             let mut next = data.clone();
             if let Some(seed) = initial {
                 next.board.advance(clock);
+                next.board.history.import(&seed.history);
                 for (key, task) in &seed.tasks {
                     if !task.valid() || task.id != *key || key.is_empty() || key.len() > 64 {
                         return Err(StatusCode::BAD_REQUEST);
@@ -61,7 +62,7 @@ impl Relay {
                         || session.end < session.start
                         || session.end - session.start > 86_400_000
                         || !matches!(session.rest, 0 | 5 | 10)
-                        || !seed.tasks.contains_key(&session.task)
+                        || (!session.task.is_empty() && !seed.tasks.contains_key(&session.task))
                     {
                         return Err(StatusCode::BAD_REQUEST);
                     }
@@ -98,6 +99,7 @@ impl Relay {
             self.changes.send_replace(());
         }
         Ok(Some(Reply {
+            history_sync: true,
             revision: data.revision.clone(),
             board: data.board.clone(),
             ack,

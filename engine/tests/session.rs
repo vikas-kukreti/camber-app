@@ -80,3 +80,35 @@ fn stopping_does_not_complete_or_replace_an_active_task() {
     assert_eq!(b.tasks["write"].day, "2026-01-31");
     assert!(!b.tasks["write"].done);
 }
+
+#[test]
+fn completed_repeats_stay_on_the_day_without_mutating_the_next_task() {
+    let mut b = plan("daily");
+    b.advance(2_000_000);
+    action(&mut b, "done", 2_002_000, "write").unwrap();
+    let first = b.day_log("2026-01-31", 0, 86_400_000, 2_005_000);
+    assert_eq!(first["total"], 1_500_000);
+    assert_eq!(first["completed"][0]["title"], "Write");
+    assert_eq!(first["completed"][0]["done"], true);
+    assert_eq!(first["completed"].as_array().unwrap().len(), 1);
+    let second = b.day_log("2026-02-01", 86_400_000, 172_800_000, 2_005_000);
+    assert_eq!(second["completed"][0]["day"], "2026-02-01");
+    assert_eq!(second["total"], 0);
+    assert_eq!(b.tasks["write"].day, "2026-02-02");
+    assert_eq!(b.tasks.len(), 1);
+}
+
+#[test]
+fn focus_splits_at_midnight_and_survives_pause_resume_delete_and_restart() {
+    let mut b = plan("daily");
+    let sid = b.session.as_ref().unwrap().id.clone();
+    action(&mut b, "pause", 61_000, &sid).unwrap();
+    action(&mut b, "resume", 161_000, &sid).unwrap();
+    let mut b: Board = serde_json::from_slice(&serde_json::to_vec(&b).unwrap()).unwrap();
+    assert_eq!(b.day_log("d", 0, 180_000, 170_000)["total"], 69_000);
+    action(&mut b, "delete", 200_000, "write").unwrap();
+    assert_eq!(b.day_log("d", 0, 180_000, 201_000)["total"], 79_000);
+    let after = b.day_log("d", 180_000, 230_000, 201_000);
+    assert_eq!(after["total"], 20_000);
+    assert_eq!(after["entries"][0]["title"], "Write");
+}

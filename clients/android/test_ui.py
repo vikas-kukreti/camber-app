@@ -190,6 +190,9 @@ def idle_expiry():
     tap("Add task")
     find("Save")
     type_title("Idle deadline")
+    tap("Repeat: .*")
+    tap("Daily")
+    find("Repeat: Daily")
     tap("Custom duration, .*")
     find("Set")
     device(packageName=package, className="android.widget.EditText", focused=True).set_text("1")
@@ -225,9 +228,50 @@ def idle_expiry():
     shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     tap("Skip break")
-    find("Reopen Idle deadline")
+    find("Completed Idle deadline")
+    tap("Focus time")
+    find("01:00")
     capture("after-break")
     assert not timer_record(), "Stale timer still visible after the break"
+
+
+def daily_history():
+    # Reproduce a day with just one recurring task, then do untitled work.
+    shell("pm", "clear", package)
+    shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
+    launch = package + "/app.focuscore.planner.Agenda"
+    shell("am", "start", "-W", "-n", launch)
+    tap("Add task")
+    find("Save")
+    type_title("DSA")
+    tap("Repeat: .*")
+    tap("Daily")
+    find("Repeat: Daily")
+    shell("input", "keyevent", "ENTER")
+    tap("Start DSA")
+    find("Focusing")
+    time.sleep(2)
+    tap("Back to plan")
+    tap("Complete DSA")
+    find("All caught up")
+    find("Completed DSA")
+    tap("Hide completed tasks")
+    find("Show completed tasks")
+    capture("14-collapsed")
+    tap("Show completed tasks")
+    tap("Free focus")
+    tap("25 min")
+    find("Focusing")
+    capture("15-free-focus")
+    tap("End session")
+    find("Completed DSA")
+    shell("am", "force-stop", package)
+    shell("am", "start", "-W", "-n", launch)
+    tap("Focus time")
+    find("Completed DSA")
+    assert device(text="Free focus").count == 2
+    assert device(text="DSA").count == 2
+    capture("16-focus-history")
 
 
 def break_picker():
@@ -428,6 +472,12 @@ if __name__ == "__main__":
     device.jsonrpc.setConfigurator({"waitForIdleTimeout": 100})
     try:
         scenario()
+        if int(shell("getprop", "ro.build.version.sdk")) == 34:
+            shell("cmd", "uimode", "night", "no")
+            shell("wm", "size", "reset")
+            shell("wm", "density", "reset")
+            shell("settings", "put", "system", "font_scale", "1.0")
+            daily_history()
     except Exception:
         capture("failure")
         (out / "failure.xml").write_text(device.dump_hierarchy())

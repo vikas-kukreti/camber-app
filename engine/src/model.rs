@@ -160,6 +160,8 @@ pub struct Item {
     pub done: bool,
     pub version: String,
     anchor: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completed_on: Option<String>,
 }
 
 impl Item {
@@ -180,6 +182,11 @@ impl Item {
         self.version = version.into();
         if self.repeat == "none" {
             self.done = !self.done;
+            self.completed_on = (self.done
+                && !self.day.is_empty()
+                && self.day.as_str() < today
+                && date(today).is_some())
+            .then(|| today.to_owned());
             return;
         }
         let Some(mut d) = date(&self.day) else { return };
@@ -228,6 +235,9 @@ pub struct Session {
     pub day: String,
     pub today: String,
     pub start: i64,
+    /// Start of the current uninterrupted run. `start` shifts on resume.
+    #[serde(default)]
+    pub since: Option<i64>,
     pub end: i64,
     pub pause: Option<i64>,
     pub rest: u16,
@@ -238,6 +248,68 @@ pub struct Session {
 pub struct Board {
     pub tasks: BTreeMap<String, Item>,
     pub session: Option<Session>,
+    #[serde(default)]
+    pub history: History,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Span {
+    task: String,
+    title: String,
+    from: i64,
+    to: i64,
+}
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+pub struct History {
+    // The closing event (or the timer ID at expiry) is the same on every device.
+    spans: BTreeMap<String, Span>,
+    completed: BTreeMap<String, Item>,
+}
+
+impl History {
+    pub fn import(&mut self, other: &Self) {
+        for (key, span) in &other.spans {
+            self.spans
+                .entry(key.clone())
+                .or_insert_with(|| span.clone());
+        }
+        for (key, item) in &other.completed {
+            self.completed
+                .entry(key.clone())
+                .or_insert_with(|| item.clone());
+        }
+    }
+
+    fn record(&mut self, s: &Session, at: i64, key: &str) {
+        let from = s.since.unwrap_or(s.start);
+        let to = at.min(s.end);
+        if !s.resting && s.pause.is_none() && from < to {
+            self.spans.insert(
+                key.into(),
+                Span {
+                    task: s.task.clone(),
+                    title: s.title.clone(),
+                    from,
+                    to,
+                },
+            );
+        }
+    }
+
+    fn complete(&mut self, t: &mut Item, today: &str, key: &str) {
+        if t.repeat != "none" && !t.done {
+            let mut snapshot = t.clone();
+            snapshot.id = format!("history:{key}");
+            snapshot.version = snapshot.id.clone();
+            snapshot.done = true;
+            if date(today).is_some() && snapshot.day.as_str() < today {
+                snapshot.day = today.into();
+            }
+            self.completed.insert(key.into(), snapshot);
+        }
+        t.complete(today, key);
+    }
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -249,6 +321,7 @@ pub struct Command {
     pub version: String,
     pub today: String,
     pub rest: u16,
+    pub minutes: u16,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -259,7 +332,63 @@ pub struct Event {
     pub command: Command,
 }
 
+#[derive(Default, Serialize)]
+struct FocusTotal {
+    title: String,
+    ms: i64,
+    running: bool,
+}
+
 impl Board {
+    // The client supplies consecutive local midnights (including 23/25-hour days).
+    // Only send this day's totals and completed repeats across the native bridge.
+    pub fn day_log(&self, day: &str, from: i64, to: i64, now: i64) -> serde_json::Value {
+        let mut entries = BTreeMap::<&str, FocusTotal>::new();
+        let mut total = 0;
+        for span in self.history.spans.values() {
+            let ms = span.to.min(to).saturating_sub(span.from.max(from));
+            if ms <= 0 {
+                continue;
+            }
+            let row = entries.entry(&span.task).or_default();
+            if row.title.is_empty() {
+                row.title = self
+                    .tasks
+                    .get(&span.task)
+                    .map_or(&span.title, |t| &t.title)
+                    .clone();
+            }
+            row.ms += ms;
+            total += ms;
+        }
+        if let Some(s) = self
+            .session
+            .as_ref()
+            .filter(|s| !s.resting && s.pause.is_none())
+        {
+            let start = s.since.unwrap_or(s.start).max(from);
+            let end = s.end.min(to);
+            if start < end && start <= now {
+                let ms = now.min(end) - start;
+                let row = entries.entry(&s.task).or_default();
+                row.title.clone_from(&s.title);
+                row.ms += ms;
+                total += ms;
+                row.running = now < end;
+            }
+        }
+        let mut rows: Vec<_> = entries.into_values().collect();
+        rows.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.title.cmp(&b.title)));
+        let completed: Vec<_> = self
+            .history
+            .completed
+            .values()
+            .filter(|t| t.day == day)
+            .collect();
+        serde_json::json!({"completed":completed, "entries":rows, "total":total, "asOf":now,
+            "until":self.deadline().unwrap_or(now).min(to)})
+    }
+
     pub fn deadline(&self) -> Option<i64> {
         self.session
             .as_ref()
@@ -273,9 +402,10 @@ impl Board {
         }
         let mut s = self.session.take().unwrap();
         if !s.resting {
+            self.history.record(&s, s.end, &s.id);
             if let Some(t) = self.tasks.get_mut(&s.task) {
                 if !t.done && t.day == s.day {
-                    t.complete(&s.today, &s.id);
+                    self.history.complete(t, &s.today, &s.id);
                 }
             }
             s.start = s.end;
@@ -303,6 +433,7 @@ impl Board {
                     );
                 }
                 if item.id.is_empty() {
+                    item.completed_on = None;
                     item.id = e.key.clone();
                     if self.tasks.contains_key(&item.id) {
                         return Err(stale);
@@ -314,6 +445,7 @@ impl Board {
                         return Err(stale);
                     }
                     item.done = old.done;
+                    item.completed_on = old.completed_on.clone().filter(|_| item.day == old.day);
                     if old.day == item.day {
                         item.anchor = old.anchor
                     } else {
@@ -337,32 +469,50 @@ impl Board {
                 if c.op == "delete" {
                     self.tasks.remove(&c.target);
                 } else {
-                    t.complete(&c.today, &e.key);
+                    self.history.complete(t, &c.today, &e.key);
                 }
                 if self
                     .session
                     .as_ref()
                     .is_some_and(|s| s.task == c.target && !s.resting)
                 {
-                    self.session = None
+                    self.history
+                        .record(&self.session.take().unwrap(), e.at, &e.key);
                 }
             }
-            "start" => {
+            "start" | "free" => {
                 if self.session.is_some() {
                     return Err("Finish or stop the active session first.");
                 }
-                let t = self.tasks.get(&c.target).ok_or(stale)?;
-                if t.done || c.version != t.version || !matches!(c.rest, 0 | 5 | 10) {
+                let (task, title, day, minutes) = if c.op == "free" {
+                    if !(1..=1440).contains(&c.minutes) {
+                        return Err("Invalid focus duration");
+                    }
+                    (
+                        String::new(),
+                        "Free focus".into(),
+                        c.today.clone(),
+                        c.minutes,
+                    )
+                } else {
+                    let t = self.tasks.get(&c.target).ok_or(stale)?;
+                    if t.done || c.version != t.version {
+                        return Err(stale);
+                    }
+                    (t.id.clone(), t.title.clone(), t.day.clone(), t.minutes)
+                };
+                if !matches!(c.rest, 0 | 5 | 10) {
                     return Err(stale);
                 }
                 self.session = Some(Session {
                     id: e.key.clone(),
-                    task: t.id.clone(),
-                    title: t.title.clone(),
-                    day: t.day.clone(),
+                    task,
+                    title,
+                    day,
                     today: c.today.clone(),
                     start: e.at,
-                    end: e.at + i64::from(t.minutes) * 60_000,
+                    since: Some(e.at),
+                    end: e.at + i64::from(minutes) * 60_000,
                     pause: None,
                     rest: c.rest,
                     resting: false,
@@ -375,13 +525,21 @@ impl Board {
                     .filter(|s| s.id == c.target)
                     .ok_or(stale)?;
                 match c.op.as_str() {
-                    "pause" if s.pause.is_none() => s.pause = Some(e.at.max(s.start)),
+                    "pause" if s.pause.is_none() => {
+                        self.history.record(s, e.at, &e.key);
+                        s.pause = Some(e.at.max(s.since.unwrap_or(s.start)));
+                    }
                     "resume" if s.pause.is_some() => {
-                        let gap = (e.at - s.pause.take().unwrap()).max(0);
+                        let paused = s.pause.take().unwrap();
+                        let gap = (e.at - paused).max(0);
+                        s.since = Some(e.at.max(paused));
                         s.start += gap;
                         s.end += gap;
                     }
-                    "stop" => self.session = None,
+                    "stop" => {
+                        self.history.record(s, e.at, &e.key);
+                        self.session = None;
+                    }
                     _ => return Err(stale),
                 }
             }
@@ -401,6 +559,8 @@ pub struct Request {
 
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
+    #[serde(default)]
+    pub history_sync: bool,
     pub revision: String,
     pub board: Board,
     pub ack: u64,

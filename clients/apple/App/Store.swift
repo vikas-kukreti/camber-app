@@ -19,6 +19,7 @@ struct Item: Codable, Identifiable {
     var done = false
     var version = ""
     var anchor: Int?
+    var archived: Bool { id.hasPrefix("history:") }
 
     var details: String {
         var parts = [String]()
@@ -87,6 +88,19 @@ struct Plan: Decodable {
     var rest = 5
     var breakPrompt: String?
     func end(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.end - offset) / 1000) }
+}
+
+struct DayLog: Decodable {
+    struct Entry: Decodable {
+        let title: String
+        let ms: Int64
+        let running: Bool
+    }
+    var completed = [Item]()
+    var entries = [Entry]()
+    var total: Int64 = 0
+    var asOf: Int64 = 0
+    var until: Int64 = 0
 }
 
 extension Date {
@@ -162,6 +176,17 @@ final class Store: ObservableObject {
     struct Occurrences: Decodable {
         var ids = Set<String>()
         var busy = Set<String>()
+    }
+
+    func dayLog(_ date: Date) -> DayLog {
+        guard plan.serial > 0, let interval = Calendar.current.dateInterval(of: .day, for: date)
+        else { return DayLog() }
+        let request: [String: Any] = [
+            "op": "dayLog", "day": date.day,
+            "from": Int64(interval.start.timeIntervalSince1970 * 1000),
+            "to": Int64(interval.end.timeIntervalSince1970 * 1000)
+        ]
+        return (try? Store.decode(JSONSerialization.data(withJSONObject: request))) ?? DayLog()
     }
 
     func occurrences(on day: String) -> Occurrences {

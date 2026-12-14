@@ -292,6 +292,7 @@ sealed partial class Agenda : Window
     }
     void UpdateClock()
     {
+        updateFocusTime?.Invoke();
         if (session == null) return;
         var remaining = Remaining(session);
         var duration = (long)session["end"]! - (long)session["start"]!;
@@ -328,9 +329,10 @@ sealed partial class Agenda : Window
         if (display.Parent is Panel old) old.Children.Remove(display);
         var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
             expanded ? signal : SessionField(s), expanded ? SessionField(s) : signal);
-        var finish = Btn(rest ? "Skip break" : Design.FinishTask, () =>
+        bool free = s["task"]!.ToString() == "";
+        var finish = Btn(rest ? "Skip break" : free ? Design.EndSession : Design.FinishTask, () =>
         {
-            if (rest) { Control("stop", s); return; }
+            if (rest || free) { Control("stop", s); return; }
             var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
                 .FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString());
             if (active != null) Complete(active);
@@ -396,7 +398,7 @@ sealed partial class Agenda : Window
         controls.Children.Add(toggle);
         controls.Children.Add(finish);
         stack.Children.Add(controls);
-        if (!rest)
+        if (!rest && !free)
         {
             var endSession = Btn(Design.EndSession, () => Control("stop", s), Paper, Muted);
             endSession.ToolTip = "End the timer and leave the task open";
@@ -411,6 +413,7 @@ sealed partial class Agenda : Window
     {
         if (state == null) return;
         needsDraw = false;
+        updateFocusTime = null;
         header.Children.Clear(); rows.Children.Clear();
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
@@ -434,12 +437,15 @@ sealed partial class Agenda : Window
         if (selected != DateTime.Today && previews?.Count > 0)
             list = list.OrderBy(t => (bool)t["done"]!).ThenBy(t => (int?)t["minute"] ?? 1440)
                 .ThenBy(t => t["title"]!.ToString()).ToList();
+        var log = Call(new { op = "dayLog", day, from = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds(),
+            to = new DateTimeOffset(selected.Date.AddDays(1)).ToUnixTimeMilliseconds() });
+        list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
         heading.Children.Add(DateHeading()); header.Children.Add(heading);
         header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
         var open = list.Where(t => !(bool)t["done"]!).ToList();
         var first = open.FirstOrDefault(t => !Preview(t));
         player.Child = session != null ? TimerCard(session, false) : null;
-        scene.Child = list.Count == 0 ? (session == null ? OpenDay() : null) :
+        scene.Child = list.Count == 0 ? (session == null && log["entries"]!.AsArray().Count == 0 ? OpenDay() : null) :
             Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!));
         string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day && !Preview(t) ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
@@ -449,6 +455,7 @@ sealed partial class Agenda : Window
         foreach (var t in list)
         {
             bool done = (bool)t["done"]!;
+            bool archived = t["id"]!.ToString().StartsWith("history:", StringComparison.Ordinal);
             bool preview = Preview(t);
             var d = t["day"]!.ToString();
             void ViewTask() => SelectDay(DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture));
@@ -458,6 +465,7 @@ sealed partial class Agenda : Window
                 section = group;
                 if (done)
                 {
+                    FocusTime(log);
                     var toggle = Btn($"Completed   {counts[group]}   {(folded ? "›" : "⌄")}", () => { folded = !folded; Draw(); }, Paper, Muted);
                     toggle.HorizontalAlignment = HorizontalAlignment.Left;
                     toggle.Padding = new Thickness(0, 6, 14, 6);
@@ -478,6 +486,12 @@ sealed partial class Agenda : Window
             check.Padding = new Thickness(4);
             check.ToolTip = preview ? Design.ViewTask : done ? "Reopen task" : "Complete task";
             System.Windows.Automation.AutomationProperties.SetName(check, (preview ? "View " : done ? "Reopen " : "Complete ") + t["title"]);
+            if (archived)
+            {
+                check.IsEnabled = false;
+                check.ToolTip = "Completed";
+                System.Windows.Automation.AutomationProperties.SetName(check, "Completed " + t["title"]);
+            }
             Docked(row, check, Dock.Left);
             if (preview) Docked(row, Btn(Design.ViewTask, ViewTask, Brushes.Transparent), Dock.Right);
             else if (!done && (session == null || (bool)session["resting"]! || session["task"]!.ToString() != t["id"]!.ToString()))
@@ -508,6 +522,11 @@ sealed partial class Agenda : Window
             edit.Padding = new Thickness(6, 2, 6, 2);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             System.Windows.Automation.AutomationProperties.SetName(edit, (preview ? "View " : "Edit ") + title.Text);
+            if (archived)
+            {
+                edit.IsEnabled = false;
+                System.Windows.Automation.AutomationProperties.SetName(edit, title.Text);
+            }
             row.Children.Add(edit);
             if (groupRows.Children.Count > 0) groupRows.Children.Add(new Border {
                 Background = Divider, Height = 1, Margin = new Thickness(52, 0, 8, 0) });
@@ -515,6 +534,7 @@ sealed partial class Agenda : Window
                 Background = !preview && !done && session != null && !(bool)session["resting"]! &&
                     session["task"]!.ToString() == t["id"]!.ToString() ? SessionField(session) : Brushes.Transparent, Child = row });
         }
+        if (!counts.ContainsKey("Completed")) FocusTime(log);
     }
 
     Window Sheet(string title, StackPanel body)

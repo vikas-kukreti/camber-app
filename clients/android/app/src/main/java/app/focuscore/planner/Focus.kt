@@ -9,6 +9,7 @@ import android.text.format.DateUtils
 import android.view.Gravity
 import android.widget.*
 import java.time.LocalDate
+import java.time.ZoneId
 import org.json.JSONObject
 
 fun Agenda.sessionField(s: JSONObject) =
@@ -35,8 +36,73 @@ private fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
     else "$rest min break at $finish"
 }
 
+internal fun dayLog(day: LocalDate): JSONObject {
+    val zone = ZoneId.systemDefault()
+    fun midnight(d: LocalDate) = d.atStartOfDay(zone).toInstant().toEpochMilli()
+    return Engine.run(
+        command("dayLog")
+            .put("day", day.toString())
+            .put("from", midnight(day))
+            .put("to", midnight(day.plusDays(1)))
+    )
+}
+
+internal fun Agenda.focusTime(log: JSONObject, expanded: Boolean, toggle: () -> Unit) =
+    column().apply {
+        val entries = log.getJSONArray("entries")
+        fun time(ms: Long, running: Boolean) =
+            Chronometer(this@focusTime).apply {
+                textSize = 15f
+                setTextColor(accent)
+                fontFeatureSettings = "tnum"
+                base = SystemClock.elapsedRealtime() - ms
+                if (running) start() else text = DateUtils.formatElapsedTime(ms / 1000)
+            }
+        val rows = List(entries.length()) { entries.getJSONObject(it) }
+        add(
+            row().apply {
+                minimumHeight = dp(Design.mobileTarget)
+                feedback(paper, 12)
+                isFocusable = true
+                setOnClickListener { toggle() }
+                add(label(Design.focusTime, 16, ink, true), 1f)
+                add(time(log.getLong("total"), rows.any { it.getBoolean("running") }))
+                square(
+                    ImageView(this@focusTime).apply {
+                        setImageDrawable(icon(R.drawable.chevron, muted))
+                        rotation = if (expanded) 0f else -90f
+                    },
+                    24,
+                    8,
+                )
+            }
+        )
+        if (expanded)
+            add(
+                column().apply {
+                    background = shape(card, Design.cardRadius)
+                    pad(14, 6)
+                    for (entry in rows) add(
+                        row().apply {
+                            pad(0, 10)
+                            add(label(entry.getString("title"), 15, ink), 1f)
+                            add(time(entry.getLong("ms"), entry.getBoolean("running")), gap = 10)
+                        }
+                    )
+                }
+            )
+    }
+
+private fun JSONObject.finishLabel() =
+    when {
+        getBoolean("resting") -> "Skip break"
+        getString("task").isEmpty() -> Design.endSession
+        else -> Design.finishTask
+    }
+
 private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
-    if (s.getBoolean("resting")) app.send(command("stop").put("target", s.getString("id")))
+    if (s.getBoolean("resting") || s.getString("task").isEmpty())
+        app.send(command("stop").put("target", s.getString("id")))
     else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it) }
 }
 
@@ -55,7 +121,7 @@ private fun Agenda.controls(state: JSONObject, s: JSONObject) =
         )
         add(
             button(
-                    if (s.getBoolean("resting")) "Skip break" else Design.finishTask,
+                    s.finishLabel(),
                     sessionField(s),
                     signal(s),
                 ) {
@@ -172,8 +238,9 @@ fun Agenda.timer(
                 )
                 square(
                     iconButton(
-                        if (rest) R.drawable.stop else R.drawable.check,
-                        if (rest) "Skip break" else Design.finishTask,
+                        if (rest || s.getString("task").isEmpty()) R.drawable.stop
+                        else R.drawable.check,
+                        s.finishLabel(),
                         sessionField(s),
                         color,
                     ) {
@@ -351,7 +418,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                 )
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
                 add(controls(state, s))
-                if (!s.getBoolean("resting")) {
+                if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
                     add(
                         button(Design.endSession, Color.TRANSPARENT, muted) {
                             app.send(command("stop").put("target", s.getString("id"))) {

@@ -254,7 +254,11 @@ struct Agenda: View {
                                 ).padding(.vertical, 14)
                         }
                         if !desktop && store.plan.session == nil {
-                            addTask.frame(maxWidth: .infinity, alignment: .trailing)
+                            HStack {
+                                if today && !showingInbox { freeFocus }
+                                Spacer()
+                                addTask
+                            }
                                 .padding(.horizontal, Design.mobileGutter).padding(.vertical, 10)
                         }
                     }
@@ -417,6 +421,24 @@ struct Agenda: View {
             .help("Add a task with details")
     }
 
+    private var freeFocus: some View {
+        Menu {
+            ForEach(Design.presets, id: \.self) { minutes in
+                Button("\(minutes) min") {
+                    store.send("free", ["minutes": minutes]) {
+                        if store.plan.session?.task == "" && phase == .active { expanded = true }
+                    }
+                }
+            }
+        } label: {
+            Label(Design.freeFocus, systemImage: "timer").font(.headline)
+                .frame(minHeight: 44)
+        }.fixedSize(horizontal: true, vertical: false).help("Focus without a task")
+        #if os(macOS)
+            .menuStyle(.borderlessButton)
+        #endif
+    }
+
     private var heading: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
@@ -439,6 +461,7 @@ struct Agenda: View {
                 #endif
             }.layoutPriority(1)
             Spacer()
+            if desktop && today && store.plan.session == nil { freeFocus }
             if !desktop {
                 Button { inboxOpen = true } label: {
                     HStack(spacing: 5) {
@@ -464,6 +487,7 @@ struct Agenda: View {
     private var agenda: some View {
         let key = day
         let repeats = store.occurrences(on: key)
+        let log = showingInbox ? DayLog() : store.dayLog(selected)
         let previews = today ? Set<String>() : repeats.ids
         var items = store.plan.tasks.filter {
             $0.day == key || previews.contains($0.id) || (today && !$0.day.isEmpty && $0.day < key && !$0.done)
@@ -471,6 +495,7 @@ struct Agenda: View {
         if !previews.isEmpty {
             items.sort { ($0.minute ?? 1440, $0.title) < ($1.minute ?? 1440, $1.title) }
         }
+        items.append(contentsOf: log.completed)
         let open = items.filter { !$0.done }
         let next = open.first { !previews.contains($0.id) }?.id
         let remaining = open.reduce(0) { $0 + $1.minutes }
@@ -487,7 +512,7 @@ struct Agenda: View {
                     } else {
                         heading
                         WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, choose: choose)
-                        if items.isEmpty && store.plan.session == nil {
+                        if items.isEmpty && store.plan.session == nil && log.entries.isEmpty {
                             Button {
                                 if desktop { focusEntry.toggle() } else { editing = Item(day: day) }
                             } label: {
@@ -500,7 +525,7 @@ struct Agenda: View {
                             Label("All caught up", systemImage: "checkmark.circle.fill")
                                 .font(.headline).foregroundStyle(accent)
                         }
-                        taskList(items, key: key, next: next, previews: previews)
+                        taskList(items, key: key, next: next, previews: previews, log: log)
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
                     .top, desktop ? 26 : 16
@@ -514,7 +539,7 @@ struct Agenda: View {
         }
     }
 
-    private func taskList(_ items: [Item], key: String, next: String?, previews: Set<String>) -> some View {
+    private func taskList(_ items: [Item], key: String, next: String?, previews: Set<String>, log: DayLog) -> some View {
         let groups = Dictionary(grouping: items) { t in
             if t.done { return "Completed" }
             if t.day < key && !previews.contains(t.id) { return "Overdue" }
@@ -522,6 +547,9 @@ struct Agenda: View {
         }
         return LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(["Overdue", "Schedule", "Anytime", "Completed"], id: \.self) { name in
+                if name == "Completed" && !log.entries.isEmpty {
+                    FocusTime(log: log, offset: store.plan.offset)
+                }
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let header = HStack {

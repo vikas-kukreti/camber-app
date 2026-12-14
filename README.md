@@ -24,9 +24,14 @@ has its own timer.
   a start date if you haven't picked one. On Mac and Windows, you can also
   set the repeat schedule right in the quick entry bar. Future dates show
   the repeats right away. Select a preview to go to the next open task.
+  Each time you finish a repeat, it stays in **Completed** at the bottom
+  of that day's agenda. Tap the heading to collapse or expand the list.
 - **Built-in Pomodoro timer.** Press play to open the timer full screen.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
+- **Daily focus time.** Open **Focus time** on any day to see how long you
+  worked on each task. Choose **Free focus** on Today to start a timer without
+  a task. Pauses and breaks don't count toward your total.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Native system integration.** Control a session from the macOS menu bar,
