@@ -662,7 +662,6 @@ class Agenda : Surfaces() {
                         .apply {
                             contentDescription = "Start $title"
                             textSize = 14f
-                            pad(10, 6)
                             leading(R.drawable.play, accent, 4)
                             background =
                                 android.graphics.drawable.InsetDrawable(
@@ -672,6 +671,7 @@ class Agenda : Surfaces() {
                                     dp(6),
                                     dp(4),
                                 )
+                            setPadding(dp(7), dp(6), dp(19), dp(6))
                         }
                 )
             else if (!done && s == null)
