@@ -40,7 +40,8 @@ has its own timer.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Native system integration.** Control a session from the macOS menu bar,
-  Windows system tray, or Android notification.
+  Windows system tray, or Android notification. On macOS 26, the menu bar
+  timer hides while Camber is full screen and returns when you exit.
 
 When the timer ends, Camber checks off the task or moves a recurring task to
 its next date. Choose **Finish task** to check it off early. **End session**

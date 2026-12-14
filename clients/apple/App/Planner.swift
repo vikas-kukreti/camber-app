@@ -16,6 +16,7 @@ struct PlannerApp: App {
     @Environment(\.scenePhase) private var phase
     #if os(macOS)
         @StateObject private var updates = MacUpdates()
+        @State private var menuVisible = true
     #endif
 
     var body: some Scene {
@@ -23,9 +24,17 @@ struct PlannerApp: App {
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
                     .environmentObject(updates)
-                    #if FOCUS_SMOKE_TEST
-                        .task { await checkFocusRestart(store) }
-                    #endif
+                    // On Tahoe an active status item can leave AppKit's fullscreen
+                    // snapshot over the live window. Restore it only after exit.
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in
+                        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 {
+                            menuVisible = false
+                        }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+                        menuVisible = true
+                    }
+                    .onDisappear { menuVisible = true }
             }.defaultSize(width: 940, height: 740).windowStyle(.hiddenTitleBar)
                 .commands {
                     CommandGroup(replacing: .newItem) {
@@ -44,7 +53,7 @@ struct PlannerApp: App {
                     }
                 }
             // Native menu tracking consumes the dismissing click, including on the wallpaper.
-            MenuBarExtra {
+            MenuBarExtra(isInserted: $menuVisible) {
                 QuickPlan(store: store)
             } label: {
                 if store.plan.session != nil {
@@ -218,6 +227,9 @@ struct Agenda: View {
                         .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
                 }
             }.animation(motion, value: settings)
+                #if FOCUS_SMOKE_TEST
+                    .task { await checkFocusRestart(store, expanded: $expanded) }
+                #endif
         #endif
     }
 

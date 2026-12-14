@@ -1,10 +1,11 @@
 #if FOCUS_SMOKE_TEST
-    import Foundation
+    import AppKit
+    import SwiftUI
 
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
-    func checkFocusRestart(_ store: Store) async {
+    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>) async {
         func waitFor(_ condition: () -> Bool) async {
             let deadline = Date().addingTimeInterval(5)
             while !condition() && Date() < deadline {
@@ -27,6 +28,14 @@
         precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
         let initial = store.menuClock.label
         precondition(!initial.isEmpty)
+        var planWindow: NSWindow?
+        if !restarting {
+            NSApp.activate(ignoringOtherApps: true)
+            await waitFor { NSApp.keyWindow != nil }
+            planWindow = NSApp.keyWindow
+            expanded.wrappedValue = true
+            await waitFor { planWindow?.styleMask.contains(.fullScreen) == true }
+        }
         try! await Task.sleep(for: .seconds(3))
         precondition(store.menuClock.label != initial)
         store.send("pause", ["target": id])
@@ -34,8 +43,20 @@
         let paused = store.menuClock.label
         try! await Task.sleep(for: .milliseconds(1300))
         precondition(store.menuClock.label == paused)
+        if let planWindow {
+            expanded.wrappedValue = false
+            await waitFor { !planWindow.styleMask.contains(.fullScreen) }
+            // The style mask changes before the fullscreen snapshot is removed.
+            try! await Task.sleep(for: .seconds(1))
+            await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
+            precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
+        }
         store.send("resume", ["target": id])
         await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
+        if let planWindow {
+            await waitFor { store.menuClock.label != paused }
+            precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
+        }
         if restarting {
             store.act("done", store.plan.tasks[0])
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
