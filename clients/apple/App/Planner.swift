@@ -320,7 +320,8 @@ struct Agenda: View {
                 }.tint(accent).foregroundStyle(Design.ink(scheme))
             }
         }
-        // Keep the outgoing page above the canvas throughout the crossfade.
+        // Keep narrow timer content centered on a window-sized canvas, even during a crossfade.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Design.canvas(scheme).ignoresSafeArea() }
         .animation(motion, value: expanded)
         .animation(motion, value: store.plan.breakPrompt)
