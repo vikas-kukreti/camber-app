@@ -142,17 +142,17 @@ sealed partial class Agenda
         body.Children.Add(title);
         var hint = Text(Design.DayHint, 15, Muted);
         hint.TextAlignment = TextAlignment.Center;
-        body.Children.Add(hint);
-        var prompt = Btn(body, () => input.Focus(), Brushes.Transparent);
+        var prompt = Btn(hint, () => input.Focus(), Brushes.Transparent);
         AutomationProperties.SetName(prompt, Design.AddTask);
-        return prompt;
+        body.Children.Add(prompt);
+        return body;
     }
 
     FrameworkElement QuickEntry()
     {
         int minutes = Design.DefaultMinutes;
         string recurrence = "none";
-        var time = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 98,
+        var time = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 116,
             VerticalAlignment = VerticalAlignment.Center, MaxDropDownHeight = 260, TabIndex = 1 };
         time.Items.Add("Anytime");
         for (int m = 0; m < 1440; m += 30) time.Items.Add($"{m / 60:00}:{m % 60:00}");
@@ -189,7 +189,14 @@ sealed partial class Agenda
             repeats.Items.Add(option);
         }
         SetRepeat("none");
-        void ClearTask() { input.Clear(); SetRepeat("none"); time.SelectedIndex = 0; }
+        void ClearTask()
+        {
+            input.Clear();
+            SetRepeat("none");
+            // Custom input can leave the selection at index zero while the text changes.
+            time.SelectedIndex = 0;
+            time.Text = "Anytime";
+        }
         var panel = new DockPanel();
         var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
         placeholder.TextWrapping = TextWrapping.NoWrap;
@@ -240,6 +247,10 @@ sealed partial class Agenda
         input.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { e.Handled = true; _ = Submit(); }
+        };
+        time.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && !time.IsDropDownOpen) { e.Handled = true; _ = Submit(); }
         };
         Docked(panel, submit, Dock.Right);
         Docked(panel, details, Dock.Right);
