@@ -113,26 +113,33 @@ class DayApp : Application() {
         if ((view?.getLong("serial") ?: 0) >= state.getLong("serial")) return
         val before = view?.optJSONObject("session")
         val current = state.optJSONObject("session")
+        val nextTask = !state.isNull("breakPrompt")
+        val hadPrompt = view?.isNull("breakPrompt") == false
         val issue = state.getString("issue")
         if (issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)
         view = state
+        if ((hadPrompt && !nextTask) || (current != null && before == null))
+            getSystemService(NotificationManager::class.java).cancel(2)
         if (
-            before != null &&
-                current?.optBoolean("resting") != false &&
-                current?.optString("id") != before.getString("id") &&
-                before.isNull("pause") &&
-                state.remaining(before) < 1500
+            (nextTask && !hadPrompt && listener == null) ||
+                (before != null &&
+                    current?.optBoolean("resting") != false &&
+                    current?.optString("id") != before.getString("id") &&
+                    before.isNull("pause") &&
+                    state.remaining(before) < 1500)
         ) {
             val title =
                 if (current != null) "Time for a break"
-                else if (before.getBoolean("resting")) "Break complete" else "Focus complete"
+                else if (nextTask) Design.breakComplete else "Focus complete"
             getSystemService(NotificationManager::class.java)
                 .notify(
                     2,
                     Notification.Builder(this, "phase")
                         .setSmallIcon(R.drawable.status_mark)
                         .setContentTitle(title)
-                        .setContentText(before.getString("title"))
+                        .setContentText(
+                            if (nextTask) Design.whatsNext else before?.getString("title")
+                        )
                         .setContentIntent(open())
                         .setAutoCancel(true)
                         .build(),

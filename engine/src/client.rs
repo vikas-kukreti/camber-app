@@ -34,6 +34,7 @@ struct Runtime {
     online: bool,
     issue: String,
     serial: u64,
+    break_prompt: Option<String>,
 }
 struct Client {
     state: Mutex<Runtime>,
@@ -91,11 +92,29 @@ impl Runtime {
             ("Live", "Connected. Your plan is up to date.")
         };
         json!({"tasks":tasks,"session":d.board.session,"serial":self.serial,"offset":d.offset,
-            "url":d.url,"rest":d.rest,"issue":self.issue,
+            "url":d.url,"rest":d.rest,"issue":self.issue,"breakPrompt":self.break_prompt,
             "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
     }
     fn commit(&mut self, disk: Disk) -> Result<(), String> {
         persist(&self.path, &disk)?;
+        // A local prompt, not a new shared session. Include a device that slept
+        // through the entire break, but never prompt on pause, skip or switch.
+        if disk.board.session.is_some() {
+            self.break_prompt = None;
+        } else if let Some(s) = &self.disk.board.session {
+            let end = s.end
+                + if s.resting {
+                    0
+                } else {
+                    i64::from(s.rest) * 60_000
+                };
+            if s.pause.is_none()
+                && (s.resting || s.rest > 0)
+                && (0..3_600_000).contains(&(now() + disk.offset - end))
+            {
+                self.break_prompt = Some(s.id.clone());
+            }
+        }
         self.disk = disk;
         self.serial += 1;
         Ok(())
@@ -285,8 +304,14 @@ fn network(client: &Client, writer: bool) {
 }
 
 fn dispatch(input: &str) -> Result<Value, String> {
-    let v: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
+    let mut v: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let op = v["op"].as_str().unwrap_or("");
+    // A pure calendar query on the caller's snapshot: no store lock, disk or sync.
+    if op == "occurrences" {
+        let tasks: Vec<Item> =
+            serde_json::from_value(v["tasks"].take()).map_err(|e| e.to_string())?;
+        return model::occurrences(v["day"].as_str().unwrap_or_default(), &tasks);
+    }
     if op == "open" && CLIENT.get().is_none() {
         let path = PathBuf::from(v["path"].as_str().ok_or("Missing path")?);
         let disk = if path.try_exists().map_err(|e| e.to_string())? {
@@ -306,6 +331,7 @@ fn dispatch(input: &str) -> Result<Value, String> {
             online: false,
             issue: String::new(),
             serial: 1,
+            break_prompt: None,
         };
         let _ = CLIENT.set(Client {
             state: Mutex::new(rt),
@@ -339,6 +365,13 @@ fn dispatch(input: &str) -> Result<Value, String> {
     }
     match op {
         "open" | "read" | "wait" => {}
+        "dismissBreak" => {
+            if rt.break_prompt.is_some() && rt.break_prompt.as_deref() == v["target"].as_str() {
+                rt.break_prompt = None;
+                rt.serial += 1;
+                client.changed.notify_all();
+            }
+        }
         "visible" => {
             let visible = v["value"] == true;
             if rt.visible != visible {

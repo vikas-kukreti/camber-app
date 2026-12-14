@@ -66,6 +66,7 @@ sealed partial class Agenda : Window
     readonly TextBlock clock = Text("", 21, Ink, true);
     readonly TextBlock largeClock = Text("", 60, Ink, true);
     readonly Border player = new();
+    readonly FrameworkElement quickBar;
     Dial? focusDial, miniDial;
     readonly TextBlock status = Text("", 13, Muted);
     Action? refreshSettings;
@@ -154,7 +155,8 @@ sealed partial class Agenda : Window
         side.Children.Add(inboxScroll);
         Docked(shell, side, Dock.Left);
         var workspace = new DockPanel();
-        Docked(workspace, QuickEntry(), Dock.Bottom);
+        quickBar = QuickEntry();
+        Docked(workspace, quickBar, Dock.Bottom);
         Docked(workspace, notice, Dock.Bottom);
         Docked(workspace, player, Dock.Bottom);
         clearNotice.Tick += (_, _) => DismissNotice();
@@ -187,6 +189,7 @@ sealed partial class Agenda : Window
         });
         tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => { tray.Dispose(); Application.Current.Shutdown(); });
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
+        tray.BalloonTipClicked += (_, _) => Restore();
         Closing += (_, e) => { if (tray.Visible) { e.Cancel = true; Hide(); } };
         IsVisibleChanged += (_, _) => TimerVisibility();
         Activated += (_, _) => {
@@ -239,6 +242,7 @@ sealed partial class Agenda : Window
         if (next["error"] is { } error) { MessageBox.Show(error.ToString(), Title); return false; }
         if (state != null && (long)state["serial"]! >= (long)next["serial"]!) return true;
         var previous = session;
+        bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
         var change = previous?["id"]?.ToString() != session?["id"]?.ToString();
         var issue = next["issue"]!.ToString();
@@ -249,9 +253,16 @@ sealed partial class Agenda : Window
             var label = session == null ? Brand.Name : Phase(session) + " · " + session["title"];
             tray.Text = label[..Math.Min(62, label.Length)];
         }
+        if (prompt)
+        {
+            DismissNotice();
+            viewport.ScrollToTop();
+            if (!IsActive && overlay?.IsActive != true)
+                tray.ShowBalloonTip(5000, Design.BreakComplete, Design.WhatsNext, Forms.ToolTipIcon.Info);
+        }
         if (change)
         {
-            if (session != null || (previous != null && previous["pause"] == null && Remaining(previous) < 1200))
+            if (!prompt && (session != null || (previous != null && previous["pause"] == null && Remaining(previous) < 1200)))
             {
                 tray.ShowBalloonTip(3000, session == null ? "Session complete" : Phase(session),
                     (session ?? previous)!["title"]!.ToString(), Forms.ToolTipIcon.Info);
@@ -404,26 +415,43 @@ sealed partial class Agenda : Window
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
         DrawInbox(tasks.Where(t => t["day"]!.ToString() == "").ToList());
+        quickBar.Visibility = state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
+        if (state["breakPrompt"] is { } prompt)
+        {
+            player.Child = null;
+            scene.Child = NextTask(prompt.ToString(), tasks);
+            return;
+        }
+        var series = tasks.Where(t => !(bool)t["done"]! && t["repeat"]!.ToString() != "none").ToArray();
+        var repeats = series.Length == 0 ? null : Call(new { op = "occurrences", day, tasks = series });
+        var previews = repeats?["ids"]?.AsArray().Select(id => id!.ToString()).ToHashSet();
+        bool Preview(JsonNode t) => selected != DateTime.Today && previews?.Contains(t["id"]!.ToString()) == true;
         var list = tasks.Where(t =>
         {
             var d = t["day"]!.ToString();
-            return d == day || (selected == DateTime.Today && d != "" && string.CompareOrdinal(d, day) < 0 && !(bool)t["done"]!);
+            return d == day || Preview(t) || (selected == DateTime.Today && d != "" && string.CompareOrdinal(d, day) < 0 && !(bool)t["done"]!);
         }).ToList();
+        if (selected != DateTime.Today && previews?.Count > 0)
+            list = list.OrderBy(t => (bool)t["done"]!).ThenBy(t => (int?)t["minute"] ?? 1440)
+                .ThenBy(t => t["title"]!.ToString()).ToList();
         heading.Children.Add(DateHeading()); header.Children.Add(heading);
-        header.Children.Add(Week(selected, tasks));
+        header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
         var open = list.Where(t => !(bool)t["done"]!).ToList();
+        var first = open.FirstOrDefault(t => !Preview(t));
         player.Child = session != null ? TimerCard(session, false) : null;
         scene.Child = list.Count == 0 ? (session == null ? OpenDay() : null) :
             Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!));
         string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
-            t["day"]!.ToString() != day ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
+            t["day"]!.ToString() != day && !Preview(t) ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
         var counts = list.GroupBy(Group).ToDictionary(g => g.Key, g => g.Count());
         string section = "";
         var groupRows = new StackPanel();
         foreach (var t in list)
         {
             bool done = (bool)t["done"]!;
+            bool preview = Preview(t);
             var d = t["day"]!.ToString();
+            void ViewTask() => SelectDay(DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture));
             string group = Group(t);
             if (group != section)
             {
@@ -442,18 +470,19 @@ sealed partial class Agenda : Window
             }
             if (done && folded) continue;
             var row = new DockPanel();
-            var check = Btn(new Border {
+            var check = preview ? Btn(Glyph("\uE8EE", Muted), ViewTask, Brushes.Transparent) : Btn(new Border {
                 BorderBrush = done ? Forest : Muted, Background = done ? Forest : Brushes.Transparent,
                 BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(11), Height = 22, Width = 22,
                 Child = done ? Glyph("\uE73E", White) : null
             }, () => Complete(t), Brushes.Transparent);
             check.Padding = new Thickness(4);
-            check.ToolTip = done ? "Reopen task" : "Complete task";
-            System.Windows.Automation.AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + t["title"]);
+            check.ToolTip = preview ? Design.ViewTask : done ? "Reopen task" : "Complete task";
+            System.Windows.Automation.AutomationProperties.SetName(check, (preview ? "View " : done ? "Reopen " : "Complete ") + t["title"]);
             Docked(row, check, Dock.Left);
-            if (!done && (session == null || (bool)session["resting"]! || session["task"]!.ToString() != t["id"]!.ToString()))
+            if (preview) Docked(row, Btn(Design.ViewTask, ViewTask, Brushes.Transparent), Dock.Right);
+            else if (!done && (session == null || (bool)session["resting"]! || session["task"]!.ToString() != t["id"]!.ToString()))
             {
-                var next = session == null && t == open[0];
+                var next = session == null && t == first;
                 var play = Btn(next ? Design.StartFocus : Glyph("\uE768", session == null ? Accent : Muted), () => Act("start", t),
                     next ? Mint : Brushes.Transparent);
                 play.Padding = new Thickness(8);
@@ -462,7 +491,7 @@ sealed partial class Agenda : Window
                 Docked(row, play, Dock.Right);
             }
             int minutes = (int)t["minutes"]!;
-            var meta = d != day ? d + "   ·   " : "";
+            var meta = group == "Overdue" ? d + "   ·   " : "";
             if (t["minute"] is { } slot)
             {
                 var start = DateTime.Today.AddMinutes((int)slot);
@@ -475,15 +504,15 @@ sealed partial class Agenda : Window
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
             body.Children.Add(title);
             body.Children.Add(Text(meta, Design.Metadata, Muted));
-            var edit = Btn(body, () => Editor(t), Brushes.Transparent);
+            var edit = Btn(body, preview ? ViewTask : () => Editor(t), Brushes.Transparent);
             edit.Padding = new Thickness(6, 2, 6, 2);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            System.Windows.Automation.AutomationProperties.SetName(edit, "Edit " + title.Text);
+            System.Windows.Automation.AutomationProperties.SetName(edit, (preview ? "View " : "Edit ") + title.Text);
             row.Children.Add(edit);
             if (groupRows.Children.Count > 0) groupRows.Children.Add(new Border {
                 Background = Divider, Height = 1, Margin = new Thickness(52, 0, 8, 0) });
             groupRows.Children.Add(new Border { Padding = new Thickness(2, 5, 2, 5), CornerRadius = new CornerRadius(13),
-                Background = !done && session != null && !(bool)session["resting"]! &&
+                Background = !preview && !done && session != null && !(bool)session["resting"]! &&
                     session["task"]!.ToString() == t["id"]!.ToString() ? SessionField(session) : Brushes.Transparent, Child = row });
         }
     }

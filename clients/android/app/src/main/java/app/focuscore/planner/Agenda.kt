@@ -13,6 +13,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.WeekFields
 import java.util.Locale
+import org.json.JSONArray
 import org.json.JSONObject
 
 class Agenda : Surfaces() {
@@ -94,7 +95,11 @@ class Agenda : Surfaces() {
     }
 
     private fun back() {
-        if (immersive) {
+        val prompt =
+            app.view?.takeUnless { it.isNull("breakPrompt") }?.getString("breakPrompt").orEmpty()
+        if (prompt.isNotEmpty()) {
+            app.send(command("dismissBreak").put("target", prompt))
+        } else if (immersive) {
             immersive = false
             draw()
         } else if (inbox) {
@@ -198,7 +203,7 @@ class Agenda : Surfaces() {
         )
     }
 
-    private fun week(value: LocalDate, tasks: List<JSONObject>) =
+    private fun week(value: LocalDate, tasks: List<JSONObject>, repeats: Set<String>) =
         WeekStrip(this, { select(value.plusWeeks(it)) }).apply {
             val start = value.with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
             val upcoming =
@@ -233,7 +238,9 @@ class Agenda : Surfaces() {
                             View(this@Agenda).apply {
                                 background = shape(if (selected) lime else accent, 2)
                                 visibility =
-                                    if (d.toString() in upcoming) View.VISIBLE else View.INVISIBLE
+                                    if (d.toString() in upcoming || d.toString() in repeats)
+                                        View.VISIBLE
+                                    else View.INVISIBLE
                             },
                             LinearLayout.LayoutParams(dp(4), dp(4)).apply {
                                 gravity = Gravity.CENTER_HORIZONTAL
@@ -246,7 +253,12 @@ class Agenda : Surfaces() {
             }
         }
 
-    private fun header(state: JSONObject, value: LocalDate, all: List<JSONObject>) {
+    private fun header(
+        state: JSONObject,
+        value: LocalDate,
+        all: List<JSONObject>,
+        repeats: Set<String>,
+    ) {
         headingArea.removeAllViews()
         val count = all.count { it.getString("day").isEmpty() && !it.getBoolean("done") }
         if (inbox) {
@@ -353,7 +365,7 @@ class Agenda : Surfaces() {
                 )
             }
         )
-        headingArea.add(week(value, all), gap = 18)
+        headingArea.add(week(value, all, repeats), gap = 18)
     }
 
     private fun draw() {
@@ -373,7 +385,8 @@ class Agenda : Surfaces() {
         }
         lastPhase = s?.phase()
         lastSession = s?.getString("id")
-        if (s == null) immersive = false
+        val prompt = if (state.isNull("breakPrompt")) null else state.getString("breakPrompt")
+        if (s == null) immersive = prompt != null
         val switching = immersive != (scroll.visibility == View.GONE)
         if (switching) {
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
@@ -382,8 +395,21 @@ class Agenda : Surfaces() {
         }
         if (root.childCount > 4) root.removeViewAt(4)
         player.removeAllViews()
-        actions.visibility = if (s == null) View.VISIBLE else View.GONE
+        actions.visibility = if (s == null && prompt == null) View.VISIBLE else View.GONE
         scene.removeAllViews()
+        if (prompt != null) {
+            val picker =
+                nextTask(state, ::startFocus, ::back) {
+                    app.send(command("dismissBreak").put("target", prompt)) {
+                        inbox = false
+                        select(LocalDate.now())
+                        edit()
+                    }
+                }
+            root.addView(picker, LinearLayout.LayoutParams(-1, -1))
+            if (switching || changed) picker.arrive()
+            return
+        }
         if (immersive && s != null) {
             val focus = focusScreen(state, s) { back() }
             root.addView(focus, LinearLayout.LayoutParams(-1, -1))
@@ -393,21 +419,45 @@ class Agenda : Surfaces() {
         val day = selectedDay()
         val value = selected
         val all = state.tasks()
-        val tasks = all.filter {
-            val d = it.getString("day")
-            d == day ||
-                (!inbox &&
-                    value == LocalDate.now() &&
-                    d.isNotEmpty() &&
-                    d < day &&
-                    !it.getBoolean("done"))
+        val series = all.filter {
+            !inbox && !it.getBoolean("done") && it.getString("repeat") != "none"
         }
+        val repeats =
+            if (series.isEmpty()) null
+            else Engine.run(command("occurrences").put("day", day).put("tasks", JSONArray(series)))
+        fun projected(key: String): Set<String> {
+            val values = repeats?.optJSONArray(key) ?: return emptySet()
+            return (0 until values.length()).mapTo(hashSetOf()) { values.getString(it) }
+        }
+        val previews = if (value == LocalDate.now()) emptySet() else projected("ids")
+        val tasks =
+            all.filter {
+                    val d = it.getString("day")
+                    d == day ||
+                        it.getString("id") in previews ||
+                        (!inbox &&
+                            value == LocalDate.now() &&
+                            d.isNotEmpty() &&
+                            d < day &&
+                            !it.getBoolean("done"))
+                }
+                .let { items ->
+                    if (previews.isEmpty()) items
+                    else
+                        items.sortedWith(
+                            compareBy(
+                                { it.getBoolean("done") },
+                                { it.optInt("minute", 1440) },
+                                { it.getString("title") },
+                            )
+                        )
+                }
         val moved = lastInbox != inbox || lastDay != value.toString()
         if (s == null) actionBar()
         if (moved) undo.visibility = View.GONE
         lastInbox = inbox
         lastDay = value.toString()
-        header(state, value, all)
+        header(state, value, all, projected("busy"))
         val empty = !inbox && tasks.isEmpty() && s == null
         val params = scene.layoutParams as LinearLayout.LayoutParams
         params.weight = if (empty) 1f else 0f
@@ -422,7 +472,7 @@ class Agenda : Surfaces() {
         if (changed || switching || moved) {
             scroll.scrollTo(0, 0)
         }
-        showList(tasks, s, !moved && !switching && !changed)
+        showList(tasks, s, !moved && !switching && !changed, previews)
         pending?.let {
             pending = null
             edit(it.getString("task")?.let(::JSONObject), it)
@@ -496,11 +546,17 @@ class Agenda : Surfaces() {
             else -> "${minutes/60} hr ${minutes%60} min"
         }
 
-    private fun showList(tasks: List<JSONObject>, session: JSONObject?, animate: Boolean) {
+    private fun showList(
+        tasks: List<JSONObject>,
+        session: JSONObject?,
+        animate: Boolean,
+        previews: Set<String>,
+    ) {
         list.removeAllViews()
         val keys = hashSetOf<String>()
         val day = selectedDay()
         val open = tasks.filterNot { it.getBoolean("done") }
+        val first = open.firstOrNull { it.getString("id") !in previews }
         if (!inbox && tasks.isNotEmpty() && open.isEmpty()) {
             list.add(
                 label("All caught up", 16, accent, true).apply {
@@ -538,7 +594,7 @@ class Agenda : Surfaces() {
         val groups = tasks.groupBy {
             when {
                 it.getBoolean("done") -> "Completed"
-                it.getString("day") < day -> "Overdue"
+                it.getString("day") < day && it.getString("id") !in previews -> "Overdue"
                 inbox -> Design.inbox
                 it.isNull("minute") -> "Anytime"
                 else -> "Schedule"
@@ -593,13 +649,14 @@ class Agenda : Surfaces() {
                 }
             for ((index, task) in items.withIndex()) {
                 if (index > 0) group.divider(52)
-                val next = !inbox && session == null && task === open.firstOrNull()
+                val next = !inbox && session == null && task === first
+                val preview = task.getString("id") in previews
                 val key =
-                    "${task.getString("version")}:$heading:${session?.getString("task")}:${session?.phase()}:$selected:$next"
+                    "${task.getString("version")}:$heading:${session?.getString("task")}:${session?.phase()}:$selected:$next:$preview"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, session, next).also { if (animate) it.arrive() }
+                        taskRow(task, session, next, preview).also { if (animate) it.arrive() }
                     }
                 (item.parent as? ViewGroup)?.removeView(item)
                 group.add(item)
@@ -609,36 +666,49 @@ class Agenda : Surfaces() {
         rowCache.keys.retainAll(keys)
     }
 
-    private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean) =
+    private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean, preview: Boolean) =
         row().apply {
             val done = t.getBoolean("done")
             val title = t.getString("title")
             val active =
-                s?.getString("task") == t.getString("id") && !s.getBoolean("resting") && !done
+                !preview &&
+                    s?.getString("task") == t.getString("id") &&
+                    !s.getBoolean("resting") &&
+                    !done
+            fun viewSeries() = select(LocalDate.parse(t.getString("day")))
             if (active) setBackgroundColor(sessionField(s!!))
             pad(4, 8)
             val toggle =
-                FrameLayout(this@Agenda).apply {
-                    feedback(Color.TRANSPARENT)
-                    isFocusable = true
-                    contentDescription = if (done) "Reopen $title" else "Complete $title"
-                    addView(
-                        ImageView(this@Agenda).apply {
-                            background =
-                                shape(
-                                    if (done) forest else Color.TRANSPARENT,
-                                    14,
-                                    if (done) 0 else muted,
-                                )
-                            if (done) setImageDrawable(icon(R.drawable.check, Color.WHITE))
-                        },
-                        FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
+                if (preview)
+                    iconButton(
+                        R.drawable.repeat,
+                        "View next open $title",
+                        card,
+                        muted,
+                        ::viewSeries,
                     )
-                    setOnClickListener {
-                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        complete(t)
+                else
+                    FrameLayout(this@Agenda).apply {
+                        feedback(Color.TRANSPARENT)
+                        isFocusable = true
+                        contentDescription = if (done) "Reopen $title" else "Complete $title"
+                        addView(
+                            ImageView(this@Agenda).apply {
+                                background =
+                                    shape(
+                                        if (done) forest else Color.TRANSPARENT,
+                                        14,
+                                        if (done) 0 else muted,
+                                    )
+                                if (done) setImageDrawable(icon(R.drawable.check, Color.WHITE))
+                            },
+                            FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
+                        )
+                        setOnClickListener {
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            complete(t)
+                        }
                     }
-                }
             square(toggle, 48)
             add(
                 column().apply {
@@ -647,7 +717,7 @@ class Agenda : Surfaces() {
                     minimumHeight = dp(56)
                     setPadding(0, dp(6), dp(4), dp(6))
                     gravity = Gravity.CENTER_VERTICAL
-                    setOnClickListener { edit(t) }
+                    setOnClickListener { if (preview) viewSeries() else edit(t) }
                     add(
                         label(title, Design.taskTitle, if (done) muted else ink, true).apply {
                             maxLines = 3
@@ -658,7 +728,7 @@ class Agenda : Surfaces() {
                         }
                     )
                     val info = mutableListOf<String>()
-                    if (t.getString("day") < selectedDay())
+                    if (!preview && t.getString("day") < selectedDay())
                         info +=
                             LocalDate.parse(t.getString("day"))
                                 .format(DateTimeFormatter.ofPattern("MMM d"))
@@ -724,6 +794,8 @@ class Agenda : Surfaces() {
                             setPadding(dp(7), dp(6), dp(19), dp(6))
                         }
                 )
+            else if (preview)
+                add(button(Design.viewTask, card, accent, ::viewSeries).apply { pad(8, 6) })
             else if (!done && !inbox && !active)
                 square(
                     iconButton(

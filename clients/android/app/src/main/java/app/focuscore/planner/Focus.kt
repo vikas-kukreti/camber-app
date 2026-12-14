@@ -8,6 +8,7 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.widget.*
+import java.time.LocalDate
 import org.json.JSONObject
 
 fun Agenda.sessionField(s: JSONObject) =
@@ -190,6 +191,80 @@ fun Agenda.timer(
                 gap = 8,
             )
         }
+    }
+
+fun Agenda.nextTask(
+    state: JSONObject,
+    start: (JSONObject) -> Unit,
+    back: () -> Unit,
+    create: () -> Unit,
+) =
+    ScrollView(this).apply {
+        val today = LocalDate.now().toString()
+        val tasks =
+            state.tasks().filter {
+                !it.getBoolean("done") &&
+                    it.getString("day").let { day -> day.isNotEmpty() && day <= today }
+            }
+        addView(
+            column().apply {
+                pad(Design.mobileGutter, 24)
+                add(
+                    button(Design.backToPlan, paper, muted, back).apply {
+                        leading(R.drawable.back, muted)
+                        gravity = Gravity.CENTER_VERTICAL
+                        pad(0, 8)
+                    }
+                )
+                add(
+                    label(Design.breakComplete, 15, Design.breakSignal(dark), true).apply {
+                        leading(R.drawable.sun, Design.breakSignal(dark))
+                    },
+                    gap = 26,
+                )
+                add(label(Design.whatsNext, Design.pageTitle, ink, true), gap = 6)
+                if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
+                tasks.forEach { task ->
+                    val title = task.getString("title")
+                    add(
+                        row().apply {
+                            pad(16, 12)
+                            feedback(card, Design.cardRadius)
+                            isFocusable = true
+                            contentDescription = "Start $title, ${task.getInt("minutes")} min"
+                            setOnClickListener { start(task) }
+                            add(
+                                column().apply {
+                                    add(label(title, Design.taskTitle, ink, true))
+                                    val at =
+                                        if (task.isNull("minute")) ""
+                                        else
+                                            clockText(
+                                                java.time.LocalTime.ofSecondOfDay(
+                                                    task.getLong("minute") * 60
+                                                )
+                                            ) + " · "
+                                    add(
+                                        label("$at${task.getInt("minutes")} min", 14, muted),
+                                        gap = 4,
+                                    )
+                                },
+                                1f,
+                            )
+                            square(
+                                ImageView(this@nextTask).apply {
+                                    setImageDrawable(icon(R.drawable.play, accent))
+                                },
+                                24,
+                                10,
+                            )
+                        },
+                        gap = 12,
+                    )
+                }
+                add(button(Design.addTask, forest, Color.WHITE, create), gap = 20)
+            }
+        )
     }
 
 fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =

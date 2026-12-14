@@ -48,6 +48,23 @@ with tempfile.TemporaryDirectory() as folder:
 
     a, b = launch("a"), launch("b")
     try:
+        # Reopen after sleeping through a break. Dismissing is local and a late
+        # callback from another session must not dismiss the current prompt.
+        path = Path(folder, "wake.json")
+        end = int(time.time() * 1000) - 1000
+        session = dict(id="rest-1", title="Notes", task="notes", day="2026-12-13",
+                       today="2026-12-13", start=end-300000, end=end, rest=5, resting=True, pause=None)
+        path.write_text(json.dumps(dict(device="test", board=dict(tasks={}, session=session),
+                                       pending=[], seq=0, url="", token="", revision="", offset=0, rest=5)))
+        wake = launch("wake")
+        try:
+            assert send(wake)["breakPrompt"] == "rest-1"
+            assert send(wake, "dismissBreak", target="rest-0")["breakPrompt"] == "rest-1"
+            assert send(wake, "dismissBreak", target="rest-1")["breakPrompt"] is None
+            assert send(wake)["session"] is None
+        finally:
+            wake.terminate()
+            wake.wait()
         url = "http://" + relay.stdout.readline().split()[-1]
         send(a, "save", task=dict(title="Before pairing", day="", minutes=10, repeat="none"))
         for device in [a, b]:
@@ -56,6 +73,11 @@ with tempfile.TemporaryDirectory() as folder:
         assert expect(b, lambda s: len(s["tasks"]) == 1)["tasks"][0]["title"] == "Before pairing"
         send(a, "save", task=dict(title="Review", day="2026-12-13", minutes=12, minute=550, repeat="daily"))
         task = expect(b, lambda s: len(s["tasks"]) == 2)["tasks"][0]
+        for device in (a, b):
+            state = send(device)
+            future = send(device, "occurrences", day="2031-01-01", tasks=state["tasks"])
+            assert future["ids"] == [task["id"]] and "2031-01-02" in future["busy"]
+            assert send(device)["tasks"] == state["tasks"]
         send(b, "start", target=task["id"], version=task["version"])
         session = expect(a, lambda s: s["session"])["session"]
         send(a, "pause", target=session["id"])

@@ -1,4 +1,5 @@
 """Exercise the installed debug APK on a disposable, empty Android emulator."""
+import json
 import re
 import subprocess
 import time
@@ -199,6 +200,29 @@ def idle_expiry():
     assert not timer_record(), "Stale timer still visible after the break"
 
 
+def break_picker():
+    # Restore a real persisted break near its deadline instead of waiting five
+    # minutes on every emulator run. No test-only commands in the installed app.
+    shell("am", "force-stop", package)
+    plan = json.loads(shell("run-as", package, "cat", "files/plan.json"))
+    task = next(t for t in plan["board"]["tasks"].values() if t["title"] == "Water the plants")
+    end = int(shell("date", "+%s")) * 1000 + 12000
+    plan["board"]["session"] = dict(id="test-rest", task=task["id"], title=task["title"],
+                                    day=task["day"], today=task["day"], start=end - 300000,
+                                    end=end, pause=None, rest=5, resting=True)
+    subprocess.run(["adb", "shell", "-T", f"run-as {package} sh -c 'cat > files/plan.json'"],
+                   input=json.dumps(plan).encode(), timeout=15, check=True)
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    find("Skip break")
+    find("What’s next\\?")
+    find("Back to plan")
+    capture("next-task")
+    tap("Start Review design notes, 25 min")
+    find("Focusing")
+    tap("End session")
+    find("Start Review design notes")
+
+
 def scenario():
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
@@ -328,12 +352,20 @@ def scenario():
     tap("View")
     find("Complete Plan summer trip")
     find("Start Write project brief")
+    day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
+    y = (day[1] + day[3]) // 2
+    shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
+    find("View next open Plan summer trip")
+    capture("09-repeat-preview")
+    tap("View task")
+    find("Complete Plan summer trip")
     tap("Complete Plan summer trip")
     find("Next: .*")
     tap("View")
     find("Complete Plan summer trip")
     tap("Today")
     find("Start Write project brief")
+    break_picker()
     shell("cmd", "uimode", "night", "yes")
     find("Add task")
     capture("10-night")

@@ -90,11 +90,12 @@ sealed partial class Agenda
         return titles;
     }
 
-    FrameworkElement Week(DateTime date, IEnumerable<JsonNode> tasks)
+    FrameworkElement Week(DateTime date, IEnumerable<JsonNode> tasks, JsonArray? repeats)
     {
         var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
         var start = date.AddDays(-((7 + (int)date.DayOfWeek - (int)first) % 7));
         var busy = tasks.Where(t => !(bool)t["done"]!).Select(t => t["day"]!.ToString()).ToHashSet();
+        if (repeats != null) busy.UnionWith(repeats.Select(d => d!.ToString()));
         var panel = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         foreach (var step in new[] { -7, 7 })
         {
@@ -129,6 +130,45 @@ sealed partial class Agenda
             days.Children.Add(button);
         }
         panel.Children.Add(days);
+        return panel;
+    }
+
+    FrameworkElement NextTask(string target, IEnumerable<JsonNode> tasks)
+    {
+        var panel = new StackPanel { MaxWidth = 560 };
+        var back = Btn(Design.BackToPlan, () => _ = Send(new { op = "dismissBreak", target }), Paper, Muted);
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        panel.Children.Add(back);
+        var heading = Text(Design.BreakComplete, 15, Color(Design.BreakSignal(Dark)), true);
+        heading.Margin = new Thickness(0, 24, 0, 6);
+        panel.Children.Add(heading);
+        panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle, Ink, true));
+        var open = tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
+            string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0).ToList();
+        if (open.Count == 0) panel.Children.Add(Text(Design.EmptyDay, 16, Muted));
+        foreach (var t in open)
+        {
+            var line = new DockPanel();
+            Docked(line, Glyph("\uE768", Accent), Dock.Right);
+            var body = new StackPanel();
+            body.Children.Add(Text(t["title"]!.ToString(), Design.TaskTitle, Ink, true));
+            var time = t["minute"] is { } m ? $"{DateTime.Today.AddMinutes((int)m):HH:mm} · " : "";
+            body.Children.Add(Text($"{time}{t["minutes"]} min", Design.Metadata, Muted));
+            line.Children.Add(body);
+            var pick = Btn(line, () => Act("start", t), Surface);
+            pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            pick.Margin = new Thickness(0, 12, 0, 0);
+            AutomationProperties.SetName(pick, "Start " + t["title"]);
+            panel.Children.Add(pick);
+        }
+        var add = Btn(Design.AddTask, async () =>
+        {
+            if (!await Send(new { op = "dismissBreak", target })) return;
+            SelectDay(DateTime.Today);
+            input.Focus();
+        }, Forest, White);
+        add.Margin = new Thickness(0, 20, 0, 0);
+        panel.Children.Add(add);
         return panel;
     }
 

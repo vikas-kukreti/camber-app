@@ -21,6 +21,7 @@ struct Press: ButtonStyle {
 struct WeekStrip: View {
     let date: Date
     let tasks: [Item]
+    let repeats: Set<String>
     let choose: (Date) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -31,7 +32,7 @@ struct WeekStrip: View {
 
     var body: some View {
         let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? date
-        let busy = Set(tasks.lazy.filter { !$0.done }.map(\.day))
+        let busy = repeats.union(tasks.lazy.filter { !$0.done }.map(\.day))
         let accent = scheme == .dark ? lime : forest
         HStack(spacing: 2) {
             #if os(macOS)
@@ -486,6 +487,7 @@ struct TimerCard: View {
 
 struct TaskRow: View {
     let task: Item
+    let preview: Bool
     let overdue: Bool
     let next: Bool
     let session: Session?
@@ -495,14 +497,18 @@ struct TaskRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
-        let active = session?.task == task.id && session?.resting == false
+        let active = !preview && session?.task == task.id && session?.resting == false
         HStack(spacing: 5) {
-            Button {
-                act("done")
-            } label: {
-                Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                    .font(.title2).foregroundStyle(.tint).frame(width: 44, height: 44)
-            }.buttonStyle(Press(radius: 22)).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+            if preview {
+                Image(systemName: "repeat").foregroundStyle(Design.muted(scheme)).frame(width: 44, height: 44)
+            } else {
+                Button {
+                    act("done")
+                } label: {
+                    Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
+                        .font(.title2).foregroundStyle(.tint).frame(width: 44, height: 44)
+                }.buttonStyle(Press(radius: 22)).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+            }
             Button(action: edit) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(task.title).font(.system(size: Design.taskTitle, weight: .semibold))
@@ -514,8 +520,11 @@ struct TaskRow: View {
                     maxWidth: .infinity, minHeight: 44, alignment: .leading
                 )
                 .contentShape(Rectangle())
-            }.help("Edit task")
-            if !task.done && !active {
+            }.help(preview ? Design.viewTask : "Edit task")
+            if preview {
+                Button(Design.viewTask, action: edit).font(.subheadline.bold()).foregroundStyle(.tint)
+                    .frame(minHeight: 44)
+            } else if !task.done && !active {
                 let primary = next && session == nil
                 Button {
                     act("start")

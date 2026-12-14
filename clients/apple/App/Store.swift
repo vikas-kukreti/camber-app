@@ -18,6 +18,7 @@ struct Item: Codable, Identifiable {
     var `repeat` = "none"
     var done = false
     var version = ""
+    var anchor: Int?
 
     var details: String {
         var parts = [String]()
@@ -84,6 +85,7 @@ struct Plan: Decodable {
     var syncDetail = ""
     var issue = ""
     var rest = 5
+    var breakPrompt: String?
     func end(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.end - offset) / 1000) }
 }
 
@@ -143,17 +145,35 @@ final class Store: ObservableObject {
         #endif
     }
 
-    private static func call(_ input: [String: Any]) -> Result<Plan, Error> {
-        Result {
-            let bytes = try JSONSerialization.data(withJSONObject: input)
-            let ptr = String(decoding: bytes, as: UTF8.self).withCString { dayCall($0) }
-            defer { dayFree(ptr) }
-            let data = Data(String(cString: ptr).utf8)
-            if let message = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["error"] {
-                throw NSError(domain: "Plan", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
-            }
-            return try JSONDecoder().decode(Plan.self, from: data)
+    private static func decode<T: Decodable>(_ bytes: Data) throws -> T {
+        let ptr = String(decoding: bytes, as: UTF8.self).withCString { dayCall($0) }
+        defer { dayFree(ptr) }
+        let data = Data(String(cString: ptr).utf8)
+        if let message = (try? JSONSerialization.jsonObject(with: data) as? [String: String])?["error"] {
+            throw NSError(domain: "Plan", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
         }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    private static func call(_ input: [String: Any]) -> Result<Plan, Error> {
+        Result { try decode(JSONSerialization.data(withJSONObject: input)) }
+    }
+
+    struct Occurrences: Decodable {
+        var ids = Set<String>()
+        var busy = Set<String>()
+    }
+
+    func occurrences(on day: String) -> Occurrences {
+        struct Query: Encodable {
+            let op = "occurrences"
+            let day: String
+            let tasks: [Item]
+        }
+        let series = plan.tasks.filter { !$0.done && $0.repeat != "none" }
+        guard !series.isEmpty else { return Occurrences() }
+        let query = Query(day: day, tasks: series)
+        return (try? Store.decode(JSONEncoder().encode(query))) ?? Occurrences()
     }
 
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {
@@ -230,7 +250,7 @@ final class Store: ObservableObject {
                     old.end(previous).timeIntervalSinceNow < 1,
                     update.session == nil
                 {
-                    show(Notice(message: previous.resting ? "Break complete" : "Focus complete"))
+                    if update.breakPrompt == nil { show(Notice(message: "Focus complete")) }
                 }
                 scheduleAlerts()
                 #if os(iOS)
@@ -246,7 +266,7 @@ final class Store: ObservableObject {
         func notify(_ id: String, _ title: String, _ time: Date) {
             let content = UNMutableNotificationContent()
             content.title = title
-            content.body = s.title
+            content.body = id == "rest" ? Design.whatsNext : s.title
             content.sound = .default
             center.add(
                 UNNotificationRequest(
@@ -257,7 +277,7 @@ final class Store: ObservableObject {
         if !s.resting { notify("work", s.rest > 0 ? "Time for a break" : "Focus complete", plan.end(s)) }
         if s.resting || s.rest > 0 {
             notify(
-                "rest", "Break complete", plan.end(s).addingTimeInterval(s.resting ? 0 : Double(60 * s.rest)))
+                "rest", Design.breakComplete, plan.end(s).addingTimeInterval(s.resting ? 0 : Double(60 * s.rest)))
         }
     }
     #if os(iOS)

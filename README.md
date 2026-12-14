@@ -22,7 +22,8 @@ has its own timer.
   agenda and tap the date on an Inbox task to schedule it.
 - **Repeating tasks.** Choose **Repeat** while adding a task. Camber fills in
   a start date if you haven't picked one. On Mac and Windows, you can also
-  set the repeat schedule right in the quick entry bar.
+  set the repeat schedule right in the quick entry bar. Future dates show
+  the repeats right away. Select a preview to go to the next open task.
 - **Built-in Pomodoro timer.** Press play to open the timer full screen.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
@@ -34,7 +35,8 @@ has its own timer.
 When the timer ends, Camber checks off the task or moves a recurring task to
 its next date. Choose **Finish task** to check it off early. **End session**
 stops the timer and leaves the task open. In Settings, choose a 5- or 10-minute
-break or turn breaks off.
+break or turn breaks off. When your break ends, pick the next task, add a new
+one, or go back to your plan.
 
 On Mac, press **Command-N** to jump to quick entry. On Windows, press
 **Ctrl-N**. Choose **Anytime** to set a start time, then press Enter to save.

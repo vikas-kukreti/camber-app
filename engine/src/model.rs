@@ -39,6 +39,115 @@ fn date(day: &str) -> Option<Date> {
     Date::parse(day, format_description!("[year]-[month]-[day]")).ok()
 }
 
+fn anchored(year: i32, month: Month, day: u8) -> Option<Date> {
+    (1..=day)
+        .rev()
+        .find_map(|n| Date::from_calendar_date(year, month, n).ok())
+}
+
+// Compute only the dates that could be visible in a locale's week strip.
+// A preview refers to the series, never to a second mutable task.
+pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value, String> {
+    let selected = date(day).ok_or("Invalid agenda date")?;
+    let mut ids = Vec::new();
+    let mut busy = std::collections::BTreeSet::new();
+    for t in tasks.iter().filter(|t| !t.done && t.repeat != "none") {
+        let Some(start) = date(&t.day) else { continue };
+        for delta in -6..=6 {
+            let Some(d) = selected.checked_add(Duration::days(delta)) else {
+                continue;
+            };
+            if d <= start {
+                continue;
+            }
+            let matches = match t.repeat.as_str() {
+                "daily" => true,
+                "weekdays" => !matches!(d.weekday(), Weekday::Saturday | Weekday::Sunday),
+                "weekly" => d.weekday() == start.weekday(),
+                "monthly" | "yearly" => {
+                    (t.repeat == "monthly" || d.month() == start.month())
+                        && anchored(d.year(), d.month(), t.anchor) == Some(d)
+                }
+                _ => false,
+            };
+            if matches {
+                busy.insert(d);
+                if d == selected {
+                    ids.push(&t.id);
+                }
+            }
+        }
+    }
+    let busy: Vec<_> = busy.iter().map(Date::to_string).collect();
+    Ok(serde_json::json!({"ids": ids, "busy": busy}))
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[test]
+    fn preview_dates_match_completion_without_moving_the_series() {
+        for (rule, start, next, later, absent) in [
+            (
+                "daily",
+                "2026-01-31",
+                "2026-02-01",
+                "2030-01-01",
+                "2026-01-30",
+            ),
+            (
+                "weekdays",
+                "2026-01-30",
+                "2026-02-02",
+                "2026-02-06",
+                "2026-02-01",
+            ),
+            (
+                "weekly",
+                "2026-01-31",
+                "2026-02-07",
+                "2026-02-14",
+                "2026-02-06",
+            ),
+            (
+                "monthly",
+                "2026-01-31",
+                "2026-02-28",
+                "2026-03-31",
+                "2026-03-28",
+            ),
+            (
+                "yearly",
+                "2024-02-29",
+                "2025-02-28",
+                "2028-02-29",
+                "2028-02-28",
+            ),
+        ] {
+            let mut task = Item {
+                id: "series".into(),
+                day: start.into(),
+                repeat: rule.into(),
+                anchor: date(start).unwrap().day(),
+                ..Default::default()
+            };
+            let shows = |d: &str, t: &Item| {
+                let result = occurrences(d, std::slice::from_ref(t)).unwrap();
+                result["ids"][0] == "series"
+            };
+            assert!(!shows(start, &task));
+            assert!(shows(next, &task) && shows(later, &task));
+            assert!(!shows(absent, &task));
+            task.complete(start, "v2");
+            assert_eq!(task.day, next);
+            assert!(!shows(next, &task) && shows(later, &task));
+            task.done = true;
+            assert!(!shows(later, &task));
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Item {
@@ -90,9 +199,7 @@ impl Item {
                         d.month().next()
                     };
                     let year = d.year() + i32::from(self.repeat == "yearly" || m == Month::January);
-                    (1..=self.anchor)
-                        .rev()
-                        .find_map(|n| Date::from_calendar_date(year, m, n).ok())
+                    anchored(year, m, self.anchor)
                 }
                 "weekly" => d.checked_add(Duration::days(7)),
                 _ => d.next_day(),

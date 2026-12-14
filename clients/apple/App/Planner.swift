@@ -187,7 +187,9 @@ struct Agenda: View {
     var body: some View {
         ZStack {
             Design.canvas(scheme).ignoresSafeArea()
-            if expanded, let session = store.plan.session {
+            if let prompt = store.plan.breakPrompt {
+                nextTask(prompt)
+            } else if expanded, let session = store.plan.session {
                 ScrollView {
                     TimerCard(store: store, session: session, expanded: true) { expanded = false }
                         .frame(maxWidth: 570).padding()
@@ -260,6 +262,7 @@ struct Agenda: View {
             }
         }
         .animation(motion, value: expanded)
+        .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
         .onChange(of: store.plan.session?.id) { previous, id in
             if id == nil { expanded = false }
@@ -273,7 +276,10 @@ struct Agenda: View {
                 expanded = false
                 focusEntry.toggle()
             }
-            .onExitCommand { expanded = false }
+            .onExitCommand {
+                if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]) }
+                expanded = false
+            }
             .onChange(of: expanded) { _, active in
                 if active, let window = NSApp.keyWindow, !window.styleMask.contains(.fullScreen) {
                     expandedWindow = window
@@ -310,6 +316,48 @@ struct Agenda: View {
             Button("OK") { store.error = "" }
         } message: {
             Text(store.error)
+        }
+    }
+
+    private func nextTask(_ prompt: String) -> some View {
+        let today = Date.now.day
+        let tasks = store.plan.tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                Button {
+                    store.send("dismissBreak", ["target": prompt])
+                } label: {
+                    Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: 44)
+                }.foregroundStyle(muted)
+                Label(Design.breakComplete, systemImage: "sun.max")
+                    .font(.headline).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
+                Text(Design.whatsNext).font(.largeTitle.bold())
+                if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
+                ForEach(tasks) { task in
+                    Button { startFocus(task) } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(task.title).font(.headline)
+                                Text(task.details).foregroundStyle(muted).font(.subheadline)
+                            }
+                            Spacer()
+                            Image(systemName: "play.fill").foregroundStyle(accent)
+                        }.multilineTextAlignment(.leading).padding(16)
+                            .background(surface, in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                            .contentShape(Rectangle())
+                    }.accessibilityHint(Design.startFocus)
+                }
+                Button {
+                    store.send("dismissBreak", ["target": prompt]) {
+                        inboxOpen = false
+                        choose(.now)
+                        editing = Item(day: today)
+                    }
+                } label: {
+                    Label(Design.addTask, systemImage: "plus").font(.headline).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 48).background(forest, in: Capsule())
+                }.padding(.top, 8)
+            }.frame(maxWidth: 560).padding(20).buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
         }
     }
 
@@ -415,10 +463,16 @@ struct Agenda: View {
 
     private var agenda: some View {
         let key = day
-        let items = store.plan.tasks.filter {
-            $0.day == key || (today && !$0.day.isEmpty && $0.day < key && !$0.done)
+        let repeats = store.occurrences(on: key)
+        let previews = today ? Set<String>() : repeats.ids
+        var items = store.plan.tasks.filter {
+            $0.day == key || previews.contains($0.id) || (today && !$0.day.isEmpty && $0.day < key && !$0.done)
+        }
+        if !previews.isEmpty {
+            items.sort { ($0.minute ?? 1440, $0.title) < ($1.minute ?? 1440, $1.title) }
         }
         let open = items.filter { !$0.done }
+        let next = open.first { !previews.contains($0.id) }?.id
         let remaining = open.reduce(0) { $0 + $1.minutes }
         let count = items.count - open.count
         return ScrollViewReader { proxy in
@@ -432,7 +486,7 @@ struct Agenda: View {
                         inboxList
                     } else {
                         heading
-                        WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
+                        WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, choose: choose)
                         if items.isEmpty && store.plan.session == nil {
                             Button {
                                 if desktop { focusEntry.toggle() } else { editing = Item(day: day) }
@@ -446,7 +500,7 @@ struct Agenda: View {
                             Label("All caught up", systemImage: "checkmark.circle.fill")
                                 .font(.headline).foregroundStyle(accent)
                         }
-                        taskList(items, key: key, next: open.first?.id)
+                        taskList(items, key: key, next: next, previews: previews)
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
                     .top, desktop ? 26 : 16
@@ -460,10 +514,10 @@ struct Agenda: View {
         }
     }
 
-    private func taskList(_ items: [Item], key: String, next: String?) -> some View {
+    private func taskList(_ items: [Item], key: String, next: String?, previews: Set<String>) -> some View {
         let groups = Dictionary(grouping: items) { t in
             if t.done { return "Completed" }
-            if t.day < key { return "Overdue" }
+            if t.day < key && !previews.contains(t.id) { return "Overdue" }
             return t.minute == nil ? "Anytime" : "Schedule"
         }
         return LazyVStack(alignment: .leading, spacing: 0) {
@@ -494,8 +548,13 @@ struct Agenda: View {
                             let first = tasks.first?.id == task.id
                             let last = tasks.last?.id == task.id
                             TaskRow(
-                                task: task, overdue: task.day < key, next: task.id == next, session: store.plan.session,
-                                edit: { editing = task }, act: { op in
+                                task: task, preview: previews.contains(task.id), overdue: name == "Overdue",
+                                next: task.id == next, session: store.plan.session,
+                                edit: {
+                                    if previews.contains(task.id) {
+                                        if let date = Date.localDay.date(from: task.day) { choose(date) }
+                                    } else { editing = task }
+                                }, act: { op in
                                     if op == "start" { startFocus(task) }
                                     else { store.act(op, task) }
                                 }

@@ -40,6 +40,9 @@ static class Design
     public const string StartFocus = "Start focus";
     public const string BreakTitle = "Time for a break";
     public const string BreakHint = "Stretch or rest your eyes.";
+    public const string BreakComplete = "Break complete";
+    public const string WhatsNext = "What’s next?";
+    public const string ViewTask = "View task";
     public const string BackToPlan = "Back to plan";
     public const string FinishTask = "Finish task";
     public const string EndSession = "End session";
