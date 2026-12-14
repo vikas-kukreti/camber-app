@@ -527,6 +527,7 @@ class Agenda : Surfaces() {
         if (s == null) immersive = prompt != null
         updateBack()
         val switching = immersive != (scroll.visibility == View.GONE)
+        if (changed && s != null) undo.visibility = View.GONE
         if (switching) {
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
             undo.visibility = View.GONE
@@ -1112,25 +1113,36 @@ class Agenda : Surfaces() {
         }
     }
 
-    private fun notice(message: String, action: String, undoRepeat: JSONObject? = null, click: () -> Unit) {
+    internal fun notice(
+        message: String,
+        action: String? = null,
+        undoRepeat: JSONObject? = null,
+        click: () -> Unit = {},
+    ) {
         undo.removeCallbacks(dismissUndo)
         undo.removeAllViews()
         undo.background = shape(getColor(R.color.deep), 18)
-        undo.pad(16, 4)
+        val stacked = undoRepeat != null &&
+            (resources.configuration.screenWidthDp < 360 || resources.configuration.fontScale > 1.15f)
+        undo.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        undo.setPadding(dp(16), dp(if (stacked) 12 else 4), dp(12), dp(4))
+        undo.minimumHeight = dp(Design.mobileTarget)
         undo.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        undo.add(label(message, 15, Color.WHITE), 1f)
-        undo.add(
-            button(action, Color.TRANSPARENT, lime) {
+        undo.add(label(message, 15, Color.WHITE), if (stacked) 0f else 1f)
+        val actions = if (stacked) row().apply { gravity = Gravity.END } else undo
+        if (action != null) {
+            actions.add(button(action, Color.TRANSPARENT, lime) {
                 undo.visibility = View.GONE
                 click()
-            }
-        )
+            })
+        }
         if (undoRepeat != null) {
-            undo.add(button("Undo", Color.TRANSPARENT, lime) {
+            actions.add(button("Undo", Color.TRANSPARENT, lime) {
                 undo.visibility = View.GONE
                 taskAction("undoRepeat", undoRepeat)
             })
         }
+        if (stacked) undo.add(actions)
         undo.visibility = View.VISIBLE
         undo.arrive()
         val timeout =

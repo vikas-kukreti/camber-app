@@ -228,9 +228,15 @@ private fun JSONObject.finishLabel() =
         else -> Design.finishTask
     }
 
+private fun Agenda.stopSession(s: JSONObject) {
+    app.send(command("stop").put("target", s.getString("id"))) {
+        if (!s.getBoolean("resting") && app.view?.isNull("session") == true)
+            notice(if (s.getString("task").isEmpty()) Design.freeEnded else Design.sessionEnded)
+    }
+}
+
 private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
-    if (s.getBoolean("resting") || s.getString("task").isEmpty())
-        app.send(command("stop").put("target", s.getString("id")))
+    if (s.getBoolean("resting") || s.getString("task").isEmpty()) stopSession(s)
     else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it) }
 }
 
@@ -541,11 +547,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                 add(controls(state, s))
                 if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
                     add(
-                        button(Design.endSession, Color.TRANSPARENT, muted) {
-                            app.send(command("stop").put("target", s.getString("id"))) {
-                                app.message("Session ended. Task left open.")
-                            }
-                        },
+                        button(Design.endSession, Color.TRANSPARENT, muted) { stopSession(s) },
                         gap = 10,
                     )
                 }

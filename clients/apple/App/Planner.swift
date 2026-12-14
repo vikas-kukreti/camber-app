@@ -92,7 +92,7 @@ struct PlannerApp: App {
                     Button(Design.finishTask, systemImage: "checkmark.circle") { store.act("done", task) }
                 }
                 Button(session.resting ? Design.skipBreak : Design.endSession, systemImage: "stop.fill") {
-                    store.send("stop", ["target": session.id])
+                    store.stop(session)
                 }
             } else {
                 let today = Date.now.day
@@ -220,6 +220,49 @@ struct Agenda: View {
         #endif
     }
 
+    private func feedback(_ notice: Store.Notice) -> some View {
+        let message = Label(notice.message, systemImage: "checkmark.circle.fill")
+        let actions = HStack(spacing: 12) {
+            if let destination = notice.destination {
+                Button {
+                    if let d = Date.localDay.date(from: destination) {
+                        inboxOpen = false
+                        choose(d)
+                    } else if desktop { revealInbox.toggle() } else { inboxOpen = true }
+                    store.notice = nil
+                } label: {
+                    Text("View").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+            }
+            if let task = notice.returnToInbox ?? notice.undo {
+                Button {
+                    store.notice = nil
+                    if notice.returnToInbox != nil {
+                        store.save(task) { if !desktop { inboxOpen = true } }
+                    } else {
+                        store.act(task.repeat == "none" ? "done" : "undoRepeat", task)
+                    }
+                } label: {
+                    Text("Undo").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }.keyboardShortcut("z")
+            }
+        }.buttonStyle(Press()).foregroundStyle(lime)
+        return ViewThatFits(in: .horizontal) {
+            HStack {
+                message.fixedSize()
+                Spacer(minLength: 4)
+                actions.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                message.fixedSize(horizontal: false, vertical: true)
+                actions.frame(maxWidth: .infinity, alignment: .trailing)
+            }.padding(.vertical, 8)
+        }.font(.headline).foregroundStyle(.white)
+            .padding(.horizontal, 16).frame(maxWidth: 680, minHeight: 48, alignment: .leading)
+            .background(forest, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 16)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
     private var workspace: some View {
         ZStack {
             Design.canvas(scheme).ignoresSafeArea()
@@ -247,39 +290,7 @@ struct Agenda: View {
                                 .frame(maxWidth: Design.desktopWidth)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
-                        if let notice = store.notice {
-                            HStack {
-                                Label(notice.message, systemImage: "checkmark.circle.fill")
-                                Spacer()
-                                if let task = notice.returnToInbox {
-                                    Button("Undo") {
-                                        store.notice = nil
-                                        store.save(task) { if !desktop { inboxOpen = true } }
-                                    }.keyboardShortcut("z")
-                                } else if let destination = notice.destination {
-                                    Button("View") {
-                                        if let d = Date.localDay.date(from: destination) {
-                                            inboxOpen = false
-                                            choose(d)
-                                        } else {
-                                            if desktop { revealInbox.toggle() } else { inboxOpen = true }
-                                        }
-                                        store.notice = nil
-                                    }
-                                }
-                                if let task = notice.undo {
-                                    Button("Undo") {
-                                        store.notice = nil
-                                        store.act(notice.destination == nil ? "done" : "undoRepeat", task)
-                                    }.keyboardShortcut("z")
-                                }
-                            }.buttonStyle(Press()).font(.headline).foregroundStyle(.white)
-                                .padding(.horizontal, 18).frame(maxWidth: 680, minHeight: 48)
-                                .background(forest, in: RoundedRectangle(cornerRadius: 16)).padding(
-                                    .horizontal, 16
-                                )
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
-                        }
+                        if let notice = store.notice { feedback(notice) }
                         if desktop {
                             QuickEntry(store: store, day: day, draft: draft, focusEntry: focusEntry)
                                 .background(

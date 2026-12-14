@@ -91,6 +91,8 @@ object Design {
     const val backToPlan = "Back to plan"
     const val finishTask = "Finish task"
     const val endSession = "End session"
+    const val sessionEnded = "Session ended. Task left open."
+    const val freeEnded = "Free focus ended. Time saved."
     const val switchFocus = "Switch focus"
     const val switchHint = "The current timer will end. The task will stay open."
     const val switchFreeHint = "Free focus will end. Your focus time will be saved."

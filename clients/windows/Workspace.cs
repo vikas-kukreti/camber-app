@@ -621,13 +621,14 @@ sealed partial class Agenda
         notice.Child = null;
     }
 
-    void ShowNotice(string message, string label, Action action, Action? undo = null)
+    void ShowNotice(string message, string? label = null, Action? action = null, Action? undo = null)
     {
         DismissNotice();
-        var panel = new DockPanel();
+        var panel = new DockPanel { MinHeight = Design.DesktopTarget };
         if (undo != null)
             Docked(panel, Btn("Undo", () => { DismissNotice(); undo(); }, Forest, Lime), Dock.Right);
-        Docked(panel, Btn(label, () => { DismissNotice(); action(); }, Forest, Lime), Dock.Right);
+        if (action != null && label != null)
+            Docked(panel, Btn(label, () => { DismissNotice(); action(); }, Forest, Lime), Dock.Right);
         panel.Children.Add(Text(message, 15, White));
         notice.Child = panel;
         notice.Visibility = Visibility.Visible;

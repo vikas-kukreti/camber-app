@@ -95,6 +95,8 @@
     "backToPlan": "Back to plan",
     "finishTask": "Finish task",
     "endSession": "End session",
+    "sessionEnded": "Session ended. Task left open.",
+    "freeEnded": "Free focus ended. Time saved.",
     "switchFocus": "Switch focus",
     "switchHint": "The current timer will end. The task will stay open.",
     "switchFreeHint": "Free focus will end. Your focus time will be saved.",

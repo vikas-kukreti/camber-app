@@ -409,7 +409,7 @@ struct TimerCard: View {
     }
     private func finish() {
         if session.resting || session.task.isEmpty {
-            store.send("stop", ["target": session.id])
+            store.stop(session)
         } else if let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
             store.act("done", task)
         }
@@ -520,11 +520,9 @@ struct TimerCard: View {
                     if typeSize.isAccessibilitySize { phaseDetail }
                     controls
                     if !session.resting && !session.task.isEmpty {
-                        Button(Design.endSession) {
-                            store.send("stop", ["target": session.id]) {
-                                store.show(Store.Notice(message: "Session ended. Task left open."))
-                            }
-                        }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme)).frame(minHeight: 44)
+                        Button { store.stop(session) } label: {
+                            Text(Design.endSession).frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
+                        }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
                     }
                 }
             } else { strip }

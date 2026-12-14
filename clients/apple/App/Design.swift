@@ -129,6 +129,8 @@ enum Design {
     static let backToPlan = "Back to plan"
     static let finishTask = "Finish task"
     static let endSession = "End session"
+    static let sessionEnded = "Session ended. Task left open."
+    static let freeEnded = "Free focus ended. Time saved."
     static let switchFocus = "Switch focus"
     static let switchHint = "The current timer will end. The task will stay open."
     static let switchFreeHint = "Free focus will end. Your focus time will be saved."

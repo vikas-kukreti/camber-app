@@ -259,6 +259,13 @@ final class Store: ObservableObject {
         show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, undo: undo, destination: day))
     }
 
+    func stop(_ session: Session) {
+        send("stop", ["target": session.id]) {
+            guard !session.resting, self.plan.session == nil else { return }
+            self.show(Notice(message: session.task.isEmpty ? Design.freeEnded : Design.sessionEnded))
+        }
+    }
+
     func act(_ op: String, _ t: Item) {
         send(op, ["target": t.id, "version": t.version]) {
             guard op == "done" else { return }
@@ -290,6 +297,7 @@ final class Store: ObservableObject {
             guard update.serial > plan.serial else { return }
             let old = plan
             plan = update
+            if update.session != nil && old.session?.id != update.session?.id { notice = nil }
             #if os(macOS)
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
                     || old.session?.end != update.session?.end || old.offset != update.offset

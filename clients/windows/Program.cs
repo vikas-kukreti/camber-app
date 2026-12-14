@@ -263,7 +263,11 @@ sealed partial class Agenda : Window
     void NotifyUpdate(string message) => tray.ShowBalloonTip(5000, Brand.Name, message, Forms.ToolTipIcon.Info);
     void Restore() { Show(); WindowState = WindowState.Normal; Activate(); }
     async Task<bool> Send(object input) => Accept(await Task.Run(() => Call(input)));
-    void Control(string op, JsonNode s) => _ = Send(new { op, target = s["id"] });
+    async void Control(string op, JsonNode s)
+    {
+        if (await Send(new { op, target = s["id"] }) && op == "stop" && session == null && !(bool)s["resting"]!)
+            ShowNotice(s["task"]!.ToString() == "" ? Design.FreeEnded : Design.SessionEnded);
+    }
     void FinishTask(JsonNode s)
     {
         var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
@@ -310,6 +314,7 @@ sealed partial class Agenda : Window
         }
         if (change)
         {
+            if (session != null) DismissNotice();
             if (!prompt && (session != null || (previous != null && previous["pause"] == null && Remaining(previous) < 1200)))
             {
                 tray.ShowBalloonTip(3000, session == null ? "Session complete" : Phase(session),

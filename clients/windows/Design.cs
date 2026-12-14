@@ -92,6 +92,8 @@ static class Design
     public const string BackToPlan = "Back to plan";
     public const string FinishTask = "Finish task";
     public const string EndSession = "End session";
+    public const string SessionEnded = "Session ended. Task left open.";
+    public const string FreeEnded = "Free focus ended. Time saved.";
     public const string SwitchFocus = "Switch focus";
     public const string SwitchHint = "The current timer will end. The task will stay open.";
     public const string SwitchFreeHint = "Free focus will end. Your focus time will be saved.";
