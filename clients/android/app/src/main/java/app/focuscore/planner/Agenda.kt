@@ -627,7 +627,6 @@ class Agenda : Surfaces() {
                                         .apply {
                                             leading(R.drawable.calendar, accent, 5)
                                             contentDescription = "Schedule $title for $target"
-                                            pad(10, 4)
                                             background =
                                                 android.graphics.drawable.InsetDrawable(
                                                     background,
@@ -636,6 +635,7 @@ class Agenda : Surfaces() {
                                                     0,
                                                     dp(4),
                                                 )
+                                            pad(12, 4)
                                         }
                                 )
                             },
