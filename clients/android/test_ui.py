@@ -107,11 +107,7 @@ def timer_notification(name, paused=False, text=False):
 
 def swipe_paused_timer():
     # A paused timer has no visual ticks that could accidentally repost the card.
-    shell("input", "keyevent", "HOME")
-    device.open_notification()
     owner = "com.android.systemui"
-    find("Write project brief", owner=owner)
-    capture("06-before-swipe")
     _, top, _, bottom = find("Write project brief", owner=owner)
     before = timer_record()
     width = int(shell("wm", "size").split()[-1].split("x")[0])
@@ -131,9 +127,7 @@ def swipe_paused_timer():
     assert re.search(r"Paused · [\d:]+ left", before)[0] in restored
     timer_notification("06-restored", paused=True)
     capture("06-restored")
-    shell("cmd", "statusbar", "collapse")
-    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
-    find("Resume")
+    find("Resume", owner=owner)
 
 
 def live_update(prefix="", text=False):
@@ -164,6 +158,10 @@ def live_update(prefix="", text=False):
         device.open_notification()
         find(action, owner="com.android.systemui")
         capture(name + "-shade")
+        # The Android 14 AOSP image pins ongoing cards. Exercise a real
+        # dismissal on Android 16 and resume directly from the restored card.
+        if paused and prefix == "second-":
+            swipe_paused_timer()
         left, top, right, bottom = find(action, owner="com.android.systemui")
         print("Notification tap:", name, left, top, right, bottom, flush=True)
         device.click((left + right) // 2, (top + bottom) // 2)
@@ -308,7 +306,6 @@ def scenario():
     find("Resume")
     capture("06-paused")
     timer_notification("06-notification", paused=True)
-    swipe_paused_timer()
     tap("Back to plan")
     find("Paused")
     capture("06-paused-card")
