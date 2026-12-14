@@ -1,10 +1,13 @@
 package app.focuscore.planner
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import java.time.Duration
 import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -13,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlertDialog
@@ -70,6 +74,7 @@ class AgendaTest {
         text("Back to plan")!!.performClick()
         control("Resume")!!.performClick()
         until { control("Pause") != null }
+        verifyNotificationRestore()
         control("Expand timer")!!.performClick()
         text("End session")!!.performClick()
         until { text("Back to plan") == null && control("Start Review") != null }
@@ -129,6 +134,40 @@ class AgendaTest {
         until { control("Start Review") != null }
         verifyRecurringDraft(controller)
         controller.pause().stop().destroy()
+    }
+
+    private fun verifyNotificationRestore() {
+        val app = RuntimeEnvironment.getApplication() as DayApp
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val service = Robolectric.buildService(Live::class.java).create()
+        val live = service.get()
+        live.refresh()
+        fun notification() = shadowOf(manager).getNotification(1)
+        fun swipe() {
+            val dismiss = shadowOf(notification().deleteIntent).savedIntent
+            manager.cancel(1)
+            assertTrue(notification() == null)
+            live.onStartCommand(dismiss, 0, 1)
+        }
+        fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        val deadline = notification().`when`
+        swipe()
+        settle()
+        assertEquals(deadline, notification().`when`)
+        val pause = shadowOf(notification().actions.first { it.title == "Pause" }.actionIntent)
+        live.onStartCommand(pause.savedIntent, 0, 2)
+        until { !app.view!!.getJSONObject("session").isNull("pause") }
+        val frozen = notification().extras.getString(Notification.EXTRA_TEXT)
+        swipe()
+        settle()
+        assertEquals(frozen, notification().extras.getString(Notification.EXTRA_TEXT))
+        val resume = shadowOf(notification().actions.first { it.title == "Resume" }.actionIntent)
+        live.onStartCommand(resume.savedIntent, 0, 3)
+        until { app.view!!.getJSONObject("session").isNull("pause") }
+        swipe()
+        service.destroy()
+        settle()
+        assertTrue(notification() == null)
     }
 
     private fun verifyRecurringDraft(

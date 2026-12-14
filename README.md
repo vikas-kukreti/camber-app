@@ -57,8 +57,8 @@ On Android 16 and later, allow notifications and open **Settings → Timer notif
 cutout or in the status bar. If the pill shows the task name instead, turn on
 **Settings → Timer notifications → Text countdown**.
 
-Swiping away the notification leaves the timer running. Tap **Restore timer
-notification** below the countdown to bring it back.
+If you swipe away the timer notification, Camber brings it back automatically,
+even when the timer is paused.
 
 In **Settings → Sync devices**, turn on **Listen for sessions in the background** on Android to receive remote
 starts while the app is closed. Android may delay delivery in Doze mode. After

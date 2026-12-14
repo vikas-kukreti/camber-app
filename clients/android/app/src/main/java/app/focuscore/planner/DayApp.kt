@@ -182,7 +182,11 @@ class Live : Service() {
     private var card: TimerCard? = null
     private var displayed: TimerDisplay? = null
     private var foreground = false
-    private var dismissed: String? = null
+    private val restore = Runnable {
+        val timer = card?.timer ?: return@Runnable
+        if (timer.enabled && timer.id == app.view?.optJSONObject("session")?.optString("id"))
+            refresh(force = true)
+    }
     private val tick = Runnable { updateCard() }
     private val deadline = Runnable { refresh(force = true) }
     private val screen =
@@ -209,6 +213,7 @@ class Live : Service() {
     }
 
     override fun onDestroy() {
+        app.main.removeCallbacks(restore)
         app.main.removeCallbacks(tick)
         app.main.removeCallbacks(deadline)
         unregisterReceiver(screen)
@@ -222,9 +227,10 @@ class Live : Service() {
         if (i?.action == "dismiss") {
             val id = i.getStringExtra("target")
             if (id != null && card?.timer?.id == id) {
-                dismissed = id
-                app.main.removeCallbacks(tick)
-                app.view?.let { app.listener?.invoke(it) }
+                // Let System UI finish removing the old card before reusing its ID.
+                // A phase change or service shutdown cancels this one-shot restore.
+                app.main.removeCallbacks(restore)
+                app.main.postDelayed(restore, 600)
             }
             if (!foreground) stopSelf(startId)
             return START_STICKY
@@ -245,19 +251,10 @@ class Live : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-    fun hidden(id: String) = dismissed == id
-
-    fun restore() {
-        dismissed = null
-        displayed = null
-        refresh()
-        app.view?.let { app.listener?.invoke(it) }
-    }
-
     // Visual ticks stay local. Only the deadline needs an engine transition.
     private fun updateCard() {
         val current = card ?: return
-        if (dismissed != null || !current.animates || !power.isInteractive) return
+        if (!current.animates || !power.isInteractive) return
         val remaining = current.timer.remaining()
         if (remaining <= 0) {
             refresh()
@@ -317,9 +314,9 @@ class Live : Service() {
         val expired = timer != null && timer.pausedLeft == null && remaining == 0L
         if (foreground && displayed == timer && !force && (!expired || card == null)) return
         displayed = timer
+        app.main.removeCallbacks(restore)
         app.main.removeCallbacks(tick)
         app.main.removeCallbacks(deadline)
-        if (timer?.id != dismissed) dismissed = null
         if (timer != null && timer.pausedLeft == null && !expired) scheduleDeadline(remaining)
         else getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
         val n =
@@ -335,11 +332,9 @@ class Live : Service() {
             // Never leave a native Chronometer counting below zero while the
             // engine advances focus, a possible break and any recurrence.
             card = null
-            if (dismissed == null) {
-                n.setContentTitle(timer.title).setContentText("Updating timer…")
-                startForeground(1, n.build())
-                foreground = true
-            }
+            n.setContentTitle(timer.title).setContentText("Updating timer…")
+            startForeground(1, n.build())
+            foreground = true
             app.send(command("read"))
             return
         }
@@ -351,7 +346,6 @@ class Live : Service() {
             foreground = true
             return
         }
-        if (dismissed != null) return
         fun action(label: String, op: String) {
             n.addAction(Notification.Action.Builder(null, label, intent(op, timer.id)).build())
         }

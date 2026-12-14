@@ -105,6 +105,35 @@ def timer_notification(name, paused=False, text=False):
         assert not chip, "Native countdown should be driven by System UI"
 
 
+def swipe_paused_timer():
+    # A paused timer has no visual ticks that could accidentally repost the card.
+    shell("input", "keyevent", "HOME")
+    device.open_notification()
+    owner = "com.android.systemui"
+    find("Write project brief", owner=owner)
+    capture("06-before-swipe")
+    left, top, right, bottom = find("Write project brief", owner=owner)
+    before = timer_record()
+    width = int(shell("wm", "size").split()[-1].split("x")[0])
+    y = (top + bottom) // 2
+    device.swipe((left + right) // 2, y, width - 1, y, duration=.18)
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        time.sleep(.4)
+        restored = timer_record()
+        if restored and restored.split(":")[0] != before.split(":")[0]:
+            break
+    else:
+        capture("06-swipe-failed")
+        raise AssertionError("Paused timer notification was not replaced after dismissal")
+    assert re.search(r"Paused · [\d:]+ left", before)[0] in restored
+    timer_notification("06-restored", paused=True)
+    capture("06-restored")
+    shell("cmd", "statusbar", "collapse")
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    find("Resume")
+
+
 def live_update(prefix="", text=False):
     tap("Start Write project brief")
     find("Focusing")
@@ -276,6 +305,7 @@ def scenario():
     find("Resume")
     capture("06-paused")
     timer_notification("06-notification", paused=True)
+    swipe_paused_timer()
     tap("Back to plan")
     find("Paused")
     capture("06-paused-card")

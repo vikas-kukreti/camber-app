@@ -135,6 +135,7 @@ fun Agenda.timer(
                                 .apply {
                                     add(
                                         clock(state, s, ring).apply {
+                                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
                                             textSize = 21f
                                             setTextColor(color)
                                         }
@@ -184,13 +185,6 @@ fun Agenda.timer(
                 square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture), 48, 8)
             }
         )
-        val service = app.live
-        if (service != null && service.hidden(s.getString("id"))) {
-            add(
-                button("Restore timer notification", card, accent) { service.restore() },
-                gap = 8,
-            )
-        }
     }
 
 fun Agenda.nextTask(
