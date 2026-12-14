@@ -2,23 +2,34 @@ import ActivityKit
 import SwiftUI
 import WidgetKit
 
+private extension Countdown.ContentState {
+    var style: TimerStyle { TimerStyle(paused: paused != nil, resting: resting) }
+    var heading: String { resting ? Design.breakTitle : title }
+}
+
 @main
 struct LiveTimer: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Countdown.self) { context in
-            HStack {
+            let style = context.state.style
+            HStack(spacing: 12) {
                 VStack(alignment: .leading) {
-                    Text(context.state.resting ? "Break" : "Focus").foregroundStyle(.secondary)
-                    Text(context.state.title).bold().lineLimit(1)
+                    Label(style.phase, systemImage: style.symbol)
+                        .font(.subheadline.bold()).foregroundStyle(style.signal(.dark))
+                    Text(context.state.heading).bold().lineLimit(2).foregroundStyle(Design.ink(.dark))
                 }
                 Spacer()
-                remaining(context.state).font(.title2.monospacedDigit()).frame(width: 106)
-            }.padding()
+                remaining(context.state).font(.title2.monospacedDigit()).frame(width: 112)
+                    .foregroundStyle(style.signal(.dark))
+            }.padding().activityBackgroundTint(Design.surface(.dark))
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { symbol(context.state) }
-                DynamicIslandExpandedRegion(.trailing) { remaining(context.state) }
-                DynamicIslandExpandedRegion(.bottom) { Text(context.state.title).lineLimit(1) }
+                DynamicIslandExpandedRegion(.leading) {
+                    Label(context.state.style.phase, systemImage: context.state.style.symbol)
+                        .foregroundStyle(context.state.style.signal(.dark))
+                }
+                DynamicIslandExpandedRegion(.trailing) { remaining(context.state).monospacedDigit() }
+                DynamicIslandExpandedRegion(.bottom) { Text(context.state.heading).lineLimit(1) }
             } compactLeading: {
                 symbol(context.state)
             } compactTrailing: {
@@ -30,19 +41,17 @@ struct LiveTimer: Widget {
     }
 
     @ViewBuilder private func symbol(_ state: Countdown.ContentState) -> some View {
-        if state.resting {
-            Image(systemName: "cup.and.saucer").accessibilityLabel("Break")
-        } else {
-            Image("BrandMark").accessibilityLabel("Focus")
-        }
+        Image(systemName: state.style.symbol)
+            .foregroundStyle(state.style.signal(.dark)).accessibilityLabel(state.style.phase)
     }
 
     @ViewBuilder private func remaining(_ state: Countdown.ContentState) -> some View {
         if let seconds = state.paused {
-            Text(String(format: "%02d:%02d", seconds / 60, seconds % 60))
+            Text(verbatim: TimerStyle.clockText(seconds)).lineLimit(1).minimumScaleFactor(0.6)
         } else {
             let start = min(Date.now, state.end)
-            Text(timerInterval: start...state.end, countsDown: true, showsHours: false)
+            Text(timerInterval: start...state.end, countsDown: true, showsHours: true)
+                .lineLimit(1).minimumScaleFactor(0.6)
         }
     }
 }

@@ -13,6 +13,9 @@
             precondition(condition(), "Focus operation failed: \(store.error)")
         }
         await waitFor { store.plan.serial > 0 }
+        precondition(TimerStyle.clockText(3599) == "59:59")
+        precondition(TimerStyle.clockText(3600) == "1:00:00")
+        precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         if !restarting {
             store.save(Item(title: "First task", day: Date.now.day)) {}

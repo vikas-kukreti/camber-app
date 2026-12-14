@@ -65,7 +65,7 @@ sealed partial class Agenda : Window
     bool inboxFolded = true;
     readonly TextBlock clock = Text("", 21, Ink, true);
     readonly System.Windows.Documents.Run clockDigits = new();
-    readonly TextBlock largeClock = Text("", Design.TimerDigits, Ink, true);
+    TextBlock? largeClock;
     readonly Border player = new();
     readonly FrameworkElement quickBar;
     Dial? focusDial, miniDial;
@@ -146,7 +146,6 @@ sealed partial class Agenda : Window
         Height = Math.Min(750, SystemParameters.WorkArea.Height - 24);
         UseLayoutRounding = true;
         System.Windows.Documents.Typography.SetNumeralAlignment(this, FontNumeralAlignment.Tabular);
-        System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon!.Handle,
             Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         Background = Paper; FontFamily = Body;
@@ -190,7 +189,7 @@ sealed partial class Agenda : Window
                 return;
             }
             if (state == null || Keyboard.Modifiers != ModifierKeys.Control) return;
-            if (e.Key == Key.N || e.Key == Key.K) { leaveSettings?.Invoke(); input.Focus(); }
+            if (e.Key == Key.N || e.Key == Key.K) { leaveSettings?.Invoke(); if (leaveSettings == null) input.Focus(); }
             else if (e.Key == Key.F) FindTask();
             else if (e.Key == Key.OemComma) Settings();
             else return;
@@ -203,10 +202,32 @@ sealed partial class Agenda : Window
             {
                 if (await Updates.Check() is { } message) NotifyUpdate(message);
             });
-        tray.ContextMenuStrip.Items.Add("Pause / Resume", null, (_, _) =>
+        var phase = tray.ContextMenuStrip.Items.Add("");
+        phase.Enabled = false;
+        JsonNode? menuSession = null;
+        bool StillCurrent() => menuSession != null && menuSession["id"]!.ToString() == session?["id"]?.ToString();
+        var toggle = tray.ContextMenuStrip.Items.Add("Pause", null, (_, _) =>
         {
-            if (session is { } s) Control(s["pause"] == null ? "pause" : "resume", s);
+            if (StillCurrent() && menuSession is { } s) Control(s["pause"] == null ? "pause" : "resume", s);
         });
+        var finish = tray.ContextMenuStrip.Items.Add(Design.FinishTask, null, (_, _) =>
+        {
+            if (StillCurrent() && menuSession is { } s && !(bool)s["resting"]!) FinishTask(s);
+        });
+        var stop = tray.ContextMenuStrip.Items.Add(Design.EndSession, null, (_, _) =>
+        {
+            if (StillCurrent() && menuSession is { } s) Control("stop", s);
+        });
+        tray.ContextMenuStrip.Opening += (_, _) =>
+        {
+            var s = menuSession = session;
+            phase.Visible = toggle.Visible = stop.Visible = s != null;
+            finish.Visible = s != null && !(bool)s["resting"]! && s["task"]!.ToString() != "";
+            if (s == null) return;
+            phase.Text = $"{Phase(s)} · {ClockText(Remaining(s))}";
+            toggle.Text = s["pause"] == null ? "Pause" : "Resume";
+            stop.Text = (bool)s["resting"]! ? Design.SkipBreak : Design.EndSession;
+        };
         tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => { tray.Dispose(); Application.Current.Shutdown(); });
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
         tray.BalloonTipClicked += (_, _) => Restore();
@@ -243,6 +264,12 @@ sealed partial class Agenda : Window
     void Restore() { Show(); WindowState = WindowState.Normal; Activate(); }
     async Task<bool> Send(object input) => Accept(await Task.Run(() => Call(input)));
     void Control(string op, JsonNode s) => _ = Send(new { op, target = s["id"] });
+    void FinishTask(JsonNode s)
+    {
+        var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
+            .FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString() && !(bool)t["done"]!);
+        if (active != null) Complete(active);
+    }
     async void Act(string op, JsonNode t)
     {
         var previous = session?["id"]?.ToString();
@@ -271,7 +298,7 @@ sealed partial class Agenda : Window
         refreshSearch?.Invoke();
         if (change || previous?["pause"]?.ToString() != session?["pause"]?.ToString())
         {
-            var label = session == null ? Brand.Name : Phase(session) + " · " + session["title"];
+            var label = session == null ? Brand.Name : Phase(session) + " · " + SessionTitle(session);
             tray.Text = label[..Math.Min(62, label.Length)];
         }
         if (prompt)
@@ -286,7 +313,7 @@ sealed partial class Agenda : Window
             if (!prompt && (session != null || (previous != null && previous["pause"] == null && Remaining(previous) < 1200)))
             {
                 tray.ShowBalloonTip(3000, session == null ? "Session complete" : Phase(session),
-                    (session ?? previous)!["title"]!.ToString(), Forms.ToolTipIcon.Info);
+                    SessionTitle((session ?? previous)!), Forms.ToolTipIcon.Info);
             }
             if (session == null) overlay?.Close();
         }
@@ -305,6 +332,7 @@ sealed partial class Agenda : Window
         return true;
     }
     static string Phase(JsonNode s) => s["pause"] != null ? Design.Paused : (bool)s["resting"]! ? Design.OnBreak : Design.Focusing;
+    static string SessionTitle(JsonNode s) => (bool)s["resting"]! ? Design.BreakTitle : s["title"]!.ToString();
     long Remaining(JsonNode s) => (long)s["end"]! - (s["pause"]?.GetValue<long>() ??
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!);
     void TimerVisibility()
@@ -313,6 +341,12 @@ sealed partial class Agenda : Window
         tick.IsEnabled = session != null && session["pause"] == null && (plannerVisible || overlay != null);
         UpdateClock();
     }
+    static string ClockText(long remaining)
+    {
+        long seconds = Math.Max(0, (remaining + 999) / 1000);
+        return seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" :
+            $"{seconds / 60:00}:{seconds % 60:00}";
+    }
     void UpdateClock()
     {
         if (plannerVisible && lastDay != DateTime.Today) { lastDay = DateTime.Today; Draw(); }
@@ -320,11 +354,9 @@ sealed partial class Agenda : Window
         if (session == null) return;
         var remaining = Remaining(session);
         var duration = (long)session["end"]! - (long)session["start"]!;
-        long seconds = Math.Max(0, (remaining + 999) / 1000);
-        var label = seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" :
-            $"{seconds / 60:00}:{seconds % 60:00}";
+        var label = ClockText(remaining);
         var fraction = Math.Clamp((double)remaining / Math.Max(1, duration), 0, 1);
-        if (overlay != null) { largeClock.Text = label; if (focusDial != null) focusDial.Fraction = fraction; }
+        if (overlay != null && largeClock != null) { largeClock.Text = label; if (focusDial != null) focusDial.Fraction = fraction; }
         else { clockDigits.Text = label; if (miniDial != null) miniDial.Fraction = fraction; }
     }
     void Expand()
@@ -338,7 +370,7 @@ sealed partial class Agenda : Window
             Content = TimerCard(session, true)
         };
         overlay.KeyDown += (_, e) => { if (e.Key == Key.Escape) overlay?.Close(); };
-        overlay.Closed += (_, _) => { overlay = null; focusDial = null; TimerVisibility(); };
+        overlay.Closed += (_, _) => { overlay = null; focusDial = null; largeClock = null; TimerVisibility(); };
         overlay.Show(); TimerVisibility(); Appear(overlay);
     }
     static Brush SessionField(JsonNode s) => Color(s["pause"] != null ? Design.PauseField(Dark) :
@@ -349,22 +381,19 @@ sealed partial class Agenda : Window
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
         var signal = Color(!running ? Design.PauseSignal(Dark) :
             rest ? Design.BreakSignal(Dark) : Design.FocusSignal(Dark));
-        var title = rest ? Design.BreakTitle : s["title"]!.ToString();
-        var display = expanded ? largeClock : clock;
-        if (display.Parent is Panel old) old.Children.Remove(display);
-        else if (display.Parent is Viewbox previousFace) previousFace.Child = null;
+        var title = SessionTitle(s);
         var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
             expanded ? signal : SessionField(s), expanded ? SessionField(s) : signal);
         bool free = s["task"]!.ToString() == "";
         var finish = Btn(rest ? Design.SkipBreak : free ? Design.EndSession : Design.FinishTask, () =>
         {
             if (rest || free) { Control("stop", s); return; }
-            var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
-                .FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString());
-            if (active != null) Complete(active);
+            FinishTask(s);
         }, expanded ? SessionField(s) : Surface, signal);
         if (!expanded)
         {
+            var display = clock;
+            if (display.Parent is Panel old) old.Children.Remove(display);
             var strip = new DockPanel { Margin = new Thickness(14, 8, 14, 8) };
             miniDial = new Dial(44, 3, signal);
             var expand = Btn(Glyph("\uE70E", signal), Expand, Brushes.Transparent);
@@ -413,8 +442,10 @@ sealed partial class Agenda : Window
         phase.Children.Add(Text("  " + Phase(s), Design.PhaseLabel, signal, true));
         face.Children.Add(new Border { Child = phase, Background = SessionField(s), CornerRadius = new CornerRadius(22),
             HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(14, 7, 14, 7) });
-        display.TextWrapping = TextWrapping.NoWrap;
-        face.Children.Add(new Viewbox { Child = display, StretchDirection = StretchDirection.DownOnly,
+        largeClock = Text("", Design.TimerDigits, Ink, true);
+        System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
+        largeClock.TextWrapping = TextWrapping.NoWrap;
+        face.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
             Height = 82, HorizontalAlignment = HorizontalAlignment.Center });
         var end = DateTimeOffset.FromUnixTimeMilliseconds((long)s["end"]! - (long)state!["offset"]!).LocalDateTime;
         var detail = !running ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
@@ -782,7 +813,17 @@ sealed partial class Agenda : Window
         if (state == null || leaveSettings != null || overlay != null) return;
         var plan = (FrameworkElement)Content;
         var body = new StackPanel { MaxWidth = 560, Margin = new Thickness(Design.DesktopGutter, 24, Design.DesktopGutter, 32) };
+        var url = new TextBox { Text = state["url"]!.ToString() };
+        var token = new PasswordBox();
+        bool savingSync = false;
+        bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
         void Back()
+        {
+            if (savingSync || (EditingSync() &&
+                !Confirm(this, Design.DiscardChanges, Design.SyncDevices, "Discard", Design.KeepEditing, true))) return;
+            CloseSettings();
+        }
+        void CloseSettings()
         {
             refreshSettings = null;
             leaveSettings = null;
@@ -811,8 +852,6 @@ sealed partial class Agenda : Window
             choice.Tag = minutes;
             rest.Children.Add(choice);
         }
-        var url = new TextBox { Text = state["url"]!.ToString() };
-        var token = new PasswordBox();
         var sync = new StackPanel();
         var summary = Text("", 15, Ink, true);
         var detail = Text("", 14, Muted);
@@ -836,12 +875,15 @@ sealed partial class Agenda : Window
             Header = summary,
             Content = sync, Margin = new Thickness(0, 18, 0, 18)
         });
-        bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
         var done = Btn("Save sync", async () =>
         {
-            if (EditingSync() &&
-                !await Send(new { op = "connect", url = url.Text, token = token.Password })) return;
-            Back();
+            if (savingSync || !EditingSync()) return;
+            savingSync = true;
+            body.IsEnabled = false;
+            bool saved = await Send(new { op = "connect", url = url.Text.Trim(), token = token.Password });
+            body.IsEnabled = true;
+            savingSync = false;
+            if (saved) CloseSettings();
         }, Forest, White);
         void RefreshAction() => done.Visibility = EditingSync() ? Visibility.Visible : Visibility.Collapsed;
         RefreshAction();

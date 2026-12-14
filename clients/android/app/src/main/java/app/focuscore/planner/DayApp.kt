@@ -384,23 +384,36 @@ class TodayWidget : AppWidgetProvider() {
                         }
                 }
             val views = RemoteViews(app.packageName, R.layout.widget)
+            val tint = when {
+                s != null && !s.isNull("pause") -> Design.pauseSignal(true)
+                s?.getBoolean("resting") == true -> Design.breakSignal(true)
+                else -> Design.focusSignal(true)
+            }
+            views.setTextColor(R.id.phase, tint)
+            views.setTextColor(R.id.timer, tint)
             views.setTextViewText(R.id.phase, s?.phase() ?: "Today")
             views.setTextViewText(
                 R.id.title,
-                (s ?: next)?.getString("title") ?: "Your day is clear",
+                if (s?.getBoolean("resting") == true) Design.breakTitle
+                else (s ?: next)?.getString("title") ?: Design.emptyDay,
             )
             views.setOnClickPendingIntent(R.id.widget, app.open())
             views.setViewVisibility(
                 R.id.timer,
-                if (s != null && s.isNull("pause")) View.VISIBLE else View.GONE,
+                if (s != null) View.VISIBLE else View.GONE,
             )
-            if (s != null)
+            if (s != null) {
                 views.setChronometer(
                     R.id.timer,
                     SystemClock.elapsedRealtime() + state.remaining(s),
                     null,
                     s.isNull("pause"),
                 )
+                if (!s.isNull("pause"))
+                    views.setTextViewText(R.id.timer, android.text.format.DateUtils.formatElapsedTime(
+                        (state.remaining(s) + 999) / 1000
+                    ))
+            }
             mgr.updateAppWidget(ids, views)
         }
     }

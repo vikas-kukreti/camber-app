@@ -73,7 +73,7 @@ targets:
   LiveTimer:
     platform: iOS
     type: app-extension
-    sources: [Shared, Widget, Symbols.xcassets]
+    sources: [Shared, Widget, Symbols.xcassets, App/Design.swift, App/TimerStyle.swift]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner.live
       SKIP_INSTALL: YES

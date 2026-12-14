@@ -157,7 +157,7 @@ struct InboxList: View {
                 }.padding(.horizontal, 6)
             }
         }.buttonStyle(Press()).padding(7)
-            .background(active ? Design.selection(scheme) : background,
+            .background(active ? store.plan.session?.style.field(scheme) ?? Design.selection(scheme) : background,
                         in: RoundedRectangle(cornerRadius: Design.dayRadius))
     }
 }

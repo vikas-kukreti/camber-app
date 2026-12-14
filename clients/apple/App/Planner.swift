@@ -84,14 +84,14 @@ struct PlannerApp: App {
         var body: some View {
             if let session = store.plan.session {
                 let running = session.pause == nil
-                Text("\(session.phase) · \(session.title)")
+                Text("\(session.phase) · \(session.resting ? Design.breakTitle : session.title)")
                 Button(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill") {
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 }
                 if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
                     Button(Design.finishTask, systemImage: "checkmark.circle") { store.act("done", task) }
                 }
-                Button(session.resting ? "Skip break" : Design.endSession, systemImage: "stop.fill") {
+                Button(session.resting ? Design.skipBreak : Design.endSession, systemImage: "stop.fill") {
                     store.send("stop", ["target": session.id])
                 }
             } else {
@@ -208,12 +208,9 @@ struct Agenda: View {
             ZStack {
                 workspace.opacity(settings ? 0 : 1).allowsHitTesting(!settings).accessibilityHidden(settings)
                 if settings {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Button { settings = false } label: {
-                            Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: 40)
-                        }.buttonStyle(Press()).foregroundStyle(muted)
-                        Text("Settings").font(Design.pageHeading)
-                        Preferences(store: store, url: store.plan.url) { settings = false }
+                    Preferences(store: store, url: store.plan.url) { quick in
+                        settings = false
+                        if quick { focusEntry.toggle() }
                     }.frame(maxWidth: 600).padding(Design.desktopGutter)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Design.canvas(scheme)).tint(accent)
@@ -316,12 +313,12 @@ struct Agenda: View {
         }
         #if os(macOS)
             .onReceive(NotificationCenter.default.publisher(for: .focusQuickEntry)) { _ in
-                settings = false
+                guard !settings else { return }
                 expanded = false
                 focusEntry.toggle()
             }
             .onExitCommand {
-                if settings { settings = false; return }
+                if settings { return }
                 if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]) }
                 expanded = false
             }
@@ -675,6 +672,7 @@ struct Agenda: View {
                                     } else { editing = task }
                                 }, act: { op in
                                     if op == "start" { startFocus(task) }
+                                    else if op == "expand" { expanded = true }
                                     else { store.act(op, task) }
                                 }
                             )

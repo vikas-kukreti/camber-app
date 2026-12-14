@@ -181,6 +181,9 @@ class AgendaTest {
     private fun verifyNotificationRestore() {
         val app = RuntimeEnvironment.getApplication() as DayApp
         val manager = app.getSystemService(NotificationManager::class.java)
+        val widgets = shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
+        val widget = widgets.createWidget(TodayWidget::class.java, R.layout.widget)
+        fun timer() = widgets.getViewFor(widget).findViewById<TextView>(R.id.timer)
         val service = Robolectric.buildService(Live::class.java).create()
         val live = service.get()
         live.refresh()
@@ -200,12 +203,18 @@ class AgendaTest {
         live.onStartCommand(pause.savedIntent, 0, 2)
         until { !app.view!!.getJSONObject("session").isNull("pause") }
         val frozen = notification().extras.getString(Notification.EXTRA_TEXT)
+        val paused = timer().text.toString()
+        assertEquals(View.VISIBLE, timer().visibility)
+        assertTrue(frozen!!.contains(paused))
+        assertEquals(Design.pauseSignal(true), timer().currentTextColor)
         swipe()
         settle()
+        assertEquals(paused, timer().text.toString())
         assertEquals(frozen, notification().extras.getString(Notification.EXTRA_TEXT))
         val resume = shadowOf(notification().actions.first { it.title == "Resume" }.actionIntent)
         live.onStartCommand(resume.savedIntent, 0, 3)
         until { app.view!!.getJSONObject("session").isNull("pause") }
+        assertEquals(Design.focusSignal(true), timer().currentTextColor)
         swipe()
         service.destroy()
         settle()

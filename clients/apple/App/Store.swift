@@ -45,14 +45,9 @@ struct Session: Decodable, Identifiable {
     let pause: Int64?
     let resting: Bool
     let rest: Int
-    var phase: String { pause != nil ? Design.paused : resting ? Design.onBreak : Design.focusing }
+    var style: TimerStyle { TimerStyle(paused: pause != nil, resting: resting) }
+    var phase: String { style.phase }
     var frozen: Int? { pause.map { Int(max(0, end - $0 + 999) / 1000) } }
-    static func clockText(_ seconds: Int) -> String {
-        if seconds >= 3600 {
-            return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
-        }
-        return String(format: "%02d:%02d", seconds / 60, seconds % 60)
-    }
 }
 
 #if os(macOS)
@@ -65,13 +60,13 @@ struct Session: Decodable, Identifiable {
             timer = nil
             guard let session = plan.session else { return }
             if let seconds = session.frozen {
-                label = Session.clockText(seconds)
+                label = TimerStyle.clockText(seconds)
                 return
             }
             let end = plan.end(session)
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] timer in
                 let seconds = max(0, Int(ceil(end.timeIntervalSinceNow)))
-                let text = Session.clockText(seconds)
+                let text = TimerStyle.clockText(seconds)
                 if self?.label != text { self?.label = text }
                 if seconds == 0 || self == nil { timer.invalidate() }
             }

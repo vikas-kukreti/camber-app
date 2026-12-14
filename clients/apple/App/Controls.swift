@@ -381,20 +381,9 @@ struct Clock: View {
 
     var body: some View {
         SessionTime(session: session, end: end) { remaining in
-            Text(verbatim: Session.clockText(Int(ceil(remaining))))
+            Text(verbatim: TimerStyle.clockText(Int(ceil(remaining))))
                 .lineLimit(1).minimumScaleFactor(0.56)
         }.monospacedDigit()
-    }
-}
-
-extension Session {
-    func field(_ scheme: ColorScheme) -> Color {
-        if pause != nil { return Design.pauseField(scheme) }
-        return resting ? Design.breakField(scheme) : Design.focusField(scheme)
-    }
-    func signal(_ scheme: ColorScheme) -> Color {
-        if pause != nil { return Design.pauseSignal(scheme) }
-        return resting ? Design.breakSignal(scheme) : Design.focusSignal(scheme)
     }
 }
 
@@ -405,11 +394,8 @@ struct TimerCard: View {
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
-    private var signal: Color { session.signal(scheme) }
-    private var symbol: String {
-        if session.pause != nil { return "pause.fill" }
-        return session.resting ? "sun.max" : "clock"
-    }
+    private var signal: Color { session.style.signal(scheme) }
+    private var field: Color { session.style.field(scheme) }
     private var detail: String {
         if session.pause != nil {
             return "\(Int(duration / 60)) min " + (session.resting ? "break" : "focus")
@@ -434,12 +420,12 @@ struct TimerCard: View {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
-                    .foregroundStyle(session.field(scheme)).padding(.horizontal, 16).frame(minHeight: Design.mobileTarget)
+                    .foregroundStyle(field).padding(.horizontal, 16).frame(minHeight: Design.mobileTarget)
                     .background(signal, in: Capsule())
             }
             Button(action: finish) {
                 Text(finishLabel).padding(.horizontal, 18).frame(minHeight: Design.mobileTarget)
-                    .foregroundStyle(signal).background(session.field(scheme), in: Capsule())
+                    .foregroundStyle(signal).background(field, in: Capsule())
             }
         }.buttonStyle(Press(radius: 22)).font(.headline)
     }
@@ -486,12 +472,12 @@ struct TimerCard: View {
                 } label: {
                     Image(systemName: running ? "pause.fill" : "play.fill")
                         .foregroundStyle(signal).frame(width: 44, height: 44)
-                        .background(session.field(scheme), in: Circle())
+                        .background(field, in: Circle())
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end.fill" : session.task.isEmpty ? "stop.fill" : "checkmark")
                         .foregroundStyle(signal).frame(width: 44, height: 44)
-                        .background(session.field(scheme), in: Circle())
+                        .background(field, in: Circle())
                 }.accessibilityLabel(finishLabel)
             #endif
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
@@ -514,9 +500,9 @@ struct TimerCard: View {
                     ZStack {
                         progress
                         VStack(spacing: 10) {
-                            Label(session.phase, systemImage: symbol).foregroundStyle(signal)
+                            Label(session.phase, systemImage: session.style.symbol).foregroundStyle(signal)
                                 .font(Design.sectionHeading).padding(.horizontal, 14).padding(.vertical, 7)
-                                .background(session.field(scheme), in: Capsule())
+                                .background(field, in: Capsule())
                             clock
                             Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
                                 .multilineTextAlignment(.center)
@@ -706,13 +692,16 @@ struct TaskRow: View {
                 }.buttonStyle(Press(radius: 22))
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
-            } else if active {
-                Image(systemName: session?.pause == nil ? "timer" : "pause.fill")
-                    .foregroundStyle(.tint).padding(.trailing, 12)
+            } else if active, let session {
+                Button { act("expand") } label: {
+                    Image(systemName: session.style.symbol).foregroundStyle(session.style.signal(scheme))
+                        .frame(width: 44, height: 44)
+                }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }
         }.buttonStyle(Press()).padding(10)
             .background(
-                (session?.field(scheme) ?? Design.selection(scheme)).opacity(active ? 1 : hovered ? 0.5 : 0),
+                (active ? session?.style.field(scheme) ?? Design.selection(scheme) : Design.selection(scheme))
+                    .opacity(active ? 1 : hovered ? 0.5 : 0),
                 in: RoundedRectangle(cornerRadius: Design.cardRadius)
             )
             .onHover { hovered = $0 }.animation(reduced ? nil : .easeOut(duration: 0.14), value: hovered)

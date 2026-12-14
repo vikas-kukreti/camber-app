@@ -512,7 +512,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                             clock(state, s, ring).apply {
                                 setAutoSizeTextTypeUniformWithConfiguration(
                                     18,
-                                                    Design.timerDigits,
+                                    Design.timerDigits,
                                     1,
                                     android.util.TypedValue.COMPLEX_UNIT_SP,
                                 )

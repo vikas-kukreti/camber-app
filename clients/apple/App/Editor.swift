@@ -277,12 +277,66 @@ struct Preferences: View {
     #endif
     @ObservedObject var store: Store
     @State var url: String
-    var close: (() -> Void)? = nil
+    var close: ((Bool) -> Void)? = nil
+    @State private var confirming = false
+    @State private var quickEntry = false
+    @State private var saving = false
     @State private var showSync = false
     @State private var token = ""
     @Environment(\.dismiss) private var dismiss
     private var editingSync: Bool { url != store.plan.url || !token.isEmpty }
+    private func finish(quick: Bool = false) {
+        if let close { close(quick) } else { dismiss() }
+    }
+    private func back(quick: Bool = false) {
+        guard !saving else { return }
+        if editingSync {
+            quickEntry = quick
+            confirming = true
+        } else { finish(quick: quick) }
+    }
+    private func saveSync() {
+        guard !saving else { return }
+        saving = true
+        store.error = ""
+        store.send("connect", ["url": url.trimmingCharacters(in: .whitespacesAndNewlines), "token": token],
+                   success: { finish() }, failure: { message in
+                       saving = false
+                       store.error = message
+                   })
+    }
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            #if os(macOS)
+                Button { back() } label: {
+                    Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: Design.desktopTarget)
+                }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
+                Text("Settings").font(Design.pageHeading)
+            #endif
+            settingsForm
+        }
+        .disabled(saving)
+        .confirmationDialog(Design.discardChanges, isPresented: $confirming, titleVisibility: .visible) {
+            Button("Discard", role: .destructive) { finish(quick: quickEntry) }
+            Button(Design.keepEditing, role: .cancel) { quickEntry = false }
+        }
+        #if os(macOS)
+            .onExitCommand { back() }
+            .onReceive(NotificationCenter.default.publisher(for: .focusQuickEntry)) { _ in back(quick: true) }
+        #else
+            .navigationBarBackButtonHidden(editingSync || saving)
+            .toolbar {
+                if editingSync || saving {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { back() } label: { Label(Design.backToPlan, systemImage: "chevron.backward") }
+                    }
+                }
+            }
+        #endif
+    }
+
+    private var settingsForm: some View {
         Form {
             Section(Design.breakAfter) {
                 Picker(Design.breakAfter, selection: Binding(
@@ -326,18 +380,13 @@ struct Preferences: View {
                 HStack {
                     Button("Cancel") { url = store.plan.url; token = "" }
                     Spacer()
-                    Button("Save sync") {
-                        store.send("connect", ["url": url, "token": token]) {
-                            if let close { close() } else { dismiss() }
-                        }
-                    }.buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
+                    Button("Save sync", action: saveSync)
+                        .buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
                 }.buttonStyle(.bordered)
             }
         }.formStyle(.grouped)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
-            #if os(macOS)
-                .onExitCommand { close?() }
-            #else
+            #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
             #endif
     }
