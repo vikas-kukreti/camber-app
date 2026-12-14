@@ -117,6 +117,13 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
             gap = 8,
         )
         add(controls(s), gap = 16)
+        val service = app.live
+        if (service != null && service.hidden(s.getString("id"))) {
+            add(
+                button("Restore timer notification", 0x71000000, Color.WHITE) { service.restore() },
+                gap = 8,
+            )
+        }
     }
 
 fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =

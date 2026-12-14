@@ -47,7 +47,11 @@ platform's native controls instead of embedding Electron or a WebView.
 
 On Android 16 and later, allow notifications and open **Settings → Live Update
 settings** in Camber. Supported phones can show the countdown beside the camera
-cutout or in the status bar. Dismissing the notification leaves the timer running.
+cutout or in the status bar. If the pill shows the task name instead, turn on
+**Pill countdown compatibility** in Camber's settings.
+
+Swiping away the notification leaves the timer running. Tap **Restore timer
+notification** on the timer card to bring it back.
 
 Turn on **Listen for sessions in the background** on Android to receive remote
 starts while the app is closed. Android may delay delivery in Doze mode. After
@@ -75,7 +79,8 @@ Click **Restart to update** when you're ready, or let Camber install the
 update the next time you quit. In older versions, choose **Camber → Check for Updates…**.
 
 On Windows, choose **Quit** from the tray menu. Closing the window leaves Camber running.
-On Android, tap **Install update** and confirm in the system installer.
+On Android, follow the download in Settings or on your agenda. When Camber
+finishes verifying the APK, tap **Install update** and confirm in the system installer.
 The iOS preview links to new builds in Settings.
 
 Camber uses a separate database and sync protocol

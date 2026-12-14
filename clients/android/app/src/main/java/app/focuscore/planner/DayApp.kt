@@ -4,7 +4,6 @@ import android.app.*
 import android.appwidget.*
 import android.content.*
 import android.os.*
-import android.text.format.DateUtils
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.Toast
@@ -46,6 +45,14 @@ class DayApp : Application() {
     var live: Live? = null
     private var syncing = true
     private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
+    // Some OEMs substitute the title for Android's built-in chip chronometer.
+    var textCountdown: Boolean
+        get() = prefs.getBoolean("textCountdown", needsTextCountdown)
+        set(value) {
+            prefs.edit().putBoolean("textCountdown", value).apply()
+            live?.refresh()
+        }
+
     var companionEnabled: Boolean
         get() = prefs.getBoolean("listen", false)
         set(value) {
@@ -159,30 +166,51 @@ class Live : Service() {
 
     override fun onBind(i: Intent?) = null
 
-    // Unrelated sync events and activity transitions shouldn't repost the same countdown.
-    private data class Display(
-        val id: String?,
-        val title: String?,
-        val deadline: Long,
-        val pausedAt: Long?,
-        val enabled: Boolean,
-        val promote: Boolean,
-    )
-
-    private var displayed: Display? = null
+    private val manager by lazy { getSystemService(NotificationManager::class.java) }
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private var card: TimerCard? = null
+    private var displayed: TimerDisplay? = null
+    private var foreground = false
+    private var dismissed: String? = null
+    private val tick = Runnable { updateCard() }
+    private val screen =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                app.main.removeCallbacks(tick)
+                if (intent.action == Intent.ACTION_SCREEN_ON) updateCard()
+            }
+        }
 
     override fun onCreate() {
         super.onCreate()
         app.live = this
+        registerReceiver(
+            screen,
+            IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+            },
+        )
     }
 
     override fun onDestroy() {
+        app.main.removeCallbacks(tick)
+        unregisterReceiver(screen)
         getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
         app.live = null
         super.onDestroy()
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
+        if (i?.action == "dismiss") {
+            val id = i.getStringExtra("target")
+            if (id != null && card?.timer?.id == id) {
+                dismissed = id
+                app.main.removeCallbacks(tick)
+                app.view?.let { app.listener?.invoke(it) }
+            }
+            if (!foreground) stopSelf(startId)
+            return START_STICKY
+        }
         refresh()
         if (i?.action == "wake") app.send(command("read"))
         else if (i?.action != null)
@@ -198,27 +226,66 @@ class Live : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
+    fun hidden(id: String) = dismissed == id
+
+    fun restore() {
+        dismissed = null
+        displayed = null
+        refresh()
+        app.view?.let { app.listener?.invoke(it) }
+    }
+
+    // Visual ticks never reschedule an alarm, touch the engine or restart the foreground service.
+    private fun updateCard() {
+        val current = card ?: return
+        if (dismissed != null || !current.animates || !power.isInteractive) return
+        val remaining = current.timer.remaining()
+        if (remaining <= 0) return
+        manager.notify(1, current.render(remaining))
+        scheduleTick(current, remaining)
+    }
+
+    private fun scheduleTick(current: TimerCard, remaining: Long) {
+        if (current.animates && power.isInteractive && remaining > 0) {
+            app.main.postDelayed(tick, current.nextTick(remaining))
+        }
+    }
+
     fun refresh() {
         val state = app.view
         val session = state?.optJSONObject("session")
-        val manager = getSystemService(NotificationManager::class.java)
-        val enabled = manager.areNotificationsEnabled()
-        val promote =
-            session != null &&
+        val timer = session?.let {
+            val importance = manager.getNotificationChannel("timer")?.importance ?: 0
+            val enabled =
+                manager.areNotificationsEnabled() &&
+                    importance > NotificationManager.IMPORTANCE_NONE
+            val promote =
                 enabled &&
-                Build.VERSION.SDK_INT >= 36 &&
-                manager.canPostPromotedNotifications()
-        val offset = state?.optLong("offset") ?: 0L
-        val display =
-            Display(
-                session?.getString("id"),
-                session?.getString("title"),
-                if (session == null) 0L else session.getLong("end") - offset,
-                session?.takeUnless { it.isNull("pause") }?.getLong("pause")?.minus(offset),
+                    importance > NotificationManager.IMPORTANCE_MIN &&
+                    Build.VERSION.SDK_INT >= 36 &&
+                    manager.canPostPromotedNotifications()
+            TimerDisplay.from(
+                it,
+                state.getLong("offset"),
                 enabled,
                 promote,
+                promote && app.textCountdown,
             )
-        if (displayed == display) return
+        }
+        if (foreground && displayed == timer) return
+        displayed = timer
+        app.main.removeCallbacks(tick)
+        if (timer?.id != dismissed) dismissed = null
+        val alarm = getSystemService(AlarmManager::class.java)
+        val wake = intent("wake", "")
+        alarm.cancel(wake)
+        if (timer != null && timer.pausedLeft == null) {
+            alarm.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + timer.remaining(),
+                wake,
+            )
+        }
         val n =
             Notification.Builder(this, "timer")
                 .setSmallIcon(R.drawable.status_mark)
@@ -228,52 +295,27 @@ class Live : Service() {
                 .setShowWhen(false)
         if (Build.VERSION.SDK_INT >= 31)
             n.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-        val alarm = getSystemService(AlarmManager::class.java)
-        val wake = intent("wake", "")
-        alarm.cancel(wake)
-        if (session == null) {
+        if (timer == null) {
+            card = null
             n.setContentTitle(getString(R.string.app_name))
                 .setContentText("Listening for sessions on your devices")
-        } else {
-            val running = session.isNull("pause")
-            val id = session.getString("id")
-            val ms = state.remaining(session)
-            n.setContentTitle(session.getString("title")).setContentText(session.phase())
-            if (Build.VERSION.SDK_INT >= 31) n.setCategory(Notification.CATEGORY_STOPWATCH)
-            if (Build.VERSION.SDK_INT >= 36 && promote) {
-                if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
-                    n.setRequestPromotedOngoing(true)
-                } else {
-                    // Android 16.0 reads the request extra but lacks the 36.1 builder method.
-                    n.extras.putBoolean("android.requestPromotedOngoing", true)
-                }
-                if (!running) n.setShortCriticalText("Paused")
-            }
-            if (running) {
-                // System UI drives both the notification and Live Update chip from this deadline.
-                n.setShowWhen(true)
-                    .setWhen(display.deadline)
-                    .setUsesChronometer(true)
-                    .setChronometerCountDown(true)
-                alarm.setAndAllowWhileIdle(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + ms,
-                    wake,
-                )
-            } else {
-                val left = DateUtils.formatElapsedTime((ms + 999) / 1000)
-                n.setContentText("Paused · $left left")
-            }
-            fun action(label: String, op: String) {
-                n.addAction(Notification.Action.Builder(null, label, intent(op, id)).build())
-            }
-            if (running) action("Pause", "pause") else action("Resume", "resume")
-            action(if (session.getBoolean("resting")) "Skip" else "Stop", "stop")
+            startForeground(1, n.build())
+            foreground = true
+            return
         }
-        val notification = n.build()
-        if (session != null) notification.flags = notification.flags or Notification.FLAG_NO_CLEAR
-        startForeground(1, notification)
-        displayed = display
+        if (dismissed != null) return
+        fun action(label: String, op: String) {
+            n.addAction(Notification.Action.Builder(null, label, intent(op, timer.id)).build())
+        }
+        n.setDeleteIntent(intent("dismiss", timer.id))
+        if (timer.pausedLeft == null) action("Pause", "pause") else action("Resume", "resume")
+        action(if (timer.resting) "Skip break" else "Stop", "stop")
+        val current = TimerCard(this, n, timer)
+        card = current
+        val remaining = timer.remaining()
+        startForeground(1, current.render(remaining))
+        foreground = true
+        scheduleTick(current, remaining)
     }
 }
 

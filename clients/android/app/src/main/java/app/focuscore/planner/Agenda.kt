@@ -32,9 +32,6 @@ class Agenda : Surfaces() {
     private var lastSession: String? = null
     private var progress = 0f
     private val headingArea by lazy { column() }
-    private val update by lazy {
-        button("Install update") { Updates.install(this) }.apply { visibility = View.GONE }
-    }
     private val root by lazy { planner() }
     private val scene by lazy { FrameLayout(this) }
     private val list by lazy { column() }
@@ -116,18 +113,13 @@ class Agenda : Surfaces() {
         app.listener = { draw() }
         app.reconcile()
         draw()
-        Updates.check(this, ready = ::showUpdate)
+        Updates.check(this)
     }
 
     override fun onResume() {
         super.onResume()
         // The first notification grant can resume the activity without another onStart.
         app.live?.refresh()
-    }
-
-    fun showUpdate(version: String?) {
-        update.visibility = if (version == null) View.GONE else View.VISIBLE
-        update.text = "Install update · $version"
     }
 
     override fun onStop() {
@@ -156,7 +148,7 @@ class Agenda : Surfaces() {
                 column().apply {
                     pad(Design.mobileGutter)
                     add(headingArea)
-                    add(update, gap = 10)
+                    if (Updates.enabled(this@Agenda)) add(updatePanel(), gap = 10)
                     add(scene, 1f, gap = 16)
                     add(list)
                 }

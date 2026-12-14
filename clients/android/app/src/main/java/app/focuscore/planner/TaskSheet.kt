@@ -362,6 +362,17 @@ fun Agenda.settings(state: JSONObject) {
             minimumHeight = dp(56)
             switchPadding = dp(14)
         }
+    val chip =
+        if (Build.VERSION.SDK_INT >= 36)
+            Switch(this).apply {
+                text = "Pill countdown compatibility"
+                setTextColor(ink)
+                textSize = 15f
+                isChecked = app.textCountdown
+                minimumHeight = dp(48)
+                switchPadding = dp(14)
+            }
+        else null
     val body =
         column().apply {
             add(label("Break after focus", 15, ink, true))
@@ -369,6 +380,16 @@ fun Agenda.settings(state: JSONObject) {
             val notifications =
                 if (Build.VERSION.SDK_INT >= 36) "Live Update settings" else "Timer notifications"
             add(button(notifications, paper, accent) { timerSettings() }, gap = 12)
+            if (chip != null) {
+                add(chip, gap = 6)
+                add(
+                    label(
+                        "Turn on if the pill shows the task name instead of time left.",
+                        13,
+                        muted,
+                    )
+                )
+            }
             add(
                 row().apply {
                     add(label("Sync devices", 15, ink, true), 1f)
@@ -379,21 +400,13 @@ fun Agenda.settings(state: JSONObject) {
             add(url, gap = 12)
             add(token, gap = 8)
             add(listen, gap = 8)
-            if (Updates.enabled(this@settings))
-                add(
-                    button("Check for updates") {
-                        Updates.check(this@settings, manual = true) {
-                            showUpdate(it)
-                            if (it != null) Updates.install(this@settings)
-                        }
-                    },
-                    gap = 12,
-                )
+            if (Updates.enabled(this@settings)) add(updatePanel(settings = true), gap = 12)
         }
     sheet("Settings", body) { dialog, save ->
         save.isEnabled = false
         val failed = { save.isEnabled = true }
         fun finish() {
+            if (chip != null) app.textCountdown = chip.isChecked
             app.companionEnabled = listen.isChecked
             app.send(command("rest").put("minutes", rests[rest]), failure = failed) {
                 dialog.dismiss()

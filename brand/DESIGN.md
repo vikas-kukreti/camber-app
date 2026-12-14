@@ -13,7 +13,8 @@ Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `pytho
 - **Duration:** Opening the quick-entry menu shows minute choices immediately. Mark the selected value. Choosing a duration preserves the draft and returns focus to the title. Editors expose the common presets directly and accept 1–1,440 minutes. Use `25m` on compact chips and `25 min` in menus and task details.
 - **Tasks:** Group the day by Overdue, Schedule, Anytime, then Completed. Keep completed Inbox tasks in a separate collapsed group. Start with the completion button, put the editable title and metadata in the middle, and put play on the right. Show Undo after scheduling or completion and View for the next occurrence.
 - **Focus:** Lime marks the running state and the primary timer action. Back to plan leaves the session running or paused. Finish task completes it. Use the native clock and respect reduced motion.
-- **Android Live Updates:** Request promotion for a focus session or break, never for idle sync. The system owns the countdown, placement and dismissal. Show the frozen time when paused.
+- **Android Live Updates:** Request promotion for a focus session or break, never for idle sync. Use the leading icon for the remaining arc and pause state. Prefer the system countdown. On phones that show only text, supply the remaining time while the screen is on. Keep the task title and finish time in the expanded card. Let users restore a dismissed notification from the timer.
+- **Android updates:** Settings and the agenda share one check and download. Show progress as it arrives and offer installation only after verification.
 
 ## Visual review
 

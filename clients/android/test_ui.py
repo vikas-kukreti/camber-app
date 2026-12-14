@@ -24,11 +24,11 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label, fields=("text", "content-desc")):
+def find(label, fields=("text", "content-desc"), owner=package):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
-            tree = device.dump_hierarchy(root_in_active=True)
+            tree = device.dump_hierarchy(root_in_active=owner == package)
             (out / "latest.xml").write_text(tree)
             nodes = list(ET.fromstring(tree).iter("node"))
             # The emulator's launcher can time out during its first boot. Only
@@ -41,7 +41,7 @@ def find(label, fields=("text", "content-desc")):
                 time.sleep(1)
                 continue
             for elem in nodes:
-                if elem.get("package") != package:
+                if elem.get("package") != owner:
                     continue
                 if any(re.fullmatch(label, elem.get(field, ""), re.I) for field in fields):
                     return [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
@@ -84,25 +84,41 @@ def timer_notification(name, paused=False):
     else:
         assert "android.showChronometer=Boolean (true)" in record
         assert "android.chronometerCountDown=Boolean (true)" in record
+        assert "45 min focus · Ends " in record
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         assert has("PROMOTED_ONGOING", 0x40000), "Android did not promote the Live Update"
-        if paused:
-            assert "android.shortCriticalText=String (Paused)" in record
+        assert "ProgressStyle" in record
+        chip = re.search(r"android.shortCriticalText=String \((\d\d:\d\d)\)", record)
+        if paused or name != "native":
+            assert chip, "Expected remaining time, not the task title or a status label"
+            if paused:
+                assert f"Paused · {chip[1]} left" in record
+            return chip[1]
 
 
 def live_update():
     tap("Start Write project brief")
     find("Pause")
+    time.sleep(1)
+    timer_notification("native")
+    tap("Settings.*")
+    tap("Pill countdown compatibility")
+    tap("Save")
+    find("Pause")
     shell("input", "keyevent", "HOME")
     for action in ("Pause", "Resume", "Stop"):
         time.sleep(4)  # Allow System UI to transition from the app to its status chip.
-        timer_notification(action, paused=action == "Resume")
+        paused = action == "Resume"
+        before = timer_notification(action, paused)
         capture(action + "-chip")
+        after = timer_notification(action + "-later", paused)
+        assert (before == after if paused else before > after), "Incorrect pill countdown"
         device.open_notification()
-        control = device(packageName="com.android.systemui", textMatches="(?i)" + action)
-        assert control.wait(timeout=15), "Missing notification action: " + action
+        find(action, owner="com.android.systemui")
         capture(action + "-shade")
-        control.click()
+        # A new notification frame can invalidate a cached UiObject between wait and click.
+        left, top, right, bottom = find(action, owner="com.android.systemui")
+        shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
         time.sleep(1)
         shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")

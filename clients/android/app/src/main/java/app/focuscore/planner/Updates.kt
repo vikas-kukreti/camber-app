@@ -8,7 +8,10 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
@@ -73,25 +76,60 @@ internal object Updates {
     private const val key =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAa3v3qsS8Bk9asqKG4NGG9wjSaezfEn5L/+ISfvigCBlq8lm2Vbl4CVCsiIYV9U4/hufs8OUke5dv1m19Kr9ow=="
     private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private var checking = false
+    private var status: Status = Status.Idle
+    private val listeners = mutableSetOf<(Status) -> Unit>()
+
+    sealed interface Status {
+        data object Idle : Status
+
+        data object Checking : Status
+
+        data class Downloading(val version: String, val percent: Int?) : Status
+
+        data object Verifying : Status
+
+        data class Ready(val version: String) : Status
+
+        data object Current : Status
+
+        data object Failed : Status
+    }
+
+    fun observe(listener: (Status) -> Unit) {
+        listeners.add(listener)
+        listener(status)
+    }
+
+    fun remove(listener: (Status) -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun show(value: Status) {
+        if (status == value) return
+        status = value
+        listeners.toList().forEach { it(value) }
+    }
 
     fun enabled(app: Context) = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
 
-    fun check(activity: Activity, manual: Boolean = false, ready: (String?) -> Unit) {
-        if (!enabled(activity)) return
-        val app = activity.applicationContext
+    fun check(context: Context, manual: Boolean = false) {
+        if (!enabled(context) || checking) return
+        val app = context.applicationContext
+        checking = true
+        if (manual) show(Status.Checking)
         worker.execute {
             val result = runCatching { download(app, manual) }
-            activity.runOnUiThread {
-                if (activity.isDestroyed || activity.isFinishing) return@runOnUiThread
-                if (result.isSuccess) ready(result.getOrNull())
-                if (manual && result.getOrNull() == null)
-                    Toast.makeText(
-                            app,
-                            if (result.isFailure) "Couldn’t check for updates. Try again later."
-                            else "You’re up to date.",
-                            Toast.LENGTH_SHORT,
-                        )
-                        .show()
+            main.post {
+                checking = false
+                val version = result.getOrNull()
+                when {
+                    result.isFailure -> show(Status.Failed)
+                    version != null -> show(Status.Ready(version))
+                    manual || status == Status.Checking -> show(Status.Current)
+                    status is Status.Ready || status == Status.Verifying -> show(Status.Idle)
+                }
             }
         }
     }
@@ -125,12 +163,14 @@ internal object Updates {
         }
     }
 
-    private fun fetch(path: String, limit: Int, write: (ByteArray, Int) -> Unit) {
+    private fun fetch(path: String, limit: Int, write: (ByteArray, Int, Int) -> Unit) {
         val connection = URL("$releases/$path").openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 10000
             connection.readTimeout = 20000
             require(connection.responseCode == 200)
+            val size = connection.contentLength
+            require(size <= limit)
             connection.inputStream.use { stream ->
                 val buffer = ByteArray(32768)
                 var total = 0
@@ -139,7 +179,7 @@ internal object Updates {
                     if (n < 0) break
                     total += n
                     require(total <= limit)
-                    write(buffer, n)
+                    write(buffer, n, size)
                 }
             }
         } finally {
@@ -169,15 +209,16 @@ internal object Updates {
         val due = now - prefs.getLong("checked", 0) !in 0 until TimeUnit.DAYS.toMillis(1)
         val fresh =
             if (manual || due) {
+                main.post { show(Status.Checking) }
                 prefs.edit().putLong("checked", now).apply()
                 runCatching {
                     val data = java.io.ByteArrayOutputStream()
-                    fetch("latest/download/updates.json", 16384) { bytes, n ->
+                    fetch("latest/download/updates.json", 16384) { bytes, n, _ ->
                         data.write(bytes, 0, n)
                     }
                     data.toString("UTF-8")
                 }
-                    .getOrElse { if (manual) throw it else null }
+                    .getOrElse { if (manual || cached == null) throw it else null }
             } else null
         val release = verify(JSONObject(fresh ?: cached ?: return null))
         if (release.getInt("build") <= installed) {
@@ -191,12 +232,23 @@ internal object Updates {
             val part = File(app.cacheDir, "pending.apk")
             try {
                 val digest = MessageDigest.getInstance("SHA-256")
+                main.post { show(Status.Downloading(version, null)) }
+                var received = 0L
+                var lastReport = 0L
                 part.outputStream().use { stream ->
-                    fetch("download/v$version/Camber-android.apk", 64000000) { bytes, n ->
+                    fetch("download/v$version/Camber-android.apk", 64000000) { bytes, n, size ->
                         stream.write(bytes, 0, n)
                         digest.update(bytes, 0, n)
+                        received += n
+                        val time = SystemClock.elapsedRealtime()
+                        if (size > 0 && (time - lastReport >= 100 || received == size.toLong())) {
+                            lastReport = time
+                            val percent = (received * 100 / size).toInt().coerceAtMost(100)
+                            main.post { show(Status.Downloading(version, percent)) }
+                        }
                     }
                 }
+                main.post { show(Status.Verifying) }
                 require(
                     digest.digest().joinToString("") { "%02x".format(it) } ==
                         release.getString("android")
