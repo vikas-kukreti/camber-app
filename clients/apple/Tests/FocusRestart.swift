@@ -38,6 +38,22 @@
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
             store.act("done", store.notice!.undo!)
             await waitFor { !store.plan.tasks[0].done }
+            let draft = Draft()
+            draft.title = "DSA"
+            draft.minutes = 60
+            draft.recurrence = "daily"
+            let start = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
+            let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start)!.day
+            var task = draft.task(on: start.day)
+            task.moveToInbox()
+            precondition(task.repeat == "none" && task.day.isEmpty)
+            task.setRepeat("daily", defaultDay: start.day)
+            store.save(task) { draft.clearTask() }
+            await waitFor { draft.title.isEmpty && store.plan.tasks.count == 2 }
+            let saved = store.plan.tasks.first { $0.title == "DSA" }!
+            precondition(saved.day == start.day && saved.minutes == 60 && draft.recurrence == "none")
+            store.act("done", saved)
+            await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == nextDay && !$0.done } }
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
         exit(0)

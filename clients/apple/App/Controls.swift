@@ -92,6 +92,16 @@ struct WeekStrip: View {
 final class Draft {
     var title = ""
     var minutes = Design.defaultMinutes
+    var recurrence = "none"
+
+    func task(on day: String) -> Item {
+        Item(title: title, day: day, minutes: minutes, repeat: recurrence)
+    }
+
+    func clearTask() {
+        title = ""
+        recurrence = "none"
+    }
 }
 
 struct QuickEntry: View {
@@ -99,6 +109,7 @@ struct QuickEntry: View {
     let day: String
     @Bindable var draft: Draft
     @State private var saving = false
+    @State private var configuring: Item?
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var valid: Bool {
@@ -107,14 +118,14 @@ struct QuickEntry: View {
     private func save() {
         guard valid else { return }
         saving = true
-        let submitted = draft.title
-        store.save(Item(title: submitted, day: day, minutes: draft.minutes)) {
-            if draft.title == submitted { draft.title = "" }
+        let submitted = draft.task(on: day)
+        store.save(submitted) {
+            if draft.title == submitted.title { draft.clearTask() }
             saving = false
         }
     }
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             TextField(Design.quickAdd, text: $draft.title).textFieldStyle(.plain)
                 .font(.system(size: Design.taskTitle)).focused($focused).onSubmit(save).submitLabel(
                     .done)
@@ -145,6 +156,40 @@ struct QuickEntry: View {
                 #endif
                 .fixedSize().accessibilityLabel(Design.focusDuration)
                 .accessibilityValue("\(draft.minutes) minutes").help(Design.focusDuration)
+            #if os(macOS)
+                Menu {
+                    ForEach(Item.repeatOptions, id: \.self) { option in
+                        Button {
+                            draft.recurrence = option
+                            focused = true
+                        } label: {
+                            let name = Item.repeatLabel(option)
+                            if draft.recurrence == option {
+                                Label(name, systemImage: "checkmark")
+                            } else {
+                                Text(name)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "repeat")
+                        Text(draft.recurrence == "none" ? "Repeat" : Item.repeatLabel(draft.recurrence))
+                    }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
+                }.menuOrder(.fixed).menuStyle(.borderlessButton).modifier(MacHover())
+                    .fixedSize().accessibilityLabel("Repeat")
+                    .accessibilityValue(Item.repeatLabel(draft.recurrence)).help("Repeat task")
+                Button {
+                    configuring = draft.task(on: day)
+                } label: {
+                    Image(systemName: "calendar.badge.clock")
+                        .frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                }.buttonStyle(Press()).disabled(saving)
+                    .accessibilityLabel("Task details").help("Set date, time, duration and repeat")
+                    .sheet(item: $configuring, onDismiss: { focused = true }) { task in
+                        Editor(store: store, item: task, sourceDay: day, onSaved: draft.clearTask)
+                    }
+            #endif
             Button(action: save) {
                 Image(systemName: "arrow.up").font(.headline).foregroundStyle(.white)
                     .frame(width: 36, height: 36).background(forest, in: Circle())

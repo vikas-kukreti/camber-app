@@ -20,6 +20,9 @@ has its own timer.
   task a time slot or leave it under **Anytime**.
 - **Inbox.** Save tasks without a date. When you're ready, pick a day in the
   agenda and tap the date on an Inbox task to schedule it.
+- **Repeating tasks.** Choose **Repeat** while adding a task. Camber fills in
+  a start date if you haven't picked one. On Mac and Windows, you can also
+  set the repeat schedule right in the quick entry bar.
 - **Built-in Pomodoro timer.** Press play on a task to start a 25-minute focus
   block, or set your own duration. Leaving full screen keeps the timer running.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
@@ -42,7 +45,11 @@ platform's native controls instead of embedding Electron or a WebView.
 | Windows | WPF desktop app, system tray controls, and session notifications |
 | Android | Kotlin views, a live countdown notification, and a **Today** home screen widget |
 
-On Android, turn on **Listen for sessions in the background** to receive remote
+On Android 16 and later, allow notifications and open **Settings → Live Update
+settings** in Camber. Supported phones can show the countdown beside the camera
+cutout or in the status bar. Dismissing the notification leaves the timer running.
+
+Turn on **Listen for sessions in the background** on Android to receive remote
 starts while the app is closed. Android may delay delivery in Doze mode. After
 a force-stop, reopen the app to reconnect.
 

@@ -29,7 +29,7 @@ static class Design
     public const string Inbox = "Inbox";
     public const string AddToInbox = "Add to Inbox";
     public const string BackToDay = "Back to day";
-    public const string QuickAdd = "Quick add a task…";
+    public const string QuickAdd = "Quick add…";
     public const string FocusDuration = "Focus duration";
     public const string ExpandTimer = "Expand timer";
     public const string BackToPlan = "Back to plan";

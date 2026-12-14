@@ -28,7 +28,7 @@ object Design {
     const val inbox = "Inbox"
     const val addToInbox = "Add to Inbox"
     const val backToDay = "Back to day"
-    const val quickAdd = "Quick add a task…"
+    const val quickAdd = "Quick add…"
     const val focusDuration = "Focus duration"
     const val expandTimer = "Expand timer"
     const val backToPlan = "Back to plan"

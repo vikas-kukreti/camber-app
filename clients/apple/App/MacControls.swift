@@ -38,14 +38,18 @@
     struct MacDayPicker: View {
         @Binding var selection: Date
         var inHeader = false
+        var inbox = false
+        var clear: (() -> Void)?
         @State private var open = false
         @Environment(\.colorScheme) private var scheme
 
         var body: some View {
             Button { open.toggle() } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "calendar")
-                    if inHeader {
+                    Image(systemName: inbox ? "tray" : "calendar")
+                    if inbox {
+                        Text(Design.inbox)
+                    } else if inHeader {
                         Text(selection, format: .dateTime.month(.wide).day().year())
                     } else {
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
@@ -56,10 +60,12 @@
                     .background(Design.selection(scheme), in: Capsule())
             }.buttonStyle(Press(radius: 16))
                 .accessibilityLabel(inHeader ? "Jump to date" : "Day")
-                .accessibilityValue(selection.formatted(date: .complete, time: .omitted))
+                .accessibilityValue(inbox ? Design.inbox : selection.formatted(date: .complete, time: .omitted))
                 .help(inHeader ? "Jump to date" : "Change day")
                 .popover(isPresented: $open, arrowEdge: .top) {
-                    MonthPicker(selection: selection) { day in
+                    MonthPicker(selection: selection, clear: clear.map { action in
+                        { action(); open = false }
+                    }) { day in
                         selection = day
                         open = false
                     }
@@ -69,6 +75,7 @@
 
     private struct MonthPicker: View {
         let selection: Date
+        let clear: (() -> Void)?
         let choose: (Date) -> Void
         @State private var cursor: Date
         @State private var navigating = false
@@ -76,8 +83,9 @@
         @Environment(\.colorScheme) private var scheme
         @FocusState private var focused: Bool
 
-        init(selection: Date, choose: @escaping (Date) -> Void) {
+        init(selection: Date, clear: (() -> Void)?, choose: @escaping (Date) -> Void) {
             self.selection = selection
+            self.clear = clear
             self.choose = choose
             _cursor = State(initialValue: selection)
         }
@@ -182,6 +190,13 @@
                 }
                 Divider()
                 HStack(spacing: 8) {
+                    if let clear {
+                        Button(action: clear) {
+                            Text(Design.inbox).font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(Design.selection(scheme), in: Capsule())
+                        }.buttonStyle(Press(radius: 16)).help("Remove date, time and repeat")
+                    }
                     ForEach(0...1, id: \.self) { offset in
                         Button {
                             if let day = calendar.date(byAdding: .day, value: offset, to: .now) { choose(day) }

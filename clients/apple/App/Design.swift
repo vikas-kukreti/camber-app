@@ -42,7 +42,7 @@ enum Design {
     static let inbox = "Inbox"
     static let addToInbox = "Add to Inbox"
     static let backToDay = "Back to day"
-    static let quickAdd = "Quick add a task…"
+    static let quickAdd = "Quick add…"
     static let focusDuration = "Focus duration"
     static let expandTimer = "Expand timer"
     static let backToPlan = "Back to plan"

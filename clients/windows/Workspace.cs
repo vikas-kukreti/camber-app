@@ -172,8 +172,41 @@ sealed partial class Agenda
     FrameworkElement QuickEntry()
     {
         int minutes = Design.DefaultMinutes;
+        string recurrence = "none";
+        var repeats = new ContextMenu();
+        var repeat = Btn("Repeat", () => repeats.IsOpen = true, Surface);
+        var details = Btn(Glyph("\uE787", Accent), () =>
+        {
+            if (!saving && state != null)
+                Editor(null, draft: new QuickDraft(input.Text, minutes, recurrence), onSaved: ClearTask);
+            input.Focus();
+        }, Surface);
+        details.ToolTip = "Set date, time, duration and repeat";
+        AutomationProperties.SetName(details, "Task details");
+        details.Padding = new Thickness(3);
+        repeat.Padding = new Thickness(5);
+        repeat.ToolTip = "Repeat task";
+        repeats.PlacementTarget = repeat;
+        repeats.Placement = PlacementMode.Bottom;
+        void SetRepeat(string rule)
+        {
+            recurrence = rule;
+            repeat.Content = (rule == "none" ? "Repeat" : RepeatName(rule)) + "  ▾";
+            AutomationProperties.SetName(repeat, $"Repeat, {RepeatName(rule)}");
+            foreach (MenuItem item in repeats.Items) item.IsChecked = (string)item.Tag == rule;
+        }
+        foreach (var rule in RepeatRules)
+        {
+            var option = new MenuItem { Header = RepeatName(rule), Tag = rule };
+            option.Click += (_, _) => { SetRepeat(rule); input.Focus(); };
+            repeats.Items.Add(option);
+        }
+        SetRepeat("none");
+        void ClearTask() { input.Clear(); SetRepeat("none"); }
         var panel = new DockPanel();
         var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
+        placeholder.TextWrapping = TextWrapping.NoWrap;
+        placeholder.TextTrimming = TextTrimming.CharacterEllipsis;
         placeholder.IsHitTestVisible = false;
         input.Template = (ControlTemplate)Application.Current.FindResource("QuickInput");
         var field = new Grid { Margin = new Thickness(6, 0, 6, 0) };
@@ -195,10 +228,10 @@ sealed partial class Agenda
         {
             if (state == null || saving || string.IsNullOrWhiteSpace(input.Text)) return;
             var title = input.Text;
-            var task = new { title, day, minutes, repeat = "none" };
+            var task = new { title, day, minutes, repeat = recurrence };
             saving = true;
             Refresh();
-            if (await Send(new { op = "save", task }) && title == input.Text) input.Clear();
+            if (await Send(new { op = "save", task }) && title == input.Text) ClearTask();
             saving = false;
             Refresh();
             input.Focus();
@@ -209,6 +242,8 @@ sealed partial class Agenda
             if (e.Key == Key.Enter) { e.Handled = true; _ = Submit(); }
         };
         Docked(panel, submit, Dock.Right);
+        Docked(panel, details, Dock.Right);
+        Docked(panel, repeat, Dock.Right);
         var lengths = new ContextMenu();
         var caption = new StackPanel { Orientation = Orientation.Horizontal };
         var value = Text($"{minutes} min", 14, Accent, true);

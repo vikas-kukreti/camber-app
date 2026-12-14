@@ -469,19 +469,21 @@ sealed partial class Agenda : Window
         var label = Text(title, 14, Muted); label.Margin = new Thickness(0, 10, 0, 4);
         body.Children.Add(label); input.MinHeight = 32; body.Children.Add(input);
     }
+    static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
+    sealed record QuickDraft(string Title, int Minutes, string Repeat);
 
-    void Editor(JsonNode? t, bool capture = false)
+    void Editor(JsonNode? t, bool capture = false, QuickDraft? draft = null, Action? onSaved = null)
     {
         var body = new StackPanel(); var dialog = Sheet(t == null ? "New task" : "Edit task", body);
-        var title = new TextBox { Text = t?["title"]?.ToString() ?? "", Padding = new Thickness(5) };
+        var title = new TextBox { Text = t?["title"]?.ToString() ?? draft?.Title ?? "", Padding = new Thickness(5) };
         Field(body, "Task", title);
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         Field(body, "Date · leave empty for Inbox", date);
         var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
         Field(body, "Start · HH:mm or leave empty for Anytime", start);
-        var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? Design.DefaultMinutes.ToString() };
+        var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? (draft?.Minutes ?? Design.DefaultMinutes).ToString() };
         Field(body, Design.FocusDuration + " (min)", duration);
         var presets = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
         foreach (int n in Design.Presets)
@@ -499,9 +501,14 @@ sealed partial class Agenda : Window
             presets.Children.Add(chip);
         }
         body.Children.Add(presets);
-        var rules = new[] { "none", "daily", "weekdays", "weekly", "monthly", "yearly" };
-        var repeat = new ComboBox { ItemsSource = rules.Select(rule => new { Value = rule, Label = RepeatName(rule) }),
-            DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = t?["repeat"]?.ToString() ?? "none" };
+        var repeat = new ComboBox { ItemsSource = RepeatRules.Select(rule => new { Value = rule, Label = RepeatName(rule) }),
+            DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = t?["repeat"]?.ToString() ?? draft?.Repeat ?? "none" };
+        repeat.SelectionChanged += (_, _) => { if (repeat.SelectedIndex > 0) date.SelectedDate ??= selected; };
+        start.TextChanged += (_, _) => { if (!string.IsNullOrWhiteSpace(start.Text)) date.SelectedDate ??= selected; };
+        date.SelectedDateChanged += (_, _) =>
+        {
+            if (date.SelectedDate == null) { repeat.SelectedIndex = 0; start.Clear(); }
+        };
         Field(body, "Repeat", repeat);
         var error = Text("", 14, Danger);
         body.Children.Add(error);
@@ -533,6 +540,7 @@ sealed partial class Agenda : Window
             if (await Send(new { op = "save", task }))
             {
                 dialog.Close();
+                onSaved?.Invoke();
                 if (task.day == "") inboxScroll.ScrollToTop();
                 else if (task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
             }

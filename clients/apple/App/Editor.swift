@@ -1,16 +1,38 @@
 import SwiftUI
 
+extension Item {
+    static let repeatOptions = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"]
+    static func repeatLabel(_ option: String) -> String {
+        option == "none" ? "Doesn’t repeat" : option.capitalized
+    }
+
+    mutating func setRepeat(_ rule: String, defaultDay: String) {
+        if rule != "none" && day.isEmpty { day = defaultDay }
+        self.repeat = rule
+    }
+
+    mutating func moveToInbox() {
+        day = ""
+        minute = nil
+        self.repeat = "none"
+    }
+}
+
 struct Editor: View {
     @ObservedObject var store: Store
     @State var item: Item
     let sourceDay: String
+    var onSaved: (() -> Void)? = nil
     @FocusState private var enteringTitle: Bool
     @State private var confirmDelete = false
     @State private var saving = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
+    private var defaultDay: String { sourceDay.isEmpty ? Date.now.day : sourceDay }
     private var day: Binding<Date> {
-        Binding(get: { Date.localDay.date(from: item.day) ?? .now }, set: { item.day = $0.day })
+        Binding(
+            get: { Date.localDay.date(from: item.day.isEmpty ? defaultDay : item.day) ?? .now },
+            set: { item.day = $0.day })
     }
     private var start: Binding<Date> {
         Binding(
@@ -30,12 +52,60 @@ struct Editor: View {
         !saving && !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && (1...1440).contains(item.minutes)
     }
+    private var hasTime: Binding<Bool> {
+        Binding(
+            get: { item.minute != nil },
+            set: { enabled in
+                if enabled && item.day.isEmpty { item.day = defaultDay }
+                item.minute = enabled ? 540 : nil
+            })
+    }
+
+    private var schedule: some View {
+        Section {
+            #if os(macOS)
+                LabeledContent("Day") {
+                    MacDayPicker(selection: day, inbox: item.day.isEmpty, clear: { item.moveToInbox() })
+                }
+            #else
+                repeatPicker
+                Toggle("Schedule for a day", isOn: Binding(
+                    get: { !item.day.isEmpty },
+                    set: { enabled in
+                        if enabled { item.day = defaultDay } else { item.moveToInbox() }
+                    }))
+                if !item.day.isEmpty { DatePicker("Day", selection: day, displayedComponents: .date) }
+            #endif
+            Toggle("Time slot", isOn: hasTime)
+            if item.minute != nil {
+                DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
+            }
+            #if os(macOS)
+                repeatPicker
+            #endif
+        } footer: {
+            if item.day.isEmpty {
+                Text("Choose a time or repeat to set a start day. Otherwise, this task stays in Inbox.")
+            }
+        }
+    }
+    private var repeatPicker: some View {
+        Picker("Repeat", selection: Binding(
+            get: { item.repeat },
+            set: { item.setRepeat($0, defaultDay: defaultDay) })
+        ) {
+            ForEach(Item.repeatOptions, id: \.self) { option in
+                Text(Item.repeatLabel(option)).tag(option)
+            }
+        }.pickerStyle(.menu)
+    }
     private func save() {
         guard canSave else { return }
         saving = true
         let previous = store.plan.tasks.first { $0.id == item.id }?.day
         store.save(item) {
             if item.day != sourceDay && item.day != previous { store.destination(item.day) }
+            onSaved?()
             dismiss()
         }
     }
@@ -103,42 +173,7 @@ struct Editor: View {
                     Text(title)
                 #endif
             }
-            Section {
-                Toggle(
-                    "Schedule for a day",
-                    isOn: Binding(
-                        get: { !item.day.isEmpty },
-                        set: {
-                            item.day = $0 ? Date.now.day : ""
-                            if !$0 {
-                                item.minute = nil
-                                item.repeat = "none"
-                            }
-                        }))
-                if !item.day.isEmpty {
-                    #if os(macOS)
-                        LabeledContent("Day") { MacDayPicker(selection: day) }
-                    #else
-                        DatePicker("Day", selection: day, displayedComponents: .date)
-                    #endif
-                    Toggle(
-                        "Time slot",
-                        isOn: Binding(get: { item.minute != nil }, set: { item.minute = $0 ? 540 : nil })
-                    )
-                    if item.minute != nil {
-                        DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
-                    }
-                    Picker("Repeat", selection: $item.repeat) {
-                        ForEach(
-                            ["none", "daily", "weekdays", "weekly", "monthly", "yearly"], id: \.self
-                        ) {
-                            Text($0 == "none" ? "Doesn’t repeat" : $0.capitalized)
-                        }
-                    }
-                }
-            } footer: {
-                if item.day.isEmpty { Text("This task will go to your Inbox.") }
-            }
+            schedule
             if !store.error.isEmpty { Text(store.error).foregroundStyle(.red) }
             #if os(macOS)
                 actions.buttonStyle(.bordered)
@@ -151,7 +186,7 @@ struct Editor: View {
             .animation(reduced ? nil : .snappy(duration: 0.2), value: item.minute == nil)
             .animation(reduced ? nil : .snappy(duration: 0.2), value: item.day.isEmpty)
             #if os(macOS)
-                .frame(width: 460, height: 540)
+                .frame(width: 460, height: 460)
             #else
                 .safeAreaInset(edge: .top, spacing: 0) {
                     actions.padding(.horizontal, Design.mobileGutter).padding(.vertical, 12)
