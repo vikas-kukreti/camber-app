@@ -64,9 +64,23 @@ def tap(label):
 
 
 def type_title(title):
-    # ADB's sequence of key events can lose characters while Gboard starts.
-    device(packageName=package, className="android.widget.EditText", focused=True).set_text(title)
-    find(re.escape(title), ("text",))
+    # UiAutomator's set_text taps the field first. A tap at the pre-IME
+    # coordinates can land on the sheet background and clear focus.
+    deadline = time.monotonic() + 18
+    previous = None
+    while time.monotonic() < deadline:
+        tree = ET.fromstring(device.dump_hierarchy(root_in_active=False))
+        keyboard = any(".inputmethod." in node.get("package", "") for node in tree.iter("node"))
+        bounds = next((node.get("bounds") for node in tree.iter("node")
+                       if node.get("package") == package and node.get("class") == "android.widget.EditText"
+                       and node.get("focused") == "true"), None)
+        if keyboard and bounds and bounds == previous:
+            device(packageName=package, className="android.widget.EditText", focused=True).set_text(title)
+            find(re.escape(title), ("text",), focused=True)
+            return
+        previous = bounds if keyboard else None
+        time.sleep(.25)
+    raise AssertionError("Focused input did not settle above the keyboard")
 
 
 def expect_field(focused):
