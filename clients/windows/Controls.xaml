@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Quick entry already has a focus border around the field and its actions. -->
-    <ControlTemplate x:Key="QuickInput" TargetType="TextBox">
+    <!-- The surrounding frame owns focus feedback. Keep the native editing
+         host without drawing a second theme underline through its corners. -->
+    <ControlTemplate x:Key="FramedInput" TargetType="Control">
         <Border Background="Transparent">
             <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"
                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>

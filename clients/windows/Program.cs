@@ -661,10 +661,13 @@ sealed partial class Agenda : Window
     }
     static Border InputFrame(Control input)
     {
+        input.Template = (ControlTemplate)Application.Current.FindResource("FramedInput");
         input.Background = Brushes.Transparent;
         input.BorderThickness = new Thickness(0);
         input.Foreground = Ink;
-        input.Padding = new Thickness(10, 6, 10, 6);
+        if (input is TextBox text) text.CaretBrush = Ink;
+        if (input is PasswordBox password) password.CaretBrush = Ink;
+        input.Padding = new Thickness(10, 0, 10, 0);
         input.VerticalContentAlignment = VerticalAlignment.Center;
         var frame = new Border
         {

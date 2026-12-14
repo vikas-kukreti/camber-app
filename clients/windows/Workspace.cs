@@ -396,7 +396,7 @@ sealed partial class Agenda
         placeholder.TextWrapping = TextWrapping.NoWrap;
         placeholder.TextTrimming = TextTrimming.CharacterEllipsis;
         placeholder.IsHitTestVisible = false;
-        input.Template = (ControlTemplate)Application.Current.FindResource("QuickInput");
+        input.Template = (ControlTemplate)Application.Current.FindResource("FramedInput");
         var field = new Grid { MinWidth = 100, Margin = new Thickness(6, 0, 6, 0) };
         field.Children.Add(placeholder);
         field.Children.Add(input);
