@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
+import android.os.Bundle
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -14,10 +15,18 @@ import android.window.OnBackInvokedDispatcher
 
 /** A fixed window lets the panel follow the IME instead of jumping between window sizes. */
 open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
-    private val frame = FrameLayout(host).apply {
-        // Give focus a neutral home so hiding the keyboard doesn't refocus the first field.
-        isFocusableInTouchMode = true
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    private val frame = object : FrameLayout(host) {
+        init {
+            // Give focus a neutral home so hiding the keyboard doesn't refocus the first field.
+            isFocusableInTouchMode = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            panel.layoutParams.width = available.coerceIn(0, host.dp(580))
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
     }
     private lateinit var panel: View
     private var fullHeight = false
@@ -25,6 +34,9 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private var initialField: EditText? = null
     private val bounds = Rect()
     private var tappedOutside = false
+    private var downX = 0f
+    private var downY = 0f
+    private val slop = ViewConfiguration.get(host).scaledTouchSlop
     private var touchedField: EditText? = null
     private var unregisterBack: (() -> Unit)? = null
 
@@ -36,11 +48,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         frame.addView(
             content,
-            FrameLayout.LayoutParams(
-                minOf(host.resources.displayMetrics.widthPixels, host.dp(580)),
-                if (expand) -1 else -2,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
-            ),
+            FrameLayout.LayoutParams(-1, if (expand) -1 else -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
         )
         setContentView(frame)
         window!!.apply {
@@ -105,8 +113,16 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
             bounds.contains(event.x.toInt(), event.y.toInt())
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
                 tappedOutside = !inside(panel)
                 touchedField = (currentFocus as? EditText)?.takeUnless { inside(it) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) {
+                    tappedOutside = false
+                    touchedField = null
+                }
             }
             MotionEvent.ACTION_CANCEL -> {
                 tappedOutside = false
@@ -178,4 +194,18 @@ internal fun EditText.beginEditing() {
     if (!requestFocus()) return
     if (Build.VERSION.SDK_INT >= 30) windowInsetsController?.show(WindowInsets.Type.ime())
     else context.getSystemService(InputMethodManager::class.java).showSoftInput(this, 0)
+}
+
+internal fun EditText.inputState() = Bundle().apply {
+    putString("text", text.toString())
+    putBoolean("focused", hasFocus())
+    putInt("start", selectionStart)
+    putInt("end", selectionEnd)
+}
+
+internal fun EditText.restoreInput(saved: Bundle?, initial: String) {
+    setText(saved?.getString("text") ?: initial)
+    val start = saved?.getInt("start") ?: text.length
+    val end = saved?.getInt("end") ?: text.length
+    setSelection(start.coerceIn(0, text.length), end.coerceIn(0, text.length))
 }

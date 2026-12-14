@@ -71,7 +71,7 @@ class Agenda : Surfaces() {
         pages.addView(plan.root)
         setContentView(pages)
         systemBars()
-        saved?.getString("query")?.let { findTask(it) }
+        saved?.getBundle("query")?.let { findTask(it) }
     }
 
     override fun onDestroy() {
@@ -88,9 +88,15 @@ class Agenda : Surfaces() {
 
     @android.annotation.TargetApi(34)
     private fun animatedBack(): android.window.OnBackInvokedCallback =
-        BackMotion(plan.root, preview = ::previewPlan, clearPreview = {
-            if (pages.childCount > 1) pages.removeViewAt(0)
-        }, commit = ::back)
+        BackMotion(
+            plan.root,
+            preview = ::previewPlan,
+            clearPreview = {
+                if (pages.childCount > 1) pages.removeViewAt(0)
+                plan.root.elevation = 0f
+            },
+            commit = ::back,
+        )
 
     // Render the destination once, behind the live page. Never switch the selected date,
     // dismiss a break, or issue a session command until the gesture commits.
@@ -99,12 +105,14 @@ class Agenda : Surfaces() {
         val destination = Plan()
         destination.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         destination.root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        destination.root.foreground = android.graphics.drawable.ColorDrawable(0x29000000)
         renderPlan(
             destination, state, state.optJSONObject("session"),
             inbox = immersive && inbox,
             value = if (immersive || inbox) selected else LocalDate.now(),
         )
         pages.addView(destination.root, 0)
+        plan.root.elevation = dp(12).toFloat()
         destination.root.requestApplyInsets()
     }
 
@@ -114,7 +122,10 @@ class Agenda : Surfaces() {
         if (intercept == registeredBack) return
         registeredBack = intercept
         if (intercept) onBackInvokedDispatcher.registerOnBackInvokedCallback(0, backHandler)
-        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backHandler)
+        else {
+            if (Build.VERSION.SDK_INT >= 34) (backHandler as BackMotion).reset()
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backHandler)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -149,7 +160,7 @@ class Agenda : Surfaces() {
         out.putBoolean("folded", folded)
         out.putBoolean("showTimes", showTimes)
         out.putBundle("draft", draft?.invoke() ?: pending)
-        out.putString("query", search?.query)
+        out.putBundle("query", search?.saveQuery())
     }
 
     private fun back() {
@@ -253,8 +264,8 @@ class Agenda : Surfaces() {
         draft = taskSheet(task, selectedDay(), restore) { draft = null }
     }
 
-    private fun findTask(initial: String = "") {
-        val dialog = TaskSearch(this, initial) { task ->
+    private fun findTask(saved: Bundle? = null) {
+        val dialog = TaskSearch(this, saved) { task ->
             val day = task.getString("day")
             inbox = day.isEmpty()
             if (inbox) showInbox(true) else select(LocalDate.parse(day))

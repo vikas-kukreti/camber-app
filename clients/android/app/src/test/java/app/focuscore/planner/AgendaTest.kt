@@ -2,9 +2,12 @@ package app.focuscore.planner
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.graphics.Insets
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.widget.EditText
 import android.widget.TextView
 import java.time.Duration
@@ -50,6 +53,7 @@ class AgendaTest {
         until { control("Add task") != null }
         control("Add task")!!.performClick()
         val form = ShadowDialog.getLatestDialog().window!!.decorView
+        verifyKeyboardMotion(form)
         form.tree().filterIsInstance<EditText>().first().setText("Review")
         form
             .tree()
@@ -134,6 +138,44 @@ class AgendaTest {
         until { control("Start Review") != null }
         verifyRecurringDraft(controller)
         controller.pause().stop().destroy()
+    }
+
+    private fun verifyKeyboardMotion(form: View) {
+        shadowOf(Looper.getMainLooper()).idle()
+        val content = form.findViewById<ViewGroup>(android.R.id.content)
+        val field = content.tree().filterIsInstance<EditText>().single()
+        val save = content.findViewWithTag<View>("save")
+        fun saveY(): Int {
+            content.measure(
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY),
+            )
+            content.layout(0, 0, 800, 2000)
+            return IntArray(2).also(save::getLocationInWindow)[1]
+        }
+        val ime = WindowInsets.Type.ime()
+        fun keyboard(height: Int) = WindowInsets.Builder()
+            .setInsets(ime, Insets.of(0, 0, 0, height))
+            .setVisible(ime, height > 0)
+            .build()
+        val motion = WindowInsetsAnimation(ime, null, 250)
+        field.requestFocus()
+        field.setText("Review draft")
+        field.setSelection(3)
+        content.dispatchApplyWindowInsets(keyboard(400))
+        val raised = saveY()
+        // Android sends the target insets before the first animation frame. The sheet
+        // must stay raised until the keyboard actually moves, even if Back is reversed.
+        content.dispatchWindowInsetsAnimationPrepare(motion)
+        content.dispatchApplyWindowInsets(keyboard(0))
+        assertEquals(raised, saveY())
+        content.dispatchWindowInsetsAnimationProgress(keyboard(240), listOf(motion))
+        assertEquals(raised + 160, saveY())
+        content.dispatchWindowInsetsAnimationProgress(keyboard(400), listOf(motion))
+        assertEquals(raised, saveY())
+        assertTrue(field.isFocused)
+        assertEquals(3, field.selectionStart)
+        content.dispatchWindowInsetsAnimationEnd(motion)
     }
 
     private fun verifyNotificationRestore() {
@@ -245,7 +287,17 @@ class AgendaTest {
         query.setText("  WEEKly ")
         val matches = search.tree().filterIsInstance<android.widget.ListView>().single()
         assertEquals(1, matches.count)
-        query.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
+        query.setSelection(3, 6)
+        query.clearFocus()
+        controller.recreate()
+        shadowOf(Looper.getMainLooper()).idle()
+        val restored = form().tree().filterIsInstance<EditText>().single()
+        assertEquals("  WEEKly ", restored.text.toString())
+        assertEquals(3, restored.selectionStart)
+        assertEquals(6, restored.selectionEnd)
+        assertTrue(!restored.isFocused)
+        restored.requestFocus()
+        restored.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
         until { root().tree().any { it.contentDescription == "Complete Weekly review" } }
         (root().button("Weekly review").parent as View).performClick()
         val editor = form()

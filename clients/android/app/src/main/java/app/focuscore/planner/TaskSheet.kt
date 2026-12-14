@@ -108,14 +108,12 @@ fun Agenda.taskSheet(
     dismissed: () -> Unit,
 ): () -> Bundle {
     val title =
-        field("What needs doing?", saved?.getString("title") ?: task?.getString("title") ?: "")
+        field("What needs doing?")
             .apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 typeface = Typeface.DEFAULT_BOLD
                 textSize = 19f
-                val start = saved?.getInt("start") ?: text.length
-                val end = saved?.getInt("end") ?: text.length
-                setSelection(start.coerceIn(0, text.length), end.coerceIn(0, text.length))
+                restoreInput(saved, task?.getString("title").orEmpty())
             }
     var day = saved?.getString("day") ?: task?.getString("day") ?: selected
     var minute = saved?.getInt("minute") ?: task?.optInt("minute", -1) ?: -1
@@ -324,12 +322,8 @@ fun Agenda.taskSheet(
         )
     title.submitWithKeyboard(dialog)
     return {
-        Bundle().apply {
+        title.inputState().apply {
             putString("task", task?.toString())
-            putString("title", title.text.toString())
-            putBoolean("focused", title.hasFocus())
-            putInt("start", title.selectionStart)
-            putInt("end", title.selectionEnd)
             putString("day", day)
             putInt("minute", minute)
             putInt("duration", duration)

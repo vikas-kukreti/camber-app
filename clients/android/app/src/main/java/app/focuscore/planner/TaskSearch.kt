@@ -8,9 +8,9 @@ import android.widget.*
 import org.json.JSONObject
 
 /** Filter only while the window is open. Reuse native rows for long lists. */
-class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObject) -> Unit) :
+class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open: (JSONObject) -> Unit) :
     PlannerDialog(agenda) {
-    private val field = agenda.field(Design.searchHint, initial)
+    private val field = agenda.field(Design.searchHint)
     val query get() = this.field.text.toString()
     private val results = ListView(agenda)
     private val status = agenda.label("", Design.metadata, agenda.muted)
@@ -40,7 +40,7 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
         results.adapter = rows
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
         field.imeOptions = EditorInfo.IME_ACTION_SEARCH
-        field.setSelection(initial.length)
+        field.restoreInput(saved, "")
         field.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_SEARCH) { choose(0); true } else false
         }
@@ -62,10 +62,12 @@ class TaskSearch(private val agenda: Agenda, initial: String, val open: (JSONObj
                 add(status, gap = 12)
                 addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
             }
-            install(content, expand = true, focus = field)
+            install(content, expand = true, focus = field.takeIf { saved?.getBoolean("focused") != false })
         }
         refresh()
     }
+
+    fun saveQuery() = field.inputState()
 
     fun refresh() {
         tasks = agenda.app.view?.tasks().orEmpty().filterNot { it.getBoolean("done") }
