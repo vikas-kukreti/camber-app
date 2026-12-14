@@ -1,6 +1,5 @@
 package app.focuscore.planner
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -30,7 +29,8 @@ class Agenda : Surfaces() {
     private var lastInbox = false
     private var lastDay = ""
     private var lastSession: String? = null
-    private var progress = 0f
+    private var lastPhase: String? = null
+    private val player by lazy { FrameLayout(this) }
     private val headingArea by lazy { column() }
     private val root by lazy { planner() }
     private val scene by lazy { FrameLayout(this) }
@@ -61,12 +61,12 @@ class Agenda : Surfaces() {
 
     @Suppress("DEPRECATION")
     private fun systemBars() {
-        val light = !dark && !immersive
+        val light = !dark
         // Before edge-to-edge enforcement, the platform can leave black bars
         // behind dark system icons, especially with three-button navigation.
         if (Build.VERSION.SDK_INT < 35) {
-            window.statusBarColor = if (immersive) forest else paper
-            window.navigationBarColor = if (immersive) forest else card
+            window.statusBarColor = paper
+            window.navigationBarColor = if (immersive) paper else card
         }
         if (Build.VERSION.SDK_INT >= 30) {
             val flags =
@@ -123,6 +123,7 @@ class Agenda : Surfaces() {
     }
 
     override fun onStop() {
+        lastSession = null
         app.listener = null
         app.reconcile()
         super.onStop()
@@ -154,6 +155,7 @@ class Agenda : Surfaces() {
                 }
             )
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            add(player)
             addView(
                 undo,
                 LinearLayout.LayoutParams(-1, -2).apply {
@@ -324,22 +326,34 @@ class Agenda : Surfaces() {
         val state = app.view ?: return
         val s = state.optJSONObject("session")
         val changed = lastSession != s?.getString("id")
+        val phaseChanged = lastPhase != s?.phase()
+        if (
+            changed &&
+                lastSession != null &&
+                s?.getBoolean("resting") == true &&
+                hasWindowFocus() &&
+                draft == null &&
+                s.isNull("pause")
+        ) {
+            immersive = true
+        }
+        lastPhase = s?.phase()
         lastSession = s?.getString("id")
         if (s == null) immersive = false
         val switching = immersive != (scroll.visibility == View.GONE)
         if (switching) {
-            root.setBackgroundColor(if (immersive) forest else paper)
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
             actions.visibility = scroll.visibility
             undo.visibility = View.GONE
             systemBars()
         }
-        if (root.childCount > 3) root.removeViewAt(3)
+        if (root.childCount > 4) root.removeViewAt(4)
+        player.removeAllViews()
         scene.removeAllViews()
         if (immersive && s != null) {
             val focus = focusScreen(state, s) { back() }
             root.addView(focus, LinearLayout.LayoutParams(-1, -1))
-            if (switching || changed) focus.arrive()
+            if (switching || phaseChanged) focus.arrive()
             return
         }
         val day = selectedDay()
@@ -354,7 +368,6 @@ class Agenda : Surfaces() {
                     d < day &&
                     !it.getBoolean("done"))
         }
-        val open = tasks.filterNot { it.getBoolean("done") }
         val moved = lastInbox != inbox || lastDay != value.toString()
         actionBar(all.count { it.getString("day").isEmpty() && !it.getBoolean("done") })
         if (moved) undo.visibility = View.GONE
@@ -365,26 +378,14 @@ class Agenda : Surfaces() {
         val params = scene.layoutParams as LinearLayout.LayoutParams
         params.weight = if (empty) 1f else 0f
         scene.layoutParams = params
-        val ratio = if (tasks.isEmpty()) 0f else 1f - open.size.toFloat() / tasks.size
+        scene.visibility = if (empty) View.VISIBLE else View.GONE
         if (empty) scene.addView(emptyState())
-        else if (!inbox || s != null)
-            scene.addView(
-                Horizon(this).apply {
-                    background = shape(forest, Design.bannerRadius)
-                    clipToOutline = true
-                    if (s != null)
-                        addView(
-                            timer(state, s) {
-                                immersive = true
-                                draw()
-                            }
-                        )
-                    else addView(summary(open, tasks.size, ratio, moved))
-                }
-            )
-        progress = ratio
+        if (s != null) {
+            player.addView(timer(state, s) { expandTimer() })
+            if (phaseChanged || switching) player.arrive()
+        }
+        if (empty && (changed || switching || moved)) scene.arrive()
         if (changed || switching || moved) {
-            scene.arrive()
             scroll.scrollTo(0, 0)
         }
         showList(tasks, s, !moved && !switching && !changed)
@@ -422,55 +423,21 @@ class Agenda : Surfaces() {
             )
         }
 
-    private fun summary(open: List<JSONObject>, total: Int, ratio: Float, moved: Boolean) =
-        row().apply {
-            pad(18, 20)
-            minimumHeight = dp(108)
-            val ring =
-                ProgressRing(this@Agenda, lime, 5).apply {
-                    fraction = ratio
-                    addView(
-                        label("${Math.round(ratio*100)}%", 14, Color.WHITE, true).apply {
-                            gravity = Gravity.CENTER
-                        },
-                        FrameLayout.LayoutParams(-1, -1),
-                    )
-                }
-            if (!moved && progress != ratio && ValueAnimator.areAnimatorsEnabled()) {
-                ValueAnimator.ofFloat(progress, ratio).apply {
-                    duration = 280
-                    addUpdateListener { ring.fraction = it.animatedValue as Float }
-                    start()
-                }
+    private fun expandTimer() {
+        immersive = true
+        draw()
+    }
+
+    private fun startFocus(task: JSONObject) {
+        taskAction("start", task) {
+            if (isDestroyed || isFinishing || app.listener == null) return@taskAction
+            val session = app.view?.optJSONObject("session") ?: return@taskAction
+            if (session.getString("task") == task.getString("id")) {
+                expandTimer()
+                requestAlerts()
             }
-            square(ring, Design.summaryDial)
-            val remaining = open.sumOf { it.getInt("minutes") }
-            add(
-                column().apply {
-                    setPadding(0, 0, dp(30), 0)
-                    add(
-                        label(
-                            if (open.isEmpty()) "All caught up"
-                            else "${total-open.size} of $total done",
-                            Design.summaryTitle,
-                            Color.WHITE,
-                            true,
-                        )
-                    )
-                    add(
-                        label(
-                            if (open.isEmpty()) "No tasks left"
-                            else "${durationText(remaining)} left",
-                            14,
-                            lime,
-                        ),
-                        gap = 5,
-                    )
-                },
-                1f,
-                14,
-            )
         }
+    }
 
     private fun durationText(minutes: Int) =
         when {
@@ -483,6 +450,41 @@ class Agenda : Surfaces() {
         list.removeAllViews()
         val keys = hashSetOf<String>()
         val day = selectedDay()
+        val open = tasks.filterNot { it.getBoolean("done") }
+        if (!inbox && tasks.isNotEmpty() && open.isEmpty()) {
+            list.add(
+                label("All caught up", 16, accent, true).apply {
+                    leading(R.drawable.check, accent)
+                },
+                gap = 20,
+            )
+        } else if (!inbox && open.isNotEmpty()) {
+            list.add(
+                row().apply {
+                    add(
+                        label("${tasks.size - open.size} of ${tasks.size} done", 14, muted, true),
+                        1f,
+                    )
+                    add(
+                        label(
+                            "${durationText(open.sumOf { it.getInt("minutes") })} left",
+                            14,
+                            muted,
+                        )
+                    )
+                },
+                gap = 14,
+            )
+            list.add(
+                ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = tasks.size
+                    progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                    progressBackgroundTintList = android.content.res.ColorStateList.valueOf(stroke)
+                    progress = tasks.size - open.size
+                },
+                gap = 3,
+            )
+        }
         val groups = tasks.groupBy {
             when {
                 it.getBoolean("done") -> "Completed"
@@ -541,12 +543,13 @@ class Agenda : Surfaces() {
                 }
             for ((index, task) in items.withIndex()) {
                 if (index > 0) group.divider(52)
+                val next = !inbox && session == null && task === open.firstOrNull()
                 val key =
-                    "${task.getString("version")}:$heading:${session?.getString("task")}:$selected"
+                    "${task.getString("version")}:$heading:${session?.getString("task")}:${session?.phase()}:$selected:$next"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, session).also { if (animate) it.arrive() }
+                        taskRow(task, session, next).also { if (animate) it.arrive() }
                     }
                 (item.parent as? ViewGroup)?.removeView(item)
                 group.add(item)
@@ -556,12 +559,13 @@ class Agenda : Surfaces() {
         rowCache.keys.retainAll(keys)
     }
 
-    private fun taskRow(t: JSONObject, s: JSONObject?) =
+    private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean) =
         row().apply {
             val done = t.getBoolean("done")
             val title = t.getString("title")
-            val active = s?.getString("task") == t.getString("id") && !done
-            if (active) setBackgroundColor(mint)
+            val active =
+                s?.getString("task") == t.getString("id") && !s.getBoolean("resting") && !done
+            if (active) setBackgroundColor(sessionField(s!!))
             pad(4, 8)
             val toggle =
                 FrameLayout(this@Agenda).apply {
@@ -648,14 +652,49 @@ class Agenda : Surfaces() {
                 },
                 1f,
             )
-            if (!done && s == null)
+            if (
+                next &&
+                    resources.configuration.screenWidthDp >= 360 &&
+                    resources.configuration.fontScale <= 1.2f
+            )
+                add(
+                    button(Design.startFocus, mint, accent) { startFocus(t) }
+                        .apply {
+                            contentDescription = "Start $title"
+                            textSize = 14f
+                            pad(10, 6)
+                            leading(R.drawable.play, accent, 4)
+                            background =
+                                android.graphics.drawable.InsetDrawable(
+                                    background,
+                                    0,
+                                    dp(4),
+                                    dp(6),
+                                    dp(4),
+                                )
+                        }
+                )
+            else if (!done && s == null)
                 square(
-                    iconButton(R.drawable.play, "Start $title", mint, accent) {
-                            taskAction("start", t) { requestAlerts() }
+                    iconButton(R.drawable.play, "Start $title", if (next) mint else card, accent) {
+                            startFocus(t)
                         }
                         .apply {
                             background = android.graphics.drawable.InsetDrawable(background, dp(5))
                         },
+                    48,
+                    4,
+                )
+            else if (active)
+                square(
+                    iconButton(
+                        if (s!!.isNull("pause")) R.drawable.clock else R.drawable.pause,
+                        "${s.phase()} · $title",
+                        sessionField(s),
+                        signal(s),
+                    ) {
+                        expandTimer()
+                    },
                     48,
                     4,
                 )

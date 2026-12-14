@@ -12,7 +12,6 @@
     <ApplicationIcon>App.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
-    <Resource Include="../shared/drawable-nodpi/horizon.png" Link="horizon.png"/>
     <Resource Include="../shared/meadow.png" Link="meadow.png"/>
     <EmbeddedResource Include="App.ico" LogicalName="Planner.App.ico"/>
     <Content Include="../../engine/target/release/planner_engine.dll" Link="planner_engine.dll"

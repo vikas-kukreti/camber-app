@@ -28,6 +28,11 @@ def validate(colors, palette, focus):
                 check(palette[role][mode], palette[background][mode])
             check(accent, palette[background][mode])
         check(accent, palette["selection"][mode])
+        for phase in ("focus", "pause", "break"):
+            field = palette[phase + "Field"][mode]
+            for backdrop in ("surface", "canvas"):
+                check(palette[phase + "Signal"][mode], palette[backdrop][mode])
+            check(palette[phase + "Signal"][mode], field)
     check("#FFFFFF", colors["primary"])
     check(colors["primary"], colors["highlight"])
     if focus["defaultMinutes"] not in focus["presets"] or not set(focus["presets"]) <= set(focus["quickMinutes"]):

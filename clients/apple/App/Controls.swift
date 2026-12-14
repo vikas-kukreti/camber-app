@@ -217,32 +217,6 @@ private func artwork(_ name: String) -> Image? {
     #endif
 }
 
-private struct Horizon: View {
-    private static let landscape = artwork("horizon")
-
-    var body: some View {
-        GeometryReader { geo in
-            let edge = Color(red: 12 / 255, green: 74 / 255, blue: 64 / 255)
-            let width = geo.size.height * 480 / 216
-            edge.overlay(alignment: .trailing) {
-                if let landscape = Self.landscape {
-                    landscape.renderingMode(.original).resizable().frame(
-                        width: width, height: geo.size.height
-                    )
-                    .offset(x: max(0, width * 0.275 - geo.size.width * 0.21))
-                }
-            }.overlay {
-                LinearGradient(
-                    stops: [
-                        .init(color: edge, location: 0),
-                        .init(color: edge.opacity(0.9), location: 0.48),
-                        .init(color: edge.opacity(0), location: 0.86),
-                    ], startPoint: .leading, endPoint: .trailing)
-            }.clipped()
-        }.accessibilityHidden(true)
-    }
-}
-
 struct OpenDay: View {
     private static let meadow = artwork("meadow")
     @Environment(\.colorScheme) private var scheme
@@ -263,46 +237,39 @@ struct OpenDay: View {
 private struct Dial: View {
     let fraction: Double
     let weight: CGFloat
+    let signal: Color
     var body: some View {
         ZStack {
-            Circle().strokeBorder(lime.opacity(0.21), lineWidth: weight)
+            Circle().strokeBorder(signal.opacity(0.21), lineWidth: weight)
             Circle().inset(by: weight / 2).trim(from: 0, to: CGFloat(max(0, min(fraction, 1))))
-                .stroke(lime, style: StrokeStyle(lineWidth: weight, lineCap: .round))
+                .stroke(signal, style: StrokeStyle(lineWidth: weight, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }.accessibilityHidden(true)
     }
 }
 
-struct Overview: View {
+struct DayProgress: View {
     let count: Int
     let total: Int
     let remaining: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var scheme
     private var duration: String {
         if remaining < 60 { return "\(remaining) min" }
         return "\(remaining / 60) hr" + (remaining % 60 == 0 ? "" : " \(remaining % 60) min")
     }
 
     var body: some View {
-        let fraction = Double(count) / Double(max(total, 1))
-        HStack(spacing: 16) {
-            Dial(fraction: fraction, weight: 5).frame(
-                width: Design.summaryDial, height: Design.summaryDial
-            )
-            .animation(reduced ? nil : .easeOut(duration: 0.28), value: fraction)
-            .overlay {
-                Text(fraction, format: .percent.precision(.fractionLength(0))).font(
-                    .headline.monospacedDigit()
-                ).minimumScaleFactor(0.7)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(count == total ? "All caught up" : "\(count) of \(total) done")
-                    .font(.system(size: Design.summaryTitle, weight: .bold, design: .rounded))
-                Text(count == total ? "No tasks left" : "\(duration) left").foregroundStyle(lime).font(
-                    .callout)
-            }
-        }.padding(20).padding(.trailing, 38).foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 110, alignment: .leading).background(Horizon())
+        VStack(spacing: 6) {
+            HStack {
+                Text("\(count) of \(total) done").fontWeight(.semibold)
+                Spacer()
+                Text("\(duration) left")
+            }.font(.subheadline).foregroundStyle(Design.muted(scheme))
+            ProgressView(value: Double(count), total: Double(total))
+                .animation(reduced ? nil : .easeOut(duration: 0.28), value: count)
+                .accessibilityLabel("Day progress")
+        }
     }
 }
 
@@ -334,12 +301,36 @@ struct Clock: View {
     }
 }
 
+extension Session {
+    func field(_ scheme: ColorScheme) -> Color {
+        if pause != nil { return Design.pauseField(scheme) }
+        return resting ? Design.breakField(scheme) : Design.focusField(scheme)
+    }
+    func signal(_ scheme: ColorScheme) -> Color {
+        if pause != nil { return Design.pauseSignal(scheme) }
+        return resting ? Design.breakSignal(scheme) : Design.focusSignal(scheme)
+    }
+}
+
 struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
     let expanded: Bool
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var scheme
+    private var signal: Color { session.signal(scheme) }
+    private var symbol: String {
+        if session.pause != nil { return "pause.fill" }
+        return session.resting ? "cup.and.saucer.fill" : "timer"
+    }
+    private var detail: String {
+        if session.pause != nil {
+            return "\(Int(duration / 60)) min " + (session.resting ? "break" : "focus")
+        }
+        let time = store.plan.end(session).formatted(date: .omitted, time: .shortened)
+        return session.resting || session.rest == 0 ? "Ends \(time)" : "\(session.rest) min break at \(time)"
+    }
     private var controls: some View {
         let running = session.pause == nil
         return HStack(spacing: 10) {
@@ -347,8 +338,8 @@ struct TimerCard: View {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
-                    .foregroundStyle(forest).padding(.horizontal, 18).frame(minHeight: 44)
-                    .background(lime, in: Capsule())
+                    .foregroundStyle(session.field(scheme)).padding(.horizontal, 16).frame(minHeight: 44)
+                    .background(signal, in: Capsule())
             }
             Button {
                 store.send("stop", ["target": session.id])
@@ -356,93 +347,91 @@ struct TimerCard: View {
                 Text(session.resting ? "Skip break" : "Stop").padding(.horizontal, 18).frame(
                     minHeight: 44
                 )
-                .background(.black.opacity(0.32), in: Capsule())
+                .background(Design.surface(scheme), in: Capsule())
             }
         }.buttonStyle(Press(radius: 22)).font(.headline)
     }
 
     private var clock: some View {
         Clock(session: session, end: store.plan.end(session))
-            .font(.system(size: expanded ? 60 : 38, weight: .semibold, design: .rounded))
+            .font(.system(size: expanded ? 60 : 21, weight: .semibold, design: .rounded))
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
     private var progress: some View {
         SessionTime(session: session, end: store.plan.end(session)) { remaining in
-            let fraction = max(0, 1 - remaining / duration)
-            if expanded {
-                Dial(fraction: fraction, weight: 8)
-            } else {
-                ProgressView(value: fraction).progressViewStyle(.linear).tint(lime)
-                    .frame(maxWidth: 200).accessibilityLabel("Session progress")
-            }
+            let fraction = min(1, remaining / duration)
+            Dial(fraction: fraction, weight: expanded ? 8 : 3, signal: signal)
         }
     }
-    var body: some View {
+    private var strip: some View {
         let running = session.pause == nil
-        VStack(alignment: expanded ? .center : .leading, spacing: 10) {
-            HStack {
-                if !expanded {
-                    Label(session.phase, systemImage: session.resting ? "cup.and.saucer.fill" : "timer")
-                        .foregroundStyle(lime).font(.headline)
-                }
-                if let expand {
-                    if !expanded { Spacer() }
-                    Button(action: expand) {
-                        if expanded {
-                            Label(Design.backToPlan, systemImage: "chevron.down").frame(
-                                minHeight: Design.desktopTarget)
-                        } else {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .frame(width: 38, height: 38).background(
-                                    .black.opacity(0.25), in: Circle())
-                        }
-                    }.buttonStyle(Press(radius: 19)).accessibilityLabel(
-                        expanded ? Design.backToPlan : Design.expandTimer)
-                    if expanded { Spacer() }
-                }
-            }
-            Text(session.title).font(expanded ? .largeTitle.bold() : .title3.bold()).lineLimit(2)
-                .padding(.trailing, expanded ? 0 : 64)
-                .multilineTextAlignment(expanded ? .center : .leading)
+        return HStack(spacing: 8) {
+            Button { expand?() } label: {
+                HStack(spacing: 12) {
+                    progress.frame(width: 44, height: 44)
+                        .overlay(Image(systemName: "arrow.up.left.and.arrow.down.right").foregroundStyle(signal))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            clock
+                            Text(session.phase).font(.subheadline.bold())
+                        }.foregroundStyle(signal)
+                        Text(session.resting ? Design.breakTitle : session.title)
+                            .lineLimit(1).font(.subheadline)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
+            Button {
+                store.send(running ? "pause" : "resume", ["target": session.id])
+            } label: {
+                Image(systemName: running ? "pause.fill" : "play.fill")
+                    .foregroundStyle(signal).frame(width: 44, height: 44)
+                    .background(session.field(scheme), in: Circle())
+            }.accessibilityLabel(running ? "Pause" : "Resume").help(running ? "Pause" : "Resume")
+            Button { store.send("stop", ["target": session.id]) } label: {
+                Image(systemName: "stop.fill").frame(width: 44, height: 44)
+            }.accessibilityLabel(session.resting ? "Skip break" : "Stop")
+                .help(session.resting ? "Skip break" : "Stop")
+        }.buttonStyle(Press()).padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Design.surface(scheme)).overlay(alignment: .top) { Divider() }
+    }
+    var body: some View {
+        Group {
             if expanded {
-                ZStack {
-                    progress
-                    VStack(spacing: 10) {
-                        Text(session.phase).foregroundStyle(lime).font(.headline)
-                        clock.frame(maxWidth: 236).minimumScaleFactor(0.65)
-                        Text("\(Int(duration / 60)) min").font(.callout)
+                VStack(spacing: 10) {
+                    HStack {
+                        Button { expand?() } label: {
+                            Label(Design.backToPlan, systemImage: "chevron.down")
+                                .frame(minHeight: Design.desktopTarget)
+                        }.buttonStyle(Press())
+                        Spacer()
                     }
-                }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
-                controls
-                if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task })
-                {
-                    Button(Design.finishTask) { store.act("done", task) }.buttonStyle(Press()).frame(
-                        minHeight: 40)
-                }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 20) {
-                        clock
-                        controls
-                    }.fixedSize().padding(.trailing, 54)
-                    VStack(alignment: .leading, spacing: 12) {
-                        clock
-                        controls
+                    Text(session.resting ? Design.breakTitle : session.title)
+                        .font(.largeTitle.bold()).lineLimit(2).multilineTextAlignment(.center)
+                    if session.resting { Text(Design.breakHint) }
+                    ZStack {
+                        progress
+                        VStack(spacing: 10) {
+                            Label(session.phase, systemImage: symbol).foregroundStyle(signal).font(.headline)
+                            clock.frame(maxWidth: 236).minimumScaleFactor(0.65)
+                            Text(detail).font(.callout).multilineTextAlignment(.center)
+                        }.padding(.horizontal, 24)
+                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: 310).padding(.vertical, 14)
+                    controls
+                    if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
+                        Button(Design.finishTask) { store.act("done", task) }.buttonStyle(Press()).frame(
+                            minHeight: 40)
                     }
                 }
-                progress
-            }
-        }.frame(maxWidth: .infinity, alignment: expanded ? .center : .leading)
-            .foregroundStyle(.white).padding(20)
-            .background { if !expanded { Horizon().overlay(.black.opacity(0.18)) } }
-            .clipShape(RoundedRectangle(cornerRadius: expand == nil ? 18 : 0))
-            .animation(reduced ? nil : .easeInOut(duration: 0.16), value: running)
+            } else { strip }
+        }.foregroundStyle(Design.ink(scheme))
+            .animation(reduced ? nil : .easeInOut(duration: 0.16), value: session.phase)
     }
 }
 
 struct TaskRow: View {
     let task: Item
     let overdue: Bool
+    let next: Bool
     let session: Session?
     let edit: () -> Void
     let act: (String) -> Void
@@ -474,16 +463,20 @@ struct TaskRow: View {
                 Button {
                     act("start")
                 } label: {
-                    Image(systemName: "play.fill").frame(width: 38, height: 38)
-                        .background(Design.selection(scheme), in: Circle()).foregroundStyle(.tint)
-                        .frame(width: 44, height: 44)
+                    HStack(spacing: 5) {
+                        Image(systemName: "play.fill")
+                        if next { Text(Design.startFocus).font(.subheadline.bold()).lineLimit(1) }
+                    }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
+                        .background(next ? Design.selection(scheme) : Color.clear, in: Capsule())
+                        .foregroundStyle(.tint).frame(minWidth: 44, minHeight: 44)
                 }.buttonStyle(Press(radius: 22)).accessibilityLabel("Start \(task.title)").help("Start focus")
             } else if active {
-                Image(systemName: "timer").foregroundStyle(.tint).padding(.trailing, 12)
+                Image(systemName: session?.pause == nil ? "timer" : "pause.fill")
+                    .foregroundStyle(.tint).padding(.trailing, 12)
             }
         }.buttonStyle(Press()).padding(10)
             .background(
-                Design.selection(scheme).opacity(active ? 1 : hovered ? 0.5 : 0),
+                (session?.field(scheme) ?? Design.selection(scheme)).opacity(active ? 1 : hovered ? 0.5 : 0),
                 in: RoundedRectangle(cornerRadius: Design.cardRadius)
             )
             .onHover { hovered = $0 }.animation(reduced ? nil : .easeOut(duration: 0.14), value: hovered)

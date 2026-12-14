@@ -20,6 +20,24 @@ enum Design {
     static func selection(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 36/255, green: 68/255, blue: 57/255) : Color(red: 226/255, green: 241/255, blue: 232/255)
     }
+    static func focusField(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 36/255, green: 68/255, blue: 57/255) : Color(red: 226/255, green: 241/255, blue: 232/255)
+    }
+    static func focusSignal(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 222/255, green: 250/255, blue: 172/255) : Color(red: 18/255, green: 92/255, blue: 79/255)
+    }
+    static func pauseField(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 64/255, green: 47/255, blue: 37/255) : Color(red: 253/255, green: 237/255, blue: 214/255)
+    }
+    static func pauseSignal(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 255/255, green: 214/255, blue: 155/255) : Color(red: 137/255, green: 69/255, blue: 15/255)
+    }
+    static func breakField(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 16/255, green: 57/255, blue: 75/255) : Color(red: 225/255, green: 242/255, blue: 249/255)
+    }
+    static func breakSignal(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 170/255, green: 237/255, blue: 250/255) : Color(red: 17/255, green: 96/255, blue: 128/255)
+    }
     static func danger(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 255/255, green: 183/255, blue: 169/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
     }
@@ -31,7 +49,6 @@ enum Design {
     static let dayRadius: CGFloat = 16
     static let cardRadius: CGFloat = 18
     static let bannerRadius: CGFloat = 22
-    static let summaryDial: CGFloat = 64
     static let mobileGutter: CGFloat = 18
     static let desktopGutter: CGFloat = 32
     static let desktopWidth: CGFloat = 776
@@ -45,6 +62,9 @@ enum Design {
     static let quickAdd = "Quick add…"
     static let focusDuration = "Focus duration"
     static let expandTimer = "Expand timer"
+    static let startFocus = "Start focus"
+    static let breakTitle = "Time for a break"
+    static let breakHint = "Stretch or rest your eyes."
     static let backToPlan = "Back to plan"
     static let finishTask = "Finish task"
     static let emptyDay = "Your day is open"

@@ -59,16 +59,19 @@ class AgendaTest {
             .performClick()
         until { text("45 min left") != null }
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
-        until { text("Pause") != null }
-        control("Expand timer")!!.performClick()
+        until { text("Back to plan") != null }
+        assertTrue(text("Focusing") != null)
         text("Back to plan")!!.performClick()
-        assertTrue(text("Pause") != null)
-        text("Pause")!!.performClick()
-        until { text("Resume") != null }
-        text("Resume")!!.performClick()
-        until { text("Pause") != null }
-        text("Stop")!!.performClick()
-        until { text("Pause") == null }
+        control("Pause")!!.performClick()
+        until { control("Resume") != null }
+        assertTrue(text("Paused") != null && text("Back to plan") == null)
+        control("Expand timer")!!.performClick()
+        assertTrue(text("Paused") != null)
+        text("Back to plan")!!.performClick()
+        control("Resume")!!.performClick()
+        until { control("Pause") != null }
+        control("Stop")!!.performClick()
+        until { control("Pause") == null }
         assertTrue(text("Review") != null)
         text("Inbox")!!.performClick()
         control("Add to Inbox")!!.performClick()
@@ -114,8 +117,7 @@ class AgendaTest {
         control("Reopen Review")!!.performClick()
         until { control("Start Review") != null }
         control("Start Review")!!.performClick()
-        until { control("Expand timer") != null }
-        control("Expand timer")!!.performClick()
+        until { text("Back to plan") != null }
         text("Finish task")!!.performClick()
         until { control("Reopen Review") != null && text("Pause") == null }
         text("Undo")!!.performClick()
@@ -165,7 +167,8 @@ class AgendaTest {
         // The selected day stays put while consulting the Inbox during a session.
         root().button("Inbox · 1").performClick()
         root().button("Start Inbox idea").performClick()
-        until { root().tree().any { it.contentDescription == "Expand timer" } }
+        until { root().tree().any { it is TextView && it.text == "Back to plan" } }
+        root().button("Back to plan").performClick()
         val session = app.view!!.getJSONObject("session").getString("id")
         root().button("Back to day").performClick()
         root().button("Tomorrow")

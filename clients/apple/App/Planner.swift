@@ -108,6 +108,7 @@ struct PlannerApp: App {
 
 struct Agenda: View {
     @ObservedObject var store: Store
+    @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var date: Date?
@@ -145,6 +146,14 @@ struct Agenda: View {
         date = Calendar.current.isDateInToday(value) ? nil : value
     }
 
+    private func startFocus(_ task: Item) {
+        store.send("start", ["target": task.id, "version": task.version]) {
+            if store.plan.session?.task == task.id && phase == .active {
+                expanded = true
+            }
+        }
+    }
+
     private func schedule(_ task: Item) {
         var scheduled = task
         scheduled.day = day
@@ -158,7 +167,6 @@ struct Agenda: View {
         ZStack {
             Design.canvas(scheme).ignoresSafeArea()
             if expanded, let session = store.plan.session {
-                forest.ignoresSafeArea()
                 ScrollView {
                     TimerCard(store: store, session: session, expanded: true) { expanded = false }
                         .frame(maxWidth: 570).padding()
@@ -172,6 +180,11 @@ struct Agenda: View {
                     }
                     VStack(spacing: 0) {
                         agenda
+                        if let session = store.plan.session {
+                            TimerCard(store: store, session: session, expanded: false) { expanded = true }
+                                .frame(maxWidth: Design.desktopWidth)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                         if let notice = store.notice {
                             HStack {
                                 Label(notice.message, systemImage: "checkmark.circle.fill")
@@ -241,7 +254,13 @@ struct Agenda: View {
         }
         .animation(motion, value: expanded)
         .animation(motion, value: store.notice?.id)
-        .onChange(of: store.plan.session?.id) { _, id in if id == nil { expanded = false } }
+        .onChange(of: store.plan.session?.id) { previous, id in
+            if id == nil { expanded = false }
+            else if previous != nil, let session = store.plan.session, session.resting,
+                    session.pause == nil, phase == .active, !settings, editing == nil, draft.title.isEmpty {
+                expanded = true
+            }
+        }
         #if os(macOS)
             .onExitCommand { expanded = false }
             .onChange(of: expanded) { _, active in
@@ -312,7 +331,7 @@ struct Agenda: View {
     private var inboxList: some View {
         InboxList(
             store: store, items: inbox, date: selected, sidebar: desktop,
-            edit: { editing = $0 }, schedule: schedule)
+            edit: { editing = $0 }, schedule: schedule, start: startFocus)
     }
 
     private var addTask: some View {
@@ -384,22 +403,18 @@ struct Agenda: View {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
                     heading
                     WeekStrip(date: selected, tasks: store.plan.tasks, choose: choose)
-                    VStack(spacing: 0) {
-                        if let s = store.plan.session {
-                            TimerCard(store: store, session: s, expanded: false) { expanded = true }
-                                .id(s.id).transition(.opacity)
-                        } else if !showingInbox && !items.isEmpty {
-                            Overview(count: count, total: items.count, remaining: remaining)
-                        }
-                    }.clipShape(RoundedRectangle(cornerRadius: Design.bannerRadius))
-                        .shadow(color: .black.opacity(0.05), radius: 8, y: 4)
-                        .animation(motion, value: store.plan.session?.id)
                     if showingInbox {
                         inboxList
                     } else if items.isEmpty && store.plan.session == nil {
                         OpenDay()
                     } else {
-                        taskList(items, key: key)
+                        if !open.isEmpty {
+                            DayProgress(count: count, total: items.count, remaining: remaining)
+                        } else if !items.isEmpty {
+                            Label("All caught up", systemImage: "checkmark.circle.fill")
+                                .font(.headline).foregroundStyle(accent)
+                        }
+                        taskList(items, key: key, next: open.first?.id)
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
                     .top, desktop ? 26 : 16
@@ -410,13 +425,10 @@ struct Agenda: View {
                 ).id("top")
             }.onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: showingInbox) { _, _ in proxy.scrollTo("top", anchor: .top) }
-                .onChange(of: store.plan.session?.id) { _, id in
-                    if id != nil { withAnimation(motion) { proxy.scrollTo("top", anchor: .top) } }
-                }
         }
     }
 
-    private func taskList(_ items: [Item], key: String) -> some View {
+    private func taskList(_ items: [Item], key: String, next: String?) -> some View {
         let groups = Dictionary(grouping: items) { t in
             if t.done { return "Completed" }
             if t.day < key { return "Overdue" }
@@ -450,8 +462,11 @@ struct Agenda: View {
                             let first = tasks.first?.id == task.id
                             let last = tasks.last?.id == task.id
                             TaskRow(
-                                task: task, overdue: task.day < key, session: store.plan.session,
-                                edit: { editing = task }, act: { store.act($0, task) }
+                                task: task, overdue: task.day < key, next: task.id == next, session: store.plan.session,
+                                edit: { editing = task }, act: { op in
+                                    if op == "start" { startFocus(task) }
+                                    else { store.act(op, task) }
+                                }
                             )
                             .background(
                                 surface,

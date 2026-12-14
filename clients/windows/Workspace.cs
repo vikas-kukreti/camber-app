@@ -11,7 +11,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using MediaColor = System.Windows.Media.Color;
 
 namespace Planner;
 
@@ -24,7 +23,6 @@ sealed partial class Agenda
         FontSize = 16, Foreground = Ink, Background = Brushes.Transparent, CaretBrush = Ink,
         BorderThickness = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center
     };
-    readonly BitmapImage landscape = new(new Uri("pack://application:,,,/horizon.png"));
     readonly BitmapImage meadow = new(new Uri("pack://application:,,,/meadow.png"));
     readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Forest,
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
@@ -132,27 +130,6 @@ sealed partial class Agenda
         }
         panel.Children.Add(days);
         return panel;
-    }
-
-    FrameworkElement Horizon(FrameworkElement body)
-    {
-        var frame = new Grid { MinHeight = 110, Background = Color("#0C4A40") };
-        // A brush does not contribute a desired size to the scrollable layout.
-        frame.Children.Add(new Border
-        {
-            Background = new ImageBrush(landscape) { Stretch = Stretch.Uniform, AlignmentX = AlignmentX.Right }
-        });
-        var tint = new LinearGradientBrush { EndPoint = new Point(1, 0) };
-        tint.GradientStops.Add(new GradientStop(MediaColor.FromRgb(12, 74, 64), 0));
-        tint.GradientStops.Add(new GradientStop(MediaColor.FromArgb(235, 12, 74, 64), 0.38));
-        tint.GradientStops.Add(new GradientStop(MediaColor.FromArgb(0, 12, 74, 64), 0.83));
-        frame.Children.Add(new Border { Background = tint });
-        body.Margin = new Thickness(24, 17, 24, 17);
-        body.VerticalAlignment = VerticalAlignment.Center;
-        frame.Children.Add(body);
-        frame.SizeChanged += (_, e) => frame.Clip = new RectangleGeometry(
-            new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), Design.BannerRadius, Design.BannerRadius);
-        return frame;
     }
 
     FrameworkElement OpenDay()
@@ -304,11 +281,11 @@ sealed partial class Agenda
         {
             set { if (this.value != value) { this.value = value; InvalidateVisual(); } }
         }
-        public Dial(int size, int stroke)
+        public Dial(int size, int stroke, Brush signal)
         {
             Width = Height = size;
-            track = new Pen(Color("#36DEFAAC"), stroke);
-            arc = new Pen(Lime, stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            track = new Pen(Divider, stroke);
+            arc = new Pen(signal, stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         }
         protected override void OnRender(DrawingContext dc)
         {
@@ -331,20 +308,17 @@ sealed partial class Agenda
 
     FrameworkElement Progress(int total, int done, int minutes)
     {
-        var panel = new DockPanel();
-        var fraction = (double)done / total;
-        var ring = new Dial(Design.SummaryDial, 5) { Fraction = fraction, Margin = new Thickness(0, 0, 16, 0) };
-        var percentage = Text($"{Math.Round(fraction * 100)}%", 15, White, true);
-        percentage.TextAlignment = TextAlignment.Center;
-        ring.Children.Add(percentage);
-        Docked(panel, ring, Dock.Left);
-        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 94, 0) };
-        copy.Children.Add(Text(done == total ? "All caught up" : $"{done} of {total} done", Design.SummaryTitle, White, true));
+        if (done == total) return Text("All caught up", 16, Accent, true);
+        var panel = new StackPanel();
+        var copy = new DockPanel();
         var time = minutes < 60 ? $"{minutes} min" :
             $"{minutes / 60} hr" + (minutes % 60 > 0 ? $" {minutes % 60} min" : "");
-        copy.Children.Add(Text(done == total ? "No tasks left" : time + " left", 15, Lime));
+        Docked(copy, Text(time + " left", 14, Muted), Dock.Right);
+        copy.Children.Add(Text($"{done} of {total} done", 14, Muted, true));
         panel.Children.Add(copy);
-        return Horizon(panel);
+        panel.Children.Add(new ProgressBar { Maximum = total, Value = done, Height = 5,
+            Background = Divider, Foreground = Accent, Margin = new Thickness(0, 7, 0, 0) });
+        return panel;
     }
 
     void DismissNotice()

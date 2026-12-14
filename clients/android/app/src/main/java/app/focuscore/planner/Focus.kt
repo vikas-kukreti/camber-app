@@ -4,16 +4,42 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.TextUtils
+import android.text.format.DateFormat
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.widget.*
 import org.json.JSONObject
+
+fun Agenda.sessionField(s: JSONObject) =
+    when {
+        !s.isNull("pause") -> Design.pauseField(dark)
+        s.getBoolean("resting") -> Design.breakField(dark)
+        else -> Design.focusField(dark)
+    }
+
+fun Agenda.signal(s: JSONObject) =
+    when {
+        !s.isNull("pause") -> Design.pauseSignal(dark)
+        s.getBoolean("resting") -> Design.breakSignal(dark)
+        else -> Design.focusSignal(dark)
+    }
+
+private fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
+    val duration = (s.getLong("end") - s.getLong("start")) / 60000
+    if (!s.isNull("pause"))
+        return "$duration min " + if (s.getBoolean("resting")) "break" else "focus"
+    val finish = DateFormat.getTimeFormat(this).format(s.getLong("end") - state.getLong("offset"))
+    val rest = s.optInt("rest")
+    return if (s.getBoolean("resting") || rest == 0) "Ends $finish"
+    else "$rest min break at $finish"
+}
 
 private fun Agenda.controls(s: JSONObject) =
     row().apply {
         val running = s.isNull("pause")
         fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
         add(
-            button(if (running) "Pause" else "Resume", lime, forest) {
+            button(if (running) "Pause" else "Resume", signal(s), sessionField(s)) {
                     act(if (running) "pause" else "resume")
                 }
                 .apply {
@@ -22,7 +48,7 @@ private fun Agenda.controls(s: JSONObject) =
             1.2f,
         )
         add(
-            button(if (s.getBoolean("resting")) "Skip break" else "Stop", 0x71000000, Color.WHITE) {
+            button(if (s.getBoolean("resting")) "Skip break" else "Stop", card, ink) {
                     act("stop")
                 }
                 .apply { pad(8, 8) },
@@ -39,12 +65,12 @@ private fun Agenda.clock(state: JSONObject, s: JSONObject, ring: ProgressRing) =
         fontFeatureSettings = "tnum"
         includeFontPadding = false
         typeface = Typeface.DEFAULT_BOLD
-        setTextColor(Color.WHITE)
+        setTextColor(ink)
         gravity = Gravity.CENTER
         setSingleLine()
         base = SystemClock.elapsedRealtime() + remaining
         fun update() {
-            ring.fraction = 1f - state.remaining(s).toFloat() / duration
+            ring.fraction = state.remaining(s).toFloat() / duration
         }
         update()
         if (s.isNull("pause")) {
@@ -52,45 +78,54 @@ private fun Agenda.clock(state: JSONObject, s: JSONObject, ring: ProgressRing) =
             start()
         } else {
             val sec = (remaining + 999) / 1000
-            text = "%02d:%02d".format(sec / 60, sec % 60)
+            text = DateUtils.formatElapsedTime(sec)
         }
     }
 
 fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
     column().apply {
-        pad(16)
-        setBackgroundColor(0x26000000)
-        val ring = ProgressRing(this@timer, lime, 4)
-        val countdown = clock(state, s, ring)
+        setBackgroundColor(card)
+        divider()
+        val color = signal(s)
+        val ring = ProgressRing(this@timer, color, 3)
+        val running = s.isNull("pause")
+        val rest = s.getBoolean("resting")
+        fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
         add(
             row().apply {
+                pad(14, 10)
                 ring.addView(
-                    ImageView(this@timer).apply {
-                        setImageDrawable(
-                            icon(
-                                if (s.isNull("pause")) R.drawable.clock else R.drawable.pause,
-                                lime,
-                            )
-                        )
-                    },
-                    FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER),
+                    iconButton(
+                        R.drawable.expand,
+                        Design.expandTimer,
+                        Color.TRANSPARENT,
+                        color,
+                        expand,
+                    )
                 )
-                square(ring, 42)
+                square(ring, 48)
                 add(
                     column().apply {
-                        add(label(s.phase(), 13, lime, true))
+                        feedback(card, 10)
+                        setOnClickListener { expand() }
                         add(
-                            countdown.apply {
-                                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                                textSize = 32f
-                                setAutoSizeTextTypeUniformWithConfiguration(
-                                    18,
-                                    32,
-                                    1,
-                                    android.util.TypedValue.COMPLEX_UNIT_SP,
+                            row().apply {
+                                add(
+                                    clock(state, s, ring).apply {
+                                        textSize = 21f
+                                        setTextColor(color)
+                                    }
                                 )
-                                minHeight = dp(40)
+                                add(label(s.phase(), 14, color, true), 1f, 8)
                             }
+                        )
+                        add(
+                            label(if (rest) Design.breakTitle else s.getString("title"), 14, ink)
+                                .apply {
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                },
+                            gap = 2,
                         )
                     },
                     1f,
@@ -98,29 +133,28 @@ fun Agenda.timer(state: JSONObject, s: JSONObject, expand: () -> Unit) =
                 )
                 square(
                     iconButton(
-                        R.drawable.expand,
-                        Design.expandTimer,
-                        0x76000000,
-                        Color.WHITE,
-                        expand,
-                    ),
+                        if (running) R.drawable.pause else R.drawable.play,
+                        if (running) "Pause" else "Resume",
+                        sessionField(s),
+                        color,
+                    ) {
+                        act(if (running) "pause" else "resume")
+                    },
+                    48,
+                    6,
+                )
+                square(
+                    iconButton(R.drawable.stop, if (rest) "Skip break" else "Stop", card, muted) {
+                        act("stop")
+                    },
                     48,
                 )
             }
         )
-        add(
-            label(s.getString("title"), 18, Color.WHITE, true).apply {
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                setShadowLayer(6f, 0f, 1f, Color.BLACK)
-            },
-            gap = 8,
-        )
-        add(controls(s), gap = 16)
         val service = app.live
         if (service != null && service.hidden(s.getString("id"))) {
             add(
-                button("Restore timer notification", 0x71000000, Color.WHITE) { service.restore() },
+                button("Restore timer notification", card, accent) { service.restore() },
                 gap = 8,
             )
         }
@@ -134,26 +168,57 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                 gravity = Gravity.CENTER
                 pad(26, 22)
                 add(
-                    button(Design.backToPlan, Color.TRANSPARENT, Color.WHITE, dismiss).apply {
-                        leading(R.drawable.chevron, Color.WHITE)
+                    button(Design.backToPlan, Color.TRANSPARENT, muted, dismiss).apply {
+                        leading(R.drawable.chevron, muted)
                         gravity = Gravity.CENTER_VERTICAL
                         pad(0, 8)
                     }
                 )
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
                 add(
-                    label(s.getString("title"), 26, Color.WHITE, true).apply {
-                        gravity = Gravity.CENTER
-                        maxLines = 3
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
+                    label(
+                            if (s.getBoolean("resting")) Design.breakTitle
+                            else s.getString("title"),
+                            26,
+                            ink,
+                            true,
+                        )
+                        .apply {
+                            gravity = Gravity.CENTER
+                            maxLines = 3
+                            ellipsize = TextUtils.TruncateAt.END
+                        }
                 )
-                val ring = ProgressRing(this@focusScreen, lime, 7)
+                if (s.getBoolean("resting"))
+                    add(
+                        label(Design.breakHint, 16, muted).apply {
+                            gravity = Gravity.CENTER
+                        },
+                        gap = 8,
+                    )
+                val color = signal(s)
+                val ring = ProgressRing(this@focusScreen, color, 7)
                 ring.addView(
                     column().apply {
                         gravity = Gravity.CENTER
                         pad(20, 0)
-                        add(label(s.phase(), 16, lime, true).apply { gravity = Gravity.CENTER })
+                        add(
+                            row().apply {
+                                gravity = Gravity.CENTER
+                                add(
+                                    label(s.phase(), 18, color, true).apply {
+                                        leading(
+                                            when {
+                                                !s.isNull("pause") -> R.drawable.pause
+                                                s.getBoolean("resting") -> R.drawable.sun
+                                                else -> R.drawable.clock
+                                            },
+                                            color,
+                                        )
+                                    }
+                                )
+                            }
+                        )
                         addView(
                             clock(state, s, ring).apply {
                                 setAutoSizeTextTypeUniformWithConfiguration(
@@ -165,9 +230,8 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                             },
                             LinearLayout.LayoutParams(-1, dp(82)),
                         )
-                        val duration = (s.getLong("end") - s.getLong("start")) / 60000
                         add(
-                            label("$duration min", 15, Color.WHITE).apply {
+                            label(phaseDetail(state, s), 14, muted).apply {
                                 gravity = Gravity.CENTER
                             }
                         )
@@ -190,7 +254,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, dismiss: () -> Unit) =
                     val task = state.tasks().find { it.getString("id") == s.getString("task") }
                     if (task != null)
                         add(
-                            button(Design.finishTask, Color.TRANSPARENT, Color.WHITE) {
+                            button(Design.finishTask, Color.TRANSPARENT, accent) {
                                 complete(task)
                             },
                             gap = 10,

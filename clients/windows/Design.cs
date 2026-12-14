@@ -9,6 +9,12 @@ static class Design
     public static string Muted(bool dark) => dark ? "#ACC1B8" : "#536960";
     public static string Divider(bool dark) => dark ? "#31413B" : "#E2EAE3";
     public static string Selection(bool dark) => dark ? "#244439" : "#E2F1E8";
+    public static string FocusField(bool dark) => dark ? "#244439" : "#E2F1E8";
+    public static string FocusSignal(bool dark) => dark ? "#DEFAAC" : "#125C4F";
+    public static string PauseField(bool dark) => dark ? "#402F25" : "#FDEDD6";
+    public static string PauseSignal(bool dark) => dark ? "#FFD69B" : "#89450F";
+    public static string BreakField(bool dark) => dark ? "#10394B" : "#E1F2F9";
+    public static string BreakSignal(bool dark) => dark ? "#AAEDFA" : "#116080";
     public static string Danger(bool dark) => dark ? "#FFB7A9" : "#A23425";
     public const int PageTitle = 32;
     public const int EmptyTitle = 24;
@@ -18,7 +24,6 @@ static class Design
     public const int DayRadius = 16;
     public const int CardRadius = 18;
     public const int BannerRadius = 22;
-    public const int SummaryDial = 64;
     public const int MobileGutter = 18;
     public const int DesktopGutter = 32;
     public const int DesktopWidth = 776;
@@ -32,6 +37,9 @@ static class Design
     public const string QuickAdd = "Quick add…";
     public const string FocusDuration = "Focus duration";
     public const string ExpandTimer = "Expand timer";
+    public const string StartFocus = "Start focus";
+    public const string BreakTitle = "Time for a break";
+    public const string BreakHint = "Stretch or rest your eyes.";
     public const string BackToPlan = "Back to plan";
     public const string FinishTask = "Finish task";
     public const string EmptyDay = "Your day is open";

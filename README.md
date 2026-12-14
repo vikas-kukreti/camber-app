@@ -23,8 +23,8 @@ has its own timer.
 - **Repeating tasks.** Choose **Repeat** while adding a task. Camber fills in
   a start date if you haven't picked one. On Mac and Windows, you can also
   set the repeat schedule right in the quick entry bar.
-- **Built-in Pomodoro timer.** Press play on a task to start a 25-minute focus
-  block, or set your own duration. Leaving full screen keeps the timer running.
+- **Built-in Pomodoro timer.** Press play to open the timer full screen.
+  Choose **Back to plan** to keep the countdown and controls below your tasks.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Native system integration.** Control a session from the macOS menu bar,
@@ -51,9 +51,9 @@ cutout or in the status bar. If the pill shows the task name instead, turn on
 **Settings → Timer notifications → Text countdown**.
 
 Swiping away the notification leaves the timer running. Tap **Restore timer
-notification** on the timer card to bring it back.
+notification** below the countdown to bring it back.
 
-Turn on **Listen for sessions in the background** on Android to receive remote
+In **Settings → Sync devices**, turn on **Listen for sessions in the background** on Android to receive remote
 starts while the app is closed. Android may delay delivery in Doze mode. After
 a force-stop, reopen the app to reconnect.
 
@@ -100,7 +100,7 @@ engine/target/release/relay
 ```
 
 Save the generated `DAY_TOKEN` and reuse it when you restart the relay.
-Enter the same server URL and token in Settings on each device. On Android,
+Enter the same server URL and token in **Settings → Sync devices** on each device. On Android,
 tap the sliders in the upper right to open Settings.
 
 The relay listens on `127.0.0.1:5123` by default. Use an HTTPS reverse proxy for

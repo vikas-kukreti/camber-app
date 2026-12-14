@@ -97,7 +97,8 @@ sealed partial class Agenda
         }
         inboxRows.Children.Add(new Border {
             Child = body, CornerRadius = new CornerRadius(Design.DayRadius), Margin = new Thickness(0, 0, 0, 8),
-            Background = session?["task"]?.ToString() == task["id"]!.ToString() ? Mint : Paper
+            Background = session != null && !(bool)session["resting"]! &&
+                session["task"]!.ToString() == task["id"]!.ToString() ? SessionField(session) : Paper
         });
     }
 

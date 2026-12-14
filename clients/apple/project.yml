@@ -21,7 +21,7 @@ settings:
 targetTemplates:
   Client:
     type: application
-    sources: [App, Symbols.xcassets, ../shared/drawable-nodpi/horizon.png, ../shared/meadow.png]
+    sources: [App, Symbols.xcassets, ../shared/meadow.png]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner

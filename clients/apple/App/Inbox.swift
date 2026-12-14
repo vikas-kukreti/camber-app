@@ -7,6 +7,7 @@ struct InboxList: View {
     let sidebar: Bool
     let edit: (Item) -> Void
     let schedule: (Item) -> Void
+    let start: (Item) -> Void
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
     private var target: String {
@@ -49,7 +50,7 @@ struct InboxList: View {
     }
 
     private func row(_ task: Item) -> some View {
-        let active = store.plan.session?.task == task.id
+        let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
                 Button { store.act("done", task) } label: {
@@ -63,7 +64,7 @@ struct InboxList: View {
                         .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)
                 }.help(task.title)
                 if !task.done && store.plan.session == nil {
-                    Button { store.act("start", task) } label: {
+                    Button { start(task) } label: {
                         Image(systemName: "play.fill").frame(width: controlSize, height: controlSize)
                     }.accessibilityLabel("Start \(task.title)").help("Start focus")
                 }

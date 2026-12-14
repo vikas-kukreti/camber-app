@@ -8,6 +8,12 @@ object Design {
     fun muted(dark: Boolean) = if (dark) 0xffACC1B8.toInt() else 0xff536960.toInt()
     fun divider(dark: Boolean) = if (dark) 0xff31413B.toInt() else 0xffE2EAE3.toInt()
     fun selection(dark: Boolean) = if (dark) 0xff244439.toInt() else 0xffE2F1E8.toInt()
+    fun focusField(dark: Boolean) = if (dark) 0xff244439.toInt() else 0xffE2F1E8.toInt()
+    fun focusSignal(dark: Boolean) = if (dark) 0xffDEFAAC.toInt() else 0xff125C4F.toInt()
+    fun pauseField(dark: Boolean) = if (dark) 0xff402F25.toInt() else 0xffFDEDD6.toInt()
+    fun pauseSignal(dark: Boolean) = if (dark) 0xffFFD69B.toInt() else 0xff89450F.toInt()
+    fun breakField(dark: Boolean) = if (dark) 0xff10394B.toInt() else 0xffE1F2F9.toInt()
+    fun breakSignal(dark: Boolean) = if (dark) 0xffAAEDFA.toInt() else 0xff116080.toInt()
     fun danger(dark: Boolean) = if (dark) 0xffFFB7A9.toInt() else 0xffA23425.toInt()
     const val pageTitle = 32
     const val emptyTitle = 24
@@ -17,7 +23,6 @@ object Design {
     const val dayRadius = 16
     const val cardRadius = 18
     const val bannerRadius = 22
-    const val summaryDial = 64
     const val mobileGutter = 18
     const val desktopGutter = 32
     const val desktopWidth = 776
@@ -31,6 +36,9 @@ object Design {
     const val quickAdd = "Quick add…"
     const val focusDuration = "Focus duration"
     const val expandTimer = "Expand timer"
+    const val startFocus = "Start focus"
+    const val breakTitle = "Time for a break"
+    const val breakHint = "Stretch or rest your eyes."
     const val backToPlan = "Back to plan"
     const val finishTask = "Finish task"
     const val emptyDay = "Your day is open"
