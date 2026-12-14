@@ -154,6 +154,8 @@ struct Editor: View {
     @ViewBuilder private var deleteTask: some View {
         if !item.id.isEmpty {
             Button("Delete task", role: .destructive) { confirmDelete = true }
+                .tint(Design.danger(scheme))
+                .foregroundStyle(Design.danger(scheme))
                 .confirmationDialog(recurring ? Design.deleteSeries : "Delete this task?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete task", role: .destructive) {

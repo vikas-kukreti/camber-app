@@ -121,6 +121,7 @@ struct Agenda: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var date: Date?
     @State private var inboxOpen = false
     @State private var revealInbox = false
@@ -265,7 +266,6 @@ struct Agenda: View {
 
     private var workspace: some View {
         ZStack {
-            Design.canvas(scheme).ignoresSafeArea()
             if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
             } else if expanded, let session = store.plan.session {
@@ -301,17 +301,15 @@ struct Agenda: View {
                                 ).padding(.vertical, 14)
                         }
                         if !desktop && store.plan.session == nil {
-                            HStack {
-                                if today && !showingInbox { freeFocus }
-                                Spacer()
-                                addTask
-                            }
+                            captureActions
                                 .padding(.horizontal, Design.mobileGutter).padding(.vertical, 10)
                         }
                     }
                 }.tint(accent).foregroundStyle(Design.ink(scheme))
             }
         }
+        // Keep the outgoing page above the canvas throughout the crossfade.
+        .background { Design.canvas(scheme).ignoresSafeArea() }
         .animation(motion, value: expanded)
         .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
@@ -469,6 +467,24 @@ struct Agenda: View {
             edit: { editing = $0 }, schedule: schedule, foundID: found?.id)
     }
 
+    @ViewBuilder private var captureActions: some View {
+        if today && !showingInbox {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    freeFocus.fixedSize()
+                    Spacer()
+                    addTask.fixedSize()
+                }
+                VStack(spacing: 4) {
+                    freeFocus
+                    addTask
+                }
+            }
+        } else {
+            addTask.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
     private var addTask: some View {
         let label = showingInbox ? Design.addToInbox : Design.addTask
         let compact = store.plan.session != nil
@@ -497,9 +513,9 @@ struct Agenda: View {
         } label: {
             Label(Design.freeFocus, systemImage: "timer").font(.headline)
                 .frame(minHeight: 44)
-        }.fixedSize(horizontal: true, vertical: false).help("Focus without a task")
+        }.help("Focus without a task")
         #if os(macOS)
-            .menuStyle(.borderlessButton)
+            .menuStyle(.borderlessButton).fixedSize(horizontal: true, vertical: false)
         #endif
     }
 
@@ -530,15 +546,24 @@ struct Agenda: View {
     }
 
     private var heading: some View {
-        HStack(spacing: desktop ? 12 : 5) {
+        let stacked = !desktop && typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                             : AnyLayout(HStackLayout(spacing: desktop ? 12 : 5))
+        return layout {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
-                    Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.65)
+                    Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(stacked ? 2 : 1).minimumScaleFactor(0.65)
                     if !today && desktop { returnToday }
                 }
                 if desktop || today { dateControl }
             }
-            Spacer(minLength: 0)
+            if !stacked { Spacer(minLength: 0) }
+            headingActions
+        }
+    }
+
+    private var headingActions: some View {
+        HStack(spacing: desktop ? 12 : 5) {
             if desktop && today && store.plan.session == nil { freeFocus }
             searchButton
             if !desktop {
