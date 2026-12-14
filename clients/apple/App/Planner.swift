@@ -188,6 +188,12 @@ struct Agenda: View {
         #if os(iOS)
             NavigationStack {
                 workspace
+                    // Keep scrolling rows behind an opaque status bar with the toolbar hidden.
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        Design.canvas(scheme).frame(height: 1)
+                            .background(Design.canvas(scheme), ignoresSafeAreaEdges: .top)
+                            .accessibilityHidden(true)
+                    }
                     .navigationTitle("Plan")
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(isPresented: $settings) {

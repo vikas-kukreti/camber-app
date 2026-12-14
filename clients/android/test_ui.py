@@ -460,6 +460,9 @@ def scenario():
     tap("Cancel")
     find("Break after focus")
     tap("Back to plan")
+    # The activity slide can expose the icon before it reaches its final position.
+    find("Add task")
+    time.sleep(.6)
     tap("Settings.*")
     find("Break after focus")
     assert device(text="10 min", selected=True).exists, "Break length was not saved"
