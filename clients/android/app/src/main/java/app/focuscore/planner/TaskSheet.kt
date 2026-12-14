@@ -477,12 +477,6 @@ class SettingsPage : Surfaces() {
         if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(saved)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(paper))
-        if (Build.VERSION.SDK_INT >= 30) {
-            val light =
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
-        }
     }
 
     override fun onStart() {
@@ -581,5 +575,12 @@ class SettingsPage : Surfaces() {
                 addView(page)
             }
         )
+        // PhoneWindow creates its decor while installing the content view.
+        if (Build.VERSION.SDK_INT >= 30) {
+            val light =
+                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        }
     }
 }
