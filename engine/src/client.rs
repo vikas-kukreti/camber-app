@@ -353,15 +353,16 @@ fn dispatch(input: &str) -> Result<Value, String> {
     }
     if op == "open" && CLIENT.get().is_none() {
         let path = PathBuf::from(v["path"].as_str().ok_or("Missing path")?);
-        let disk = if path.try_exists().map_err(|e| e.to_string())? {
-            serde_json::from_slice(&fs::read(&path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?
-        } else {
-            Disk {
+        let disk = match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| {
+                "The saved plan is unreadable. The file was left unchanged. Restore a backup and try again."
+            })?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Disk {
                 device: id(),
                 rest: 5,
                 ..Default::default()
-            }
+            },
+            Err(_) => return Err("Check access to the saved plan and try again.".into()),
         };
         let rt = Runtime {
             path,

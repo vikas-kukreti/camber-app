@@ -22,6 +22,46 @@ abstract class Surfaces : Activity() {
         get() = application as DayApp
 
     private val sheets = mutableSetOf<Dialog>()
+    private var opening: LinearLayout? = null
+    private val showOpening: () -> Unit = {
+        if (app.view != null) clearOpening()
+        else opening?.apply {
+            removeAllViews()
+            val issue = app.openError
+            if (issue == null) add(label(Design.openingPlan, 16, muted).apply { gravity = Gravity.CENTER })
+            else {
+                add(label(Design.openFailed, Design.summaryTitle, ink, true).apply { gravity = Gravity.CENTER })
+                add(label(issue, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
+                addView(button(Design.retry, forest, Color.WHITE, app::retryOpen),
+                    LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (app.view != null) return
+        opening = column().apply {
+            setBackgroundColor(paper)
+            gravity = Gravity.CENTER
+            pad(Design.mobileGutter)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            addContentView(this, ViewGroup.LayoutParams(-1, -1))
+        }
+        app.openingChanged = showOpening
+        showOpening()
+    }
+
+    private fun clearOpening() {
+        if (app.openingChanged === showOpening) app.openingChanged = null
+        opening?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        opening = null
+    }
+
+    override fun onStop() {
+        clearOpening()
+        super.onStop()
+    }
 
     override fun onDestroy() {
         sheets.toList().asReversed().forEach { it.dismiss() }

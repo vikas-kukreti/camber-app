@@ -118,7 +118,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Interaction | Large text or narrow layout | all | No clipped clock, critical labels or unreachable actions |
 | Interaction | Reduced motion | all | Final state with no decorative motion or hidden controls |
 | Interaction | Assistive navigation | all | Logical order, text alternatives, roles and changing values |
-| Launch | First paint and opening local store | all | Avoid a false empty day while saved work loads |
+| Launch | Opening, unreadable plan and retry | all | Avoid a false empty day, preserve the file on failure and let the user retry without restarting |
 | Launch | Return from background or rotation | phone | Restore destination, draft and search selection; reconcile elapsed time |
 | Sync | On device, Sending, Live or Offline | all | Explain which changes are local; preserve pending edits on restart |
 | Sync | Conflicting version, older relay or invalid credentials | all | Explain safe recovery and withhold unsupported Undo |

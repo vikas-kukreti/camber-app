@@ -48,6 +48,9 @@ object Design {
     const val arrivalMs = 190
     const val phaseMs = 260
     const val dialMs = 480
+    const val openingPlan = "Opening your plan…"
+    const val openFailed = "Couldn’t open your plan."
+    const val retry = "Try again"
     const val addTask = "Add task"
     const val searchTasks = "Search open tasks"
     const val clearSearch = "Clear search"

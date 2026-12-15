@@ -49,6 +49,9 @@ static class Design
     public const int ArrivalMs = 190;
     public const int PhaseMs = 260;
     public const int DialMs = 480;
+    public const string OpeningPlan = "Opening your plan…";
+    public const string OpenFailed = "Couldn’t open your plan.";
+    public const string Retry = "Try again";
     public const string AddTask = "Add task";
     public const string SearchTasks = "Search open tasks";
     public const string ClearSearch = "Clear search";

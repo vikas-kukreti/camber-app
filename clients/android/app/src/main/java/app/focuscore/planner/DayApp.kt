@@ -42,6 +42,9 @@ class DayApp : Application() {
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
+    var openingChanged: (() -> Unit)? = null
+    var openError: String? = null
+        private set
     var agendaFocused = false
     var syncListener: ((JSONObject) -> Unit)? = null
     var live: Live? = null
@@ -71,12 +74,28 @@ class DayApp : Application() {
         notifications.createNotificationChannel(
             NotificationChannel("phase", "Session alerts", NotificationManager.IMPORTANCE_HIGH)
         )
+        openPlan()
+    }
+
+    fun retryOpen() {
+        if (openError == null) return
+        openError = null
+        openingChanged?.invoke()
+        openPlan()
+    }
+
+    private fun openPlan() {
         thread(name = "Plan observer") {
             var next = command("open").put("path", filesDir.resolve("plan.json").path)
             while (true) {
                 val state = Engine.run(next)
                 if (state.has("error")) {
-                    main.post { message(state.getString("error")) }
+                    main.post {
+                        if (view == null) {
+                            openError = state.getString("error")
+                            openingChanged?.invoke()
+                        } else message(state.getString("error"))
+                    }
                     break
                 }
                 main.post { publish(state) }
@@ -118,6 +137,7 @@ class DayApp : Application() {
         val issue = state.getString("issue")
         if (issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)
         view = state
+        openingChanged?.invoke()
         if ((hadPrompt && !nextTask) || (current != null && before == null) ||
             (nextTask && !hadPrompt && agendaFocused))
             getSystemService(NotificationManager::class.java).cancel(2)

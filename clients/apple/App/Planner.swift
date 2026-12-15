@@ -66,6 +66,7 @@ struct PlannerApp: App {
         #else
             WindowGroup { Agenda(store: store).task { await PreviewUpdates.check() } }
                 .onChange(of: phase) { _, newPhase in
+                    guard store.plan.serial > 0 else { return }
                     store.send("visible", ["value": newPhase != .background])
                     if newPhase == .active {
                         store.send("read")
@@ -117,7 +118,9 @@ struct PlannerApp: App {
         @ObservedObject var store: Store
         @Environment(\.openWindow) private var openWindow
         var body: some View {
-            if let session = store.plan.session {
+            if store.plan.serial == 0 {
+                Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
+            } else if let session = store.plan.session {
                 let running = session.pause == nil
                 Text("\(session.phase) · \(session.resting ? Design.breakTitle : session.title)")
                 Button(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill") {
@@ -340,7 +343,18 @@ struct Agenda: View {
 
     private var workspace: some View {
         ZStack {
-            if let prompt = store.plan.breakPrompt {
+            if store.plan.serial == 0 {
+                VStack(spacing: 12) {
+                    if store.openError.isEmpty {
+                        Text(Design.openingPlan).foregroundStyle(muted)
+                    } else {
+                        Text(Design.openFailed).font(Design.summaryHeading).foregroundStyle(Design.ink(scheme))
+                        Text(store.openError).foregroundStyle(muted)
+                        Button(Design.retry, action: store.retryOpen)
+                            .buttonStyle(.borderedProminent).tint(forest)
+                    }
+                }.multilineTextAlignment(.center).padding()
+            } else if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
             } else if expanded, let session = store.plan.session {
                 ScrollView {

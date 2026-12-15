@@ -30,6 +30,7 @@ class Agenda : Surfaces() {
         search?.refresh()
     }
     private var search: TaskSearch? = null
+    private var pendingQuery: Bundle? = null
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = draw()
@@ -89,7 +90,7 @@ class Agenda : Surfaces() {
         pages.addView(plan.root)
         setContentView(pages)
         systemBars()
-        saved?.getBundle("query")?.let { findTask(it) }
+        pendingQuery = saved?.getBundle("query")
     }
 
     override fun onDestroy() {
@@ -178,7 +179,7 @@ class Agenda : Surfaces() {
         out.putBoolean("folded", folded)
         out.putBoolean("showTimes", showTimes)
         out.putBundle("draft", draft?.invoke() ?: pending)
-        out.putBundle("query", search?.saveQuery())
+        out.putBundle("query", search?.saveQuery() ?: pendingQuery)
     }
 
     private fun back() {
@@ -605,6 +606,10 @@ class Agenda : Surfaces() {
         }
         renderPlan(plan, state, s, inbox, selected, changed, switching, phaseChanged)
         if (action != null) plan.player.findViewWithTag<View>(action)?.requestFocus()
+        pendingQuery?.let {
+            pendingQuery = null
+            findTask(it)
+        }
         pending?.let {
             pending = null
             edit(it.getString("task")?.let(::JSONObject), it)

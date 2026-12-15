@@ -179,7 +179,9 @@ sealed partial class Agenda : Window
         viewport.Content = content;
         workspace.Children.Add(viewport);
         shell.Children.Add(workspace);
-        Content = shell;
+        var opening = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
+        Content = opening;
         PreviewKeyDown += (_, e) =>
         {
             if (leaveSettings != null && (e.Key == Key.Escape || e.Key == Key.BrowserBack ||
@@ -255,11 +257,36 @@ sealed partial class Agenda : Window
         StateChanged += (_, _) => TimerVisibility();
         tick.Tick += (_, _) => UpdateClock();
         var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "app.focuscore.planner");
-        Directory.CreateDirectory(file);
-        Loaded += async (_, _) =>
+        async void OpenPlan()
         {
-            var first = await Task.Run(() => Call(new { op = "open", path = Path.Combine(file, "plan.json") }));
-            if (!Accept(first)) return;
+            opening.Children.Clear();
+            opening.Children.Add(Text(Design.OpeningPlan, 16, Muted));
+            var first = await Task.Run(() =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(file);
+                    return Call(new { op = "open", path = Path.Combine(file, "plan.json") });
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    return new JsonObject { ["error"] = e.Message };
+                }
+            });
+            if (first["error"] is { } issue)
+            {
+                opening.Children.Clear();
+                opening.Children.Add(Text(Design.OpenFailed, Design.SummaryTitle, Ink, true));
+                opening.Children.Add(Text(issue.ToString(), 15, Muted));
+                var retry = Btn(Design.Retry, OpenPlan, Forest, White);
+                retry.HorizontalAlignment = HorizontalAlignment.Left;
+                retry.Margin = new Thickness(0, 12, 0, 0);
+                opening.Children.Add(retry);
+                retry.Focus();
+                return;
+            }
+            Content = shell;
+            Accept(first);
             var thread = new Thread(() =>
             {
                 var serial = (long)first["serial"]!;
@@ -274,6 +301,10 @@ sealed partial class Agenda : Window
             { IsBackground = true };
             thread.Start();
             _ = Updates.Schedule(NotifyUpdate);
+        }
+        Loaded += (_, _) =>
+        {
+            if (Content == opening && opening.Children.Count == 0) OpenPlan();
         };
     }
     void NotifyUpdate(string message) => tray.ShowBalloonTip(5000, Brand.Name, message, Forms.ToolTipIcon.Info);

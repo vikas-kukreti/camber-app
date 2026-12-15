@@ -143,6 +143,7 @@ final class Store: ObservableObject {
         let menuClock = MenuClock()
     #endif
     @Published private(set) var plan = Plan()
+    @Published private(set) var openError = ""
     @Published var error = ""
     struct Notice: Identifiable {
         let id = UUID()
@@ -155,6 +156,19 @@ final class Store: ObservableObject {
     private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
 
     init() {
+        openPlan()
+        #if !FOCUS_SMOKE_TEST
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        #endif
+    }
+
+    func retryOpen() {
+        guard !openError.isEmpty else { return }
+        openError = ""
+        openPlan()
+    }
+
+    private func openPlan() {
         let fm = FileManager.default
         do {
             #if FOCUS_SMOKE_TEST
@@ -177,10 +191,7 @@ final class Store: ObservableObject {
                     next = ["op": "wait", "serial": view.serial]
                 }
             }
-        } catch { self.error = error.localizedDescription }
-        #if !FOCUS_SMOKE_TEST
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        #endif
+        } catch { openError = error.localizedDescription }
     }
 
     private static func decode<T: Decodable>(_ bytes: Data) throws -> T {
@@ -310,7 +321,9 @@ final class Store: ObservableObject {
 
     private func accept(_ result: Result<Plan, Error>) {
         switch result {
-        case .failure(let failure): error = failure.localizedDescription
+        case .failure(let failure):
+            if plan.serial == 0 { openError = failure.localizedDescription }
+            else { error = failure.localizedDescription }
         case .success(let update):
             guard update.serial > plan.serial else { return }
             let old = plan

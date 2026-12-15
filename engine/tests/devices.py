@@ -41,9 +41,16 @@ with tempfile.TemporaryDirectory() as folder:
     token = secrets.token_hex(24)
     relay = subprocess.Popen([target / "relay"], cwd=folder, stdout=subprocess.PIPE, text=True,
                              env=dict(os.environ, DAY_BIND="127.0.0.1:0", DAY_TOKEN=token))
-    def launch(name):
+    def launch(name, *, retry=False):
         child = subprocess.Popen([sys.executable, __file__, name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        send(child, "open", path=f"{folder}/{name}.json")
+        path = Path(folder, name + ".json")
+        if retry:
+            saved = path.read_bytes()
+            path.write_bytes(b'{"device":')
+            assert "unreadable" in send(child, "open", path=str(path), reject=True)["error"]
+            assert path.read_bytes() == b'{"device":'
+            path.write_bytes(saved)
+        send(child, "open", path=str(path))
         return child
 
     a, b = launch("a"), launch("b")
@@ -56,7 +63,7 @@ with tempfile.TemporaryDirectory() as folder:
                        today="2026-12-13", start=end-300000, end=end, rest=5, resting=True, pause=None)
         path.write_text(json.dumps(dict(device="test", board=dict(tasks={}, session=session),
                                        pending=[], seq=0, url="", token="", revision="", offset=0, rest=5)))
-        wake = launch("wake")
+        wake = launch("wake", retry=True)
         try:
             assert send(wake)["breakPrompt"] == "rest-1"
             assert send(wake, "dismissBreak", target="rest-0")["breakPrompt"] == "rest-1"

@@ -86,6 +86,9 @@ enum Design {
     static let arrivalMs = 190
     static let phaseMs = 260
     static let dialMs = 480
+    static let openingPlan = "Opening your plan…"
+    static let openFailed = "Couldn’t open your plan."
+    static let retry = "Try again"
     static let addTask = "Add task"
     static let searchTasks = "Search open tasks"
     static let clearSearch = "Clear search"
