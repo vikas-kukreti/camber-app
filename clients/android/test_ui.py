@@ -90,8 +90,8 @@ def type_title(title):
 
 
 def expect_field(focused):
-    field = device(packageName=package, className="android.widget.EditText", focused=focused)
-    assert field.wait(timeout=5), f"Expected editor focus: {focused}"
+    # Read the current window, not a cached selector from before the IME moved.
+    find(".*", role="android.widget.EditText", focused=focused)
 
 
 def set_minutes(value, screenshot=None):
@@ -171,12 +171,13 @@ def cancel_back(label, axis, name):
     # Retry only gestures that never reached Android's Back dispatcher.
     for attempt in range(4):
         previous = set(back_dispatches())
-        touch = device.touch
+        # Submit the drag on the emulator. Separate host round trips for DOWN
+        # and the first MOVE can exceed System UI's gesture recognition window.
         try:
-            touch.down(1, 950)
-            for x in range(72, 505, 36):
-                touch.move(x, 950)
-                time.sleep(.02)
+            shell("""cmd input motionevent DOWN 1 950
+                for x in 72 108 144 180 216 252 288 324 360 396 432 468 504; do
+                    cmd input motionevent MOVE "$x" 950
+                done""")
             time.sleep(.45)
             during = find(label)
             moved = during[axis] > before[axis] + 10
@@ -185,15 +186,15 @@ def cancel_back(label, axis, name):
             (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
             if not moved:
                 log = shell("logcat", "-d", "-s", "CoreBackPreview", "WindowOnBackDispatcher",
-                            "BackAnimationController", "EdgeBackGestureHandler")
+                            "BackAnimationController", "EdgeBackGestureHandler", "ShellBackPreview")
                 (out / f"{shot}.txt").write_text(log)
                 if any("startBackNavigation" in line and line not in previous for line in log.splitlines()):
                     raise AssertionError(f"Android dispatched Back but {label} did not move")
         finally:
-            for x in range(480, 0, -32):
-                touch.move(x, 950)
-                time.sleep(.02)
-            touch.up(1, 950)
+            shell("""for x in 456 408 360 312 264 216 168 120 72 24 1; do
+                    cmd input motionevent MOVE "$x" 950
+                done
+                cmd input motionevent UP 1 950""")
         time.sleep(.7)
         assert find(label, top=before[1]) == before, "Cancelled swipe did not restore the original layout"
         if moved:
