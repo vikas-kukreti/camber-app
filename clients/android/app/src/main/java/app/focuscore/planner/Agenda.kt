@@ -7,8 +7,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.RotateDrawable
 import android.os.*
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.*
 import android.widget.*
 import java.time.LocalDate
@@ -341,9 +343,28 @@ class Agenda : Surfaces() {
         dialog.show()
     }
 
-    private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, card, ink) {
+    private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, ink) {
         findTask()
     }.apply { tooltipText = Design.searchTasks }
+
+    private fun inboxButton(count: Int) = FrameLayout(this).apply {
+        val name = if (count > 0) "Inbox · $count" else Design.inbox
+        addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, ink) { showInbox(true) }
+            .apply { tooltipText = name })
+        if (count > 0) {
+            val badge = label(if (count > 99) "99+" else "$count", 11, if (dark) paper else Color.WHITE, true).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
+                minWidth = dp(17)
+                pad(3, 0)
+                background = shape(accent, 10, paper)
+            }
+            addView(badge, FrameLayout.LayoutParams(-2, dp(17), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(3)
+            })
+        }
+    }
 
     fun startPomodoro() = startTimer(command("free").put("minutes", Design.defaultMinutes), "")
 
@@ -411,67 +432,66 @@ class Agenda : Surfaces() {
             headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
             return
         }
-        val title = value.format(DateTimeFormatter.ofPattern(if (value.year == today.year) "LLLL" else "LLLL uuuu"))
-        val arrow = ImageView(this).apply { setImageDrawable(icon(R.drawable.chevron, muted)) }
-        val month = row().apply {
+        val otherYear = value.year != today.year
+        val title = value.format(DateTimeFormatter.ofPattern(if (otherYear) "LLLL uuuu" else "LLLL"))
+        val compact = resources.configuration.screenWidthDp < 350
+        val jumpWidth = if (compact) 52 else 58
+        val arrow = RotateDrawable().apply {
+            drawable = icon(R.drawable.chevron, muted)
+            toDegrees = 180f
+        }
+        val month = label(title, Design.emptyTitle, ink, true).apply {
             isFocusable = true
             accessibilityDelegate = buttonRole
-            feedback(paper, 12)
+            feedback(Color.TRANSPARENT, 12)
             buttonFocus(accent, 12)
-            minimumHeight = dp(Design.mobileTarget)
-            add(label(title, Design.pageTitle, ink, true).apply {
-                maxLines = 1
-                setAutoSizeTextTypeUniformWithConfiguration(
-                    14, Design.pageTitle, 1, android.util.TypedValue.COMPLEX_UNIT_SP,
-                )
-            }, 1f)
-            square(arrow, 24)
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
+            compoundDrawablePadding = dp(4)
+            // Abbreviate only when the full month would shrink below heading size.
+            val tools = 3 * Design.mobileTarget + if (value == today) 0 else jumpWidth
+            val space = dp(resources.configuration.screenWidthDp - 2 * Design.mobileGutter - tools) -
+                compoundPaddingLeft - compoundPaddingRight
+            if (paint.measureText(title) * dp(Design.summaryTitle) > space * textSize) {
+                text = value.format(DateTimeFormatter.ofPattern(if (otherYear) "LLL uuuu" else "LLL"))
+            }
+            setAutoSizeTextTypeUniformWithConfiguration(14, Design.emptyTitle, 1, TypedValue.COMPLEX_UNIT_DIP)
         }
         fun describe(open: Boolean) {
-            arrow.rotation = if (open) 180f else 0f
+            arrow.level = if (open) 10000 else 0
             month.contentDescription = "$title, " + if (open) Design.showWeek else Design.showMonth
         }
         describe(monthOpen)
         headingArea.add(
             row().apply {
-                add(month, 1f)
-                square(searchButton(), 48, 4)
-                val inboxLabel = if (count > 0) "Inbox · $count" else Design.inbox
-                val compact =
-                    resources.configuration.screenWidthDp < 395 ||
-                        resources.configuration.fontScale > 1.2f
-                add(
-                    button(
-                            if (compact) (if (count > 0) "$count" else "") else inboxLabel,
-                            card,
-                            accent,
-                        ) {
-                            showInbox(true)
-                        }
-                        .apply {
-                            contentDescription = inboxLabel
-                            leading(R.drawable.inbox, accent, if (this.text.isEmpty()) 0 else 5)
-                            pad(if (compact) 6 else 10, 8)
-                        },
-                    gap = 6,
-                )
+                // Keep the chevron beside the caption and reserve equal targets for the three tools.
+                add(FrameLayout(this@Agenda).apply {
+                    addView(month, FrameLayout.LayoutParams(-2, dp(Design.mobileTarget)))
+                }, 1f)
+                if (value != today) {
+                    val jump = button("Today", Color.TRANSPARENT) { select(LocalDate.now()) }.apply {
+                        pad(4, 0)
+                        maxLines = 1
+                        setAutoSizeTextTypeUniformWithConfiguration(13, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
+                    }
+                    addView(jump, LinearLayout.LayoutParams(dp(jumpWidth), dp(Design.mobileTarget)))
+                }
+                square(searchButton(), Design.mobileTarget)
+                square(inboxButton(count), Design.mobileTarget)
                 square(
                     iconButton(
                         R.drawable.settings,
                         "Settings · ${state.getString("status")}",
-                        card,
+                        Color.TRANSPARENT,
                         ink,
                     ) {
                         startActivity(android.content.Intent(this@Agenda, SettingsPage::class.java))
                     },
-                    48,
-                    6,
+                    Design.mobileTarget,
                 )
             }
         )
-        if (value != today) headingArea.add(row().apply {
-            add(button("Today") { select(LocalDate.now()) }.apply { pad(12, 6) })
-        })
         val calendar = WeekStrip(this, value, busy, monthOpen, {
             monthOpen = it
             describe(it)

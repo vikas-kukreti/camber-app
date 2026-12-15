@@ -55,7 +55,7 @@ internal class WeekStrip(
             name.gravity = Gravity.CENTER
             name.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             name.maxLines = 1
-            name.setAutoSizeTextTypeUniformWithConfiguration(9, Design.weekday, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            name.setAutoSizeTextTypeUniformWithConfiguration(9, Design.weekday, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
             names.addView(name, LayoutParams(0, host.dp(21), 1f))
         }
         addView(names)

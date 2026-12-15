@@ -738,8 +738,13 @@ def scenario():
     shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
     find("Your day is open")
     capture("08-week")
+    # Showing Today must not push the weekday strip down by a row.
+    top = find(r".*, Show month", ("content-desc",))[1]
+    for tool in ("Today", "Search open tasks", "Inbox", "Settings · .*"):
+        find(tool, top=top)
     # Swipe back a week using real day-cell bounds, so the test also works at other densities.
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
+    assert (day[1] + day[3]) // 2 == y
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
