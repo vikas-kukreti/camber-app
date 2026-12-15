@@ -180,6 +180,8 @@ struct Agenda: View {
     @State private var searching = false
     @State private var found: Item?
     @State private var editing: Item?
+    @AccessibilityFocusState(for: .voiceOver) private var addFocused: Bool
+    @State private var returnToAdd = false
     @State private var settings = false
     @State private var expanded = false
     @State private var folded = false
@@ -458,7 +460,12 @@ struct Agenda: View {
             Date.localDay.timeZone = .current
             store.objectWillChange.send()
         }
-        .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
+        .sheet(item: $editing, onDismiss: {
+            if returnToAdd {
+                returnToAdd = false
+                addFocused = true
+            }
+        }) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
         .sheet(isPresented: $searching) {
             TaskSearch(store: store) { task in
                 searching = false
@@ -603,6 +610,7 @@ struct Agenda: View {
         let label = showingInbox ? Design.addToInbox : Design.addTask
         let compact = store.plan.session != nil
         return Button {
+            returnToAdd = addFocused
             editing = Item(day: showingInbox ? "" : day)
         } label: {
             HStack(spacing: 7) {
@@ -612,6 +620,7 @@ struct Agenda: View {
                 .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
                 .background(forest, in: Capsule())
         }.buttonStyle(Press(radius: Design.bannerRadius)).accessibilityLabel(label).keyboardShortcut("n")
+            .accessibilityFocused($addFocused)
             .help("Add a task with details")
     }
 
