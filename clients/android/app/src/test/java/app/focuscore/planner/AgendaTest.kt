@@ -260,6 +260,13 @@ class AgendaTest {
         content.dispatchApplyWindowInsets(keyboard(400))
         val raised = saveY()
         assertEquals(400 - 48, lowered - raised)
+        // Transient hidden insets during IME restart must not move focus to
+        // the neutral frame while the keyboard is still on screen.
+        content.dispatchApplyWindowInsets(keyboard(0))
+        content.dispatchApplyWindowInsets(keyboard(400))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+        assertTrue(field.isFocused)
+        assertEquals(3, field.selectionStart)
         // Android sends the target insets before the first animation frame. The sheet
         // must stay raised until the keyboard actually moves, even if Back is reversed.
         content.dispatchWindowInsetsAnimationPrepare(motion)

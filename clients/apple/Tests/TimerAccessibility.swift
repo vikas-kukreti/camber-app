@@ -1,4 +1,5 @@
 #if FOCUS_SMOKE_TEST
+    import AppKit
     import ApplicationServices
     import Foundation
 
@@ -20,6 +21,40 @@
             attribute(node, "AXChildren") as? [AXUIElement] ?? []
         }
 
+        private static func enabledActions(_ item: AXUIElement) -> [String] {
+            children(item).flatMap { menu in
+                children(menu).compactMap { child -> String? in
+                    guard attribute(child, "AXEnabled") as? Bool == true else { return nil }
+                    return attribute(child, "AXTitle") as? String
+                }
+            }
+        }
+
+        // AppKit may retain a closed menu's old children until menu tracking
+        // starts. Inspect the open menu in its tracking run loop, then cancel.
+        private static func checkOpenMenu(_ item: AXUIElement, action: String) async {
+            var observed: [String]?
+            let inspect = Timer(timeInterval: 0.15, repeats: false) { _ in
+                MainActor.assumeIsolated {
+                    observed = enabledActions(item)
+                    print("Tracking AX actions:", observed ?? [])
+                    let escape = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: NSApp.keyWindow?.windowNumber ?? 0,
+                        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                        isARepeat: false, keyCode: 53
+                    )!
+                    NSApp.postEvent(escape, atStart: true)
+                }
+            }
+            RunLoop.main.add(inspect, forMode: .common)
+            let result = AXUIElementPerformAction(item, "AXPress" as CFString)
+            // Depending on the OS, AXPress can also enqueue tracking and return.
+            if result == .success && observed == nil { try? await Task.sleep(for: .milliseconds(300)) }
+            inspect.invalidate()
+            precondition(result == .success && observed?.contains(action) == true, "Missing action in the open menu")
+        }
+
         static func checkMenu(_ clock: MenuClock, paused: Bool) async {
             let duration = Duration.seconds(Int(ceil(clock.remaining))).formatted(
                 .units(allowed: [.hours, .minutes, .seconds], width: .wide)
@@ -28,23 +63,28 @@
             let action = paused ? "Resume" : "Pause"
             let app = AXUIElementCreateApplication(getpid())
             print("Checking AX menu: \(expected) · \(action)")
-            for _ in 0..<12 {
+            for attempt in 0..<12 {
                 if let bar = element(app, "AXExtrasMenuBar"),
                    let item = children(bar).first(where: { attribute($0, "AXTitle") as? String == expected }),
                    attribute(item, "AXRole") as? String == "AXMenuBarItem",
-                   attribute(item, "AXEnabled") as? Bool == true,
-                   let menu = children(item).first,
-                   children(menu).contains(where: {
-                       attribute($0, "AXTitle") as? String == action && attribute($0, "AXEnabled") as? Bool == true
-                   }) {
-                    print("AX menu: \(expected) · \(action) enabled")
-                    return
+                   attribute(item, "AXEnabled") as? Bool == true {
+                    let actions = enabledActions(item)
+                    if actions.contains(action) {
+                        print("AX menu: \(expected) · \(action) enabled")
+                        return
+                    }
+                    if attempt >= 4 {
+                        print("Closed AX actions:", actions)
+                        await checkOpenMenu(item, action: action)
+                        return
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(25))
             }
             if let bar = element(app, "AXExtrasMenuBar") {
                 for item in children(bar) {
-                    print("Observed AX item:", attribute(item, "AXTitle") as? String ?? "untitled")
+                    print("Observed AX item:", attribute(item, "AXTitle") as? String ?? "untitled",
+                          "enabled:", attribute(item, "AXEnabled") as? Bool ?? false, enabledActions(item))
                 }
             }
             preconditionFailure("Missing accessible countdown or \(action): \(expected)")

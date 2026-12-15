@@ -31,6 +31,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private lateinit var panel: View
     private var fullHeight = false
     private var keyboardVisible = false
+    private var pendingBlur: Runnable? = null
     private var initialField: EditText? = null
     internal var fieldAction: View? = null
     private val pendingControls = mutableListOf<View>()
@@ -139,6 +140,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
 
     override fun onStop() {
         panel.removeCallbacks(dimWhileSaving)
+        cancelPendingBlur()
         unregisterBack?.invoke()
         unregisterBack = null
         super.onStop()
@@ -155,6 +157,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
             bounds.contains(event.x.toInt(), event.y.toInt())
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelPendingBlur()
                 downX = event.x
                 downY = event.y
                 tappedOutside = !inside(panel)
@@ -189,9 +192,24 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
         return super.dispatchTouchEvent(event) || tappedOutside
     }
 
+    private fun cancelPendingBlur() {
+        pendingBlur?.let { frame.removeCallbacks(it) }
+        pendingBlur = null
+    }
+
     private fun keyboardChanged(visible: Boolean) {
-        if (keyboardVisible && !visible && frame.hasWindowFocus() && currentFocus is EditText)
-            frame.requestFocus()
+        if (visible) cancelPendingBlur()
+        val field = currentFocus
+        if (keyboardVisible && !visible && frame.hasWindowFocus() && field is EditText) {
+            // A keyboard restart can briefly report hidden insets between two
+            // visible layouts. Don't strand the reopened IME on the neutral frame.
+            val blur = Runnable {
+                pendingBlur = null
+                if (!keyboardVisible && frame.hasWindowFocus() && field.isFocused) frame.requestFocus()
+            }
+            pendingBlur = blur
+            frame.postOnAnimationDelayed(blur, Design.pressMs.toLong())
+        }
         keyboardVisible = visible
     }
 
@@ -218,7 +236,10 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
         frame.setWindowInsetsAnimationCallback(
             object : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
                 override fun onPrepare(animation: WindowInsetsAnimation) {
-                    if (animation.typeMask and ime != 0) running = animation
+                    if (animation.typeMask and ime != 0) {
+                        cancelPendingBlur()
+                        running = animation
+                    }
                 }
 
                 override fun onProgress(
