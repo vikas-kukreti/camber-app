@@ -280,10 +280,8 @@ class AgendaTest {
         // must stay raised until the keyboard actually moves, even if Back is reversed.
         content.dispatchWindowInsetsAnimationPrepare(motion)
         content.dispatchApplyWindowInsets(keyboard(0))
-        // The IME restart above must have cancelled the pending blur. A
-        // reversed gesture can last longer than the entire blur delay.
-        main.idleFor(Duration.ofMillis(Design.pressMs.toLong() + 20))
-        assertTrue(field.isFocused)
+        // Drive progress directly. Advancing Robolectric's looper here would
+        // also replace our synthetic 800x2000 window with its real root layout.
         assertEquals(raised, saveY())
         content.dispatchWindowInsetsAnimationProgress(keyboard(240), listOf(motion))
         assertEquals(raised + 160, saveY())
@@ -296,7 +294,8 @@ class AgendaTest {
         // allow a real window traversal and the deferred blur to run.
         content.dispatchApplyWindowInsets(keyboard(400))
         content.dispatchApplyWindowInsets(keyboard(0))
-        main.idleFor(Duration.ofMillis(250))
+        assertTrue(field.isFocused)
+        main.idleFor(Duration.ofMillis(Design.pressMs.toLong() + 120))
         assertTrue(!field.isFocused)
         assertEquals("Review draft", field.text.toString())
     }

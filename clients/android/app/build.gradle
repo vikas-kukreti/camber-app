@@ -25,6 +25,7 @@ android {
     testOptions.unitTests {
         includeAndroidResources = true
         all {
+            testLogging.exceptionFormat = "full"
             systemProperty "java.library.path", file("../../../engine/target/debug").absolutePath
             if (System.getenv("GITHUB_ACTIONS")) {
                 systemProperty "robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2"

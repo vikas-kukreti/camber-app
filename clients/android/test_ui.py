@@ -270,6 +270,9 @@ def sync_keyboard():
     find("Server URL", role="android.widget.TextView")
     find("Pairing token", role="android.widget.TextView")
     capture("sync-token")
+    # The one-second capture delay spans the IME restart and deferred blur.
+    # Recheck before Back: a visible keyboard alone can hide a lost focus.
+    assert password(focused=True)[1] < lowered - 100
     edge_back()
     password(top=lowered, focused=False)
     find(r"https://sync\.example\.com", ("hint",), focused=False)
