@@ -3,6 +3,10 @@ import SwiftUI
 #if os(macOS)
     import AppKit
     import QuartzCore
+
+    private final class AppDelegate: NSObject, NSApplicationDelegate {
+        func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    }
 #endif
 
 let forest = Color("BrandPrimary")
@@ -16,6 +20,7 @@ struct PlannerApp: App {
     @StateObject private var store = Store()
     @Environment(\.scenePhase) private var phase
     #if os(macOS)
+        @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
         @StateObject private var updates = MacUpdates()
         @State private var menuVisible = true
     #endif
@@ -37,7 +42,10 @@ struct PlannerApp: App {
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
                         menuVisible = true
                     }
-                    .onDisappear { menuVisible = true }
+                    .onDisappear {
+                        store.menuClock.setWindowVisible(false)
+                        menuVisible = true
+                    }
             }.defaultSize(width: 940, height: 740).windowStyle(.hiddenTitleBar)
                 .commands {
                     CommandGroup(replacing: .newItem) {

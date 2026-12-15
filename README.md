@@ -46,7 +46,8 @@ has its own timer.
   Windows system tray, or Android notification. On a Mac, a small popup
   appears at the top of your screen when focus or a break starts or ends.
   You can pause, skip a break, or start another 25 minutes without leaving
-  the app you're using.
+  the app you're using. Closing the window keeps Camber running. Choose
+  **Open plan** or **Quit Camber** from the menu bar.
 
 When the timer ends, Camber checks off the task or moves a recurring task to
 its next date. Choose **Finish task** to check it off early. **End session**
