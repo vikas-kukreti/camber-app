@@ -57,6 +57,7 @@ sealed partial class Agenda : Window
         Visible = true
     };
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly DispatcherTimer midnight = new();
     Action<JsonNode, string>? updateTrayClock;
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
@@ -251,11 +252,16 @@ sealed partial class Agenda : Window
         tray.BalloonTipClicked += (_, _) => Restore();
         Closing += (_, e) => { if (tray.Visible) { e.Cancel = true; Hide(); } };
         IsVisibleChanged += (_, _) => TimerVisibility();
-        Activated += (_, _) => {
-            if (lastDay != DateTime.Today) { lastDay = DateTime.Today; Draw(); }
-        };
+        Activated += (_, _) => TimerVisibility();
         StateChanged += (_, _) => TimerVisibility();
-        tick.Tick += (_, _) => UpdateClock();
+        tick.Tick += (_, _) =>
+        {
+            if (plannerVisible && lastDay != DateTime.Today) TimerVisibility();
+            else UpdateClock();
+        };
+        midnight.Tick += (_, _) => TimerVisibility();
+        Microsoft.Win32.SystemEvents.TimeChanged += ClockChanged;
+        Closed += (_, _) => Microsoft.Win32.SystemEvents.TimeChanged -= ClockChanged;
         var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "app.focuscore.planner");
         async void OpenPlan()
         {
@@ -389,11 +395,34 @@ sealed partial class Agenda : Window
     static string SessionTitle(JsonNode s) => (bool)s["resting"]! ? Design.BreakTitle : s["title"]!.ToString();
     long Remaining(JsonNode s) => (long)s["end"]! - (s["pause"]?.GetValue<long>() ??
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!);
+    void ClockChanged(object? sender, EventArgs args) => Dispatcher.InvokeAsync(() =>
+    {
+        TimeZoneInfo.ClearCachedData();
+        needsDraw = true;
+        refreshSearch?.Invoke();
+        TimerVisibility();
+    });
     void TimerVisibility()
     {
+        if (plannerVisible && lastDay != DateTime.Today)
+        {
+            lastDay = DateTime.Today;
+            needsDraw = true;
+            refreshSearch?.Invoke();
+        }
         if (needsDraw && plannerVisible) Draw();
         tick.IsEnabled = session != null && session["pause"] == null &&
             (plannerVisible || overlay != null || updateTrayClock != null);
+        // An idle or paused plan has no second ticks. Wake it once when the
+        // local day turns over, accounting for changes in the UTC offset.
+        midnight.Stop();
+        if (plannerVisible && state != null && !tick.IsEnabled)
+        {
+            var now = DateTimeOffset.Now;
+            var next = new DateTimeOffset(now.Date.AddDays(1));
+            midnight.Interval = next - now + TimeSpan.FromMilliseconds(100);
+            midnight.Start();
+        }
         UpdateClock();
     }
     static string ClockText(long remaining)
@@ -404,7 +433,6 @@ sealed partial class Agenda : Window
     }
     void UpdateClock()
     {
-        if (plannerVisible && lastDay != DateTime.Today) { lastDay = DateTime.Today; Draw(); }
         if (plannerVisible) updateFocusTime?.Invoke();
         if (session == null) return;
         var remaining = Remaining(session);

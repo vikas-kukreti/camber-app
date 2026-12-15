@@ -160,7 +160,7 @@ struct Agenda: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var date: Date?
+    @State private var chosenDay: DateComponents?
     @State private var inboxOpen = false
     @State private var revealInbox = false
     @State private var searching = false
@@ -183,7 +183,7 @@ struct Agenda: View {
         @Environment(\.horizontalSizeClass) private var size
         private var desktop: Bool { size == .regular }
     #endif
-    private var selected: Date { date ?? .now }
+    private var selected: Date { chosenDay.flatMap { Calendar.current.date(from: $0) } ?? .now }
     private var day: String { selected.day }
     private var today: Bool { Calendar.current.isDateInToday(selected) }
     private var showingInbox: Bool { !desktop && inboxOpen }
@@ -200,7 +200,9 @@ struct Agenda: View {
     private var motion: Animation? { reduceMotion ? nil : Design.arrivalMotion }
 
     private func choose(_ value: Date) {
-        date = Calendar.current.isDateInToday(value) ? nil : value
+        // A selected day stays on that calendar date across a time-zone change.
+        let calendar = Calendar.current
+        chosenDay = calendar.isDateInToday(value) ? nil : calendar.dateComponents([.era, .year, .month, .day], from: value)
     }
 
     private func switchHint(_ session: Session) -> String {
@@ -432,6 +434,10 @@ struct Agenda: View {
             .onDisappear { expandedWindow = nil }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            store.objectWillChange.send()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            Date.localDay.timeZone = .current
             store.objectWillChange.send()
         }
         .sheet(item: $editing) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
