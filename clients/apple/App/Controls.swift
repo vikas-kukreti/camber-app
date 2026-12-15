@@ -55,13 +55,13 @@ private struct FormAction: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .fontWeight(primary ? .semibold : .regular)
-            .foregroundStyle(primary ? Color.white : Design.muted(scheme))
+            .foregroundStyle(primary && enabled ? Color.white : Design.muted(scheme))
             .padding(.horizontal, primary ? 14 : 0)
             .padding(.vertical, 7)
-            .background(primary ? forest : Color.clear, in: Capsule())
+            .background(primary ? (enabled ? forest : Design.canvas(scheme)) : Color.clear, in: Capsule())
             .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
             .contentShape(Rectangle())
-            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.72 : 1)
+            .opacity(configuration.isPressed ? 0.72 : 1)
             .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
     }
 }
@@ -556,6 +556,13 @@ struct DayProgress: View {
                 .animation(reduced ? nil : Design.phaseMotion, value: count)
                 .accessibilityLabel("Day progress")
         }
+        #if os(iOS)
+            // Expose the whole summary instead of a separate four-point bar.
+            .accessibilityRepresentation {
+                ProgressView("Day progress", value: Double(count), total: Double(total))
+                    .accessibilityValue("\(count) of \(total) done, \(duration) left")
+            }
+        #endif
     }
 }
 
@@ -709,9 +716,10 @@ struct TimerCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)
                         Text(session.resting ? Design.breakTitle : session.title)
-                            .lineLimit(1).font(.subheadline)
+                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+                    .contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
             #if os(macOS)
                 controls
@@ -728,7 +736,7 @@ struct TimerCard: View {
                     Image(systemName: session.resting ? "forward.end.fill" : session.task.isEmpty ? "stop.fill" : "checkmark")
                         .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
-                }.accessibilityLabel(finishLabel)
+                }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
             #endif
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
     }
@@ -850,6 +858,7 @@ private struct FocusBreakdown: View {
 struct FocusTime: View {
     let log: DayLog
     let offset: Int64
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var expanded = false
     #if os(macOS)
         // Subscribe only for days with a running entry. The menu's window
@@ -883,11 +892,14 @@ struct FocusTime: View {
         return VStack(spacing: 0) {
             Button { expanded.toggle() } label: {
                 HStack {
-                    HStack(alignment: .firstTextBaseline) {
+                    let layout = typeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                    layout {
                         Text(Design.focusTime).font(Design.sectionHeading)
-                        Spacer()
+                        if !typeSize.isAccessibilitySize { Spacer() }
                         Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
-                    }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
                 }.frame(minHeight: Design.controlTarget)
             }.buttonStyle(Press()).accessibilityHint(expanded ? "Hide breakdown" : "Show breakdown")

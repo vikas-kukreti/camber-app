@@ -9,7 +9,8 @@ struct TaskSearch: View {
     @FocusState private var focused: Bool
     #if os(iOS)
         @Environment(\.verticalSizeClass) private var height
-        private var compact: Bool { height == .compact }
+        @Environment(\.dynamicTypeSize) private var typeSize
+        private var compact: Bool { height == .compact || typeSize.isAccessibilitySize }
     #else
         private let compact = false
     #endif
@@ -22,10 +23,16 @@ struct TaskSearch: View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let tasks = store.plan.tasks.filter { !$0.done }
         let results = term.isEmpty ? tasks : tasks.filter { $0.title.localizedCaseInsensitiveContains(term) }
+        let summary = Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
+            "\(Design.searchScope) · \(results.count)")
+            .font(.subheadline).foregroundStyle(Design.muted(scheme))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .leading, spacing: compact ? 6 : 12) {
             if !compact {
                 HStack {
                     Text(Design.searchTasks).font(Design.summaryHeading)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     Spacer()
                     cancel
                 }
@@ -52,13 +59,14 @@ struct TaskSearch: View {
                             .strokeBorder(focused ? Design.focusSignal(scheme) : Design.divider(scheme))
                             .allowsHitTesting(false)
                     }
-                if compact { cancel }
+                if compact { cancel.fixedSize() }
             }
-            Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
-                "\(Design.searchScope) · \(results.count)")
-                .font(.subheadline).foregroundStyle(Design.muted(scheme))
+            if !compact { summary }
             ScrollView {
                 LazyVStack(spacing: 0) {
+                    // Leave space for the first match above a landscape keyboard
+                    // or at accessibility sizes. Keep the count in scroll reach.
+                    if compact && results.isEmpty { summary }
                     ForEach(results) { task in
                         Button { open(task) } label: {
                             HStack {
@@ -73,6 +81,7 @@ struct TaskSearch: View {
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
                         Divider()
                     }
+                    if compact && !results.isEmpty { summary.padding(.top, 6) }
                 }
             }
             #if os(iOS)
