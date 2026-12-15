@@ -316,6 +316,18 @@ sealed partial class Agenda
                     });
                     var button = Btn(face, () => { if (active) Settle(!monthOpen); else SelectDay(d); }, Paper);
                     if (active) selectedButton = button;
+                    button.Tag = d;
+                    if (Keyboard.FocusedElement is Button { Tag: DateTime focusedDay } previousDay && focusedDay == d)
+                    {
+                        // A keyboard selection rebuilds the strip. Keep focus on
+                        // the same date without displacing a newer selection.
+                        Dispatcher.InvokeAsync(() =>
+                        {
+                            var current = Keyboard.FocusedElement;
+                            if (IsActive && button.IsVisible && (current == null || current == this || current == previousDay))
+                                button.Focus();
+                        }, System.Windows.Threading.DispatcherPriority.Background);
+                    }
                     AutomationProperties.SetName(button, d.ToLongDateString());
                     AutomationProperties.SetItemStatus(button, (active ? "Selected. " : "") + (marked ? "Has open tasks" : ""));
                     button.Padding = new Thickness(0);
@@ -334,6 +346,7 @@ sealed partial class Agenda
         void Settle(bool open)
         {
             if (open) Populate(true);
+            else if (grid.IsKeyboardFocusWithin) selectedButton!.Focus();
             monthOpen = open;
             Navigation();
             double height = clip.Height, offset = slide.Y;
@@ -356,6 +369,7 @@ sealed partial class Agenda
         ShowRows(monthOpen);
         Navigation();
         double? origin = null;
+        double initialHeight = 0;
         strip.PreviewMouseLeftButtonDown += (_, e) => origin = e.GetPosition(viewport).Y;
         strip.PreviewMouseMove += (_, e) =>
         {
@@ -366,11 +380,12 @@ sealed partial class Agenda
                 if (Math.Abs(dy) < SystemParameters.MinimumVerticalDragDistance || !strip.CaptureMouse()) return;
                 Populate(true);
                 ShowRows(true);
+                initialHeight = clip.Height;
                 clip.BeginAnimation(HeightProperty, null);
                 slide.BeginAnimation(TranslateTransform.YProperty, null);
             }
             if (!SystemParameters.ClientAreaAnimation) return;
-            double extra = Math.Clamp((monthOpen ? travel : 0) + dy, 0, travel);
+            double extra = Math.Clamp(initialHeight - row + dy, 0, travel);
             clip.Height = row + extra;
             slide.Y = (extra - travel) * anchor / 5;
         };
