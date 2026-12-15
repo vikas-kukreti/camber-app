@@ -282,10 +282,16 @@ sealed partial class Agenda : Window
             if (first["error"] is { } issue)
             {
                 opening.Children.Clear();
-                opening.Children.Add(Text(Design.OpenFailed, Design.SummaryTitle, Ink, true));
-                opening.Children.Add(Text(issue.ToString(), 15, Muted));
+                var title = Text(Design.OpenFailed, Design.SummaryTitle, Ink, true);
+                var detail = Text(issue.ToString(), 15, Muted);
+                title.TextAlignment = detail.TextAlignment = TextAlignment.Center;
+                detail.Margin = new Thickness(0, 8, 0, 0);
+                opening.Children.Add(title);
+                opening.Children.Add(detail);
                 var retry = Btn(Design.Retry, OpenPlan, Forest, White);
-                retry.HorizontalAlignment = HorizontalAlignment.Left;
+                retry.HorizontalAlignment = HorizontalAlignment.Center;
+                retry.MinHeight = Design.DesktopTarget;
+                System.Windows.Automation.AutomationProperties.SetHelpText(retry, detail.Text);
                 retry.Margin = new Thickness(0, 12, 0, 0);
                 opening.Children.Add(retry);
                 retry.Focus();

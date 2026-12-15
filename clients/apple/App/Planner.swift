@@ -351,9 +351,13 @@ struct Agenda: View {
                         Text(Design.openingPlan).foregroundStyle(muted)
                     } else {
                         Text(Design.openFailed).font(Design.summaryHeading).foregroundStyle(Design.ink(scheme))
-                        Text(store.openError).foregroundStyle(muted)
-                        Button(Design.retry, action: store.retryOpen)
-                            .buttonStyle(.borderedProminent).tint(forest)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(store.openError).foregroundStyle(muted).frame(maxWidth: 480)
+                        Button(action: store.retryOpen) {
+                            Text(Design.retry).font(.headline).foregroundStyle(.white)
+                                .padding(.horizontal, 18).frame(minHeight: Design.controlTarget)
+                                .background(forest, in: Capsule())
+                        }.buttonStyle(Press(radius: Design.bannerRadius))
                     }
                 }.multilineTextAlignment(.center).padding()
             } else if let prompt = store.plan.breakPrompt {
