@@ -4,7 +4,7 @@ Increase the version in Cargo, XcodeGen, Gradle and the Windows project.
 Increase the Apple build number and Android version code together. Use the
 same package IDs, asset names and signing keys as the previous release.
 
-After all eight Native clients jobs pass, check out that commit and download
+After all Native clients jobs pass on `main`, check out that commit and download
 its artifacts to a fresh directory. Use Python 3.11+, OpenSSL 3, the Android
 SDK (`ANDROID_HOME`) and a JDK on `PATH`.
 
