@@ -25,7 +25,8 @@ struct TaskSearch: View {
                     .onSubmit { if let first = results.first { open(first) } }
                 if !query.isEmpty {
                     Button { query = ""; focused = true } label: {
-                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: Design.controlTarget, height: Design.controlTarget)
                     }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
                 }
             }.padding(.leading, 12).frame(minHeight: Design.mobileTarget)
@@ -81,7 +82,6 @@ struct InboxList: View {
         Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
     }
     private var background: Color { sidebar ? Design.canvas(scheme) : Design.surface(scheme) }
-    private var controlSize: CGFloat { sidebar ? 34 : Design.mobileTarget }
 
     var body: some View {
         let open = items.filter { !$0.done }
@@ -95,6 +95,7 @@ struct InboxList: View {
                     Button { edit(Item()) } label: {
                         Image(systemName: "plus").font(.headline).frame(width: 34, height: 34)
                             .background(Design.selection(scheme), in: Circle())
+                            .frame(width: Design.controlTarget, height: Design.controlTarget)
                     }.buttonStyle(Press(radius: 17)).accessibilityLabel(Design.addToInbox)
                         .help(Design.addToInbox)
                 } else {
@@ -135,13 +136,13 @@ struct InboxList: View {
             HStack(spacing: 4) {
                 Button { store.act("done", task) } label: {
                     Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                        .font(.title3).frame(width: controlSize, height: controlSize)
+                        .font(.title3).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
                 Button { edit(task) } label: {
                     Text(task.title).font(sidebar ? Design.sectionHeading : Design.taskHeading).strikethrough(task.done)
                         .lineLimit(4).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: controlSize, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
                 }.help(task.title)
             }
             if !task.done {
@@ -153,6 +154,7 @@ struct InboxList: View {
                             .font(.subheadline.weight(.semibold)).padding(.horizontal, 10)
                             .frame(minHeight: sidebar ? 30 : Design.mobileTarget)
                             .background(Design.selection(scheme), in: Capsule())
+                            .frame(minHeight: Design.controlTarget)
                     }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
                 }.padding(.horizontal, 6)
             }

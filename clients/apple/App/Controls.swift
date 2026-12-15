@@ -1,6 +1,11 @@
 import SwiftUI
 
 extension Design {
+    #if os(macOS)
+        static let controlTarget = desktopTarget
+    #else
+        static let controlTarget = mobileTarget
+    #endif
     static var pageHeading: Font { .custom("Manrope-ExtraBold", size: pageTitle, relativeTo: .largeTitle) }
     static var sectionHeading: Font { .custom("Manrope-SemiBold", size: sectionTitle, relativeTo: .headline) }
     static var taskHeading: Font { .custom("Manrope-SemiBold", size: taskTitle, relativeTo: .body) }
@@ -19,6 +24,7 @@ struct Press: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .contentShape(Rectangle())
             #if os(macOS)
                 .modifier(MacHover(radius: radius))
             #endif
@@ -378,7 +384,10 @@ private struct SessionTime<Content: View>: View {
             if let pause = session.pause {
                 content(max(0, Double(session.end - pause) / 1000))
             } else {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
+                // Anchor both views to the deadline, even after returning to the
+                // plan partway through a second or resuming a remote session.
+                let tick = end.addingTimeInterval(-ceil(max(0, end.timeIntervalSinceNow)))
+                TimelineView(.periodic(from: tick, by: 1)) { context in
                     content(max(0, end.timeIntervalSince(context.date)))
                 }
             }
@@ -392,12 +401,14 @@ struct Clock: View {
 
     var body: some View {
         SessionTime(session: session, end: end) { remaining in
-            let label = TimerStyle.clockText(Int(ceil(remaining)))
+            let seconds = Int(ceil(remaining))
+            let label = TimerStyle.clockText(seconds)
             #if FOCUS_SMOKE_TEST
                 let _ = ClockRenderProbe.window(label)
             #endif
             Text(verbatim: label)
                 .lineLimit(1).minimumScaleFactor(0.56)
+                .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
         }.monospacedDigit()
     }
 }
@@ -509,12 +520,12 @@ struct TimerCard: View {
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
                     Image(systemName: running ? "pause.fill" : "play.fill")
-                        .foregroundStyle(signal).frame(width: 44, height: 44)
+                        .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end.fill" : session.task.isEmpty ? "stop.fill" : "checkmark")
-                        .foregroundStyle(signal).frame(width: 44, height: 44)
+                        .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
                 }.accessibilityLabel(finishLabel)
             #endif
@@ -527,7 +538,7 @@ struct TimerCard: View {
                     HStack {
                         Button { expand?() } label: {
                             Label(Design.backToPlan, systemImage: "chevron.down")
-                                .frame(minHeight: Design.desktopTarget)
+                                .frame(minHeight: Design.controlTarget)
                         }.buttonStyle(Press())
                         Spacer()
                     }
@@ -548,7 +559,7 @@ struct TimerCard: View {
                     controls
                     if !session.resting && !session.task.isEmpty {
                         Button { store.stop(session) } label: {
-                            Text(Design.endSession).frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
+                            Text(Design.endSession).frame(minHeight: Design.controlTarget)
                         }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
                     }
                 }
@@ -661,8 +672,8 @@ struct FocusTime: View {
                             Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
                         }
                         Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
-                    }.frame(minHeight: 44).contentShape(Rectangle())
-                }.buttonStyle(Press())
+                    }.frame(minHeight: Design.controlTarget)
+                }.buttonStyle(Press()).accessibilityHint(expanded ? "Hide breakdown" : "Show breakdown")
                 if expanded {
                     FocusBreakdown(log: log, delta: delta)
                         .transition(.opacity.combined(with: .offset(y: -5)))
@@ -690,15 +701,16 @@ struct TaskRow: View {
         HStack(spacing: 5) {
             if task.archived {
                 Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.tint)
-                    .frame(width: 44, height: 44).accessibilityLabel("Completed")
+                    .frame(width: Design.controlTarget, height: Design.controlTarget).accessibilityLabel("Completed")
             } else if preview {
-                Image(systemName: "repeat").foregroundStyle(Design.muted(scheme)).frame(width: 44, height: 44)
+                Image(systemName: "repeat").foregroundStyle(Design.muted(scheme))
+                    .frame(width: Design.controlTarget, height: Design.controlTarget)
             } else {
                 Button {
                     act("done")
                 } label: {
                     Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                        .font(.title2).foregroundStyle(.tint).frame(width: 44, height: 44)
+                        .font(.title2).foregroundStyle(.tint).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press(radius: 22)).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
@@ -709,13 +721,15 @@ struct TaskRow: View {
                     Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
                         .font(.system(size: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
                 }.multilineTextAlignment(.leading).frame(
-                    maxWidth: .infinity, minHeight: 44, alignment: .leading
+                    maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading
                 )
                 .contentShape(Rectangle())
             }.disabled(task.archived).help(task.archived ? "Completed" : preview ? Design.viewTask : "Edit task")
             if preview {
-                Button(Design.viewTask, action: edit).font(.subheadline.bold()).foregroundStyle(.tint)
-                    .frame(minHeight: 44)
+                Button(action: edit) {
+                    Text(Design.viewTask).font(.subheadline.bold()).foregroundStyle(.tint)
+                        .frame(minHeight: Design.controlTarget)
+                }
             } else if !task.done && !active {
                 let primary = next && session == nil
                 Button {
@@ -729,14 +743,14 @@ struct TaskRow: View {
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
                         .background(primary ? Design.selection(scheme) : Color.clear, in: Capsule())
                         .foregroundStyle(session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.buttonStyle(Press(radius: 22))
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active, let session {
                 Button { act("expand") } label: {
                     Image(systemName: session.style.symbol).foregroundStyle(session.style.signal(scheme))
-                        .frame(width: 44, height: 44)
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }
         }.buttonStyle(Press()).padding(10)

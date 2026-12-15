@@ -48,6 +48,7 @@ struct LiveTimer: Widget {
     @ViewBuilder private func remaining(_ state: Countdown.ContentState) -> some View {
         if let seconds = state.paused {
             Text(verbatim: TimerStyle.clockText(seconds)).lineLimit(1).minimumScaleFactor(0.6)
+                .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
         } else {
             let start = min(Date.now, state.end)
             Text(timerInterval: start...state.end, countsDown: true, showsHours: true)

@@ -778,6 +778,23 @@ sealed partial class Agenda : Window
         Field(body, "Repeat", repeat);
         var error = Text("", 14, Danger);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(error, System.Windows.Automation.AutomationLiveSetting.Polite);
+        Control? invalidField = null;
+        void Invalid(Control field, string message)
+        {
+            invalidField = field;
+            error.Text = message;
+            field.Focus();
+        }
+        void ClearValidation(object sender, RoutedEventArgs _)
+        {
+            if (sender != invalidField) return;
+            invalidField = null;
+            error.Text = "";
+        }
+        title.TextChanged += ClearValidation;
+        start.TextChanged += ClearValidation;
+        duration.TextChanged += ClearValidation;
+        date.SelectedDateChanged += ClearValidation;
         footer.Children.Add(error);
         footer.Children.Add(actions);
         bool submitting = false;
@@ -811,17 +828,17 @@ sealed partial class Agenda : Window
         var save = Btn("Save", async () =>
         {
             if (submitting) return;
-            if (string.IsNullOrWhiteSpace(title.Text)) { error.Text = "Enter a task name."; title.Focus(); return; }
-            if (NameTooLong(title.Text)) { error.Text = Design.ShortenTitle; title.Focus(); return; }
+            if (string.IsNullOrWhiteSpace(title.Text)) { Invalid(title, "Enter a task name."); return; }
+            if (NameTooLong(title.Text)) { Invalid(title, Design.ShortenTitle); return; }
             int? minute = null;
             if (start.Text.Trim() != "")
             {
-                if (!TimeOnly.TryParse(start.Text, out var time)) { error.Text = "Enter a start time like 09:30."; start.Focus(); return; }
+                if (!TimeOnly.TryParse(start.Text, out var time)) { Invalid(start, "Enter a start time like 09:30."); return; }
                 minute = time.Hour * 60 + time.Minute;
             }
             if (date.SelectedDate == null && (minute.HasValue || repeat.SelectedIndex > 0))
-            { error.Text = "Choose a date for a time slot or a repeating task."; date.Focus(); return; }
-            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { error.Text = Design.DurationRange; duration.Focus(); return; }
+            { Invalid(date, "Choose a date for a time slot or a repeating task."); return; }
+            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { Invalid(duration, Design.DurationRange); return; }
             bool copy = t != null && !state!["tasks"]!.AsArray().OfType<JsonNode>().Any(item =>
                 item["id"]!.ToString() == t["id"]!.ToString() && item["version"]!.ToString() == t["version"]!.ToString());
             if (copy && !Confirm(dialog, Design.SaveCopy + "?", Design.TaskChanged, Design.SaveCopy, Design.KeepEditing)) return;

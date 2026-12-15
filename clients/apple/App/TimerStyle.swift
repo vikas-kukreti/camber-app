@@ -20,4 +20,10 @@ struct TimerStyle {
         }
         return String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
+    static func remainingDescription(_ seconds: Int) -> String {
+        let time = Duration.seconds(seconds).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .wide)
+        )
+        return "\(time) remaining"
+    }
 }

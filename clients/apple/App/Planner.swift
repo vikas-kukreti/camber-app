@@ -103,10 +103,8 @@ struct PlannerApp: App {
         var body: some View {
             let label = clock.label
             // Speak a duration rather than a time of day, including while paused.
-            let time = Duration.seconds(Int(ceil(clock.remaining))).formatted(
-                .units(allowed: [.hours, .minutes, .seconds], width: .wide)
-            )
-            let description = "\(appName), \(phase), \(time) remaining"
+            let time = TimerStyle.remainingDescription(Int(ceil(clock.remaining)))
+            let description = "\(appName), \(phase), \(time)"
             let icon = template(label, description: description)
             #if FOCUS_SMOKE_TEST
                 let _ = ClockRenderProbe.menu(icon, label: label)
@@ -308,7 +306,7 @@ struct Agenda: View {
                     } else if desktop { revealInbox.toggle() } else { inboxOpen = true }
                     store.notice = nil
                 } label: {
-                    Text("View").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    Text("View").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }
             }
             if let task = notice.returnToInbox ?? notice.undo {
@@ -320,7 +318,7 @@ struct Agenda: View {
                         store.act(task.repeat == "none" ? "done" : "undoRepeat", task)
                     }
                 } label: {
-                    Text("Undo").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                    Text("Undo").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.keyboardShortcut("z")
             }
         }.buttonStyle(Press()).foregroundStyle(lime)
@@ -467,7 +465,7 @@ struct Agenda: View {
                 Button {
                     store.send("dismissBreak", ["target": prompt])
                 } label: {
-                    Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: 44)
+                    Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: Design.controlTarget)
                 }.foregroundStyle(muted)
                 Label(Design.breakComplete, systemImage: "sun.max")
                     .font(.headline).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
@@ -590,7 +588,7 @@ struct Agenda: View {
             }
         } label: {
             Label(Design.freeFocus, systemImage: "timer").font(.headline)
-                .frame(minHeight: 44)
+                .frame(minHeight: Design.controlTarget)
         }.help("Focus without a task")
         #if os(macOS)
             .menuStyle(.borderlessButton).fixedSize(horizontal: true, vertical: false)
@@ -768,7 +766,7 @@ struct Agenda: View {
                         Button {
                             folded.toggle()
                         } label: {
-                            header
+                            header.frame(minHeight: Design.controlTarget)
                         }.buttonStyle(Press()).accessibilityValue(folded ? "Collapsed" : "Expanded")
                     } else {
                         header.accessibilityAddTraits(.isHeader)
@@ -800,7 +798,7 @@ struct Agenda: View {
                             )
                             .overlay(alignment: .bottom) {
                                 if !last {
-                                    Design.divider(scheme).frame(height: 1).padding(.leading, 58)
+                                    Design.divider(scheme).frame(height: 1).padding(.leading, Design.controlTarget + 15)
                                 }
                             }
                             .overlay {
