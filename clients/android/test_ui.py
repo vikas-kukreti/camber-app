@@ -804,9 +804,9 @@ if __name__ == "__main__":
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         shell("cmd", "overlay", "enable-exclusive", "--category",
               "com.android.internal.systemui.navbar.gestural")
-        # Let System UI finish first-boot and navigation overlay broadcasts
-        # before bringing up Gboard on the software-rendered emulator.
-        subprocess.run(["adb", "shell", "am", "wait-for-broadcast-idle"], check=True, timeout=90)
+        # Drain broadcasts already queued for the navigation change. Waiting
+        # for global idle also waits for unrelated first-boot services forever.
+        subprocess.run(["adb", "shell", "am", "wait-for-broadcast-barrier"], check=True, timeout=90)
     # A running Chronometer emits accessibility changes every second. Never wait
     # for a completely idle window; instead wait for each specific control.
     device.jsonrpc.setConfigurator({"waitForIdleTimeout": 100})
