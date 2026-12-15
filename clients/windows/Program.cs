@@ -406,6 +406,18 @@ sealed partial class Agenda : Window
 
     FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal = true)
     {
+        // A status update replaces the card. Keep keyboard focus on the same
+        // action, even when its caption changes from Pause to Resume.
+        void Track(Button button, string action)
+        {
+            button.Tag = (s["id"]!.ToString(), expanded, action);
+            if (Keyboard.FocusedElement is Button previous && Equals(previous.Tag, button.Tag))
+                button.Loaded += (_, _) =>
+                {
+                    if (Window.GetWindow(button)?.IsActive == true && Keyboard.FocusedElement == null)
+                        button.Focus();
+                };
+        }
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
         var signal = Color(!running ? Design.PauseSignal(Dark) :
             rest ? Design.BreakSignal(Dark) : Design.FocusSignal(Dark));
@@ -418,6 +430,8 @@ sealed partial class Agenda : Window
             if (rest || free) { Control("stop", s); return; }
             FinishTask(s);
         }, expanded ? SessionField(s) : Surface, signal);
+        Track(toggle, "toggle");
+        Track(finish, "finish");
         if (!expanded)
         {
             var display = clock;
@@ -425,6 +439,7 @@ sealed partial class Agenda : Window
             var strip = new DockPanel { Margin = new Thickness(14, 8, 14, 8) };
             miniDial = new Dial(44, 3, signal);
             var expand = Btn(Glyph("\uE70E", signal), Expand, Brushes.Transparent);
+            Track(expand, "expand");
             expand.Padding = new Thickness(0);
             expand.ToolTip = Design.ExpandTimer;
             System.Windows.Automation.AutomationProperties.SetName(expand, Design.ExpandTimer);
@@ -450,6 +465,7 @@ sealed partial class Agenda : Window
         var layout = new DockPanel { Background = Paper };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620 };
         var back = Btn(Design.BackToPlan, () => overlay?.Close(), Paper, Muted);
+        Track(back, "back");
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.Margin = new Thickness(20, 14, 0, 4);
         Docked(layout, back, Dock.Top);
@@ -468,8 +484,21 @@ sealed partial class Agenda : Window
         var phase = new StackPanel { Orientation = Orientation.Horizontal };
         phase.Children.Add(Glyph(!running ? "\uE769" : rest ? "\uE706" : "\uE823", signal));
         phase.Children.Add(Text("  " + Phase(s), Design.PhaseLabel, signal, true));
-        face.Children.Add(new Border { Child = phase, Background = SessionField(s), CornerRadius = new CornerRadius(22),
-            HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(14, 7, 14, 7) });
+        var badge = new Border { Child = phase, Background = SessionField(s), CornerRadius = new CornerRadius(22),
+            HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(14, 7, 14, 7) };
+        if (reveal && SystemParameters.ClientAreaAnimation)
+        {
+            badge.RenderTransformOrigin = new Point(.5, .5);
+            var scale = new ScaleTransform();
+            badge.RenderTransform = scale;
+            var emphasis = new DoubleAnimation(.94, 1, TimeSpan.FromMilliseconds(Design.PhaseMs))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
+            };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, emphasis);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, emphasis);
+        }
+        face.Children.Add(badge);
         largeClock = Text("", Design.TimerDigits, Ink, true);
         System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         largeClock.TextWrapping = TextWrapping.NoWrap;
@@ -493,6 +522,7 @@ sealed partial class Agenda : Window
         if (!rest && !free)
         {
             var endSession = Btn(Design.EndSession, () => Control("stop", s), Paper, Muted);
+            Track(endSession, "stop");
             endSession.ToolTip = "End the timer and leave the task open";
             endSession.HorizontalAlignment = HorizontalAlignment.Center;
             stack.Children.Add(endSession);
