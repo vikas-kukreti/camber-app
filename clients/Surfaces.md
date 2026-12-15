@@ -1,0 +1,148 @@
+# Native UI review map
+
+Use this map when changing a screen, modal, or session transition. Each row describes a review case, not a claim that all variants have been recorded. A screenshot verifies appearance; actions, timing, focus restoration and remote changes need separate checks.
+
+## Shared checks
+
+- Start with [the design specification](../brand/design.json). Run `python3 brand/design.py --check` to verify generated clients, text contrast and presets. Native pickers, menus and system prompts keep their platform conventions.
+- Check the paper canvas, solid surfaces, muted metadata, accent selection and distinct destructive actions in both appearances. Use Manrope for headings, native secondary text and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
+- Check meaningful names, roles, enabled/selected states, keyboard or swipe order and the return destination. Test Escape/Back, system dismissal and cancellation while an edit or session is active. Verify hidden surfaces don't absorb input.
+- Compare press (130 ms), arrival (190 ms), phase (260 ms) and dial (480 ms) against the shared motion tokens where app-authored. Native ripple, navigation, IME and predictive gestures follow the OS. Reduced motion must leave the final state legible. Only the affected content should animate.
+- Sample both clocks from the same native frames. Check entry, pause, resume, switching, expiry and the hour boundary. Count missing samples separately. Compare equivalent scrolling and phase changes with recording off; distinguish app CPU, layout, draw and compositor waits.
+
+## State inventory
+
+Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and iPhone; **desktop** = Mac and Windows; **Apple** = iPhone and Mac. The last column is the observable requirement for each case.
+
+| Area | Surface or state | Platforms | Check |
+|---|---|---|---|
+| Plan | Empty day | all | Illustration, hint and working entry action |
+| Plan | Today with open tasks | all | Date, week, progress, time left and first actionable task |
+| Plan | Selected day and return to Today | all | Selected date, day dots and return action survive navigation |
+| Plan | Week change | all | Day selection and week navigation agree with local calendar |
+| Plan | Calendar picker | all | Month, year, selection and dismiss; preserve day on cancel |
+| Plan | Overdue | all | Distinct heading, original date and available actions |
+| Plan | Schedule and Anytime | all | Group order, counts, times and durations |
+| Plan | Overnight slot | all | End says next day; duration is unchanged |
+| Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |
+| Plan | All caught up | all | Completion summary and history remain available |
+| Plan | Completed expanded or folded | all | Count, disclosure state and reopen where permitted |
+| Plan | Future repeat preview | all | View task leads to actual occurrence; no phantom completion |
+| Inbox | Empty | all | Distinct from empty day; clear destination for new work |
+| Inbox | Open items and count | all | Unscheduled items stay out of the selected day |
+| Inbox | Completed items | all | Toggle history without affecting the day list |
+| Inbox | Schedule and Undo | all | Uses selected date; Undo returns the original item |
+| Inbox | Back to day | phone | Restore selected day, including after search |
+| Inbox | Sidebar | desktop | Independent scrolling; no duplicated quick entry |
+| Search | No open tasks | all | Explain how to add work |
+| Search | All open tasks | all | Show scope and count, date or Inbox, duration and recurrence |
+| Search | Filtered results | all | Ignore case, trim whitespace and omit completed tasks |
+| Search | No matches | all | Recovery hint, clear and keyboard focus |
+| Search | Reveal result | all | Scroll to and distinguish the actual row |
+| Search | Cancel or clear | all | Clear keeps editing; cancel preserves the previous plan |
+| Entry | Quick entry | desktop | Shortcut, submit, empty title and focus after save |
+| Entry | Time, duration and repeat menus | desktop | Selection, custom value, Anytime, task details and cancel |
+| Entry | Narrow window | desktop | Keep details and submit reachable; retain the draft |
+| Editor | New dated task | all | Correct date, task name focus and default duration |
+| Editor | New Inbox task | all | No date, time or repeat by default |
+| Editor | Edit existing task | all | Preserve title, date, slot, repeat and duration |
+| Editor | Date or Inbox choice | all | Moving to Inbox clears time and recurrence |
+| Editor | Time slot picker | all | Choose, change or clear start without losing other input |
+| Editor | Repeat picker | all | None, daily, weekdays, weekly, monthly and yearly |
+| Editor | Duration presets | all | 15, 25, 45 and 60 minutes; selected value is identifiable |
+| Editor | Custom duration | all | Numeric edit, select existing value and retain valid range |
+| Editor | Invalid duration or time | all | Explain valid format and allow correction |
+| Editor | Empty or oversized name | all | Guard save; preserve text for correction |
+| Editor | Discard task changes | all | Keep editing retains draft; discard closes it |
+| Editor | Stale or deleted task | all | Offer Save as new task without overwriting the original |
+| Editor | Failed write | all | Explain error, unlock save and retain draft |
+| Editor | Delete task | all | Distinguish destructive action and cancel |
+| Editor | Delete repeating task | all | Explain future repeats and retained history |
+| Editor | Delete active task | all | Explain that deletion ends focus |
+| Feedback | Saved or moved to another date | all | View opens destination |
+| Feedback | Completion and Undo | all | Reopen correct task; other completed rows stay untouched |
+| Feedback | Repeat completed | all | Next date, View, Undo only for an untouched successor |
+| Feedback | End session or Free focus | all | Distinguish task left open from time saved |
+| Feedback | General error | all | Readable error with a way back to the task |
+| Timer | Free focus chooser | all | Duration options and dismissal without starting |
+| Timer | Fullscreen focus | all | Green badge, task name, ring, endpoint, finish and end |
+| Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
+| Timer | Back to plan and expand | all | Same running or paused session, no duplicate clock |
+| Timer | Compact running | all | Task, phase, remaining time and reachable actions |
+| Timer | Compact paused | all | Same frozen time; only active task shows pause |
+| Timer | Resume | all | No skipped seconds, stale overlay or replay of the whole list |
+| Timer | Hour boundary | all | 1:00:00 to 59:59 with no clipping |
+| Timer | Free focus active | all | End session saves time without a task completion |
+| Timer | Switch from a task | all | Identify destination, explain end, preserve old task |
+| Timer | Switch from Free focus | all | Explain saved time, no reference to an open task |
+| Timer | Switch from break | all | Explain break ends and selected task starts |
+| Timer | Finish task | all | Complete the active task and return to plan |
+| Timer | Natural focus expiry | all | Complete automatically; start break only if configured |
+| Timer | Break running | all | Blue badge, break hint, remaining time and Skip break |
+| Timer | Break paused | all | Amber pause, break context, Resume and Skip break |
+| Timer | Skip break | all | Return to plan without a stale next-task prompt |
+| Timer | What's next with tasks | all | Eligible tasks only, Add task and Back to plan |
+| Timer | What's next empty | all | Empty hint, Add task and Back to plan |
+| Timer | Restart or remote session change | all | Correct phase, guarded actions and restored time |
+| History | Focus time collapsed | all | Total excludes pauses and breaks |
+| History | Expanded breakdown | all | Legend, shares and durations agree with the total |
+| History | Free focus and repeat snapshots | all | Separate untitled work; immutable history is not editable |
+| History | Midnight or time zone change | all | Split at local midnight and update Today |
+| Settings | Settings page | all | Dedicated page and predictable return to plan |
+| Settings | Break after focus | all | Off, 5 and 10 minutes; persist selection |
+| Settings | Sync devices | all | Status, detail, server URL and protected token |
+| Settings | Filled sync fields | all | Field purpose remains visible; never expose saved token |
+| Settings | Discard sync changes | all | Keep editing, reset or leave deliberately |
+| Settings | Sync saving or failure | all | Guard duplicate submissions and preserve failed input |
+| Settings | Connected or disconnecting | all | Clear URL to disconnect; reflect actual status |
+| Settings | Listen in background | Android | Opt-in reflects saved server and effective state |
+| Settings | Timer notifications | Android | Off, Standard or Live; on Android 16 check text fallback |
+| Updates | Checking, current or failed | Android, Mac, Windows | Visible result and retry where supported |
+| Updates | Download, verify and install | Android | Shared progress, explicit install and system approval |
+| Updates | Download and restart | Mac | Sidebar status, Sparkle dialog and restart or later |
+| Updates | Ready on exit | Windows | Tray feedback, Settings result and staged upgrade |
+| Updates | Preview available | iPhone | Release link and signing requirement |
+| System | Notification permission | phone | Allow or decline without interrupting focus |
+| System | Live Update and shade | Android | Active, paused, text fallback, actions and swipe restoration |
+| System | Break and completion alerts | phone, Windows | Correct destination and no obsolete controls |
+| System | Today widget | Android | Empty, next task, focus, pause and break |
+| System | Lock Screen Live Activity | iPhone | Phase, title and countdown or frozen value |
+| System | Dynamic Island | iPhone | Expanded, compact and minimal states |
+| System | Idle menu bar or tray | desktop | Open plan and quit; Mac offers today's tasks |
+| System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
+| System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
+| Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer and accessible save above IME |
+| Interaction | Predictive Back | Android | Preview, reverse and commit sheet, search, Inbox and focus |
+| Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
+| Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
+| Interaction | Large text or narrow layout | all | No clipped clock, critical labels or unreachable actions |
+| Interaction | Reduced motion | all | Final state with no decorative motion or hidden controls |
+| Interaction | Assistive navigation | all | Logical order, text alternatives, roles and changing values |
+| Launch | First paint and opening local store | all | Avoid a false empty day while saved work loads |
+| Launch | Return from background or rotation | phone | Restore destination, draft and search selection; reconcile elapsed time |
+| Sync | On device, Sending, Live or Offline | all | Explain which changes are local; preserve pending edits on restart |
+| Sync | Conflicting version, older relay or invalid credentials | all | Explain safe recovery and withhold unsupported Undo |
+| Editor | Saving, disabled and retry | all | One submission; re-enable on failure and preserve the user's text |
+| Editor | Custom minutes Cancel | Android | Return to the existing selection without losing the task |
+| Interaction | Hover, focus, press, selected and disabled | all | Distinguish each state without relying on hover; check keyboard rings |
+| Interaction | Screen reader or keyboard while a modal is open | all | Keep focus inside the topmost sheet and return it to its invoker |
+| Interaction | Long titles and text wrapping | all | Keep task identity and actions accessible in prompts, lists and timers |
+| Interaction | Drag, scroll and interrupted gesture | phone | No accidental save, task completion or lost typing |
+| System | Standard foreground timer | Android | Running, paused, restored and ended; no obsolete notification |
+| System | Live Updates blocked | Android | Link to channel or promotion settings; refresh on return |
+| System | Install permission denied | Android | Explain permission, preserve verified package and allow retry |
+| System | Desktop package and first launch | desktop | Drag to Applications or install per user; reopen the existing plan |
+| System | Settings during a session | all | Keep session state; restore current phase and time on return |
+| Updates | Idle, checking, available, preparing and cancelled | Mac | Only show actions allowed by Sparkle; hide a dismissed update |
+| Updates | Verification failed or network unavailable | Android, Mac, Windows | Do not stage a corrupt package; show actionable manual retry |
+| Updates | Preview current or unsupported | iPhone | Leave the update section out when no newer preview is available |
+
+## Where to check
+
+| Area | Android | Apple | Windows |
+|---|---|---|---|
+| Plan, Inbox, feedback | `Agenda.kt`, `WeekStrip.kt` | `Planner.swift`, `Inbox.swift`, `Controls.swift` | `Program.cs`, `Workspace.cs`, `Inbox.cs` |
+| Search and editing | `TaskSearch.kt`, `TaskSheet.kt`, `PlannerDialog.kt`, `Surfaces.kt` | `Inbox.swift`, `Editor.swift`, `MacControls.swift` | `TaskSearch.cs`, `Program.cs`, `Controls.xaml` |
+| Timer and history | `Focus.kt`, `ProgressRing.kt` | `TimerStyle.swift`, `Controls.swift`, `Store.swift` | `Program.cs`, `Workspace.cs` |
+| System surfaces | `DayApp.kt`, `TimerCard.kt`, `BackMotion.kt` | `Planner.swift`, `LiveTimer.swift` | `Program.cs` |
+| Settings and updates | `TaskSheet.kt`, `UpdatePanel.kt`, `Updates.kt` | `Editor.swift`, `MacUpdates.swift`, `PreviewUpdates.swift` | `Program.cs`, `Updates.cs` |
