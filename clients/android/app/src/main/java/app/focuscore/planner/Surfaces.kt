@@ -175,15 +175,18 @@ abstract class Surfaces : Activity() {
         }
     }
 
+    // Keep the stroke inside the rounded parent without changing layout.
+    fun focusOutline(color: Int, radius: Int): InsetDrawable {
+        val inset = 3
+        val outline = shape(Color.TRANSPARENT, radius - inset).apply { setStroke(dp(2), color) }
+        return InsetDrawable(outline, dp(inset))
+    }
+
     // The ripple alone barely changes the fill when navigating with Tab.
-    // Draw inside the control so focus never changes its size or clips at an edge.
     private fun View.buttonFocus(color: Int) {
         defaultFocusHighlightEnabled = false
         setOnFocusChangeListener { view, focused ->
-            view.foreground = if (focused) {
-                val outline = shape(Color.TRANSPARENT, 21).apply { setStroke(dp(2), color) }
-                InsetDrawable(outline, dp(3))
-            } else null
+            view.foreground = if (focused) focusOutline(color, 24) else null
         }
     }
 

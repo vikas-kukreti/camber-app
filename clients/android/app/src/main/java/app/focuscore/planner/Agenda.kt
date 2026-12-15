@@ -313,7 +313,7 @@ class Agenda : Surfaces() {
             val row = plan.list.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
             row.post {
                 row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
-                val outline = shape(Color.TRANSPARENT, 12, accent)
+                val outline = focusOutline(accent, Design.cardRadius)
                 row.foreground = outline
                 row.postDelayed({ if (row.foreground === outline) row.foreground = null }, 2500)
             }

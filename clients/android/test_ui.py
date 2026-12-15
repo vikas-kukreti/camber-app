@@ -141,19 +141,21 @@ def check_editor_choices():
     capture("minutes-restored")
 
 
-def back_dispatches():
+def back_dispatches(include_fallback=False):
+    # During a window transition Android can deliver ordinary Back without
+    # startBackNavigation. Repeating it would close the destination as well.
     return [line for line in shell("logcat", "-d", "-s", "CoreBackPreview").splitlines()
-            if "startBackNavigation" in line]
+            if "startBackNavigation" in line or (include_fallback and "A transition is happening." in line)]
 
 
 def edge_back():
     # A completed input command doesn't mean System UI recognized a gesture.
-    # Never repeat a dispatched Back, even if the expected UI hasn't appeared.
+    # The caller checks the destination in both the predictive and fallback paths.
     for attempt in range(4):
-        previous = set(back_dispatches())
+        previous = set(back_dispatches(include_fallback=True))
         shell("input", "swipe", 1, 950, 635, 950, 320)
         time.sleep(.7)
-        dispatched = [line for line in back_dispatches() if line not in previous]
+        dispatched = [line for line in back_dispatches(include_fallback=True) if line not in previous]
         with (out / "back-dispatch.txt").open("a") as log:
             print(f"Swipe {attempt + 1}:", *dispatched or ["not dispatched"], file=log)
         if dispatched:
@@ -235,8 +237,11 @@ def keyboard_and_back():
     time.sleep(.7)
     edge_back()
     expect_field(False)
+    find("project", ("text",), focused=False, role="android.widget.EditText")
     find("Write project brief")
+    capture("search-keyboard-closed")
     edge_back()
+    find("Start Write project brief")
     tap("Inbox")
     find("Your inbox is clear")
     cancel_back("Back to day", 0, "back-inbox")
