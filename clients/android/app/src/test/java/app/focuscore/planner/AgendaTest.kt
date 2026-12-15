@@ -83,9 +83,12 @@ class AgendaTest {
         main.idleFor(Duration.ofSeconds(2))
         assertEquals(frozen, ticks)
         assertEquals("00:01", paused.text.toString())
-        val hour = SessionClock(activity, state, session.put("end", now + 3600000))
+        session.put("start", now).put("end", now + 3600000)
+        val hour = SessionClock(activity, state, session)
         assertEquals("1:00:00", hour.text.toString())
-        assertTrue(hour.showsHours)
+        val belowHour = SessionClock(activity, state, session.put("pause", now + 1000))
+        assertEquals("59:59", belowHour.text.toString())
+        assertTrue(hour.reservesHours && belowHour.reservesHours)
         controller.pause().stop().destroy()
     }
 

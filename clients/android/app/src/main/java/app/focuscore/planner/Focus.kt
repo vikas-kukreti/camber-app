@@ -290,8 +290,8 @@ internal class SessionClock(
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
-    var showsHours = false
-        private set
+    // Keep the same row layout when Pause rebuilds the timer below 1:00:00.
+    val reservesHours = duration >= 3_600_000L
     val ring = if (expanded)
         ProgressRing(activity, activity.signal(session), Design.dialStroke, activity.paper)
     else ProgressRing(activity, activity.signal(session), 3)
@@ -313,7 +313,6 @@ internal class SessionClock(
         val remaining = (end - now).coerceAtLeast(0)
         // Chronometer rounds down, making the clock jump forward on pause and reach zero early.
         val seconds = (remaining + 999) / 1000
-        showsHours = seconds >= 3600
         text = DateUtils.formatElapsedTime(seconds)
         ring.fraction = remaining.toFloat() / duration
         onTick?.invoke(now)
@@ -372,7 +371,7 @@ internal fun Agenda.timer(
                         add(
                             (if (
                                     resources.configuration.screenWidthDp < 380 ||
-                                        clock.showsHours ||
+                                        clock.reservesHours ||
                                         resources.configuration.fontScale > 1.1f
                                 )
                                     column()
