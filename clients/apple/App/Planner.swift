@@ -193,7 +193,6 @@ struct Agenda: View {
     @State private var highlighted: String?
     @FocusState private var navigating: Bool
     #if os(macOS)
-        @State private var expandedWindow: NSWindow?
         private let desktop = true
     #else
         private struct SwitchRequest {
@@ -400,14 +399,8 @@ struct Agenda: View {
             } else if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
             } else if expanded, let session = store.plan.session {
-                // Center a short timer, but start at Back to plan when the content overflows.
-                GeometryReader { viewport in
-                    ScrollView {
-                        TimerCard(store: store, session: session, expanded: true) { expanded = false }
-                            .frame(maxWidth: 570).padding()
-                            .frame(minHeight: viewport.size.height)
-                    }
-                }.transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97)))
+                expandedTimer(session)
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97)))
             } else {
                 HStack(spacing: 0) {
                     if desktop {
@@ -470,16 +463,6 @@ struct Agenda: View {
                 if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]) }
                 expanded = false
             }
-            .onChange(of: expanded) { _, active in
-                if active, let window = NSApp.keyWindow, !window.styleMask.contains(.fullScreen) {
-                    expandedWindow = window
-                    window.toggleFullScreen(nil)
-                } else if !active, let window = expandedWindow {
-                    expandedWindow = nil
-                    if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
-                }
-            }
-            .onDisappear { expandedWindow = nil }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
             store.objectWillChange.send()
@@ -542,6 +525,33 @@ struct Agenda: View {
         }
     }
 
+    private func expandedTimer(_ session: Session) -> some View {
+        VStack(spacing: 0) {
+            #if os(macOS)
+                Button { expanded = false } label: {
+                    Label(Design.backToPlan, systemImage: "chevron.down")
+                        .frame(minHeight: Design.desktopTarget)
+                }.buttonStyle(Press()).padding(.horizontal)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
+            GeometryReader { viewport in
+                ScrollView {
+                    #if os(macOS)
+                        // Leave room for the title and actions even in a short window.
+                        let diameter = min(420, max(240, viewport.size.height - 220))
+                        TimerCard(store: store, session: session, expanded: true, dialSize: diameter)
+                            .frame(maxWidth: 570).padding(.horizontal)
+                            .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                    #else
+                        TimerCard(store: store, session: session, expanded: true) { expanded = false }
+                            .frame(maxWidth: 570).padding()
+                            .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                    #endif
+                }
+            }
+        }
+    }
+
     private func nextTask(_ prompt: String) -> some View {
         let today = Date.now.day
         let tasks = store.plan.tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
@@ -586,7 +596,8 @@ struct Agenda: View {
                     Label(Design.addTask, systemImage: "plus").font(.headline).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 48).background(forest, in: Capsule())
                 }.padding(.top, 8)
-            }.frame(maxWidth: 560).padding(20).buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
+            }.frame(maxWidth: 560).padding(20).frame(maxWidth: .infinity)
+                .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
         }
     }
 

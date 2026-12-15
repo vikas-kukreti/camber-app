@@ -64,7 +64,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Feedback | End session | all | Distinguish task left open from time saved |
 | Feedback | General error | all | Readable error with a way back to the task |
 | Timer | Pomodoro shortcut | all | Start 25 minutes immediately and offer another interval after a break |
-| Timer | Fullscreen focus | all | Green badge, task name, ring, endpoint, finish and end |
+| Timer | Expanded focus | all | Center the dial, task and controls. On Mac keep the window frame, Space and menu bar timer through expansion, Escape and Back to plan |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
 | Timer | Back to plan and expand | all | Same running or paused session, no duplicate clock |
 | Timer | Compact running | all | Task, phase, remaining time and reachable actions |
@@ -102,7 +102,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Updates | Preview available | iPhone | Release link and signing requirement |
 | System | Notification permission | phone | Allow or decline without interrupting focus |
 | System | Live Update and shade | Android | Active, paused, text fallback, actions and swipe restoration |
-| System | Break and completion alerts | phone, Windows | Open the next-task picker after a break; after focus without a break show the checked row with Reopen and no stale timer |
+| System | Break and completion alerts | all | Open the next-task picker after a break; after focus without a break show the checked row with Reopen and no stale timer. On Mac only the brief popup's action takes clicks; keep the frontmost app active |
 | System | Today widget | Android | Empty, next task, focus, pause and break |
 | System | Lock Screen Live Activity | iPhone | Phase, title and countdown or frozen value |
 | System | Dynamic Island | iPhone | Expanded, compact and minimal states |
@@ -148,7 +148,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 
 ## Reading the measurements
 
-The inventory has 120 cases and 398 applicable platform checks. A case can require more than one check: a visible alert, its activation and the resulting task action are different observations. An accessibility-tree query is not a screen-reader walkthrough. A test-host widget is not evidence of the system's final placement.
+The inventory has 120 cases and 399 applicable platform checks. A case can require more than one check: a visible alert, its activation and the resulting task action are different observations. An accessibility-tree query is not a screen-reader walkthrough. A test-host widget is not evidence of the system's final placement.
 
 - **Assistive navigation (102, 110):** Start a 25-minute task. Pair screenshots with native accessibility snapshots for two running ticks, two paused readings and Resume. Check the selected date and its open-task value, task actions in visible order, remaining duration, then Pause or Resume before Finish. In the editor, change the duration, cancel and choose Keep editing. Verify that the draft survives, focus stays in the topmost dialog while traversing its controls, and dismissal returns to the opener. Record the active keyboard control and screen-reader cursor separately.
 - [Calendar strip](https://github.com/vikas-kukreti/camber-app/actions/runs/49489095253): start on a date in the middle of the month with a repeating task. Pull down from the dates or the top of the mobile list, hold halfway, then reverse. The headings stay put. The selected week moves by its zero-based row index times the list displacement divided by five. Release a short pull to return, or pull past a quarter of the travel to settle. Check all six weeks, including dimmed adjacent-month dates. Pick a different week, collapse, page and return to Today. Verify the selected circle in the screenshot and only seven accessible dates when closed. Repeat using the selected date button with reduced motion.

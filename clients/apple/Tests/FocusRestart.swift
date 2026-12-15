@@ -7,10 +7,14 @@
     @MainActor
     enum ClockRenderProbe {
         static private(set) var windowLabels = [String: Int]()
+        static private(set) var expanded = false
         static private(set) var menuLabels = Set<String>()
         private static var widths = [Int: CGFloat]()
 
-        static func window(_ label: String) { windowLabels[label, default: 0] += 1 }
+        static func window(_ label: String, expanded: Bool) {
+            self.expanded = expanded
+            windowLabels[label, default: 0] += 1
+        }
         static func menu(_ icon: NSImage, label: String) {
             precondition(icon.isTemplate && icon.size.width > 0)
             precondition(widths[label.count, default: icon.size.width] == icon.size.width, "Menu digits moved")
@@ -56,7 +60,7 @@
             let window = NSApp.keyWindow!
             for cycle in 1...2 {
                 await checkCycle(window, switchPrompt: cycle == 1)
-                print("Fullscreen exit \(cycle): menu and compact timer matched six resumed ticks")
+                print("Window timer exit \(cycle): menu and compact timer matched six resumed ticks")
             }
             window.miniaturize(nil)
             await waitFor { window.isMiniaturized && !window.occlusionState.contains(.visible) }
@@ -76,11 +80,16 @@
 
         func checkCycle(_ planWindow: NSWindow?, switchPrompt: Bool = false) async {
             let initial = store.menuClock.label
-            if let planWindow {
+            let frame = planWindow?.frame
+            if planWindow != nil {
                 expanded.wrappedValue = true
-                await waitFor { planWindow.styleMask.contains(.fullScreen) }
+                await waitFor { ClockRenderProbe.expanded }
             }
             try! await Task.sleep(for: .seconds(3))
+            if let planWindow {
+                precondition(planWindow.isKeyWindow && !planWindow.styleMask.contains(.fullScreen))
+                precondition(planWindow.frame == frame && planWindow.isOnActiveSpace)
+            }
             precondition(store.menuClock.label != initial)
             store.send("pause", ["target": id])
             await waitFor { store.plan.session?.pause != nil }
@@ -92,10 +101,9 @@
             precondition(store.menuClock.window.remaining == frozen)
             if let planWindow {
                 expanded.wrappedValue = false
-                await waitFor { !planWindow.styleMask.contains(.fullScreen) }
-                // The style mask changes before the fullscreen snapshot is removed.
-                try! await Task.sleep(for: .seconds(1))
+                await waitFor { !ClockRenderProbe.expanded }
                 await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
+                precondition(planWindow.frame == frame && !planWindow.styleMask.contains(.fullScreen))
                 precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
                 await TimerAccessibility.checkMenu(store.menuClock, paused: true)
                 if switchPrompt {
@@ -121,7 +129,7 @@
                 if index <= 2 { await TimerAccessibility.checkMenu(store.menuClock, paused: false) }
                 // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.
                 precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
-                precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
+                precondition(planWindow.occlusionState.contains(.visible), "Resumed timer is obscured")
                 if switchPrompt && index == 5 {
                     await TimerAccessibility.pressSwitchButton(task: "Review notes", confirm: false)
                     await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }

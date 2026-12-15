@@ -454,6 +454,7 @@ struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
     let expanded: Bool
+    var dialSize: CGFloat = Design.dialSize
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
@@ -503,7 +504,7 @@ struct TimerCard: View {
         let seconds = Int(ceil(remaining))
         let label = TimerStyle.clockText(seconds)
         #if FOCUS_SMOKE_TEST
-            let _ = ClockRenderProbe.window(label)
+            let _ = ClockRenderProbe.window(label, expanded: expanded)
         #endif
         return Text(verbatim: label).monospacedDigit()
             .font(.system(size: expanded ? Design.timerDigits : 21, weight: .semibold, design: .rounded))
@@ -615,13 +616,15 @@ struct TimerCard: View {
         Group {
             if expanded {
                 VStack(spacing: 10) {
-                    HStack {
-                        Button { expand?() } label: {
-                            Label(Design.backToPlan, systemImage: "chevron.down")
-                                .frame(minHeight: Design.controlTarget)
-                        }.buttonStyle(Press())
-                        Spacer()
-                    }
+                    #if os(iOS)
+                        HStack {
+                            Button { expand?() } label: {
+                                Label(Design.backToPlan, systemImage: "chevron.down")
+                                    .frame(minHeight: Design.controlTarget)
+                            }.buttonStyle(Press())
+                            Spacer()
+                        }
+                    #endif
                     Text(session.displayTitle)
                         .font(.custom("Manrope-ExtraBold", size: Design.timerTitle, relativeTo: .title))
                         .multilineTextAlignment(.center)
@@ -641,7 +644,7 @@ struct TimerCard: View {
                             clock
                             if !typeSize.isAccessibilitySize { phaseDetail }
                         }.padding(.horizontal, 34)
-                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: Design.dialSize).padding(.vertical, 14)
+                    }.aspectRatio(1, contentMode: .fit).frame(maxWidth: dialSize).padding(.vertical, 14)
                     if typeSize.isAccessibilitySize { phaseDetail }
                     controls
                     if !session.resting && !session.task.isEmpty {

@@ -153,6 +153,7 @@ extension Date {
 final class Store: ObservableObject {
     #if os(macOS)
         let menuClock = MenuClock()
+        @MainActor private lazy var timerPopup = TimerPopup()
     #endif
     @Published private(set) var plan = Plan()
     @Published private(set) var openError = ""
@@ -338,7 +339,7 @@ final class Store: ObservableObject {
         } catch { failed(error.localizedDescription) }
     }
 
-    private func accept(_ result: Result<Plan, Error>) {
+    @MainActor private func accept(_ result: Result<Plan, Error>) {
         switch result {
         case .failure(let failure):
             if plan.serial == 0 { openError = failure.localizedDescription }
@@ -356,6 +357,18 @@ final class Store: ObservableObject {
                 }
             #endif
             if update.issue != old.issue { error = update.issue }
+            let expired = old.session.flatMap { previous -> Session? in
+                guard previous.pause == nil, previous.id != update.session?.id,
+                    old.end(previous) <= Date.now else { return nil }
+                return previous
+            }
+            #if os(macOS)
+                timerPopup.update(from: old, store: self, expired: expired)
+            #else
+                if let expired, !expired.resting, update.session == nil, update.breakPrompt == nil {
+                    show(Notice(message: "Focus complete"))
+                }
+            #endif
             // Renaming an active task or correcting its deadline doesn't change
             // the session ID. Keep pending alerts and Live Activity in sync too.
             if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
@@ -363,14 +376,6 @@ final class Store: ObservableObject {
                 || (update.session != nil && update.session?.pause == nil && update.offset != old.offset)
                 || old.serial == 0
             {
-                let expired = old.session.flatMap { previous -> Session? in
-                    guard previous.pause == nil, previous.id != update.session?.id,
-                        old.end(previous) <= Date.now else { return nil }
-                    return previous
-                }
-                if let expired, !expired.resting, update.session == nil, update.breakPrompt == nil {
-                    show(Notice(message: "Focus complete"))
-                }
                 scheduleAlerts(expired: expired)
                 #if os(iOS)
                     updateActivity()
@@ -391,6 +396,10 @@ final class Store: ObservableObject {
             content.title = title
             content.body = id == "rest" ? Design.whatsNext : s.title
             content.sound = .default
+            #if os(macOS)
+                // Keep the deadline in Notification Center without a second on-screen banner.
+                content.interruptionLevel = .passive
+            #endif
             center.add(
                 UNNotificationRequest(
                     identifier: id, content: content,

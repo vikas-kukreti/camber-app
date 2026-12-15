@@ -33,7 +33,8 @@ has its own timer.
   Tap a completed repeat's title to edit the series. To reopen the latest
   occurrence, tap its checkmark and choose **Undo**. Camber restores the
   original date and keeps the time you spent working.
-- **Built-in Pomodoro timer.** Press play to open the timer full screen.
+- **Built-in Pomodoro timer.** Press play to expand the timer. On a Mac,
+  it fills the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
 - **Daily focus time.** Each task shows how long you worked on it that day.
@@ -42,8 +43,10 @@ has its own timer.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Native system integration.** Control a session from the macOS menu bar,
-  Windows system tray, or Android notification. On macOS 26, the menu bar
-  timer hides while Camber is full screen and returns when you exit.
+  Windows system tray, or Android notification. On a Mac, a small popup
+  appears at the top of your screen when focus or a break starts or ends.
+  You can pause, skip a break, or start another 25 minutes without leaving
+  the app you're using.
 
 When the timer ends, Camber checks off the task or moves a recurring task to
 its next date. Choose **Finish task** to check it off early. **End session**
