@@ -75,7 +75,7 @@ sealed partial class Agenda : Window
     Action? leaveSettings;
     Window? overlay;
     bool needsDraw;
-    bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null;
+    bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null && leaveSettings == null;
     JsonNode? state;
     JsonNode? session => state?["session"];
     DateTime? date;
@@ -878,6 +878,7 @@ sealed partial class Agenda : Window
             refreshSettings = null;
             leaveSettings = null;
             Content = plan;
+            TimerVisibility();
             Appear(plan);
         }
         leaveSettings = Back;
@@ -962,6 +963,7 @@ sealed partial class Agenda : Window
             body.Children.Add(feedback);
         }
         Content = new ScrollViewer { Content = body, Background = Paper, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        TimerVisibility();
         back.Focus();
         Appear(body);
     }

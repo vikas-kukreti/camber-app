@@ -34,8 +34,9 @@ internal class BackMotion(
     }
 
     override fun onBackCancelled() {
+        if (!ValueAnimator.areAnimatorsEnabled()) return reset()
         surface.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
-            .setDuration(160).withEndAction { clearPreview() }.start()
+            .setDuration(Design.arrivalMs.toLong()).withEndAction { clearPreview() }.start()
     }
 
     override fun onBackInvoked() {

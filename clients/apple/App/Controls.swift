@@ -5,6 +5,8 @@ extension Design {
     static var sectionHeading: Font { .custom("Manrope-SemiBold", size: sectionTitle, relativeTo: .headline) }
     static var taskHeading: Font { .custom("Manrope-SemiBold", size: taskTitle, relativeTo: .body) }
     static var summaryHeading: Font { .custom("Manrope-ExtraBold", size: summaryTitle, relativeTo: .title3) }
+    static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
+    static var arrivalMotion: Animation { .snappy(duration: Double(arrivalMs) / 1000) }
     static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
 }
 
@@ -22,7 +24,7 @@ struct Press: ButtonStyle {
             #endif
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
-            .animation(reduced ? nil : .easeOut(duration: Double(Design.pressMs) / 1000), value: configuration.isPressed)
+            .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
     }
 }
 
@@ -47,7 +49,8 @@ struct WeekStrip: View {
                 Button {
                     shift(-7)
                 } label: {
-                    Image(systemName: "chevron.left").frame(width: 28, height: 42)
+                    Image(systemName: "chevron.left").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                        .contentShape(Rectangle())
                 }.buttonStyle(Press()).help("Previous week")
             #endif
             ForEach(0..<7, id: \.self) { offset in
@@ -87,10 +90,11 @@ struct WeekStrip: View {
                 Button {
                     shift(7)
                 } label: {
-                    Image(systemName: "chevron.right").frame(width: 28, height: 42)
+                    Image(systemName: "chevron.right").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                        .contentShape(Rectangle())
                 }.buttonStyle(Press()).help("Next week")
             #endif
-        }.animation(reduced ? nil : .snappy(duration: 0.2), value: date.day)
+        }.animation(reduced ? nil : Design.arrivalMotion, value: date.day)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 26).onEnded { drag in
                     if abs(drag.translation.width) > abs(drag.translation.height) {
@@ -254,7 +258,7 @@ struct QuickEntry: View {
                 RoundedRectangle(cornerRadius: Design.cardRadius)
                     .strokeBorder(.tint.opacity(focused ? 1 : 0)).allowsHitTesting(false)
             }
-            .animation(reduced ? nil : .easeOut(duration: 0.15), value: focused)
+            .animation(reduced ? nil : Design.pressMotion, value: focused)
     }
 }
 
@@ -352,7 +356,7 @@ struct DayProgress: View {
                 Text("\(duration) left")
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
             ProgressView(value: Double(count), total: Double(total))
-                .animation(reduced ? nil : .easeOut(duration: 0.28), value: count)
+                .animation(reduced ? nil : Design.phaseMotion, value: count)
                 .accessibilityLabel("Day progress")
         }
     }
@@ -663,7 +667,7 @@ struct FocusTime: View {
                     FocusBreakdown(log: log, delta: delta)
                         .transition(.opacity.combined(with: .offset(y: -5)))
                 }
-            }.animation(reduced ? nil : .snappy(duration: 0.22), value: expanded)
+            }.animation(reduced ? nil : Design.arrivalMotion, value: expanded)
         }
     }
 }
@@ -741,6 +745,6 @@ struct TaskRow: View {
                     .opacity(active ? 1 : hovered ? 0.5 : 0),
                 in: RoundedRectangle(cornerRadius: Design.cardRadius)
             )
-            .onHover { hovered = $0 }.animation(reduced ? nil : .easeOut(duration: 0.14), value: hovered)
+            .onHover { hovered = $0 }.animation(reduced ? nil : Design.pressMotion, value: hovered)
     }
 }

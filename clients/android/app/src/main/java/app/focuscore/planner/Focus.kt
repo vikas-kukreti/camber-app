@@ -106,6 +106,9 @@ internal fun Agenda.focusTime(
                 minimumHeight = dp(Design.mobileTarget)
                 feedback(paper, 12)
                 isFocusable = true
+                accessibilityDelegate = buttonRole
+                if (android.os.Build.VERSION.SDK_INT >= 30)
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
                 setOnClickListener { toggle() }
                 add(
                     textRow().apply {

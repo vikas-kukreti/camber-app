@@ -522,6 +522,7 @@ private fun SettingsPage.settingRow(name: String, value: TextView, action: () ->
             gap = 6,
         )
         isFocusable = true
+        accessibilityDelegate = buttonRole
         setOnClickListener { action() }
     }
 

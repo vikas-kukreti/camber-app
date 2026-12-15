@@ -126,7 +126,7 @@ abstract class Surfaces : Activity() {
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
-    private val buttonRole = object : View.AccessibilityDelegate() {
+    val buttonRole = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(
             host: View, info: android.view.accessibility.AccessibilityNodeInfo,
         ) {

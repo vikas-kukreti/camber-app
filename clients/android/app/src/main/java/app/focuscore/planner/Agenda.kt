@@ -20,7 +20,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class Agenda : Surfaces() {
-    private val observe: (JSONObject) -> Unit = { draw(); search?.refresh() }
+    private var startingTask: String? = null
+    private val observe: (JSONObject) -> Unit = { state ->
+        // Either the observer or the command can publish first. Let the start
+        // callback present the matching timer without building a hidden plan.
+        val session = state.optJSONObject("session")
+        if (startingTask == null || session == null || session.getString("task") != startingTask ||
+            session.getBoolean("resting") || session.getString("id") == lastSession) draw()
+        search?.refresh()
+    }
     private var search: TaskSearch? = null
     private val dayChanged =
         object : BroadcastReceiver() {
@@ -344,6 +352,7 @@ class Agenda : Surfaces() {
                             stateDescription = "Has open tasks"
                         isSelected = selected
                         isFocusable = true
+                        accessibilityDelegate = buttonRole
                         setOnClickListener { select(d) }
                         add(
                             label(
@@ -684,13 +693,19 @@ class Agenda : Surfaces() {
     }
 
     private fun startTimer(request: JSONObject, id: String) {
-        app.send(request) {
-            if (isDestroyed || isFinishing || app.listener == null) return@send
-            val session = app.view?.optJSONObject("session") ?: return@send
-            if (session.getString("task") == id) {
+        if (startingTask != null) return
+        startingTask = id
+        app.send(request, failure = {
+            startingTask = null
+            if (app.listener === observe) draw()
+        }) {
+            startingTask = null
+            if (isDestroyed || isFinishing || app.listener !== observe) return@send
+            val session = app.view?.optJSONObject("session")
+            if (session != null && !session.getBoolean("resting") && session.getString("task") == id) {
                 expandTimer()
                 requestAlerts()
-            }
+            } else draw()
         }
     }
 
@@ -855,6 +870,7 @@ class Agenda : Surfaces() {
                                 24,
                             )
                             isFocusable = true
+                            accessibilityDelegate = buttonRole
                             contentDescription =
                                 if (collapsed) "Show completed tasks" else "Hide completed tasks"
                             setOnClickListener {
@@ -947,11 +963,13 @@ class Agenda : Surfaces() {
                             },
                             FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
                         )
-                        if (!archived)
+                        if (!archived) {
+                            accessibilityDelegate = buttonRole
                             setOnClickListener {
                                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                                 complete(t)
                             }
+                        }
                     }
             square(toggle, 48)
             add(

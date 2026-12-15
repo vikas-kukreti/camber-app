@@ -104,6 +104,28 @@ def set_minutes(value, screenshot=None):
     find(f"{value}m")
 
 
+def check_editor_choices():
+    tap("Date: Today")
+    tap("Choose date.*")
+    find("OK")
+    capture("calendar")
+    tap("Cancel")
+    find("Date: Today")
+    tap("Time: Anytime")
+    find("OK")
+    capture("time-picker")
+    tap("Cancel")
+    find("Time: Anytime")
+    tap("Custom duration, 45 minutes")
+    find("45", focused=True)
+    shell("input", "keyevent", "KEYCODE_0", "ENTER")
+    find("0", focused=True)
+    capture("invalid-minutes")
+    tap("Cancel")
+    find("Custom duration, 45 minutes")
+    assert device(text="45m", selected=True).exists
+
+
 def back_dispatches():
     return [line for line in shell("logcat", "-d", "-s", "CoreBackPreview").splitlines()
             if "startBackNavigation" in line]
@@ -237,7 +259,18 @@ def sync_keyboard():
     edge_back()
     password(top=lowered, focused=False)
     find(r"https://sync\.example\.com", ("hint",), focused=False)
+    tap(r"https://sync\.example\.com")
+    type_title("https://sync.example.org")
     edge_back()
+    password(top=lowered, focused=False)
+    capture("sync-filled")
+    tap("Cancel")
+    find("Keep editing")
+    capture("discard-sync")
+    tap("Keep editing")
+    find(r"https://sync\.example\.org")
+    tap("Cancel")
+    tap("Discard")
     find("Break after focus")
 
 
@@ -647,6 +680,7 @@ def scenario():
     capture("schedule-choices")
     tap("Today")
     find("Date: Today")
+    check_editor_choices()
     tap("Repeat: .*")
     find("Weekly")
     capture("repeat-choices")

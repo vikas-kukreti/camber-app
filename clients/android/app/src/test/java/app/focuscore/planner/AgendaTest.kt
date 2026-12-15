@@ -84,10 +84,7 @@ class AgendaTest {
         controller.pause().stop().destroy()
     }
 
-    @Test
-    fun pausingKeepsUnrelatedControlsAndUpdatesTheActiveRow() {
-        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
-        val activity = controller.get()
+    private fun verifyPauseAndSwitch(activity: Agenda) {
         val root = activity.window.decorView
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
         fun button(name: String) = root.tree().filterIsInstance<TextView>().first { it.text.toString() == name }
@@ -99,8 +96,11 @@ class AgendaTest {
             form.tree().filterIsInstance<TextView>().first { it.text == "Save" }.performClick()
             until { action("Start $name") != null }
         }
-        action("Start Outline")!!.performClick()
+        val start = action("Start Outline")!!
+        start.performClick()
         until { root.tree().any { it is TextView && it.text == Design.backToPlan } }
+        // Entering focus shouldn't replace all controls in the hidden agenda.
+        assertTrue(start === action("Start Outline"))
         button(Design.backToPlan).performClick()
         val switch = action("Switch focus to Draft")!!
         action("Pause")!!.performClick()
@@ -112,7 +112,6 @@ class AgendaTest {
         switch.performClick()
         ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         until { activity.app.view?.optJSONObject("session")?.optString("title") == "Draft" }
-        controller.pause().stop().destroy()
     }
 
     @Test
@@ -210,6 +209,8 @@ class AgendaTest {
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         verifyRecurringDraft(controller)
+        // The Rust client owns one store for the lifetime of the test process.
+        verifyPauseAndSwitch(controller.get())
         controller.pause().stop().destroy()
     }
 

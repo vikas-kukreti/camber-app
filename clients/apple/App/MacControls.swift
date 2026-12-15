@@ -16,7 +16,7 @@
                         .allowsHitTesting(false)
                 }
                 .onHover { hovering = $0 }
-                .animation(reduced ? nil : .easeOut(duration: 0.12), value: hovering)
+                .animation(reduced ? nil : Design.pressMotion, value: hovering)
             if #available(macOS 15, *) {
                 control.pointerStyle(enabled ? .link : .default)
             } else {

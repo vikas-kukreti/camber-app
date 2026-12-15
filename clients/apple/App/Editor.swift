@@ -253,8 +253,8 @@ struct Editor: View {
             .alert("Couldn’t update task", isPresented: Binding(
                 get: { !saveError.isEmpty }, set: { if !$0 { saveError = "" } }
             )) { Button("OK") { saveError = "" } } message: { Text(saveError) }
-            .animation(reduced ? nil : .snappy(duration: 0.2), value: item.minute == nil)
-            .animation(reduced ? nil : .snappy(duration: 0.2), value: item.day.isEmpty)
+            .animation(reduced ? nil : Design.arrivalMotion, value: item.minute == nil)
+            .animation(reduced ? nil : Design.arrivalMotion, value: item.day.isEmpty)
             #if os(macOS)
                 .frame(width: 460, height: 460)
             #else

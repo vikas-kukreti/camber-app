@@ -196,7 +196,7 @@ struct Agenda: View {
     private var accent: Color { scheme == .dark ? lime : forest }
     private var surface: Color { Design.surface(scheme) }
     private var muted: Color { Design.muted(scheme) }
-    private var motion: Animation? { reduceMotion ? nil : .snappy(duration: 0.23) }
+    private var motion: Animation? { reduceMotion ? nil : Design.arrivalMotion }
 
     private func choose(_ value: Date) {
         date = Calendar.current.isDateInToday(value) ? nil : value
