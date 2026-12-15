@@ -25,6 +25,8 @@ struct PlannerApp: App {
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
                     .environmentObject(updates)
+                    .environmentObject(store.menuClock.window)
+                    .background(PlanVisibility(clock: store.menuClock))
                     // On Tahoe an active status item can leave AppKit's fullscreen
                     // snapshot over the live window. Restore it only after exit.
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { _ in

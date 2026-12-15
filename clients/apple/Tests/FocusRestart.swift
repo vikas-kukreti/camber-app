@@ -58,6 +58,18 @@
                 await checkCycle(window, switchPrompt: cycle == 1)
                 print("Fullscreen exit \(cycle): menu and compact timer matched six resumed ticks")
             }
+            window.miniaturize(nil)
+            await waitFor { window.isMiniaturized && !window.occlusionState.contains(.visible) }
+            let frozenWindow = store.menuClock.window.remaining
+            let before = store.menuClock.remaining
+            await waitFor { before - store.menuClock.remaining >= 1.5 }
+            precondition(store.menuClock.window.remaining == frozenWindow)
+            window.deminiaturize(nil)
+            await waitFor {
+                window.occlusionState.contains(.visible) && store.menuClock.window.remaining == store.menuClock.remaining
+                    && ClockRenderProbe.windowLabels[store.menuClock.label] != nil
+            }
+            print("Minimized plan stopped ticking; restored clock matched the running menu")
         } else {
             await checkCycle(nil)
         }

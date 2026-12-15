@@ -503,7 +503,9 @@ struct TimerCard: View {
     private var phaseBadge: some View {
         Label(session.phase, systemImage: session.style.symbol).foregroundStyle(signal)
             .font(Design.sectionHeading).padding(.horizontal, 14).padding(.vertical, 7)
-            .background(field, in: Capsule())
+            .background {
+                Capsule().fill(field).animation(reduced ? nil : Design.phaseMotion, value: session.phase)
+            }
     }
     private var phaseDetail: some View {
         Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -512,14 +514,18 @@ struct TimerCard: View {
     private var progress: some View {
         SessionTime(session: session, end: store.plan.end(session)) { remaining in
             let fraction = min(1, remaining / duration)
-            Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase)
+            Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase).transition(.identity)
         }
     }
     private var inlineTime: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             clock
-            Text(session.phase).font(.subheadline.bold()).fixedSize()
+            compactPhase.font(.subheadline.bold()).fixedSize()
         }
+    }
+    private var compactPhase: some View {
+        Text(session.phase).foregroundStyle(signal).contentTransition(.identity)
+            .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
     }
     @ViewBuilder private var compactTime: some View {
         #if os(macOS)
@@ -531,7 +537,7 @@ struct TimerCard: View {
                 inlineTime.fixedSize()
                 VStack(alignment: .leading, spacing: 1) {
                     clock
-                    Text(session.phase).font(.caption.bold())
+                    compactPhase.font(.caption.bold())
                 }
             }
         #endif
@@ -604,10 +610,6 @@ struct TimerCard: View {
                 }
             } else { strip }
         }.foregroundStyle(Design.ink(scheme))
-            #if os(macOS)
-                .environmentObject(store.menuClock.window)
-            #endif
-            .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
     }
 }
 
@@ -691,6 +693,15 @@ struct FocusTime: View {
     let log: DayLog
     let offset: Int64
     @State private var expanded = false
+    #if os(macOS)
+        // Subscribe only for days with a running entry. The menu's window
+        // tick stops when covered, unlike an independent TimelineView.
+        private struct LiveSummary<Content: View>: View {
+            @EnvironmentObject private var clock: MenuClock.WindowFace
+            let content: (Date) -> Content
+            var body: some View { content(clock.date) }
+        }
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduced
     fileprivate static func duration(_ ms: Int64) -> String {
         let s = ms / 1000
@@ -699,26 +710,34 @@ struct FocusTime: View {
     }
     var body: some View {
         let live = log.entries.contains { $0.running }
-        TimelineView(.periodic(from: .now, by: live ? 1 : 86400)) { tick in
-            let now = Int64(tick.date.timeIntervalSince1970 * 1000) + offset
-            let delta = live ? max(0, min(now, log.until) - log.asOf) : 0
-            VStack(spacing: 0) {
-                Button { expanded.toggle() } label: {
-                    HStack {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(Design.focusTime).font(Design.sectionHeading)
-                            Spacer()
-                            Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
-                        }
-                        Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
-                    }.frame(minHeight: Design.controlTarget)
-                }.buttonStyle(Press()).accessibilityHint(expanded ? "Hide breakdown" : "Show breakdown")
-                if expanded {
-                    FocusBreakdown(log: log, delta: delta)
-                        .transition(.opacity.combined(with: .offset(y: -5)))
-                }
-            }.animation(reduced ? nil : Design.arrivalMotion, value: expanded)
+        if live {
+            #if os(macOS)
+                LiveSummary { summary(at: $0) }
+            #else
+                TimelineView(.periodic(from: .now, by: 1)) { summary(at: $0.date) }
+            #endif
+        } else {
+            summary(at: nil)
         }
+    }
+    private func summary(at date: Date?) -> some View {
+        let delta = date.map { max(0, min(Int64($0.timeIntervalSince1970 * 1000) + offset, log.until) - log.asOf) } ?? 0
+        return VStack(spacing: 0) {
+            Button { expanded.toggle() } label: {
+                HStack {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(Design.focusTime).font(Design.sectionHeading)
+                        Spacer()
+                        Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
+                    }
+                    Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
+                }.frame(minHeight: Design.controlTarget)
+            }.buttonStyle(Press()).accessibilityHint(expanded ? "Hide breakdown" : "Show breakdown")
+            if expanded {
+                FocusBreakdown(log: log, delta: delta)
+                    .transition(.opacity.combined(with: .offset(y: -5)))
+            }
+        }.animation(reduced ? nil : Design.arrivalMotion, value: expanded)
     }
 }
 

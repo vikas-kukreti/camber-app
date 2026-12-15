@@ -2,6 +2,35 @@
     import AppKit
     import SwiftUI
 
+    // Only the plan window controls its ticks. Menus, panels and alerts
+    // have independent visibility notifications.
+    struct PlanVisibility: NSViewRepresentable {
+        let clock: MenuClock
+        final class Probe: NSView {
+            weak var clock: MenuClock?
+            override func viewDidMoveToWindow() {
+                super.viewDidMoveToWindow()
+                let center = NotificationCenter.default
+                center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+                guard let window else { return }
+                center.addObserver(self, selector: #selector(updateVisibility),
+                                   name: NSWindow.didChangeOcclusionStateNotification, object: window)
+                updateVisibility()
+            }
+            @objc func updateVisibility() {
+                guard let window else { return }
+                clock?.setWindowVisible(window.occlusionState.contains(.visible))
+            }
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+        func makeNSView(context: Context) -> Probe {
+            let view = Probe()
+            view.clock = clock
+            return view
+        }
+        func updateNSView(_ view: Probe, context: Context) {}
+    }
+
     struct MacHover: ViewModifier {
         var radius: CGFloat = 12
         @Environment(\.isEnabled) private var enabled

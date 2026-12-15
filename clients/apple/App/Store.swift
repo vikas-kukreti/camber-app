@@ -53,7 +53,10 @@ struct Session: Decodable, Identifiable {
 #if os(macOS)
     final class MenuClock: ObservableObject {
         final class WindowFace: ObservableObject {
-            @Published fileprivate(set) var remaining: TimeInterval = 0
+            private(set) var date = Date.now
+            @Published fileprivate(set) var remaining: TimeInterval = 0 {
+                willSet { date = .now }
+            }
         }
 
         // One tick drives the status item, window digits and dial. Independent
@@ -62,6 +65,13 @@ struct Session: Decodable, Identifiable {
         @Published private(set) var remaining: TimeInterval = 0
         var label: String { TimerStyle.clockText(Int(ceil(remaining))) }
         private var timer: Timer?
+        private var windowVisible = true
+
+        func setWindowVisible(_ visible: Bool) {
+            guard windowVisible != visible else { return }
+            windowVisible = visible
+            if visible { window.remaining = remaining }
+        }
 
         func update(_ plan: Plan) {
             timer?.invalidate()
@@ -81,12 +91,13 @@ struct Session: Decodable, Identifiable {
                 let left = max(0, end.timeIntervalSinceNow)
                 guard let self else { timer.invalidate(); return }
                 self.remaining = left
+                if left == 0 { timer.invalidate() }
+                guard self.windowVisible else { return }
                 // Let MenuBarExtra process the tick before SwiftUI lays out the window.
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.timer === timer else { return }
+                    guard let self, self.windowVisible, self.timer === timer else { return }
                     self.window.remaining = self.remaining
                 }
-                if left == 0 { timer.invalidate() }
             }
             timer.tolerance = 0.1
             self.timer = timer
