@@ -66,15 +66,18 @@ struct PlannerApp: App {
                 }
             }.menuBarExtraStyle(.menu)
         #else
-            WindowGroup { Agenda(store: store).task { await PreviewUpdates.check() } }
-                .onChange(of: phase) { _, newPhase in
-                    guard store.plan.serial > 0 else { return }
-                    store.send("visible", ["value": newPhase != .background])
-                    if newPhase == .active {
-                        store.send("read")
-                        Task { await PreviewUpdates.check() }
-                    }
+            WindowGroup {
+                Agenda(store: store)
+                    .dynamicTypeSize(.small ... .accessibility2)
+                    .task { await PreviewUpdates.check() }
+            }.onChange(of: phase) { _, newPhase in
+                guard store.plan.serial > 0 else { return }
+                store.send("visible", ["value": newPhase != .background])
+                if newPhase == .active {
+                    store.send("read")
+                    Task { await PreviewUpdates.check() }
                 }
+            }
         #endif
     }
     #if os(macOS)
@@ -123,7 +126,7 @@ struct PlannerApp: App {
             if store.plan.serial == 0 {
                 Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
             } else if let session = store.plan.session {
-                Text("\(session.phase) · \(session.resting ? Design.breakTitle : session.title)")
+                Text("\(session.phase) · \(session.displayTitle)")
                 // Keep each native command's title, symbol and action together.
                 if session.pause == nil {
                     Button("Pause", systemImage: "pause.fill") { store.send("pause", ["target": session.id]) }
@@ -399,7 +402,15 @@ struct Agenda: View {
                         if let session = store.plan.session {
                             VStack(spacing: 0) {
                                 #if os(iOS)
-                                    if typeSize.isAccessibilitySize { timerTitle(session) }
+                                    if typeSize.isAccessibilitySize {
+                                        Button { expanded = true } label: {
+                                            Text(session.displayTitle).font(.subheadline)
+                                                .multilineTextAlignment(.leading)
+                                                .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
+                                        }.buttonStyle(Press()).accessibilityHint(Design.expandTimer)
+                                            .timerTitleLines(verticalSize == .compact ? 1 : 2, for: session)
+                                            .padding(.horizontal, Design.mobileGutter).padding(.top, 8)
+                                    }
                                 #endif
                                 HStack(spacing: 0) {
                                     TimerCard(store: store, session: session, expanded: false) { expanded = true }
@@ -614,24 +625,6 @@ struct Agenda: View {
             addTask.frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
-
-    #if os(iOS)
-        private func timerTitle(_ session: Session) -> some View {
-            let name = session.resting ? Design.breakTitle : session.title
-            let title = Text(name).font(.subheadline).multilineTextAlignment(.leading)
-            // Size the viewport in whole lines, even at the largest Dynamic Type setting.
-            return title.lineLimit(verticalSize == .compact ? 1 : 2)
-                .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).fixedSize(horizontal: false, vertical: true)
-                .hidden().overlay {
-                    ScrollView {
-                        Button { expanded = true } label: {
-                            title.frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
-                        }.buttonStyle(Press()).accessibilityHint(Design.expandTimer)
-                    }.scrollBounceBehavior(.basedOnSize).id(name)
-                }
-                .padding(.horizontal, Design.mobileGutter).padding(.top, 8)
-        }
-    #endif
 
     private var addTask: some View {
         let label = showingInbox ? Design.addToInbox : Design.addTask

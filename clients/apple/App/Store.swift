@@ -47,6 +47,7 @@ struct Session: Decodable, Identifiable {
     let rest: Int
     var style: TimerStyle { TimerStyle(paused: pause != nil, resting: resting) }
     var phase: String { style.phase }
+    var displayTitle: String { resting ? Design.breakTitle : title }
     var frozen: Int? { pause.map { Int(max(0, end - $0 + 999) / 1000) } }
 }
 

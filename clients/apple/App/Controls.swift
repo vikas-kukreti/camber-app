@@ -38,6 +38,15 @@ extension View {
     // Keep symbols inside their fixed touch surfaces as adjacent text grows.
     func controlSymbol() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
 
+    #if os(iOS)
+        // Measure whole lines so a long name can scroll without moving the controls.
+        func timerTitleLines(_ lines: Int, for session: Session) -> some View {
+            lineLimit(lines).fixedSize(horizontal: false, vertical: true).hidden().overlay {
+                ScrollView { self }.scrollBounceBehavior(.basedOnSize).id(session.id)
+            }
+        }
+    #endif
+
     @ViewBuilder func formAction(primary: Bool = false) -> some View {
         #if os(iOS)
             buttonStyle(FormAction(primary: primary))
@@ -754,7 +763,7 @@ struct TimerCard: View {
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
     }
     private var stripTitle: some View {
-        Text(session.resting ? Design.breakTitle : session.title)
+        Text(session.displayTitle)
             .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
     }
     var body: some View {
@@ -768,11 +777,16 @@ struct TimerCard: View {
                         }.buttonStyle(Press())
                         Spacer()
                     }
-                    Text(session.resting ? Design.breakTitle : session.title)
+                    Text(session.displayTitle)
                         .font(.custom("Manrope-ExtraBold", size: Design.timerTitle, relativeTo: .title))
-                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
-                        .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.88)
                         .multilineTextAlignment(.center)
+                        #if os(iOS)
+                            .frame(maxWidth: .infinity)
+                            .timerTitleLines(typeSize.isAccessibilitySize ? 2 : 5, for: session)
+                        #else
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
+                            .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.88)
+                        #endif
                     if session.resting { Text(Design.breakHint).foregroundStyle(Design.muted(scheme)) }
                     if typeSize.isAccessibilitySize { phaseBadge }
                     ZStack {
