@@ -22,8 +22,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowViewRootImpl
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -232,10 +234,13 @@ class AgendaTest {
     }
 
     private fun verifyKeyboardMotion(form: View) {
-        // Settle the window's initial focus and inset callbacks before
-        // dispatching the test keyboard's geometry.
+        // Robolectric doesn't transfer window focus to the dialog. Drive the
+        // same window callback that allows an IME dismissal to blur its field.
         val main = shadowOf(Looper.getMainLooper())
-        main.idleFor(Duration.ofMillis(500))
+        main.idle()
+        Shadow.extract<ShadowViewRootImpl>(form.rootView.parent).callWindowFocusChanged(true)
+        main.idle()
+        assertTrue(form.hasWindowFocus())
         val content = form.findViewById<ViewGroup>(android.R.id.content)
         val field = content.tree().filterIsInstance<EditText>().single()
         val save = content.findViewWithTag<View>("save")
@@ -275,6 +280,10 @@ class AgendaTest {
         // must stay raised until the keyboard actually moves, even if Back is reversed.
         content.dispatchWindowInsetsAnimationPrepare(motion)
         content.dispatchApplyWindowInsets(keyboard(0))
+        // The IME restart above must have cancelled the pending blur. A
+        // reversed gesture can last longer than the entire blur delay.
+        main.idleFor(Duration.ofMillis(Design.pressMs.toLong() + 20))
+        assertTrue(field.isFocused)
         assertEquals(raised, saveY())
         content.dispatchWindowInsetsAnimationProgress(keyboard(240), listOf(motion))
         assertEquals(raised + 160, saveY())

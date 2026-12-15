@@ -749,8 +749,12 @@ class Agenda : Surfaces() {
         startingTask = id
         app.send(request, failure = {
             startingTask = null
-            app.message(it)
-            if (app.listener === observe) draw()
+            if (app.listener === observe) {
+                draw()
+                // Keep a stale switch warning on the plan it describes.
+                // A queued system toast can appear over the next successful start.
+                if (!immersive) notice(it) else app.message(it)
+            } else app.message(it)
         }) {
             startingTask = null
             if (isDestroyed || isFinishing || app.listener !== observe) return@send
