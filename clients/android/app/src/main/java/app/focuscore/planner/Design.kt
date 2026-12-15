@@ -29,6 +29,9 @@ object Design {
     const val metadata = 14
     const val weekday = 13
     const val dayRadius = 16
+    const val dayCircle = 34
+    const val dayNumber = 15
+    const val dayDot = 4
     const val cardRadius = 18
     const val bannerRadius = 22
     const val mobileGutter = 18
@@ -52,6 +55,8 @@ object Design {
     const val openFailed = "Couldn’t open your plan."
     const val retry = "Try again"
     const val addTask = "Add task"
+    const val showMonth = "Show month"
+    const val showWeek = "Show week"
     const val searchTasks = "Search open tasks"
     const val clearSearch = "Clear search"
     const val newTask = "New task"

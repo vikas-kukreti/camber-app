@@ -14,8 +14,6 @@ import android.view.*
 import android.widget.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.WeekFields
-import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -37,6 +35,7 @@ class Agenda : Surfaces() {
         }
     private var inbox = false
     private var date: LocalDate? = null
+    private var monthOpen = false
     private val selected
         get() = date ?: LocalDate.now()
 
@@ -76,7 +75,7 @@ class Agenda : Surfaces() {
         val sections = mutableMapOf<String, LinearLayout>()
         val summary = FrameLayout(this@Agenda)
         val actions = row()
-        val scroll = ScrollView(this@Agenda)
+        val scroll = CalendarScroll(this@Agenda)
         val rowCache = mutableMapOf<String, TaskRow>()
         val undo = row().apply { visibility = View.GONE }
         val root = planner(this)
@@ -95,6 +94,7 @@ class Agenda : Surfaces() {
         super.onCreate(saved)
         inbox = saved?.getBoolean("inbox") ?: false
         date = saved?.getString("date")?.let(LocalDate::parse)
+        monthOpen = saved?.getBoolean("monthOpen") ?: false
         immersive = saved?.getBoolean("immersive") ?: false
         folded = saved?.getBoolean("folded") ?: false
         showTimes = saved?.getBoolean("showTimes") ?: false
@@ -187,6 +187,7 @@ class Agenda : Surfaces() {
         super.onSaveInstanceState(out)
         out.putBoolean("inbox", inbox)
         out.putString("date", date?.toString())
+        out.putBoolean("monthOpen", monthOpen)
         out.putBoolean("immersive", immersive)
         out.putBoolean("folded", folded)
         out.putBoolean("showTimes", showTimes)
@@ -365,65 +366,6 @@ class Agenda : Surfaces() {
         )
     }
 
-    private fun week(value: LocalDate, busy: Set<String>) =
-        WeekStrip(this, { select(value.plusWeeks(it)) }).apply {
-            val start = value.with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
-            val short = DateTimeFormatter.ofPattern("EEE")
-            val full = DateTimeFormatter.ofPattern("EEEE, MMMM d")
-            for (n in 0L..6L) {
-                val d = start.plusDays(n)
-                val selected = d == value
-                val tint = if (selected) Color.WHITE else ink
-                add(
-                    column().apply {
-                        feedback(if (selected) forest else paper, Design.dayRadius)
-                        pad(0, 7)
-                        contentDescription = d.format(full)
-                        if (Build.VERSION.SDK_INT >= 30 && d.toString() in busy)
-                            stateDescription = "Has open tasks"
-                        isSelected = selected
-                        isFocusable = true
-                        accessibilityDelegate = buttonRole
-                        setOnClickListener { select(d) }
-                        add(
-                            label(
-                                    d.format(short),
-                                    Design.weekday,
-                                    if (selected) Color.WHITE else muted,
-                                )
-                                .apply {
-                                    gravity = Gravity.CENTER
-                                    maxLines = 1
-                                    setAutoSizeTextTypeUniformWithConfiguration(
-                                        10,
-                                        Design.weekday,
-                                        1,
-                                        android.util.TypedValue.COMPLEX_UNIT_SP,
-                                    )
-                                }
-                        )
-                        add(
-                            label("${d.dayOfMonth}", 17, tint, true).apply {
-                                gravity = Gravity.CENTER
-                            },
-                            gap = 4,
-                        )
-                        addView(
-                            View(this@Agenda).apply {
-                                background = shape(if (selected) lime else accent, 2)
-                                visibility = if (d.toString() in busy) View.VISIBLE else View.INVISIBLE
-                            },
-                            LinearLayout.LayoutParams(dp(4), dp(4)).apply {
-                                gravity = Gravity.CENTER_HORIZONTAL
-                                topMargin = dp(4)
-                            },
-                        )
-                    },
-                    1f,
-                )
-            }
-        }
-
     private fun header(
         surface: Plan,
         inbox: Boolean,
@@ -448,6 +390,7 @@ class Agenda : Surfaces() {
         val headingArea = surface.headingArea
         headingArea.removeAllViews()
         if (inbox) {
+            surface.scroll.strip = null
             headingArea.add(
                 row().apply {
                     add(
@@ -557,7 +500,9 @@ class Agenda : Surfaces() {
                 add(button("Today") { select(LocalDate.now()) }.apply { pad(12, 6) }, gap = 12)
             }, gap = 4)
         }
-        headingArea.add(week(value, busy), gap = if (value == today) 18 else 6)
+        val calendar = WeekStrip(this, value, busy, monthOpen, { monthOpen = it }, ::select)
+        surface.scroll.strip = calendar
+        headingArea.add(calendar, gap = if (value == today) 18 else 6)
     }
 
     private fun draw() {

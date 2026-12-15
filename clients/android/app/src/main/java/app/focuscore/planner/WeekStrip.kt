@@ -1,46 +1,229 @@
 package app.focuscore.planner
 
 import android.animation.ValueAnimator
-import android.content.Context
-import android.view.MotionEvent
-import android.view.ViewConfiguration
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.os.Build
+import android.view.*
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-/** Let the day buttons handle taps and the planner handle vertical scrolling. */
-class WeekStrip(context: Context, private val jump: (Long) -> Unit) : LinearLayout(context) {
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private var startX = 0f
-    private var startY = 0f
+/** One fixed weekday header and a window onto six weeks, anchored on the chosen week. */
+internal class WeekStrip(
+    private val host: Agenda,
+    private val date: LocalDate,
+    private val busy: Set<String>,
+    open: Boolean,
+    private val onExpand: (Boolean) -> Unit,
+    private val choose: (LocalDate) -> Unit,
+) : LinearLayout(host) {
+    private val first = date.withDayOfMonth(1).with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
+    private val anchor = (date.toEpochDay() - first.toEpochDay()).toInt() / 7
+    private val today = LocalDate.now()
+    private val full = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
+    private val rowHeight = host.dp(Design.mobileTarget)
+    val travel = rowHeight * 5
+    private val viewport = FrameLayout(host)
+    private val grid = host.column()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var animation: ValueAnimator? = null
+    var expanded = open
+        private set
+    var progress = if (open) 1f else 0f
+        private set
 
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                startX = event.x
-                startY = event.y
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val distance = abs(event.x - startX)
-                if (distance > slop && distance > abs(event.y - startY) * 2) {
-                    parent.requestDisallowInterceptTouchEvent(true)
-                    return true
-                }
-            }
+    init {
+        orientation = VERTICAL
+        val short = DateTimeFormatter.ofPattern("EEE")
+        val names = host.row()
+        for (n in 0L..6L) {
+            val name = host.label(first.plusDays(n).format(short), Design.weekday, host.muted)
+            name.gravity = Gravity.CENTER
+            name.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            name.maxLines = 1
+            name.setAutoSizeTextTypeUniformWithConfiguration(9, Design.weekday, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            names.addView(name, LayoutParams(0, host.dp(21), 1f))
         }
-        return false
+        addView(names)
+        // Most visits only need seven buttons. Add the other weeks on the first pull.
+        grid.addView(week(anchor))
+        viewport.addView(grid, FrameLayout.LayoutParams(-1, rowHeight * 6))
+        addView(viewport, LayoutParams(-1, rowHeight))
+        if (open) reveal(1f)
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean {
+    private fun week(index: Int) = host.row().apply {
+        layoutParams = LayoutParams(-1, rowHeight)
+        for (column in 0..6) {
+            val day = first.plusDays((7 * index + column).toLong())
+            addView(Day(day), LayoutParams(0, -1, 1f))
+        }
+    }
+
+    private inner class Day(private val day: LocalDate) : TextView(host) {
+        private val current = day == today
+        private val marked = day.toString() in busy
+        private val selectedDay = day == date
+
+        init {
+            text = day.dayOfMonth.toString()
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setSingleLine()
+            setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            setTextColor(when {
+                selectedDay -> Color.WHITE
+                current -> host.accent
+                day.month != date.month -> host.muted
+                else -> host.ink
+            })
+            isSelected = selectedDay
+            isFocusable = true
+            contentDescription = day.format(full)
+            if (Build.VERSION.SDK_INT >= 30 && marked) stateDescription = "Has open tasks"
+            accessibilityDelegate = host.buttonRole
+            setOnClickListener { if (selectedDay) settle(!expanded) else choose(day) }
+        }
+
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            if (selectedDay) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                AccessibilityNodeInfo.ACTION_CLICK, if (expanded) Design.showWeek else Design.showMonth
+            ))
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val x = width / 2f
+            val y = height / 2f
+            val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
+            if (selectedDay || current || isPressed) {
+                paint.color = if (selectedDay) host.forest else host.mint
+                canvas.drawCircle(x, y, radius, paint)
+            }
+            super.onDraw(canvas)
+            if (marked && !selectedDay) {
+                paint.color = if (day.month == date.month) host.accent else host.muted
+                canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, paint)
+            }
+        }
+    }
+
+    fun reveal(value: Float) {
+        progress = value.coerceIn(0f, 1f)
+        if (progress > 0 && grid.childCount == 1) {
+            for (i in 0..5) if (i != anchor) grid.addView(week(i), i)
+        }
+        val extra = (travel * progress).roundToInt()
+        grid.translationY = if (grid.childCount == 1) 0f else (extra - travel) * anchor / 5f
+        if (viewport.layoutParams.height != rowHeight + extra) {
+            viewport.layoutParams.height = rowHeight + extra
+            viewport.requestLayout()
+        }
+        // Offscreen days must not receive keyboard or accessibility focus.
+        if (grid.childCount > 1) for (i in 0..5) {
+            grid.getChildAt(i).visibility = if (extra == 0 && i != anchor) INVISIBLE else VISIBLE
+        }
+    }
+
+    fun interrupt() = animation?.cancel()
+
+    fun settle(open: Boolean) {
+        interrupt()
+        expanded = open
+        onExpand(open)
+        val end = if (open) 1f else 0f
+        if (!ValueAnimator.areAnimatorsEnabled() || progress == end) return reveal(end)
+        animation = ValueAnimator.ofFloat(progress, end).apply {
+            duration = Design.arrivalMs.toLong()
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { reveal(it.animatedValue as Float) }
+            start()
+        }
+    }
+
+    fun page(forward: Boolean) {
+        val step = if (forward) 1L else -1L
+        choose(if (expanded) date.plusMonths(step) else date.plusWeeks(step))
+    }
+
+    override fun onDetachedFromWindow() {
+        interrupt()
+        super.onDetachedFromWindow()
+    }
+}
+
+/** A pull can start on the strip or in the agenda, but never steals an in-progress scroll. */
+internal class CalendarScroll(host: Agenda) : ScrollView(host) {
+    var strip: WeekStrip? = null
+    private val slop = ViewConfiguration.get(host).scaledTouchSlop
+    private val bounds = Rect()
+    private var candidate: WeekStrip? = null
+    private var startX = 0f
+    private var startY = 0f
+    private var startProgress = 0f
+    private var horizontal = false
+    private var dragging = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            dragging = false
+            startX = event.x
+            startY = event.y
+            candidate = strip?.takeIf { scrollY == 0 && it.isShown }
+            candidate?.let {
+                it.getDrawingRect(bounds)
+                offsetDescendantRectToMyCoords(it, bounds)
+            }
+        }
+        val calendar = candidate ?: return super.dispatchTouchEvent(event)
         val dx = event.x - startX
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE ->
-                if (ValueAnimator.areAnimatorsEnabled()) scrollTo((-dx * .25f).toInt(), 0)
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL -> {
-                scrollTo(0, 0)
-                if (event.actionMasked == MotionEvent.ACTION_UP && abs(dx) > width * .16f) {
-                    val forward = (dx < 0) != (layoutDirection == LAYOUT_DIRECTION_RTL)
-                    jump(if (forward) 1 else -1)
+        val dy = event.y - startY
+        if (!dragging && action == MotionEvent.ACTION_MOVE && maxOf(abs(dx), abs(dy)) > slop) {
+            horizontal = abs(dx) > abs(dy)
+            val canStart = if (horizontal) bounds.contains(startX.toInt(), startY.toInt())
+                else if (dy > 0) calendar.progress < 1f else calendar.progress > 0f
+            if (!canStart || scrollY != 0) {
+                candidate = null
+                return super.dispatchTouchEvent(event)
+            }
+            dragging = true
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+            calendar.interrupt()
+            startProgress = calendar.progress
+        }
+        if (!dragging) return super.dispatchTouchEvent(event)
+        when (action) {
+            MotionEvent.ACTION_MOVE -> if (ValueAnimator.areAnimatorsEnabled()) {
+                if (horizontal) calendar.scrollTo((-dx * .25f).toInt(), 0)
+                else calendar.reveal(startProgress + dy / calendar.travel)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                candidate = null
+                val commit = action == MotionEvent.ACTION_UP && strip === calendar
+                if (horizontal) {
+                    calendar.scrollTo(0, 0)
+                    if (commit && abs(dx) > calendar.width * .16f)
+                        calendar.page((dx < 0) != (layoutDirection == LAYOUT_DIRECTION_RTL))
+                } else {
+                    val open = if (calendar.expanded) dy > -calendar.travel * .25f else dy > calendar.travel * .25f
+                    calendar.settle(if (commit) open else calendar.expanded)
                 }
             }
         }

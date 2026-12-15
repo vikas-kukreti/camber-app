@@ -51,16 +51,18 @@ fn anchored(year: i32, month: Month, day: u8) -> Option<Date> {
         .find_map(|n| Date::from_calendar_date(year, month, n).ok())
 }
 
-// Compute only the dates that could be visible in a locale's week strip.
+// A six-week grid starts up to six days before the first of the month.
+// Include every locale's possible grid, but only return previews for the selected day.
 // A preview refers to the series, never to a second mutable task.
 pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value, String> {
     let selected = date(day).ok_or("Invalid agenda date")?;
+    let first = selected.replace_day(1).map_err(|_| "Invalid agenda date")?;
     let mut ids = Vec::new();
     let mut busy = std::collections::BTreeSet::new();
     for t in tasks.iter().filter(|t| !t.done && t.repeat != "none") {
         let Some(start) = date(&t.day) else { continue };
-        for delta in -6..=6 {
-            let Some(d) = selected.checked_add(Duration::days(delta)) else {
+        for delta in -6..42 {
+            let Some(d) = first.checked_add(Duration::days(delta)) else {
                 continue;
             };
             if d <= start {
@@ -91,6 +93,20 @@ pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value
 #[cfg(test)]
 mod calendar_tests {
     use super::*;
+
+    #[test]
+    fn month_dots_cover_leading_and_trailing_weeks_without_extra_previews() {
+        let task = Item {
+            id: "series".into(),
+            day: "2026-11-01".into(),
+            repeat: "daily".into(),
+            ..Default::default()
+        };
+        let result = occurrences("2026-12-15", &[task]).unwrap();
+        assert_eq!(result["busy"][0], "2026-11-25");
+        assert_eq!(result["busy"][47], "2027-01-11");
+        assert_eq!(result["ids"], serde_json::json!(["series"]));
+    }
 
     #[test]
     fn preview_dates_match_completion_without_moving_the_series() {

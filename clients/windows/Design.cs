@@ -30,6 +30,9 @@ static class Design
     public const int Metadata = 14;
     public const int Weekday = 13;
     public const int DayRadius = 16;
+    public const int DayCircle = 34;
+    public const int DayNumber = 15;
+    public const int DayDot = 4;
     public const int CardRadius = 18;
     public const int BannerRadius = 22;
     public const int MobileGutter = 18;
@@ -53,6 +56,8 @@ static class Design
     public const string OpenFailed = "Couldn’t open your plan.";
     public const string Retry = "Try again";
     public const string AddTask = "Add task";
+    public const string ShowMonth = "Show month";
+    public const string ShowWeek = "Show week";
     public const string SearchTasks = "Search open tasks";
     public const string ClearSearch = "Clear search";
     public const string NewTask = "New task";

@@ -67,6 +67,9 @@ enum Design {
     static let metadata: CGFloat = 14
     static let weekday: CGFloat = 13
     static let dayRadius: CGFloat = 16
+    static let dayCircle: CGFloat = 34
+    static let dayNumber: CGFloat = 15
+    static let dayDot: CGFloat = 4
     static let cardRadius: CGFloat = 18
     static let bannerRadius: CGFloat = 22
     static let mobileGutter: CGFloat = 18
@@ -90,6 +93,8 @@ enum Design {
     static let openFailed = "Couldn’t open your plan."
     static let retry = "Try again"
     static let addTask = "Add task"
+    static let showMonth = "Show month"
+    static let showWeek = "Show week"
     static let searchTasks = "Search open tasks"
     static let clearSearch = "Clear search"
     static let newTask = "New task"
