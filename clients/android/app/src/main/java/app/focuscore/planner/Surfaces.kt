@@ -278,6 +278,8 @@ abstract class Surfaces : Activity() {
                             else add(label(name, Design.taskTitle, ink, true).apply { gravity = Gravity.CENTER }, 1f)
                             val done = button(saveLabel, forest, Color.WHITE) {}
                             done.tag = "save"
+                            // A rejected submission must leave the field ready for correction.
+                            dialog.fieldAction = done
                             done.setOnClickListener { save(dialog, done) }
                             add(done)
                         }

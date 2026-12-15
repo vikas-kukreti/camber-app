@@ -9,7 +9,9 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.*
 import android.view.inputmethod.EditorInfo
@@ -79,16 +81,46 @@ private fun EditText.submitWithKeyboard(dialog: android.app.Dialog) {
     }
 }
 
+// EditText.error uses a separate popup that can land underneath the keyboard.
+private fun Agenda.validationFor(input: EditText): TextView {
+    val message = label("", Design.metadata, danger).apply {
+        visibility = View.GONE
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    input.accessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(
+            host: View, info: android.view.accessibility.AccessibilityNodeInfo,
+        ) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            if (message.visibility == View.VISIBLE) {
+                info.isContentInvalid = true
+                info.error = message.text
+            }
+        }
+    }
+    input.addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) { message.visibility = View.GONE }
+    })
+    return message
+}
+
 private fun Agenda.customDuration(duration: Int, change: (Int) -> Unit) {
     val minutes = field("Minutes", duration.toString()).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         setSelectAllOnFocus(true)
     }
-    val body = column().apply { add(minutes) }
+    val validation = validationFor(minutes)
+    val body = column().apply {
+        add(minutes)
+        add(validation, gap = 6)
+    }
     val dialog = sheet(Design.focusDuration, body, focus = minutes, saveLabel = "Set") { form, _ ->
         val number = minutes.text.toString().toIntOrNull() ?: 0
         if (number !in 1..1440) {
-            minutes.error = Design.durationRange
+            validation.text = Design.durationRange
+            validation.visibility = View.VISIBLE
             minutes.beginEditing()
         } else {
             change(number)
@@ -259,9 +291,11 @@ fun Agenda.taskSheet(
         )
     }
     refresh()
+    val validation = validationFor(title)
     val body =
         column().apply {
             add(title)
+            add(validation, gap = 6)
             add(schedule, gap = 10)
             add(label(Design.focusDuration, 14, muted, true), gap = 18)
             add(lengths, gap = 10)
@@ -279,19 +313,21 @@ fun Agenda.taskSheet(
     val focus = title.takeIf { saved?.getBoolean("focused") ?: (task == null) }
     val dialog =
         sheet(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus) { sheet, save ->
-            if (title.text.isBlank()) {
-                title.error = "Enter a task name"
-                title.beginEditing()
-                return@sheet
+            val name = title.text.toString().trim()
+            val problem = when {
+                name.isEmpty() -> "Enter a task name."
+                name.toByteArray().size > 1024 -> Design.shortenTitle
+                else -> null
             }
-            if (title.text.toString().trim().toByteArray().size > 1024) {
-                title.error = Design.shortenTitle
+            if (problem != null) {
+                validation.text = problem
+                validation.visibility = View.VISIBLE
                 title.beginEditing()
                 return@sheet
             }
             fun submit(copy: Boolean) {
                 val item = (if (copy || task == null) JSONObject() else JSONObject(task.toString()))
-                    .put("title", title.text.toString().trim())
+                    .put("title", name)
                     .put("day", day)
                     .put("minute", if (minute < 0) JSONObject.NULL else minute)
                     .put("minutes", duration)

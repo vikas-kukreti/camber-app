@@ -32,7 +32,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private var fullHeight = false
     private var keyboardVisible = false
     private var initialField: EditText? = null
-    protected var fieldAction: View? = null
+    internal var fieldAction: View? = null
     private val bounds = Rect()
     private var tappedOutside = false
     private var downX = 0f

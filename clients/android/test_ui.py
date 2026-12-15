@@ -65,7 +65,7 @@ def tap(label):
     time.sleep(.45)
 
 
-def type_title(title):
+def wait_for_keyboard():
     # UiAutomator's set_text taps the field first. A tap at the pre-IME
     # coordinates can land on the sheet background and clear focus.
     deadline = time.monotonic() + 18
@@ -77,12 +77,16 @@ def type_title(title):
                        if node.get("package") == package and node.get("class") == "android.widget.EditText"
                        and node.get("focused") == "true"), None)
         if keyboard and bounds and bounds == previous:
-            device(packageName=package, className="android.widget.EditText", focused=True).set_text(title)
-            find(re.escape(title), ("text",), focused=True)
-            return
+            return [int(v) for v in re.findall(r"\d+", bounds)]
         previous = bounds if keyboard else None
         time.sleep(.25)
     raise AssertionError("Focused input did not settle above the keyboard")
+
+
+def type_title(title):
+    wait_for_keyboard()
+    device(packageName=package, className="android.widget.EditText", focused=True).set_text(title)
+    find(re.escape(title), ("text",), focused=True)
 
 
 def expect_field(focused):
@@ -118,9 +122,19 @@ def check_editor_choices():
     find("Time: Anytime")
     tap("Custom duration, 45 minutes")
     find("45", focused=True)
-    shell("input", "keyevent", "KEYCODE_0", "ENTER")
+    shell("input", "keyevent", "KEYCODE_0")
     find("0", focused=True)
+    before = wait_for_keyboard()
+    tap("Set")
+    warning = "Enter 1 to 1,440 whole minutes."
+    find(re.escape(warning), ("text",), role="android.widget.TextView")
     capture("invalid-minutes")
+    field = find("0", focused=True)
+    hint = find(re.escape(warning), ("text",))
+    assert field[3] <= hint[1] < hint[3] <= before[3] + 1, "Error must fit between input and keyboard"
+    shell("input", "keyevent", "KEYCODE_DEL", "KEYCODE_4", "KEYCODE_2")
+    find("42", focused=True)
+    assert not device(text=warning).exists, "Corrected value kept the old error"
     tap("Cancel")
     find("Custom duration, 45 minutes")
     assert device(text="45m", selected=True).exists
