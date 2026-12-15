@@ -442,18 +442,17 @@ sealed partial class Agenda : Window
         void Track(Button button, string action)
         {
             button.Tag = (s["id"]!.ToString(), expanded, action);
-            if (Keyboard.FocusedElement is Button previous && Equals(previous.Tag, button.Tag))
-                button.Loaded += RestoreFocus;
-
-            static void RestoreFocus(object sender, RoutedEventArgs args)
+            if (Keyboard.FocusedElement is not Button previous || !Equals(previous.Tag, button.Tag)) return;
+            // WPF re-evaluates focus at Input priority after detaching a card.
+            // Wait for that handoff without overriding a newer user selection.
+            Dispatcher.InvokeAsync(() =>
             {
-                var target = (Button)sender;
-                target.Loaded -= RestoreFocus;
-                var owner = Window.GetWindow(target);
-                // WPF hands focus back to the window when the old card leaves.
-                if (owner?.IsActive == true && (Keyboard.FocusedElement == null || Keyboard.FocusedElement == owner))
-                    target.Focus();
-            }
+                var owner = Window.GetWindow(button);
+                var focused = Keyboard.FocusedElement;
+                if (button.IsVisible && owner?.IsActive == true &&
+                    (focused == null || focused == owner || focused == previous))
+                    button.Focus();
+            }, DispatcherPriority.Background);
         }
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
         var signal = Color(!running ? Design.PauseSignal(Dark) :
