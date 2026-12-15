@@ -34,6 +34,38 @@ struct Press: ButtonStyle {
     }
 }
 
+extension View {
+    @ViewBuilder func formAction(primary: Bool = false) -> some View {
+        #if os(iOS)
+            buttonStyle(FormAction(primary: primary))
+        #else
+            if primary { buttonStyle(.borderedProminent).tint(forest) }
+            else { self }
+        #endif
+    }
+}
+
+// Keep the visible capsule compact while making the full action row tappable.
+private struct FormAction: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(primary ? .semibold : .regular)
+            .foregroundStyle(primary ? Color.white : Design.muted(scheme))
+            .padding(.horizontal, primary ? 14 : 0)
+            .padding(.vertical, 7)
+            .background(primary ? forest : Color.clear, in: Capsule())
+            .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
+            .contentShape(Rectangle())
+            .opacity(!enabled ? 0.45 : configuration.isPressed ? 0.72 : 1)
+            .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
+    }
+}
+
 struct WeekStrip: View {
     let date: Date
     let tasks: [Item]

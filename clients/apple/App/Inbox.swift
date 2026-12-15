@@ -16,7 +16,7 @@ struct TaskSearch: View {
             HStack {
                 Text(Design.searchTasks).font(Design.summaryHeading)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
             }
             HStack {
                 Image(systemName: "magnifyingglass").accessibilityHidden(true)

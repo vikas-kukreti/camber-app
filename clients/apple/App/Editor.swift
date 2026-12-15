@@ -177,8 +177,10 @@ struct Editor: View {
             #endif
             Button("Cancel") {
                 if dirty { confirmDiscard = true } else { dismiss() }
-            }.keyboardShortcut(.cancelAction)
-                .confirmationDialog(Design.discardChanges, isPresented: $confirmDiscard, titleVisibility: .visible) {
+            }.formAction().keyboardShortcut(.cancelAction)
+                // A popover-style confirmationDialog can omit its cancel
+                // button. Keep both choices visible and accessible.
+                .alert(Design.discardChanges, isPresented: $confirmDiscard) {
                     Button("Discard", role: .destructive) { dismiss() }
                     Button(Design.keepEditing, role: .cancel) {}
                 }
@@ -187,7 +189,7 @@ struct Editor: View {
                 if !typeSize.isAccessibilitySize { Text(title).font(.headline) }
                 Spacer()
             #endif
-            Button("Save", action: save).buttonStyle(.borderedProminent).tint(forest)
+            Button("Save", action: save).formAction(primary: true)
                 .keyboardShortcut(.defaultAction).disabled(!canSave)
         }
     }
@@ -198,7 +200,7 @@ struct Editor: View {
                     if typeSize.isAccessibilitySize { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
                 #endif
                 TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
-                    .labelsHidden().focused($input, equals: .title).font(Design.taskHeading)
+                    .labelsHidden().accessibilityLabel("Task name").focused($input, equals: .title).font(Design.taskHeading)
                     .submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
                 let columns = typeSize.isAccessibilitySize ? 2 : 4
@@ -270,8 +272,8 @@ struct Editor: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    actions.disabled(saving).padding(.horizontal, Design.mobileGutter).padding(.vertical, 12)
-                        .background(.bar)
+                    actions.disabled(saving).padding(.horizontal, Design.mobileGutter).padding(.vertical, 5)
+                        .background(Design.surface(scheme))
                 }
             #endif
     }
@@ -329,9 +331,9 @@ struct Preferences: View {
                 .onChange(of: token) { _, _ in syncError = "" }
         }
         .disabled(saving)
-        .confirmationDialog(Design.discardChanges, isPresented: Binding(
+        .alert(Design.discardChanges, isPresented: Binding(
             get: { discard != nil }, set: { if !$0 { discard = nil } }
-        ), titleVisibility: .visible, presenting: discard) { intent in
+        ), presenting: discard) { intent in
             Button("Discard", role: .destructive) {
                 if intent == .reset {
                     input = nil
@@ -405,10 +407,10 @@ struct Preferences: View {
             if !store.error.isEmpty { Text(store.error).foregroundStyle(Design.danger(scheme)) }
             if editingSync {
                 HStack {
-                    Button("Cancel") { discard = .reset }
+                    Button("Cancel") { discard = .reset }.formAction()
                     Spacer()
-                    Button("Save sync", action: saveSync)
-                        .buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
+                    Button("Save sync", action: saveSync).formAction(primary: true)
+                        .keyboardShortcut(.defaultAction)
                 }.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
             }
         }.formStyle(.grouped)
