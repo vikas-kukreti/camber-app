@@ -115,10 +115,9 @@ sealed partial class Agenda : Window
             Foreground = fg ?? (fill == Lime ? Forest : Accent),
             Background = fill ?? Mint,
             BorderThickness = new Thickness(0),
-            Margin = new Thickness(3),
             Cursor = Cursors.Hand,
-            MinHeight = 38,
-            MinWidth = 38,
+            MinHeight = Design.DesktopTarget,
+            MinWidth = Design.DesktopTarget,
             Padding = new Thickness(14, 7, 14, 7),
             FontSize = 14,
             FontWeight = FontWeights.SemiBold
@@ -290,7 +289,6 @@ sealed partial class Agenda : Window
                 opening.Children.Add(detail);
                 var retry = Btn(Design.Retry, OpenPlan, Forest, White);
                 retry.HorizontalAlignment = HorizontalAlignment.Center;
-                retry.MinHeight = Design.DesktopTarget;
                 System.Windows.Automation.AutomationProperties.SetHelpText(retry, detail.Text);
                 retry.Margin = new Thickness(0, 12, 0, 0);
                 opening.Children.Add(retry);
@@ -361,7 +359,8 @@ sealed partial class Agenda : Window
         status.Text = issue == "" ? next["status"]!.ToString() : issue;
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
-        if (change || previous?["pause"]?.ToString() != session?["pause"]?.ToString())
+        var phaseChanged = previous?["pause"]?.ToString() != session?["pause"]?.ToString();
+        if (change || phaseChanged || previous?["title"]?.ToString() != session?["title"]?.ToString())
         {
             var label = session == null ? Brand.Name : Phase(session) + " · " + SessionTitle(session);
             tray.Text = label[..Math.Min(62, label.Length)];
@@ -389,6 +388,20 @@ sealed partial class Agenda : Window
             (change || !JsonNode.DeepEquals(previous, session)))
             overlay.Content = TimerCard(session, true, change || previous == null || Phase(previous) != Phase(session));
         TimerVisibility();
+        if (!change && phaseChanged && plannerVisible && previous != null && session != null &&
+            SystemParameters.ClientAreaAnimation && clock.Inlines.LastInline is System.Windows.Documents.Run phase)
+        {
+            // Emphasize the phase alone. Digits, controls and the task list
+            // stay put; no animation is scheduled for ordinary second ticks.
+            var tint = SessionSignal(session).Clone();
+            phase.Foreground = tint;
+            tint.BeginAnimation(SolidColorBrush.ColorProperty,
+                new ColorAnimation(SessionSignal(previous).Color, tint.Color, TimeSpan.FromMilliseconds(Design.PhaseMs))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                    FillBehavior = FillBehavior.Stop
+                });
+        }
         if (change && plannerVisible && session != null)
         {
             Appear(player);
@@ -468,6 +481,9 @@ sealed partial class Agenda : Window
     }
     static Brush SessionField(JsonNode s) => Color(s["pause"] != null ? Design.PauseField(Dark) :
         (bool)s["resting"]! ? Design.BreakField(Dark) : Design.FocusField(Dark));
+    static SolidColorBrush SessionSignal(JsonNode s) => (SolidColorBrush)Color(
+        s["pause"] != null ? Design.PauseSignal(Dark) :
+        (bool)s["resting"]! ? Design.BreakSignal(Dark) : Design.FocusSignal(Dark));
 
     FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal = true)
     {
@@ -489,8 +505,7 @@ sealed partial class Agenda : Window
             }, DispatcherPriority.Background);
         }
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
-        var signal = Color(!running ? Design.PauseSignal(Dark) :
-            rest ? Design.BreakSignal(Dark) : Design.FocusSignal(Dark));
+        var signal = SessionSignal(s);
         var title = SessionTitle(s);
         var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
             expanded ? signal : SessionField(s), expanded ? SessionField(s) : signal);
@@ -583,8 +598,8 @@ sealed partial class Agenda : Window
         layout.SizeChanged += (_, _) => dial.Height = Math.Clamp(layout.ActualHeight * 0.4, 212, 540);
         stack.Children.Add(dial);
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        toggle.MinHeight = finish.MinHeight = 48;
-        toggle.MinWidth = finish.MinWidth = 140;
+        toggle.MinHeight = finish.MinHeight = Design.MobileTarget + 6;
+        toggle.MinWidth = finish.MinWidth = 146;
         toggle.FontSize = finish.FontSize = 17;
         controls.Children.Add(toggle);
         controls.Children.Add(finish);
@@ -773,7 +788,6 @@ sealed partial class Agenda : Window
         body.Children.Add(Text(message, 16, Ink));
         var close = Btn("OK", null, Forest, White);
         close.HorizontalAlignment = HorizontalAlignment.Right;
-        close.MinHeight = Design.DesktopTarget;
         close.IsDefault = close.IsCancel = true;
         var dialog = Sheet(title, body, owner, close);
         close.Click += (_, _) => dialog.Close();

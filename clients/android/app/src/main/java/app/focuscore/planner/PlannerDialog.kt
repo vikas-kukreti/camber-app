@@ -208,7 +208,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
                 if (!keyboardVisible && frame.hasWindowFocus() && field.isFocused) frame.requestFocus()
             }
             pendingBlur = blur
-            frame.postOnAnimationDelayed(blur, Design.pressMs.toLong())
+            frame.postDelayed(blur, Design.pressMs.toLong())
         }
         keyboardVisible = visible
     }

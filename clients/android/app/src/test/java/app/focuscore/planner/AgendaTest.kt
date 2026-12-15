@@ -232,7 +232,10 @@ class AgendaTest {
     }
 
     private fun verifyKeyboardMotion(form: View) {
-        shadowOf(Looper.getMainLooper()).idle()
+        // Settle the window's initial focus and inset callbacks before
+        // dispatching the test keyboard's geometry.
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(Duration.ofMillis(500))
         val content = form.findViewById<ViewGroup>(android.R.id.content)
         val field = content.tree().filterIsInstance<EditText>().single()
         val save = content.findViewWithTag<View>("save")
@@ -252,7 +255,7 @@ class AgendaTest {
             .setVisible(ime, height > 0)
             .build()
         val motion = WindowInsetsAnimation(ime, null, 250)
-        field.requestFocus()
+        assertTrue(field.requestFocus())
         field.setText("Review draft")
         field.setSelection(3)
         content.dispatchApplyWindowInsets(keyboard(0))
@@ -260,16 +263,12 @@ class AgendaTest {
         content.dispatchApplyWindowInsets(keyboard(400))
         val raised = saveY()
         assertEquals(400 - 48, lowered - raised)
+        assertTrue(field.isFocused)
         // Transient hidden insets during IME restart must not move focus to
         // the neutral frame while the keyboard is still on screen.
         content.dispatchApplyWindowInsets(keyboard(0))
+        assertTrue(field.isFocused)
         content.dispatchApplyWindowInsets(keyboard(400))
-        // Robolectric relayouts the root with its own empty IME insets when
-        // advancing the clock. Keep the simulated keyboard up for that pass.
-        content.setOnApplyWindowInsetsListener { _, _ -> keyboard(400) }
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
-        content.setOnApplyWindowInsetsListener(null)
-        assertEquals(raised, saveY())
         assertTrue(field.isFocused)
         assertEquals(3, field.selectionStart)
         // Android sends the target insets before the first animation frame. The sheet
@@ -284,6 +283,13 @@ class AgendaTest {
         assertTrue(field.isFocused)
         assertEquals(3, field.selectionStart)
         content.dispatchWindowInsetsAnimationEnd(motion)
+        // Once the simulated keyboard agrees with the hidden system IME,
+        // allow a real window traversal and the deferred blur to run.
+        content.dispatchApplyWindowInsets(keyboard(400))
+        content.dispatchApplyWindowInsets(keyboard(0))
+        main.idleFor(Duration.ofMillis(250))
+        assertTrue(!field.isFocused)
+        assertEquals("Review draft", field.text.toString())
     }
 
     private fun verifyNotificationRestore() {

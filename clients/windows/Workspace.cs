@@ -156,7 +156,6 @@ sealed partial class Agenda
         panel.Children.Add(label);
         var button = Btn(panel, Settings, Brushes.Transparent);
         button.HorizontalContentAlignment = HorizontalAlignment.Left;
-        button.MinHeight = Design.DesktopTarget;
         AutomationProperties.SetName(button, "Settings");
         return button;
     }
@@ -402,7 +401,7 @@ sealed partial class Agenda
         field.Children.Add(placeholder);
         field.Children.Add(input);
         var submit = Btn(Glyph("\uE74A", White), null, Forest, White);
-        submit.Width = submit.Height = 38;
+        submit.Width = submit.Height = Design.DesktopTarget;
         submit.Click += (_, _) => _ = Submit();
         submit.ToolTip = "Save task (Enter)";
         submit.Padding = new Thickness(8);

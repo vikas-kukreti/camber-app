@@ -86,7 +86,6 @@ sealed partial class Agenda
             var details = new DockPanel { Margin = new Thickness(12, 0, 7, 5) };
             var schedule = Btn("+ " + target, () => Schedule(task, target));
             schedule.Padding = new Thickness(10, 4, 10, 4);
-            schedule.MinHeight = 30;
             schedule.ToolTip = "Add to " + target;
             AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
             Docked(details, schedule, Dock.Right);

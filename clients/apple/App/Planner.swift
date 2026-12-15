@@ -122,8 +122,7 @@ struct PlannerApp: App {
                 Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
             } else if let session = store.plan.session {
                 Text("\(session.phase) · \(session.resting ? Design.breakTitle : session.title)")
-                // Distinct menu items prevent AppKit from reusing the previous
-                // action's accessibility title after a phase change.
+                // Keep each native command's title, symbol and action together.
                 if session.pause == nil {
                     Button("Pause", systemImage: "pause.fill") { store.send("pause", ["target": session.id]) }
                 } else {
