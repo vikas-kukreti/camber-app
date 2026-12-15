@@ -80,6 +80,11 @@
                 await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
                 precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
                 await TimerAccessibility.checkMenu(store.menuClock, paused: true)
+                if switchPrompt {
+                    try! await Task.sleep(for: .milliseconds(1100))
+                    precondition(store.menuClock.remaining == frozen)
+                    await TimerAccessibility.checkMenu(store.menuClock, paused: true)
+                }
             }
             store.send("resume", ["target": id])
             await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
@@ -99,18 +104,32 @@
                 precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
                 precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
                 if switchPrompt && index == 5 {
-                    func hasEscape(_ view: NSView) -> Bool {
-                        if let button = view as? NSButton, button.title == "Cancel" { return button.keyEquivalent == "\u{1b}" }
-                        return view.subviews.contains(where: hasEscape)
-                    }
-                    guard let content = planWindow.attachedSheet?.contentView, hasEscape(content) else {
-                        preconditionFailure("Escape must cancel the switch confirmation")
-                    }
                     await TimerAccessibility.pressSwitchButton(task: "Review notes", confirm: false)
-                    await waitFor { planWindow.attachedSheet == nil }
+                    await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }
                     precondition(store.plan.session?.id == id)
                 }
                 previous = tick
+            }
+            if switchPrompt {
+                // Dispatch Escape through AppKit, independently of AXPress.
+                prompt(Item(title: "Review notes"))
+                await waitFor { planWindow.attachedSheet?.isKeyWindow == true }
+                let sheet = planWindow.attachedSheet!
+                func hasEscape(_ view: NSView) -> Bool {
+                    if let button = view as? NSButton, button.title == "Cancel" { return button.keyEquivalent == "\u{1b}" }
+                    return view.subviews.contains(where: hasEscape)
+                }
+                precondition(hasEscape(sheet.contentView!), "Escape must cancel the switch confirmation")
+                let escape = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                    isARepeat: false, keyCode: 53
+                )!
+                NSApp.sendEvent(escape)
+                await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }
+                precondition(store.plan.session?.id == id && store.plan.session?.pause == nil)
+                print("Escape dismissed Switch focus, restored the plan window and kept the timer running")
             }
         }
         if restarting {
