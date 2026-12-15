@@ -207,7 +207,12 @@ abstract class Surfaces : Activity() {
         val dialog = create()
         sheets.add(dialog)
         dialog.setOnDismissListener { sheets.remove(dialog) }
-        dialog.window?.setBackgroundDrawable(InsetDrawable(shape(card, Design.bannerRadius), dp(12)))
+        dialog.window?.apply {
+            setBackgroundDrawable(InsetDrawable(shape(card, Design.bannerRadius), dp(12)))
+            // These prompts never edit text. Keep choices centered while the
+            // editor keyboard underneath is sliding away.
+            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
         dialog.show()
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
             setTextColor(muted)

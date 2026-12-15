@@ -409,13 +409,28 @@ def live_update(prefix="", text=False):
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line)
 
 
+def choose_daily():
+    tap("Repeat: .*")
+    # The accessibility tree can publish the picker before the editor's
+    # keyboard has left the display. Tap once at the settled coordinates.
+    deadline = time.monotonic() + 15
+    previous = None
+    while time.monotonic() < deadline:
+        bounds = find("Daily")
+        if bounds == previous and not device(packageNameMatches=r".*\.inputmethod\..*").exists:
+            tap("Daily")
+            find("Repeat: Daily")
+            return
+        previous = bounds
+        time.sleep(.25)
+    raise AssertionError("Repeat picker did not settle after keyboard dismissal")
+
+
 def idle_expiry():
     tap("Add task")
     find("Save")
     type_title("Idle deadline")
-    tap("Repeat: .*")
-    tap("Daily")
-    find("Repeat: Daily")
+    choose_daily()
     set_minutes(1)
     expect_field(False)
     time.sleep(.65)
@@ -464,9 +479,7 @@ def daily_history():
     tap("Add task")
     find("Save")
     type_title("DSA")
-    tap("Repeat: .*")
-    tap("Daily")
-    find("Repeat: Daily")
+    choose_daily()
     tap("Save")
     tap("Start DSA")
     find("Focusing")
