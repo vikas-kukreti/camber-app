@@ -384,7 +384,7 @@ struct Preferences: View {
                         tokenField
                     #endif
                     if !store.plan.url.isEmpty {
-                        Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
+                        Text(Design.disconnectHint).foregroundStyle(.secondary)
                     }
                     if !syncError.isEmpty {
                         Text(syncError).foregroundStyle(Design.danger(scheme))

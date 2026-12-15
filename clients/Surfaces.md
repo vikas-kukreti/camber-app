@@ -94,7 +94,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Settings | Filled sync fields | all | Field purpose remains visible; never expose saved token |
 | Settings | Discard sync changes | all | Keep editing, reset or leave deliberately |
 | Settings | Sync saving or failure | all | Guard duplicate submissions and preserve failed input |
-| Settings | Connected or disconnecting | all | Clear URL to disconnect; reflect actual status |
+| Settings | Connected or disconnecting | all | Only two blank fields disconnect; reject partial credentials and preserve the connection |
 | Settings | Listen in background | Android | Opt-in reflects saved server and effective state |
 | Settings | Timer notifications | Android | Off, Standard or Live; on Android 16 check text fallback |
 | Updates | Checking, current or failed | Android, Mac, Windows | Visible result and retry where supported |

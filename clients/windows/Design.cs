@@ -56,6 +56,7 @@ static class Design
     public const string EditTask = "Edit task";
     public const string TitleHint = "What needs doing?";
     public const string SyncDevices = "Sync devices";
+    public const string DisconnectHint = "Leave both fields empty to disconnect.";
     public const string BreakAfter = "Break after focus";
     public const string CaughtUp = "All caught up";
     public const string Focusing = "Focusing";

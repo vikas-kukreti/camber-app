@@ -465,7 +465,7 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
         column().apply {
             add(syncLabel(state, detail = true))
             if (state.getString("url").isNotBlank())
-                add(label("Clear the server URL to disconnect.", 14, muted), gap = 6)
+                add(label(Design.disconnectHint, 14, muted), gap = 6)
             fun addInput(name: String, input: EditText) {
                 input.id = View.generateViewId()
                 add(label(name, Design.metadata, ink, true).apply { labelFor = input.id }, gap = 12)

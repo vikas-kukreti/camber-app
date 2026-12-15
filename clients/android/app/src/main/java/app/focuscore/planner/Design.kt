@@ -55,6 +55,7 @@ object Design {
     const val editTask = "Edit task"
     const val titleHint = "What needs doing?"
     const val syncDevices = "Sync devices"
+    const val disconnectHint = "Leave both fields empty to disconnect."
     const val breakAfter = "Break after focus"
     const val caughtUp = "All caught up"
     const val focusing = "Focusing"

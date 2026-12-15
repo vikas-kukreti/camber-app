@@ -937,12 +937,14 @@ sealed partial class Agenda : Window
             }
         };
         refreshSettings();
-        Field(sync, url.Text == "" ? "Server URL" : "Server URL · clear to disconnect", url);
+        Field(sync, "Server URL", url);
         Field(sync, "Pairing token", token);
-        body.Children.Add(new Expander {
+        if (url.Text != "") sync.Children.Add(Text(Design.DisconnectHint, Design.Metadata, Muted));
+        var syncSection = new Expander {
             Header = summary,
             Content = sync, Margin = new Thickness(0, 18, 0, 18)
-        });
+        };
+        body.Children.Add(syncSection);
         var syncError = Text("", Design.Metadata, Danger);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(syncError, System.Windows.Automation.AutomationLiveSetting.Polite);
         body.Children.Add(syncError);
@@ -957,6 +959,7 @@ sealed partial class Agenda : Window
             savingSync = false;
             if (result["error"] is { } issue)
             {
+                syncSection.IsExpanded = true;
                 syncError.Text = issue.ToString();
                 syncError.Visibility = Visibility.Visible;
                 syncError.BringIntoView();

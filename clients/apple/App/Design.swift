@@ -93,6 +93,7 @@ enum Design {
     static let editTask = "Edit task"
     static let titleHint = "What needs doing?"
     static let syncDevices = "Sync devices"
+    static let disconnectHint = "Leave both fields empty to disconnect."
     static let breakAfter = "Break after focus"
     static let caughtUp = "All caught up"
     static let focusing = "Focusing"

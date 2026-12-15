@@ -59,6 +59,7 @@
     "editTask": "Edit task",
     "titleHint": "What needs doing?",
     "syncDevices": "Sync devices",
+    "disconnectHint": "Leave both fields empty to disconnect.",
     "breakAfter": "Break after focus",
     "caughtUp": "All caught up",
     "focusing": "Focusing",
