@@ -138,6 +138,7 @@ def check_editor_choices():
     tap("Cancel")
     find("Custom duration, 45 minutes")
     assert device(text="45m", selected=True).exists
+    capture("minutes-restored")
 
 
 def back_dispatches():
@@ -334,6 +335,15 @@ def timer_notification(name, paused=False, text=False):
             assert chip and re.fullmatch(r"\d+ min", chip[1]), "Missing remaining minutes"
             return int(chip[1].split()[0])
         assert not chip, "Native countdown should be driven by System UI"
+
+
+def standard_notification(name):
+    device.open_notification()
+    try:
+        find("Write project brief", owner="com.android.systemui")
+        capture(name)
+    finally:
+        shell("cmd", "statusbar", "collapse")
 
 
 def swipe_paused_timer():
@@ -626,12 +636,14 @@ def scenario():
     find("Expand timer")
     capture("05-timer")
     timer_notification("05-notification")
+    standard_notification("05-shade")
     tap("Expand timer")
     find("Back to plan")
     tap("Pause")
     find("Resume")
     capture("06-paused")
     timer_notification("06-notification", paused=True)
+    standard_notification("06-paused-shade")
     tap("Back to plan")
     find("Paused")
     capture("06-paused-card")
@@ -678,6 +690,7 @@ def scenario():
     capture("09-inbox")
     tap("Add to Inbox")
     find("Date: Inbox")
+    capture("09-new-inbox")
     type_title("Plan summer trip")
     tap("Save")
     find("Complete Plan summer trip")
@@ -693,15 +706,17 @@ def scenario():
     tap("Clear search")
     expect_field(True)
     find("All dates and Inbox.*")
+    capture("09-search-all")
     type_title("TRIP")
     find("Inbox · 25 min")
     capture("09-search")
     tap("Plan summer trip")
     find("Back to day")
-    time.sleep(.6)
+    capture("09-search-result")
     tap("Schedule Plan summer trip for Today")
     find("Added to Today")
     find("Start Write project brief")
+    capture("09-scheduled")
     tap("Undo")
     find("Schedule Plan summer trip for Today")
     tap("Plan summer trip")
