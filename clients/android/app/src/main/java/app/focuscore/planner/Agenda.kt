@@ -435,7 +435,6 @@ class Agenda : Surfaces() {
                                 )
                             }
                         )
-                        if (value == today) add(row().apply { add(subtitle) }, gap = 3)
                         minimumHeight = dp(48)
                         gravity = Gravity.CENTER_VERTICAL
                         contentDescription = "Choose date, $text"
@@ -488,21 +487,21 @@ class Agenda : Surfaces() {
                 )
             }
         )
-        if (value != today) {
-            headingArea.add(row().apply {
-                add(subtitle.apply {
-                    minHeight = dp(48)
-                    gravity = Gravity.CENTER_VERTICAL
-                    isFocusable = true
-                    accessibilityDelegate = buttonRole
-                    setOnClickListener { chooseDate(value, ::select) }
-                })
+        headingArea.add(row().apply {
+            add(subtitle.apply {
+                minHeight = dp(Design.mobileTarget)
+                gravity = Gravity.CENTER_VERTICAL
+                isFocusable = true
+                accessibilityDelegate = buttonRole
+                setOnClickListener { chooseDate(value, ::select) }
+            })
+            if (value != today) {
                 add(button("Today") { select(LocalDate.now()) }.apply { pad(12, 6) }, gap = 12)
-            }, gap = 4)
-        }
+            }
+        })
         val calendar = WeekStrip(this, value, busy, monthOpen, { monthOpen = it }, ::select)
         surface.scroll.strip = calendar
-        headingArea.add(calendar, gap = if (value == today) 18 else 6)
+        headingArea.add(calendar, gap = 6)
     }
 
     private fun draw() {

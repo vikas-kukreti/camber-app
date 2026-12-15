@@ -670,7 +670,7 @@ struct Agenda: View {
                     Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(stacked ? 2 : 1).minimumScaleFactor(0.65)
                     if !today && desktop { returnToday }
                 }
-                if desktop || today { dateControl }
+                if desktop { dateControl }
             }
             if !stacked { Spacer(minLength: 0) }
             headingActions
@@ -735,7 +735,10 @@ struct Agenda: View {
                     } else {
                         VStack(alignment: .leading, spacing: 4) {
                             heading
-                            if !today && !desktop { HStack { dateControl; returnToday } }
+                            if !desktop {
+                                HStack { dateControl; if !today { returnToday } }
+                                    .frame(minHeight: Design.mobileTarget)
+                            }
                         }
                         WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
                         if items.isEmpty && store.plan.session == nil && log.entries.isEmpty {

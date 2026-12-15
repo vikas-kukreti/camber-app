@@ -38,7 +38,7 @@ internal class WeekStrip(
     val travel = rowHeight * 5
     private val viewport = FrameLayout(host)
     private val grid = host.column()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
     private var animation: ValueAnimator? = null
     var expanded = open
         private set
@@ -82,7 +82,9 @@ internal class WeekStrip(
             text = day.dayOfMonth.toString()
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setSingleLine()
+            // Keep the canvas in cell coordinates. Single-line TextView enables
+            // horizontal scrolling, which also shifts custom drawing offscreen.
+            maxLines = 1
             setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(when {
                 selectedDay -> Color.WHITE
@@ -110,13 +112,13 @@ internal class WeekStrip(
             val y = height / 2f
             val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
             if (selectedDay || current || isPressed) {
-                paint.color = if (selectedDay) host.forest else host.mint
-                canvas.drawCircle(x, y, radius, paint)
+                marker.color = if (selectedDay) host.forest else host.mint
+                canvas.drawCircle(x, y, radius, marker)
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                paint.color = if (day.month == date.month) host.accent else host.muted
-                canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, paint)
+                marker.color = if (day.month == date.month) host.accent else host.muted
+                canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }
     }
@@ -205,7 +207,7 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
             cancel.action = MotionEvent.ACTION_CANCEL
             super.dispatchTouchEvent(cancel)
             cancel.recycle()
-            calendar.interrupt()
+            if (!horizontal) calendar.interrupt()
             startProgress = calendar.progress
         }
         if (!dragging) return super.dispatchTouchEvent(event)
@@ -223,7 +225,7 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
                         calendar.page((dx < 0) != (layoutDirection == LAYOUT_DIRECTION_RTL))
                 } else {
                     val open = if (calendar.expanded) dy > -calendar.travel * .25f else dy > calendar.travel * .25f
-                    calendar.settle(if (commit) open else calendar.expanded)
+                    if (strip === calendar) calendar.settle(if (commit) open else calendar.expanded)
                 }
             }
         }
