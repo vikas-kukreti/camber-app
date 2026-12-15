@@ -91,15 +91,18 @@ final class CalendarPull {
 }
 
 #if os(iOS)
-    // Resolve the vertical gesture before the scroll view starts bouncing.
-    // Ordinary list scrolling still wins away from the top or in the other direction.
+    // Resolve both axes in one recognizer. A second drag on the date buttons
+    // can win the upward gesture before the scroll view sees it.
     private struct CalendarPan: UIViewRepresentable {
         let pull: CalendarPull
         let reduced: Bool
+        let page: (CGFloat) -> Void
 
         final class Anchor: UIView, UIGestureRecognizerDelegate {
             var pull: CalendarPull?
             var reduced = false
+            var page: ((CGFloat) -> Void)?
+            private var horizontal = false
             private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(handleCalendarPan(_:)))
 
             override func didMoveToWindow() {
@@ -116,19 +119,30 @@ final class CalendarPull {
             }
 
             override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-                guard let scroll = pan.view as? UIScrollView, let pull,
-                    scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
+                guard let scroll = pan.view as? UIScrollView, let pull else { return false }
+                let velocity = pan.velocity(in: scroll)
+                horizontal = abs(velocity.x) > abs(velocity.y)
+                if horizontal {
+                    let point = pan.location(in: self)
+                    let delta = pan.translation(in: self)
+                    return bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
+                }
+                guard scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
                 // Let short windows scroll to the final week rather than
                 // intercepting every upward swipe as a request to collapse.
                 if pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
                     return false
                 }
-                let velocity = pan.velocity(in: scroll)
-                return abs(velocity.y) > abs(velocity.x) && (pull.expanded ? velocity.y < 0 : velocity.y > 0)
+                return pull.expanded ? velocity.y < 0 : velocity.y > 0
             }
 
             @objc private func handleCalendarPan(_ gesture: UIPanGestureRecognizer) {
-                let dy = gesture.translation(in: window).y
+                let translation = gesture.translation(in: window)
+                if horizontal {
+                    if gesture.state == .ended && abs(translation.x) > 26 { page?(translation.x) }
+                    return
+                }
+                let dy = translation.y
                 switch gesture.state {
                 case .began, .changed: pull?.drag(dy, reduced: reduced)
                 case .ended: pull?.finish(dy, reduced: reduced)
@@ -142,6 +156,7 @@ final class CalendarPull {
         func updateUIView(_ view: Anchor, context: Context) {
             view.pull = pull
             view.reduced = reduced
+            view.page = page
         }
     }
 #endif
@@ -158,6 +173,7 @@ private struct WeekWindow: ViewModifier {
             .offset(y: CGFloat(anchor) * Design.controlTarget * (pull.progress - 1))
             .frame(height: Design.controlTarget * (1 + 5 * pull.progress), alignment: .top)
             .clipped()
+            .contentShape(Rectangle())
     }
 }
 
@@ -176,7 +192,7 @@ struct WeekStrip: View {
         if let next = calendar.date(byAdding: unit, value: step, to: date) { choose(next) }
     }
 
-    private func cell(_ value: Date, busy: Bool) -> some View {
+    private func cell(_ value: Date, busy: Bool, visible: Bool) -> some View {
         let active = calendar.isDate(date, inSameDayAs: value)
         let today = calendar.isDateInToday(value)
         let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
@@ -200,7 +216,10 @@ struct WeekStrip: View {
                 .frame(maxWidth: .infinity).frame(height: Design.controlTarget)
                 .contentShape(Rectangle())
         }.buttonStyle(Press(radius: Design.dayRadius))
+            .accessibilityElement(children: .combine)
             .accessibilityLabel(value.formatted(date: .complete, time: .omitted))
+            .accessibilityHidden(!visible)
+            .disabled(!visible)
             .accessibilityAddTraits(active ? .isSelected : [])
             .accessibilityValue(busy ? "Has open tasks" : "")
             .accessibilityHint(active ? (pull.expanded ? Design.showWeek : Design.showMonth) : "Show tasks")
@@ -236,10 +255,13 @@ struct WeekStrip: View {
                         HStack(spacing: 0) {
                             ForEach(0..<7) { column in
                                 if let day = calendar.date(byAdding: .day, value: row * 7 + column, to: start) {
-                                    cell(day, busy: busy.contains(day.day))
+                                    cell(day, busy: busy.contains(day.day), visible: visible)
                                 }
                             }
-                        }.accessibilityHidden(!visible).allowsHitTesting(visible).disabled(!visible)
+                        }
+                        // Recreate newly revealed controls so accessibility uses
+                        // their visible hit areas. Keep the anchor row stable.
+                        .id(visible ? row : row + 6).transition(.identity)
                     }
                 }
                 .modifier(WeekWindow(pull: pull, anchor: anchor))
@@ -254,26 +276,25 @@ struct WeekStrip: View {
             #endif
         }.contentShape(Rectangle())
             #if os(iOS)
-                .background(CalendarPan(pull: pull, reduced: reduced))
-            #endif
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                .onChanged { drag in
-                    #if os(macOS)
+                .background(CalendarPan(pull: pull, reduced: reduced) { dx in
+                    shift((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
+                })
+            #else
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .onChanged { drag in
                         if abs(drag.translation.height) > abs(drag.translation.width) {
                             pull.drag(drag.translation.height, reduced: reduced)
                         }
-                    #endif
-                }.onEnded { drag in
-                    #if os(macOS)
+                    }.onEnded { drag in
                         pull.finish(abs(drag.translation.height) > abs(drag.translation.width) ? drag.translation.height : 0, reduced: reduced)
-                    #endif
-                    if abs(drag.translation.width) > abs(drag.translation.height) {
-                        guard abs(drag.translation.width) > 26 else { return }
-                        shift((drag.translation.width < 0) != (direction == .rightToLeft) ? 1 : -1)
+                        if abs(drag.translation.width) > abs(drag.translation.height) {
+                            guard abs(drag.translation.width) > 26 else { return }
+                            shift((drag.translation.width < 0) != (direction == .rightToLeft) ? 1 : -1)
+                        }
                     }
-                }
-            )
+                )
+            #endif
             .accessibilityAction(named: Text(next)) { shift(1) }
             .accessibilityAction(named: Text(previous)) { shift(-1) }
             .accessibilityAction(named: Text(pull.expanded ? Design.showWeek : Design.showMonth)) {
