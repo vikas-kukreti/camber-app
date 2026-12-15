@@ -832,7 +832,8 @@ def scenario():
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
-    find("Add task")
+    # Wait for the narrow layout, not the old window behind the density transition.
+    find("Start Review design notes", role="android.widget.ImageButton")
     capture("11-small")
     tap("Review design notes")
     expect_field(False)
