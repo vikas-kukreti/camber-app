@@ -291,6 +291,7 @@ struct Preferences: View {
     @State private var saving = false
     @State private var showSync = false
     @State private var token = ""
+    @State private var syncError = ""
     @Environment(\.dismiss) private var dismiss
     private var editingSync: Bool { url != store.plan.url || !token.isEmpty }
     private func finish(quick: Bool = false) {
@@ -303,13 +304,14 @@ struct Preferences: View {
         } else { finish(quick: quick) }
     }
     private func saveSync() {
-        guard !saving else { return }
+        guard !saving && editingSync else { return }
         saving = true
-        store.error = ""
+        syncError = ""
         store.send("connect", ["url": url.trimmingCharacters(in: .whitespacesAndNewlines), "token": token],
                    success: { finish() }, failure: { message in
                        saving = false
-                       store.error = message
+                       syncError = message
+                       showSync = true
                    })
     }
 
@@ -322,6 +324,8 @@ struct Preferences: View {
                 Text("Settings").font(Design.pageHeading)
             #endif
             settingsForm
+                .onChange(of: url) { _, _ in syncError = "" }
+                .onChange(of: token) { _, _ in syncError = "" }
         }
         .disabled(saving)
         .confirmationDialog(Design.discardChanges, isPresented: Binding(
@@ -381,6 +385,9 @@ struct Preferences: View {
                     #endif
                     if !store.plan.url.isEmpty {
                         Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
+                    }
+                    if !syncError.isEmpty {
+                        Text(syncError).foregroundStyle(Design.danger(scheme))
                     }
                 } label: {
                     LabeledContent(Design.syncDevices, value: store.plan.status)

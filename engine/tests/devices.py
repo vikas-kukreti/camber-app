@@ -70,6 +70,9 @@ with tempfile.TemporaryDirectory() as folder:
         for device in [a, b]:
             send(device, "connect", url=url, token=token)
             expect(device, lambda s: s["status"] == "Live")
+        for incomplete in (dict(url="", token=token), dict(url=url, token=""), dict(url="/", token="")):
+            assert "pairing token" in send(a, "connect", reject=True, **incomplete)["error"]
+            assert send(a)["url"] == url
         assert expect(b, lambda s: len(s["tasks"]) == 1)["tasks"][0]["title"] == "Before pairing"
         send(a, "save", task=dict(title="Review", day="2026-12-13", minutes=12, minute=550, repeat="daily"))
         task = expect(b, lambda s: len(s["tasks"]) == 2)["tasks"][0]

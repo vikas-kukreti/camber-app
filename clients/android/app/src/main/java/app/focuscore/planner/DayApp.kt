@@ -87,13 +87,12 @@ class DayApp : Application() {
 
     fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    fun send(cmd: JSONObject, failure: (() -> Unit)? = null, success: (() -> Unit)? = null) {
+    fun send(cmd: JSONObject, failure: (String) -> Unit = ::message, success: (() -> Unit)? = null) {
         io.execute {
             val result = Engine.run(cmd)
             main.post {
                 if (result.has("error")) {
-                    failure?.invoke()
-                    message(result.getString("error"))
+                    failure(result.getString("error"))
                 } else {
                     publish(result)
                     success?.invoke()

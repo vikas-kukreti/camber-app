@@ -708,6 +708,7 @@ class Agenda : Surfaces() {
         startingTask = id
         app.send(request, failure = {
             startingTask = null
+            app.message(it)
             if (app.listener === observe) draw()
         }) {
             startingTask = null

@@ -82,11 +82,14 @@ private fun EditText.submitWithKeyboard(dialog: android.app.Dialog) {
 }
 
 // EditText.error uses a separate popup that can land underneath the keyboard.
-private fun Agenda.validationFor(input: EditText): TextView {
-    val message = label("", Design.metadata, danger).apply {
+private fun Surfaces.submissionError() =
+    label("", Design.metadata, danger).apply {
         visibility = View.GONE
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
+
+private fun Agenda.validationFor(input: EditText): TextView {
+    val message = submissionError()
     input.accessibilityDelegate = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(
             host: View, info: android.view.accessibility.AccessibilityNodeInfo,
@@ -98,12 +101,23 @@ private fun Agenda.validationFor(input: EditText): TextView {
             }
         }
     }
-    input.addTextChangedListener(object : TextWatcher {
+    message.clearWhenEditing(input)
+    return message
+}
+
+private fun TextView.clearWhenEditing(vararg fields: EditText) {
+    val changes = object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        override fun afterTextChanged(s: Editable?) { message.visibility = View.GONE }
-    })
-    return message
+        override fun afterTextChanged(s: Editable?) { visibility = View.GONE }
+    }
+    fields.forEach { it.addTextChangedListener(changes) }
+}
+
+private fun TextView.rejected(save: View, reason: String) {
+    save.isEnabled = true
+    text = reason
+    visibility = View.VISIBLE
 }
 
 private fun Agenda.customDuration(duration: Int, change: (Int) -> Unit) {
@@ -311,8 +325,10 @@ fun Agenda.taskSheet(
         app.view?.tasks()?.find { it.getString("id") == task.getString("id") }?.getString("version") !=
             task.getString("version")
     val focus = title.takeIf { saved?.getBoolean("focused") ?: (task == null) }
+    val error = submissionError()
     val dialog =
-        sheet(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus) { sheet, save ->
+        sheet(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus,
+            error = error) { sheet, save ->
             val name = title.text.toString().trim()
             val problem = when {
                 name.isEmpty() -> "Enter a task name."
@@ -333,7 +349,7 @@ fun Agenda.taskSheet(
                     .put("minutes", duration)
                     .put("repeat", rules[repeat])
                 save.isEnabled = false
-                app.send(command("save").put("task", item), failure = { save.isEnabled = true }) {
+                app.send(command("save").put("task", item), failure = { error.rejected(save, it) }) {
                     sheet.dismiss()
                     if (copy || day != selected && day != task?.getString("day")) showDestination(day)
                 }
@@ -468,20 +484,27 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
         }
     fun changed() = url.text.toString() != state.getString("url") ||
         token.text.isNotEmpty() || listen.isChecked != app.companionEnabled
-    sheet(Design.syncDevices, body, confirmDiscard = ::changed) { dialog, save ->
+    val error = submissionError().apply { clearWhenEditing(url, token) }
+    listen.setOnCheckedChangeListener { _, _ -> error.visibility = View.GONE }
+    sheet(Design.syncDevices, body, confirmDiscard = ::changed, error = error) { dialog, save ->
+        val server = url.text.toString().trim()
+        if (server.isEmpty() && listen.isChecked && !app.companionEnabled) {
+            error.rejected(save, "Connect a server before listening for sessions.")
+            return@sheet
+        }
         save.isEnabled = false
-        val failed = { save.isEnabled = true }
+        val listening = listen.isChecked && server.isNotEmpty()
         fun finish() {
-            app.companionEnabled = listen.isChecked && url.text.isNotBlank()
+            app.companionEnabled = listening
             dialog.dismiss()
         }
-        if (url.text.toString() == state.getString("url") && token.text.isBlank()) finish()
+        if (server == state.getString("url") && token.text.isBlank()) finish()
         else
             app.send(
                 command("connect")
-                    .put("url", url.text.toString().trim())
+                    .put("url", server)
                     .put("token", token.text.toString()),
-                failure = failed,
+                failure = { error.rejected(save, it) },
             ) {
                 finish()
             }
@@ -502,6 +525,7 @@ private fun SettingsPage.breakOptions(initial: Int): LinearLayout {
                         app.send(
                             command("rest").put("minutes", value),
                             failure = {
+                                app.message(it)
                                 select(app.view?.optInt("rest") ?: initial)
                             },
                         )

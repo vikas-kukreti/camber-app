@@ -943,17 +943,33 @@ sealed partial class Agenda : Window
             Header = summary,
             Content = sync, Margin = new Thickness(0, 18, 0, 18)
         });
+        var syncError = Text("", Design.Metadata, Danger);
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(syncError, System.Windows.Automation.AutomationLiveSetting.Polite);
+        body.Children.Add(syncError);
         var done = Btn("Save sync", async () =>
         {
             if (savingSync || !EditingSync()) return;
             savingSync = true;
             body.IsEnabled = false;
-            bool saved = await Send(new { op = "connect", url = url.Text.Trim(), token = token.Password });
+            var request = new { op = "connect", url = url.Text.Trim(), token = token.Password };
+            var result = await Task.Run(() => Call(request));
             body.IsEnabled = true;
             savingSync = false;
-            if (saved) CloseSettings();
+            if (result["error"] is { } issue)
+            {
+                syncError.Text = issue.ToString();
+                syncError.Visibility = Visibility.Visible;
+                syncError.BringIntoView();
+                return;
+            }
+            Accept(result);
+            CloseSettings();
         }, Forest, White);
-        void RefreshAction() => done.Visibility = EditingSync() ? Visibility.Visible : Visibility.Collapsed;
+        void RefreshAction()
+        {
+            syncError.Visibility = Visibility.Collapsed;
+            done.Visibility = EditingSync() ? Visibility.Visible : Visibility.Collapsed;
+        }
         RefreshAction();
         url.TextChanged += (_, _) => RefreshAction();
         token.PasswordChanged += (_, _) => RefreshAction();

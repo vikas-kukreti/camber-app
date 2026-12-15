@@ -240,10 +240,12 @@ abstract class Surfaces : Activity() {
         confirmDiscard: (() -> Boolean)? = null,
         focus: EditText? = null,
         saveLabel: String = "Save",
+        error: TextView? = null,
         save: ((Dialog, View) -> Unit)? = null,
     ): Dialog {
         val dialog = object : PlannerDialog(this) {
             override fun cancel() {
+                if (fieldAction?.isEnabled == false) return
                 if (confirmDiscard?.invoke() != true) return super.cancel()
                 prompt(Design.discardChanges)
                     .setNegativeButton(Design.keepEditing, null)
@@ -285,6 +287,9 @@ abstract class Surfaces : Activity() {
                         }
                     }
                 )
+                // Keep submission errors beside Save even when the keyboard
+                // leaves only a small part of the scrolling form visible.
+                if (error != null) add(error, gap = 6)
                 addView(
                     ScrollView(this@Surfaces).apply {
                         isVerticalScrollBarEnabled = false

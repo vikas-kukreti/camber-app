@@ -144,15 +144,14 @@ impl Runtime {
         let mut d = self.disk.clone();
         match input["op"].as_str().unwrap_or("") {
             "connect" => {
-                let url = input["url"]
-                    .as_str()
-                    .unwrap_or("")
-                    .trim()
-                    .trim_end_matches('/');
+                let server = input["url"].as_str().unwrap_or("").trim();
+                let url = server.trim_end_matches('/');
                 let token = input["token"].as_str().unwrap_or("").trim();
-                if !url.is_empty()
-                    && (!(url.starts_with("https://") || url.starts_with("http://"))
-                        || token.is_empty())
+                // Only two empty fields mean disconnect. A token without its
+                // server is an incomplete edit, not a request to unpair.
+                if server.is_empty() != token.is_empty()
+                    || (!server.is_empty()
+                        && !(url.starts_with("https://") || url.starts_with("http://")))
                 {
                     return Err("Enter a full server URL and pairing token.".into());
                 }

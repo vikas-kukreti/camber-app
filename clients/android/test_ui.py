@@ -278,6 +278,11 @@ def sync_keyboard():
     edge_back()
     password(top=lowered, focused=False)
     capture("sync-filled")
+    tap("Save")
+    find(r"Enter a full server URL and pairing token\.")
+    find(r"https://sync\.example\.org")
+    assert device(text="Save", enabled=True).exists
+    capture("sync-error")
     tap("Cancel")
     find("Keep editing")
     capture("discard-sync")
