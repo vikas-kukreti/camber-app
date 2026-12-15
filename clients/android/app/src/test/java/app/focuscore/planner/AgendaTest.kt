@@ -236,6 +236,8 @@ class AgendaTest {
         }
         val ime = WindowInsets.Type.ime()
         fun keyboard(height: Int) = WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 48))
+            .setVisible(WindowInsets.Type.navigationBars(), true)
             .setInsets(ime, Insets.of(0, 0, 0, height))
             .setVisible(ime, height > 0)
             .build()
@@ -243,8 +245,11 @@ class AgendaTest {
         field.requestFocus()
         field.setText("Review draft")
         field.setSelection(3)
+        content.dispatchApplyWindowInsets(keyboard(0))
+        val lowered = saveY()
         content.dispatchApplyWindowInsets(keyboard(400))
         val raised = saveY()
+        assertEquals(400 - 48, lowered - raised)
         // Android sends the target insets before the first animation frame. The sheet
         // must stay raised until the keyboard actually moves, even if Back is reversed.
         content.dispatchWindowInsetsAnimationPrepare(motion)

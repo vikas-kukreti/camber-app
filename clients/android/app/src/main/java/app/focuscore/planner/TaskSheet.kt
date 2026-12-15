@@ -394,6 +394,10 @@ fun Agenda.taskSheet(
     }
 }
 
+private fun NotificationManager.timerImportance() =
+    if (areNotificationsEnabled()) getNotificationChannel("timer")?.importance ?: NotificationManager.IMPORTANCE_NONE
+    else NotificationManager.IMPORTANCE_NONE
+
 private fun SettingsPage.timerSettings() {
     val manager = getSystemService(NotificationManager::class.java)
     val general =
@@ -622,9 +626,9 @@ class SettingsPage : Surfaces() {
 
     private fun notificationStatus(): String {
         val manager = getSystemService(NotificationManager::class.java)
-        val importance = manager.getNotificationChannel("timer")?.importance ?: 0
+        val importance = manager.timerImportance()
         return when {
-            !manager.areNotificationsEnabled() || importance == 0 -> "Off"
+            importance == NotificationManager.IMPORTANCE_NONE -> "Off"
             Build.VERSION.SDK_INT >= 36 &&
                 importance > NotificationManager.IMPORTANCE_MIN &&
                 manager.canPostPromotedNotifications() -> "Live"
@@ -667,7 +671,12 @@ class SettingsPage : Surfaces() {
                         add(breakOptions(state.getInt("rest")), gap = 12)
                         add(
                             settingRow("Timer notifications", mode) {
-                                if (Build.VERSION.SDK_INT < 36) timerSettings()
+                                // With notifications blocked, the Live Update options cannot
+                                // take effect. Go straight to the disabled app or channel.
+                                if (Build.VERSION.SDK_INT < 36 ||
+                                    getSystemService(NotificationManager::class.java).timerImportance() ==
+                                        NotificationManager.IMPORTANCE_NONE
+                                ) timerSettings()
                                 else notificationOptions()
                             },
                             gap = 8,

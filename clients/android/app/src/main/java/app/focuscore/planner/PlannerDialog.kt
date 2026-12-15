@@ -56,16 +56,14 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(-1, -1)
             setDimAmount(.34f)
-            // A full-window dialog otherwise switches the status bar to solid
-            // black on Android 14, even over the light, dimmed agenda.
-            if (Build.VERSION.SDK_INT < 35) {
-                addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
-                statusBarColor = Color.TRANSPARENT
-                navigationBarColor = host.card
-                if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
-                if (!host.dark) decorView.systemUiVisibility =
-                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            }
+            // Floating windows otherwise get an opaque black navigation strip,
+            // even when edge-to-edge is enforced for the activity behind them.
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            statusBarColor = Color.TRANSPARENT
+            navigationBarColor = if (Build.VERSION.SDK_INT >= 30) Color.TRANSPARENT else host.card
+            if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
+            if (!host.dark) decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             if (Build.VERSION.SDK_INT >= 30) {
                 setDecorFitsSystemWindows(false)
                 attributes = attributes.apply { setFitInsetsTypes(0) }
@@ -168,10 +166,15 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private fun followKeyboard() {
         val ime = WindowInsets.Type.ime()
         val safe = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+        val bottom = panel.paddingBottom
         var running: WindowInsetsAnimation? = null
         fun apply(insets: WindowInsets) {
             val edges = insets.getInsets(safe or ime)
-            frame.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            // Continue the sheet's surface under system navigation. Keep the
+            // keyboard outside the sheet and never count both insets twice.
+            val nav = if (insets.getInsets(ime).bottom == 0) edges.bottom else 0
+            panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, bottom + nav)
+            frame.setPadding(edges.left, edges.top, edges.right, edges.bottom - nav)
             if (running == null) keyboardChanged(insets.isVisible(ime))
         }
         frame.setOnApplyWindowInsetsListener { _, insets ->
