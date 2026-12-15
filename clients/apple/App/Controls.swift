@@ -66,82 +66,202 @@ private struct FormAction: ButtonStyle {
     }
 }
 
+@Observable
+final class CalendarPull {
+    private(set) var expanded = false
+    private(set) var progress: CGFloat = 0
+    private let travel = Design.controlTarget * 5
+
+    func drag(_ distance: CGFloat, reduced: Bool) {
+        guard !reduced else { return }
+        progress = min(1, max(0, (expanded ? 1 : 0) + distance / travel))
+    }
+
+    func finish(_ distance: CGFloat, reduced: Bool) {
+        let open = expanded ? distance > -travel / 4 : distance > travel / 4
+        expanded = open
+        withAnimation(reduced ? nil : .easeOut(duration: Double(Design.arrivalMs) / 1000)) {
+            progress = open ? 1 : 0
+        }
+    }
+
+    func toggle(reduced: Bool) {
+        finish(expanded ? -travel : travel, reduced: reduced)
+    }
+}
+
+#if os(iOS)
+    // Resolve the vertical gesture before the scroll view starts bouncing.
+    // Ordinary list scrolling still wins away from the top or in the other direction.
+    private struct CalendarPan: UIViewRepresentable {
+        let pull: CalendarPull
+        let reduced: Bool
+
+        final class Anchor: UIView, UIGestureRecognizerDelegate {
+            var pull: CalendarPull?
+            var reduced = false
+            private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(move(_:)))
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                pan.view?.removeGestureRecognizer(pan)
+                guard window != nil else { return }
+                var parent = superview
+                while let view = parent, !(view is UIScrollView) { parent = view.superview }
+                guard let scroll = parent as? UIScrollView else { return }
+                pan.maximumNumberOfTouches = 1
+                pan.delegate = self
+                scroll.addGestureRecognizer(pan)
+                scroll.panGestureRecognizer.require(toFail: pan)
+            }
+
+            override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+                guard let scroll = pan.view as? UIScrollView, let pull,
+                    scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
+                let velocity = pan.velocity(in: scroll)
+                return abs(velocity.y) > abs(velocity.x) && (pull.expanded ? velocity.y < 0 : velocity.y > 0)
+            }
+
+            @objc private func move(_ gesture: UIPanGestureRecognizer) {
+                let dy = gesture.translation(in: window).y
+                switch gesture.state {
+                case .began, .changed: pull?.drag(dy, reduced: reduced)
+                case .ended: pull?.finish(dy, reduced: reduced)
+                case .cancelled, .failed: pull?.finish(0, reduced: reduced)
+                default: break
+                }
+            }
+        }
+
+        func makeUIView(context: Context) -> Anchor { Anchor() }
+        func updateUIView(_ view: Anchor, context: Context) {
+            view.pull = pull
+            view.reduced = reduced
+        }
+    }
+#endif
+
 struct WeekStrip: View {
     let date: Date
     let tasks: [Item]
     let repeats: Set<String>
+    let pull: CalendarPull
     let choose: (Date) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.layoutDirection) private var direction
     private let calendar = Calendar.current
-    private func shift(_ n: Int) {
-        if let next = calendar.date(byAdding: .day, value: n, to: date) { choose(next) }
+    private func shift(_ step: Int) {
+        let unit: Calendar.Component = pull.expanded ? .month : .weekOfYear
+        if let next = calendar.date(byAdding: unit, value: step, to: date) { choose(next) }
+    }
+
+    private func cell(_ value: Date, busy: Bool) -> some View {
+        let active = calendar.isDate(date, inSameDayAs: value)
+        let today = calendar.isDateInToday(value)
+        let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
+        let accent = scheme == .dark ? lime : forest
+        let ink = local ? Design.ink(scheme) : Design.muted(scheme)
+        return Button {
+            if active { pull.toggle(reduced: reduced) } else { choose(value) }
+        } label: {
+            Text(value, format: .dateTime.day())
+                .font(.system(size: Design.dayNumber, weight: .medium).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.75)
+                .foregroundStyle(active ? Color.white : today ? accent : ink)
+                .frame(width: Design.dayCircle, height: Design.dayCircle)
+                .background(active ? forest : today ? Design.selection(scheme) : .clear, in: Circle())
+                .overlay {
+                    if busy && !active {
+                        Circle().fill(local ? accent : Design.muted(scheme))
+                            .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
+                    }
+                }
+                .frame(maxWidth: .infinity).frame(height: Design.controlTarget)
+                .contentShape(Rectangle())
+        }.buttonStyle(Press(radius: Design.dayRadius))
+            .accessibilityLabel(value.formatted(date: .complete, time: .omitted))
+            .accessibilityAddTraits(active ? .isSelected : [])
+            .accessibilityValue(busy ? "Has open tasks" : "")
+            .accessibilityHint(active ? (pull.expanded ? Design.showWeek : Design.showMonth) : "Show tasks")
     }
 
     var body: some View {
-        let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? date
+        let month = calendar.dateInterval(of: .month, for: date)?.start ?? date
+        let start = calendar.dateInterval(of: .weekOfYear, for: month)?.start ?? month
+        let anchor = (calendar.dateComponents([.day], from: start, to: date).day ?? 0) / 7
         let busy = repeats.union(tasks.lazy.filter { !$0.done }.map(\.day))
-        let accent = scheme == .dark ? lime : forest
-        HStack(spacing: 2) {
+        let previous = pull.expanded ? "Previous month" : "Previous week"
+        let next = pull.expanded ? "Next month" : "Next week"
+        HStack(spacing: 0) {
             #if os(macOS)
                 Button {
-                    shift(-7)
+                    shift(-1)
                 } label: {
-                    Image(systemName: "chevron.left").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                    Image(systemName: "chevron.backward").frame(width: Design.desktopTarget, height: Design.desktopTarget)
                         .contentShape(Rectangle())
-                }.buttonStyle(Press()).accessibilityLabel("Previous week").help("Previous week")
+                }.buttonStyle(Press()).accessibilityLabel(previous).help(previous)
             #endif
-            ForEach(0..<7, id: \.self) { offset in
-                if let value = calendar.date(byAdding: .day, value: offset, to: start) {
-                    let active = calendar.isDate(date, inSameDayAs: value)
-                    let today = calendar.isDateInToday(value)
-                    let dot = busy.contains(value.day)
-                    Button {
-                        choose(value)
-                    } label: {
-                        VStack(spacing: 4) {
-                            Text(value, format: .dateTime.weekday(.abbreviated))
-                                .font(.system(size: Design.weekday, weight: .medium))
-                                .foregroundStyle(active ? .white : Design.muted(scheme))
-                            Text(value, format: .dateTime.day()).font(
-                                .custom("Manrope-SemiBold", size: 17))
-                            Circle().fill(active ? lime : accent).frame(width: 4, height: 4).opacity(
-                                dot ? 1 : 0)
-                        }.lineLimit(1).minimumScaleFactor(0.7).padding(.top, 9).padding(.bottom, 6)
-                            .frame(maxWidth: .infinity)
-                            .foregroundStyle(
-                                active ? Color.white : (today ? accent : Design.ink(scheme))
-                            )
-                            .background(
-                                active ? forest : .clear,
-                                in: RoundedRectangle(cornerRadius: Design.dayRadius)
-                            )
-                            .contentShape(Rectangle())
-                    }.buttonStyle(Press(radius: Design.dayRadius)).accessibilityLabel(
-                        value.formatted(date: .complete, time: .omitted)
-                    )
-                    .accessibilityAddTraits(active ? .isSelected : [])
-                    .accessibilityValue(dot ? "Has open tasks" : "")
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    ForEach(0..<7) { column in
+                        Text(calendar.shortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + column) % 7])
+                            .font(.system(size: Design.weekday)).lineLimit(1).minimumScaleFactor(0.7)
+                            .foregroundStyle(Design.muted(scheme)).frame(maxWidth: .infinity)
+                    }
+                }.frame(height: 21).accessibilityHidden(true)
+                VStack(spacing: 0) {
+                    ForEach(0..<6) { row in
+                        let visible = pull.expanded || row == anchor
+                        HStack(spacing: 0) {
+                            ForEach(0..<7) { column in
+                                if let day = calendar.date(byAdding: .day, value: row * 7 + column, to: start) {
+                                    cell(day, busy: busy.contains(day.day))
+                                }
+                            }
+                        }.accessibilityHidden(!visible).allowsHitTesting(visible).disabled(!visible)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                .offset(y: CGFloat(anchor) * Design.controlTarget * (pull.progress - 1))
+                .frame(height: Design.controlTarget * (1 + 5 * pull.progress), alignment: .top)
+                .clipped()
             }
             #if os(macOS)
                 Button {
-                    shift(7)
+                    shift(1)
                 } label: {
-                    Image(systemName: "chevron.right").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                    Image(systemName: "chevron.forward").frame(width: Design.desktopTarget, height: Design.desktopTarget)
                         .contentShape(Rectangle())
-                }.buttonStyle(Press()).accessibilityLabel("Next week").help("Next week")
+                }.buttonStyle(Press()).accessibilityLabel(next).help(next)
             #endif
-        }.animation(reduced ? nil : Design.arrivalMotion, value: date.day)
+        }.contentShape(Rectangle())
+            #if os(iOS)
+                .background(CalendarPan(pull: pull, reduced: reduced))
+            #endif
             .simultaneousGesture(
-                DragGesture(minimumDistance: 26).onEnded { drag in
+                DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .onChanged { drag in
+                    #if os(macOS)
+                        if abs(drag.translation.height) > abs(drag.translation.width) {
+                            pull.drag(drag.translation.height, reduced: reduced)
+                        }
+                    #endif
+                }.onEnded { drag in
+                    #if os(macOS)
+                        pull.finish(abs(drag.translation.height) > abs(drag.translation.width) ? drag.translation.height : 0, reduced: reduced)
+                    #endif
                     if abs(drag.translation.width) > abs(drag.translation.height) {
-                        shift(drag.translation.width < 0 ? 7 : -7)
+                        guard abs(drag.translation.width) > 26 else { return }
+                        shift((drag.translation.width < 0) != (direction == .rightToLeft) ? 1 : -1)
                     }
                 }
             )
-            .accessibilityAction(named: "Next week") { shift(7) }
-            .accessibilityAction(named: "Previous week") { shift(-7) }
+            .accessibilityAction(named: Text(next)) { shift(1) }
+            .accessibilityAction(named: Text(previous)) { shift(-1) }
+            .accessibilityAction(named: Text(pull.expanded ? Design.showWeek : Design.showMonth)) {
+                pull.toggle(reduced: reduced)
+            }
     }
 }
 

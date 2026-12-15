@@ -174,6 +174,7 @@ struct Agenda: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chosenDay: DateComponents?
+    @State private var calendarPull = CalendarPull()
     @State private var inboxOpen = false
     @State private var revealInbox = false
     @State private var searching = false
@@ -736,7 +737,7 @@ struct Agenda: View {
                             heading
                             if !today && !desktop { HStack { dateControl; returnToday } }
                         }
-                        WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, choose: choose)
+                        WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
                         if items.isEmpty && store.plan.session == nil && log.entries.isEmpty {
                             Button {
                                 if desktop { focusEntry.toggle() } else { editing = Item(day: day) }
