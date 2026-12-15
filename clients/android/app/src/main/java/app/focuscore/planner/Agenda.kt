@@ -570,6 +570,9 @@ class Agenda : Surfaces() {
         if (s == null) immersive = prompt != null
         updateBack()
         val switching = immersive != (scroll.visibility == View.GONE)
+        // Restore hardware-keyboard focus by action, never by caption or
+        // position. A replacement session must not inherit a focused action.
+        val action = if (switching || changed) null else root.findFocus()?.tag as? TimerAction
         if (changed && s != null) undo.visibility = View.GONE
         if (switching) {
             scroll.visibility = if (immersive) View.GONE else View.VISIBLE
@@ -596,10 +599,12 @@ class Agenda : Surfaces() {
         if (immersive && s != null) {
             val focus = focusScreen(state, s, switching || phaseChanged || changed) { back() }
             root.addView(focus, LinearLayout.LayoutParams(-1, -1))
+            if (action != null) focus.findViewWithTag<View>(action)?.requestFocus()
             if (switching) focus.arrive()
             return
         }
         renderPlan(plan, state, s, inbox, selected, changed, switching, phaseChanged)
+        if (action != null) plan.player.findViewWithTag<View>(action)?.requestFocus()
         pending?.let {
             pending = null
             edit(it.getString("task")?.let(::JSONObject), it)
@@ -676,8 +681,9 @@ class Agenda : Surfaces() {
         if (empty) scene.addView(emptyState())
         val clock = s?.let { SessionClock(this, state, it) }
         if (s != null && clock != null) {
-            surface.player.addView(timer(state, s, clock, addLabel, { edit() }) { expandTimer() })
-            if (phaseChanged || switching) surface.player.arrive()
+            val entering = switching || changed
+            surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
+            if (entering) surface.player.arrive()
         }
         if (empty && (changed || switching || moved)) scene.arrive()
         if (moved || switching) surface.list.arrive()

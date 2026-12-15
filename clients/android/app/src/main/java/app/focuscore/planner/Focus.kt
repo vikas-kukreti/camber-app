@@ -1,5 +1,6 @@
 package app.focuscore.planner
 
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -239,6 +240,16 @@ private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
     else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it) }
 }
 
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add }
+
+private fun View.emphasizePhase() {
+    if (!ValueAnimator.areAnimatorsEnabled()) return
+    scaleX = .94f
+    scaleY = .94f
+    animate().scaleX(1f).scaleY(1f).setDuration(Design.phaseMs.toLong())
+        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+}
+
 private fun Agenda.controls(state: JSONObject, s: JSONObject) =
     row().apply {
         val running = s.isNull("pause")
@@ -248,6 +259,7 @@ private fun Agenda.controls(state: JSONObject, s: JSONObject) =
                     act(if (running) "pause" else "resume")
                 }
                 .apply {
+                    tag = TimerAction.Toggle
                     pad(10, 8)
                 },
             1f,
@@ -260,7 +272,7 @@ private fun Agenda.controls(state: JSONObject, s: JSONObject) =
                 ) {
                     finishSession(state, s)
                 }
-                .apply { pad(8, 8) },
+                .apply { tag = TimerAction.Finish; pad(8, 8) },
             1f,
             10,
         )
@@ -278,6 +290,8 @@ internal class SessionClock(
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
+    var showsHours = false
+        private set
     val ring = if (expanded)
         ProgressRing(activity, activity.signal(session), Design.dialStroke, activity.paper)
     else ProgressRing(activity, activity.signal(session), 3)
@@ -298,7 +312,9 @@ internal class SessionClock(
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
         val remaining = (end - now).coerceAtLeast(0)
         // Chronometer rounds down, making the clock jump forward on pause and reach zero early.
-        text = DateUtils.formatElapsedTime((remaining + 999) / 1000)
+        val seconds = (remaining + 999) / 1000
+        showsHours = seconds >= 3600
+        text = DateUtils.formatElapsedTime(seconds)
         ring.fraction = remaining.toFloat() / duration
         onTick?.invoke(now)
         if (schedule && pausedAt == null && remaining > 0)
@@ -322,6 +338,7 @@ internal fun Agenda.timer(
     s: JSONObject,
     clock: SessionClock,
     addLabel: String,
+    phaseChanged: Boolean,
     capture: () -> Unit,
     expand: () -> Unit,
 ) =
@@ -344,7 +361,7 @@ internal fun Agenda.timer(
                             color,
                             expand,
                         )
-                        .apply { rotation = 180f }
+                        .apply { rotation = 180f; tag = TimerAction.Expand }
                 )
                 square(ring, 48)
                 add(
@@ -355,7 +372,7 @@ internal fun Agenda.timer(
                         add(
                             (if (
                                     resources.configuration.screenWidthDp < 380 ||
-                                        state.remaining(s) >= 3600000 ||
+                                        clock.showsHours ||
                                         resources.configuration.fontScale > 1.1f
                                 )
                                     column()
@@ -372,7 +389,9 @@ internal fun Agenda.timer(
                                         }
                                     )
                                     add(
-                                        label(s.phase(), 14, color, true),
+                                        label(s.phase(), 14, color, true).apply {
+                                            if (phaseChanged) emphasizePhase()
+                                        },
                                         gap = if (orientation == LinearLayout.VERTICAL) 0 else 6,
                                     )
                                 }
@@ -397,7 +416,7 @@ internal fun Agenda.timer(
                         color,
                     ) {
                         act(if (running) "pause" else "resume")
-                    },
+                    }.apply { tag = TimerAction.Toggle },
                     48,
                     6,
                 )
@@ -410,11 +429,13 @@ internal fun Agenda.timer(
                         color,
                     ) {
                         finishSession(state, s)
-                    },
+                    }.apply { tag = TimerAction.Finish },
                     48,
                     4,
                 )
-                square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture), 48, 8)
+                square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture).apply {
+                    tag = TimerAction.Add
+                }, 48, 8)
             }
         )
     }
@@ -493,6 +514,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                 pad(Design.mobileGutter, 16)
                 add(
                     button(Design.backToPlan, Color.TRANSPARENT, muted, dismiss).apply {
+                        tag = TimerAction.Back
                         leading(R.drawable.chevron, muted)
                         gravity = Gravity.CENTER_VERTICAL
                         pad(0, 8)
@@ -531,6 +553,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                 val badge = row().apply {
                     gravity = Gravity.CENTER
                     add(label(s.phase(), Design.phaseLabel, color, true).apply {
+                        if (reveal) emphasizePhase()
                         background = shape(sessionField(s), 22)
                         pad(14, 7)
                         leading(
@@ -576,7 +599,8 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                 add(controls(state, s))
                 if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
                     add(
-                        button(Design.endSession, Color.TRANSPARENT, muted) { stopSession(s) },
+                        button(Design.endSession, Color.TRANSPARENT, muted) { stopSession(s) }
+                            .apply { tag = TimerAction.Stop },
                         gap = 10,
                     )
                 }

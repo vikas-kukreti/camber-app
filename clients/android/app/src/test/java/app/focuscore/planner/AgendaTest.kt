@@ -81,6 +81,9 @@ class AgendaTest {
         main.idleFor(Duration.ofSeconds(2))
         assertEquals(frozen, ticks)
         assertEquals("00:01", paused.text.toString())
+        val hour = SessionClock(activity, state, session.put("end", now + 3600000))
+        assertEquals("1:00:00", hour.text.toString())
+        assertTrue(hour.showsHours)
         controller.pause().stop().destroy()
     }
 
@@ -109,11 +112,14 @@ class AgendaTest {
         // actions should change tint and accessible name in place.
         assertTrue(idle.any { (title, view) -> action("Switch focus to $title") === view })
         val switch = action("Switch focus to Draft")!!
+        assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
         until { action("Paused · Outline") != null }
+        assertTrue(action("Resume")!!.isFocused)
         assertTrue(switch === action("Switch focus to Draft"))
         action("Resume")!!.performClick()
         until { action("Focusing · Outline") != null }
+        assertTrue(action("Pause")!!.isFocused)
         assertTrue(search === action(Design.searchTasks))
         assertTrue(switch === action("Switch focus to Draft"))
         switch.performClick()
