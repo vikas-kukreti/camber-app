@@ -544,7 +544,8 @@ struct TimerCard: View {
                     }
                     Text(session.resting ? Design.breakTitle : session.title)
                         .font(.custom("Manrope-ExtraBold", size: Design.timerTitle, relativeTo: .title))
-                        .lineLimit(3).multilineTextAlignment(.center)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
+                        .multilineTextAlignment(.center)
                     if session.resting { Text(Design.breakHint).foregroundStyle(Design.muted(scheme)) }
                     if typeSize.isAccessibilitySize { phaseBadge }
                     ZStack {

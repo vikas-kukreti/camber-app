@@ -97,12 +97,14 @@ class AgendaTest {
             until { action("Start $name") != null }
         }
         val start = action("Start Outline")!!
+        val search = action(Design.searchTasks)!!
         val idle = listOf("Draft", "Research").associateWith { action("Start $it")!! }
         start.performClick()
         until { root.tree().any { it is TextView && it.text == Design.backToPlan } }
         // Entering focus shouldn't replace all controls in the hidden agenda.
         assertTrue(start === action("Start Outline"))
         button(Design.backToPlan).performClick()
+        assertTrue(search === action(Design.searchTasks))
         // The first task may lose its wide Start focus button. Secondary
         // actions should change tint and accessible name in place.
         assertTrue(idle.any { (title, view) -> action("Switch focus to $title") === view })
@@ -112,6 +114,7 @@ class AgendaTest {
         assertTrue(switch === action("Switch focus to Draft"))
         action("Resume")!!.performClick()
         until { action("Focusing · Outline") != null }
+        assertTrue(search === action(Design.searchTasks))
         assertTrue(switch === action("Switch focus to Draft"))
         switch.performClick()
         ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()

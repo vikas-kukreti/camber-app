@@ -47,9 +47,19 @@ class Agenda : Surfaces() {
     private var lastDay = ""
     private var lastSession: String? = null
     private var lastPhase: String? = null
+    private data class Header(
+        val inbox: Boolean,
+        val date: LocalDate,
+        val today: LocalDate,
+        val inboxCount: Int,
+        val status: String,
+        val busy: Set<String>,
+    )
+
     private inner class Plan {
         val player = FrameLayout(this@Agenda)
         val headingArea = column()
+        var header: Header? = null
         val scene = FrameLayout(this@Agenda)
         val list = column()
         val actions = row()
@@ -342,11 +352,9 @@ class Agenda : Surfaces() {
         )
     }
 
-    private fun week(value: LocalDate, tasks: List<JSONObject>, repeats: Set<String>) =
+    private fun week(value: LocalDate, busy: Set<String>) =
         WeekStrip(this, { select(value.plusWeeks(it)) }).apply {
             val start = value.with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
-            val upcoming =
-                tasks.filterNot { it.getBoolean("done") }.mapTo(hashSetOf()) { it.getString("day") }
             val short = DateTimeFormatter.ofPattern("EEE")
             val full = DateTimeFormatter.ofPattern("EEEE, MMMM d")
             for (n in 0L..6L) {
@@ -358,7 +366,7 @@ class Agenda : Surfaces() {
                         feedback(if (selected) forest else paper, Design.dayRadius)
                         pad(0, 7)
                         contentDescription = d.format(full)
-                        if (Build.VERSION.SDK_INT >= 30 && (d.toString() in upcoming || d.toString() in repeats))
+                        if (Build.VERSION.SDK_INT >= 30 && d.toString() in busy)
                             stateDescription = "Has open tasks"
                         isSelected = selected
                         isFocusable = true
@@ -390,10 +398,7 @@ class Agenda : Surfaces() {
                         addView(
                             View(this@Agenda).apply {
                                 background = shape(if (selected) lime else accent, 2)
-                                visibility =
-                                    if (d.toString() in upcoming || d.toString() in repeats)
-                                        View.VISIBLE
-                                    else View.INVISIBLE
+                                visibility = if (d.toString() in busy) View.VISIBLE else View.INVISIBLE
                             },
                             LinearLayout.LayoutParams(dp(4), dp(4)).apply {
                                 gravity = Gravity.CENTER_HORIZONTAL
@@ -407,15 +412,28 @@ class Agenda : Surfaces() {
         }
 
     private fun header(
-        headingArea: LinearLayout,
+        surface: Plan,
         inbox: Boolean,
         state: JSONObject,
         value: LocalDate,
         all: List<JSONObject>,
         repeats: Set<String>,
     ) {
+        val today = LocalDate.now()
+        val busy = repeats.toMutableSet()
+        var count = 0
+        for (task in all) {
+            if (task.getBoolean("done")) continue
+            val day = task.getString("day")
+            if (day.isEmpty()) count++ else if (!inbox) busy.add(day)
+        }
+        // Retain week controls and keyboard focus across timer changes. The
+        // predictive Back destination owns a different header from the live plan.
+        val header = Header(inbox, value, today, count, state.getString("status"), busy)
+        if (surface.header == header) return
+        surface.header = header
+        val headingArea = surface.headingArea
         headingArea.removeAllViews()
-        val count = all.count { it.getString("day").isEmpty() && !it.getBoolean("done") }
         if (inbox) {
             headingArea.add(
                 row().apply {
@@ -434,7 +452,6 @@ class Agenda : Surfaces() {
             headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
             return
         }
-        val today = LocalDate.now()
         val text = value.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
         val subtitle = label(text, 14, muted).apply {
             setCompoundDrawablesWithIntrinsicBounds(null, null, icon(R.drawable.chevron, muted), null)
@@ -521,12 +538,13 @@ class Agenda : Surfaces() {
                     minHeight = dp(48)
                     gravity = Gravity.CENTER_VERTICAL
                     isFocusable = true
+                    accessibilityDelegate = buttonRole
                     setOnClickListener { chooseDate(value, ::select) }
                 })
                 add(button("Today") { select(LocalDate.now()) }.apply { pad(12, 6) }, gap = 12)
             }, gap = 4)
         }
-        headingArea.add(week(value, all, repeats), gap = if (value == today) 18 else 6)
+        headingArea.add(week(value, busy), gap = if (value == today) 18 else 6)
     }
 
     private fun draw() {
@@ -649,7 +667,7 @@ class Agenda : Surfaces() {
             lastInbox = inbox
             lastDay = value.toString()
         }
-        header(surface.headingArea, inbox, state, value, all, projected("busy"))
+        header(surface, inbox, state, value, all, projected("busy"))
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         val params = scene.layoutParams as LinearLayout.LayoutParams
         params.weight = if (empty) 1f else 0f

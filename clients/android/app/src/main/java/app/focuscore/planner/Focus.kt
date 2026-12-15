@@ -509,7 +509,8 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                         )
                         .apply {
                             gravity = Gravity.CENTER
-                            maxLines = 3
+                            val config = resources.configuration
+                            maxLines = if (config.screenHeightDp >= 800 && config.fontScale <= 1.1f) 5 else 3
                             ellipsize = TextUtils.TruncateAt.END
                         }
                 )
