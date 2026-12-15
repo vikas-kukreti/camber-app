@@ -245,16 +245,23 @@ final class Store: ObservableObject {
         return log
     }
 
+    private var lastOccurrences: (serial: Int64, day: String, result: Occurrences)?
     func occurrences(on day: String) -> Occurrences {
         struct Query: Encodable {
             let op = "occurrences"
             let day: String
             let tasks: [Item]
         }
+        if let cached = lastOccurrences, cached.serial == plan.serial, cached.day == day {
+            return cached.result
+        }
         let series = plan.tasks.filter { !$0.done && $0.repeat != "none" }
-        guard !series.isEmpty else { return Occurrences() }
         let query = Query(day: day, tasks: series)
-        return (try? Store.decode(JSONEncoder().encode(query))) ?? Occurrences()
+        let result: Occurrences = series.isEmpty
+            ? Occurrences()
+            : (try? Store.decode(JSONEncoder().encode(query))) ?? Occurrences()
+        lastOccurrences = (plan.serial, day, result)
+        return result
     }
 
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {

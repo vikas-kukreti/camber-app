@@ -58,14 +58,17 @@ pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value
     let selected = date(day).ok_or("Invalid agenda date")?;
     let first = selected.replace_day(1).map_err(|_| "Invalid agenda date")?;
     let mut ids = Vec::new();
-    let mut busy = std::collections::BTreeSet::new();
+    // Resolve each calendar date once. A filled dot needs no further series
+    // checks, except on the selected date where every matching ID matters.
+    let mut grid: Vec<_> = (-6..42)
+        .filter_map(|delta| first.checked_add(Duration::days(delta)))
+        .map(|d| (d, false))
+        .collect();
     for t in tasks.iter().filter(|t| !t.done && t.repeat != "none") {
         let Some(start) = date(&t.day) else { continue };
-        for delta in -6..42 {
-            let Some(d) = first.checked_add(Duration::days(delta)) else {
-                continue;
-            };
-            if d <= start {
+        for (day, busy) in &mut grid {
+            let d = *day;
+            if d <= start || (*busy && d != selected) {
                 continue;
             }
             let matches = match t.repeat.as_str() {
@@ -79,14 +82,18 @@ pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value
                 _ => false,
             };
             if matches {
-                busy.insert(d);
+                *busy = true;
                 if d == selected {
                     ids.push(&t.id);
                 }
             }
         }
     }
-    let busy: Vec<_> = busy.iter().map(Date::to_string).collect();
+    let busy: Vec<_> = grid
+        .into_iter()
+        .filter(|(_, busy)| *busy)
+        .map(|(d, _)| d.to_string())
+        .collect();
     Ok(serde_json::json!({"ids": ids, "busy": busy}))
 }
 
@@ -102,10 +109,17 @@ mod calendar_tests {
             repeat: "daily".into(),
             ..Default::default()
         };
-        let result = occurrences("2026-12-15", &[task]).unwrap();
+        let weekly = Item {
+            id: "weekday".into(),
+            day: "2026-12-08".into(),
+            repeat: "weekly".into(),
+            ..Default::default()
+        };
+        let result = occurrences("2026-12-15", &[task, weekly]).unwrap();
         assert_eq!(result["busy"][0], "2026-11-25");
         assert_eq!(result["busy"][47], "2027-01-11");
-        assert_eq!(result["ids"], serde_json::json!(["series"]));
+        assert_eq!(result["busy"].as_array().unwrap().len(), 48);
+        assert_eq!(result["ids"], serde_json::json!(["series", "weekday"]));
     }
 
     #[test]
