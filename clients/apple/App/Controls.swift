@@ -716,15 +716,18 @@ struct TimerCard: View {
         #endif
     }
     private var strip: some View {
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Button { expand?() } label: {
                 HStack(spacing: 8) {
                     progress.frame(width: 44, height: 44)
                         .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal))
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)
-                        Text(session.resting ? Design.breakTitle : session.title)
-                            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
+                        #if os(iOS)
+                            if !typeSize.isAccessibilitySize { stripTitle }
+                        #else
+                            stripTitle
+                        #endif
                     }
                 }.frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
                     .contentShape(Rectangle())
@@ -749,6 +752,10 @@ struct TimerCard: View {
                 }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
             #endif
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
+    }
+    private var stripTitle: some View {
+        Text(session.resting ? Design.breakTitle : session.title)
+            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
     }
     var body: some View {
         Group {

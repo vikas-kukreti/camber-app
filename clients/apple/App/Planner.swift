@@ -197,6 +197,7 @@ struct Agenda: View {
         }
         @State private var pendingSwitch: SwitchRequest?
         @Environment(\.horizontalSizeClass) private var size
+        @Environment(\.verticalSizeClass) private var verticalSize
         private var desktop: Bool { size == .regular }
     #endif
     private var selected: Date { chosenDay.flatMap { Calendar.current.date(from: $0) } ?? .now }
@@ -379,11 +380,14 @@ struct Agenda: View {
             } else if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
             } else if expanded, let session = store.plan.session {
-                ScrollView {
-                    TimerCard(store: store, session: session, expanded: true) { expanded = false }
-                        .frame(maxWidth: 570).padding()
-                }.defaultScrollAnchor(.center)
-                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97)))
+                // Center a short timer, but start at Back to plan when the content overflows.
+                GeometryReader { viewport in
+                    ScrollView {
+                        TimerCard(store: store, session: session, expanded: true) { expanded = false }
+                            .frame(maxWidth: 570).padding()
+                            .frame(minHeight: viewport.size.height)
+                    }
+                }.transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97)))
             } else {
                 HStack(spacing: 0) {
                     if desktop {
@@ -393,9 +397,14 @@ struct Agenda: View {
                     VStack(spacing: 0) {
                         agenda
                         if let session = store.plan.session {
-                            HStack(spacing: 0) {
-                                TimerCard(store: store, session: session, expanded: false) { expanded = true }
-                                if !desktop { addTask.padding(.trailing, 12) }
+                            VStack(spacing: 0) {
+                                #if os(iOS)
+                                    if typeSize.isAccessibilitySize { timerTitle(session) }
+                                #endif
+                                HStack(spacing: 0) {
+                                    TimerCard(store: store, session: session, expanded: false) { expanded = true }
+                                    if !desktop { addTask.padding(.trailing, 12) }
+                                }
                             }.background(surface.ignoresSafeArea()).overlay(alignment: .top) { Divider() }
                                 .frame(maxWidth: Design.desktopWidth)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -605,6 +614,24 @@ struct Agenda: View {
             addTask.frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
+
+    #if os(iOS)
+        private func timerTitle(_ session: Session) -> some View {
+            let name = session.resting ? Design.breakTitle : session.title
+            let title = Text(name).font(.subheadline).multilineTextAlignment(.leading)
+            // Size the viewport in whole lines, even at the largest Dynamic Type setting.
+            return title.lineLimit(verticalSize == .compact ? 1 : 2)
+                .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).fixedSize(horizontal: false, vertical: true)
+                .hidden().overlay {
+                    ScrollView {
+                        Button { expanded = true } label: {
+                            title.frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
+                        }.buttonStyle(Press()).accessibilityHint(Design.expandTimer)
+                    }.scrollBounceBehavior(.basedOnSize).id(name)
+                }
+                .padding(.horizontal, Design.mobileGutter).padding(.top, 8)
+        }
+    #endif
 
     private var addTask: some View {
         let label = showingInbox ? Design.addToInbox : Design.addTask
