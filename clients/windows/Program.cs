@@ -172,7 +172,16 @@ sealed partial class Agenda : Window
         Docked(workspace, notice, Dock.Bottom);
         Docked(workspace, player, Dock.Bottom);
         clearNotice.Tick += (_, _) => DismissNotice();
-        var content = new StackPanel { Margin = new Thickness(Design.DesktopGutter, 26, Design.DesktopGutter, 10), MaxWidth = Design.DesktopWidth };
+        var content = new StackPanel { MaxWidth = Design.DesktopWidth };
+        SizeChanged += (_, e) =>
+        {
+            // Leave room for a task above the compact timer in short windows.
+            // Reflow the existing heading without replacing focused controls.
+            if (!e.HeightChanged) return;
+            shortPlan = e.NewSize.Height < 600;
+            content.Margin = new Thickness(Design.DesktopGutter, shortPlan ? 12 : 26, Design.DesktopGutter, 10);
+            arrangeHeading?.Invoke();
+        };
         content.Children.Add(header);
         content.Children.Add(scene);
         content.Children.Add(rows);
@@ -633,7 +642,7 @@ sealed partial class Agenda : Window
         needsDraw = false;
         updateFocusTime = null;
         header.Children.Clear(); rows.Children.Clear();
-        var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        arrangeHeading = null;
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
         DrawInbox(tasks.Where(t => t["day"]!.ToString() == "").ToList());
         quickBar.Visibility = state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
@@ -658,7 +667,7 @@ sealed partial class Agenda : Window
         var log = Call(new { op = "dayLog", day, from = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds(),
             to = new DateTimeOffset(selected.Date.AddDays(1)).ToUnixTimeMilliseconds() });
         list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
-        heading.Children.Add(DateHeading()); header.Children.Add(heading);
+        header.Children.Add(DateHeading());
         header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
         var open = list.Where(t => !(bool)t["done"]!).ToList();
         var first = open.FirstOrDefault(t => !Preview(t));

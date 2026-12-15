@@ -169,15 +169,19 @@ sealed partial class Agenda
         Appear(scene);
     }
 
+    bool shortPlan;
+    Action? arrangeHeading;
+
     FrameworkElement DateHeading()
     {
-        var titles = new StackPanel();
+        var titles = new WrapPanel();
         var title = (selected - DateTime.Today).Days switch
         {
             0 => "Today", 1 => "Tomorrow", -1 => "Yesterday", _ => selected.ToString("dddd")
         };
-        titles.Children.Add(Text(title, Design.PageTitle, Ink, true));
-        var line = new WrapPanel();
+        var heading = Text(title, Design.PageTitle, Ink, true);
+        titles.Children.Add(heading);
+        var line = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
         var pick = Btn(selected.ToString("MMM d, yyyy") + "  ▾", null);
         pick.ToolTip = "Jump to date";
         pick.Click += (_, _) =>
@@ -225,6 +229,13 @@ sealed partial class Agenda
         find.VerticalAlignment = VerticalAlignment.Top;
         Docked(bar, find, Dock.Right);
         bar.Children.Add(titles);
+        arrangeHeading = () =>
+        {
+            titles.Orientation = shortPlan ? Orientation.Horizontal : Orientation.Vertical;
+            heading.Margin = new Thickness(0, 0, shortPlan ? 12 : 0, 0);
+            bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16);
+        };
+        arrangeHeading();
         return bar;
     }
 
