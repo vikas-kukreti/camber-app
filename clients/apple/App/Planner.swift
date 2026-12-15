@@ -704,6 +704,18 @@ struct Agenda: View {
     }
 
     private var agenda: some View {
+        #if os(macOS)
+            // Let the legacy scrollbar use the trailing page gutter instead of
+            // changing all seven column widths when the month stops fitting.
+            GeometryReader { available in
+                agendaContent(width: available.size.width)
+            }
+        #else
+            agendaContent(width: nil)
+        #endif
+    }
+
+    private func agendaContent(width: CGFloat?) -> some View {
         let key = day
         let repeats = store.occurrences(on: key)
         let log = showingInbox ? DayLog() : store.dayLog(selected)
@@ -757,9 +769,10 @@ struct Agenda: View {
                     .top, desktop ? 26 : 16
                 ).padding(
                     .bottom, 12
-                ).frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter).frame(
-                    maxWidth: .infinity
-                ).id("top").animation(motion, value: open.isEmpty)
+                ).frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
+                    .frame(width: width)
+                    .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
+                    .id("top").animation(motion, value: open.isEmpty)
             }.onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: showingInbox) { _, _ in proxy.scrollTo("top", anchor: .top) }
                 .onChange(of: found) { _, task in
