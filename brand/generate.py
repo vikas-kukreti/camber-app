@@ -170,6 +170,29 @@ def meadow():
     (root / "clients/shared/meadow.png").write_bytes(png)
 
 
+def installers():
+    # Finder supplies the localized names and real draggable icons. Keep
+    # the direction cue between them at both standard and Retina density.
+    arrow = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 546 270">
+  <rect width="546" height="270" fill="{colors['paper']}"/>
+  <path d="M242 106 H304 M289 91 L304 106 L289 121" fill="none"
+        stroke="{colors['primary']}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>"""
+    for scale, suffix in ((1, ""), (2, "@2x")):
+        data = svg_to_bytes(svg_string=arrow, width=546 * scale, height=270 * scale)
+        (apple / f"Install{suffix}.png").write_bytes(data)
+
+    # Inno Setup scales these two slots from 164 × 314 and 55 × 55.
+    for filename, size, side, top in (("Setup", (328, 628), 148, 112), ("SetupSmall", (110, 110), 88, 11)):
+        image = Image.new("RGBA", size, colors["paper"] if filename == "Setup" else "white")
+        image.alpha_composite(raster(icon(23), side), ((size[0] - side) // 2, top))
+        if filename == "Setup":
+            scene = Image.open(root / "clients/shared/meadow.png").convert("RGBA")
+            scene.thumbnail((328, 220), Image.Resampling.LANCZOS)
+            image.alpha_composite(scene, (0, 362))
+        image.convert("RGB").save(windows / f"{filename}.png")
+
+
 def windows_assets():
     write(windows / "Brand.props", f"""
 <Project>
@@ -199,3 +222,4 @@ android_assets()
 meadow()
 apple_assets()
 windows_assets()
+installers()
