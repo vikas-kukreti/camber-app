@@ -159,6 +159,13 @@ struct PlannerApp: App {
     }
 #endif
 
+private extension Item {
+    // When the app returns from the background, LazyVStack can reuse the
+    // outgoing timer row in Completed if both sections have the same ID.
+    // Keep the open ID unchanged for search and scroll-to-result.
+    var agendaRowID: String { done ? "completed:\(id)" : id }
+}
+
 struct Agenda: View {
     @ObservedObject var store: Store
     @Environment(\.scenePhase) private var phase
@@ -802,7 +809,7 @@ struct Agenda: View {
                         header.accessibilityAddTraits(.isHeader)
                     }
                     if !collapsible || !folded {
-                        ForEach(tasks) { task in
+                        ForEach(tasks, id: \.agendaRowID) { task in
                             let first = tasks.first?.id == task.id
                             let last = tasks.last?.id == task.id
                             TaskRow(
@@ -836,7 +843,7 @@ struct Agenda: View {
                                     RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 2)
                                         .allowsHitTesting(false)
                                 }
-                            }.id(task.id)
+                            }.id(task.agendaRowID)
                             .transition(.opacity)
                         }
                         Color.clear.frame(height: 10)
