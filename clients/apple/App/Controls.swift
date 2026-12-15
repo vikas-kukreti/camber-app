@@ -438,7 +438,7 @@ struct TimerCard: View {
         if session.resting || session.task.isEmpty {
             store.stop(session)
         } else if let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
-            store.act("done", task)
+            store.act("finish", task, session: session)
         }
     }
     private var controls: some View {

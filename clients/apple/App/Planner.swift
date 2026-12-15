@@ -121,13 +121,18 @@ struct PlannerApp: App {
             if store.plan.serial == 0 {
                 Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
             } else if let session = store.plan.session {
-                let running = session.pause == nil
                 Text("\(session.phase) · \(session.resting ? Design.breakTitle : session.title)")
-                Button(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill") {
-                    store.send(running ? "pause" : "resume", ["target": session.id])
+                // Distinct menu items prevent AppKit from reusing the previous
+                // action's accessibility title after a phase change.
+                if session.pause == nil {
+                    Button("Pause", systemImage: "pause.fill") { store.send("pause", ["target": session.id]) }
+                } else {
+                    Button("Resume", systemImage: "play.fill") { store.send("resume", ["target": session.id]) }
                 }
                 if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
-                    Button(Design.finishTask, systemImage: "checkmark.circle") { store.act("done", task) }
+                    Button(Design.finishTask, systemImage: "checkmark.circle") {
+                        store.act("finish", task, session: session)
+                    }
                 }
                 Button(session.resting ? Design.skipBreak : Design.endSession, systemImage: "stop.fill") {
                     store.stop(session)

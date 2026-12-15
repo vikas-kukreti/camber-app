@@ -205,7 +205,8 @@ impl Runtime {
                     )?;
                     command.op = "start".into();
                 } else if command.op == "finish" {
-                    // A delayed notification action must never finish the next occurrence.
+                    // A delayed action must never finish a replacement session,
+                    // even if both sessions target the same unchanged task.
                     d.board.advance(at);
                     let task = d
                         .board
@@ -215,9 +216,13 @@ impl Runtime {
                         .and_then(|s| d.board.tasks.get(&s.task))
                         .filter(|t| !t.done)
                         .ok_or("This session has already ended.")?;
+                    // Timer views carry the displayed version. Notification
+                    // controls only know the session ID.
+                    if command.version.is_empty() {
+                        command.version.clone_from(&task.version);
+                    }
                     command.op = "done".into();
                     command.target.clone_from(&task.id);
-                    command.version.clone_from(&task.version);
                 }
                 d.apply(command, at)?;
             }

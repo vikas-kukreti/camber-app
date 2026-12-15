@@ -331,7 +331,7 @@ sealed partial class Agenda : Window
     {
         var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
             .FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString() && !(bool)t["done"]!);
-        if (active != null) Complete(active);
+        if (active != null) Complete(active, s["id"]!.ToString());
     }
     async void Act(string op, JsonNode t)
     {

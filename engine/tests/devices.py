@@ -102,7 +102,15 @@ with tempfile.TemporaryDirectory() as folder:
         send(b, "finish", target=session["id"], reject=True)
         send(b, "switch", previous=session["id"], target=task["id"], version=task["version"], reject=True)
         assert send(b)["session"]["id"] == replacement["id"]
-        send(a, "finish", target=replacement["id"])
+        # Retrying from an old timer cannot complete a new session on the
+        # same task. A stale task version must not complete a renamed task.
+        send(a, "stop", target=replacement["id"])
+        restarted = send(a, "start", target=other["id"], version=other["version"])["session"]
+        expect(b, lambda s: s["session"] and s["session"]["id"] == restarted["id"])
+        send(b, "finish", target=replacement["id"], version=other["version"], reject=True)
+        send(b, "finish", target=restarted["id"], version="stale", reject=True)
+        assert send(b)["session"]["id"] == restarted["id"] and not send(b)["tasks"][1]["done"]
+        send(a, "finish", target=restarted["id"], version=other["version"])
         expect(b, lambda s: not s["session"])
         assert send(b)["tasks"][1]["done"] and not send(b)["tasks"][0]["done"]
         send(b, "visible", value=False)

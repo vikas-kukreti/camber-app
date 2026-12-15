@@ -140,7 +140,7 @@
             }
         }
         if restarting {
-            store.act("done", store.plan.tasks[0])
+            store.act("finish", store.plan.tasks[0], session: store.plan.session!)
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
             store.act("done", store.notice!.undo!)
             await waitFor { !store.plan.tasks[0].done }

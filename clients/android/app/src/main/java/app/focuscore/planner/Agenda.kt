@@ -1195,10 +1195,11 @@ class Agenda : Surfaces() {
         }
     }
 
-    fun complete(t: JSONObject) {
+    fun complete(t: JSONObject, sessionId: String? = null) {
         val done = t.getBoolean("done")
         undo.visibility = View.GONE
-        taskAction("done", t) {
+        val op = if (sessionId == null) "done" else "finish"
+        taskAction(op, t, target = sessionId ?: t.getString("id")) {
             if (done || immersive) return@taskAction
             val updated =
                 app.view?.tasks()?.find { it.getString("id") == t.getString("id") }
@@ -1273,10 +1274,15 @@ class Agenda : Surfaces() {
         undo.postDelayed(dismissUndo, timeout.toLong())
     }
 
-    fun taskAction(op: String, t: JSONObject, failure: (String) -> Unit = app::message,
-                   success: (() -> Unit)? = null) =
+    fun taskAction(
+        op: String,
+        t: JSONObject,
+        target: String = t.getString("id"),
+        failure: (String) -> Unit = app::message,
+        success: (() -> Unit)? = null,
+    ) =
         app.send(
-            command(op).put("target", t.getString("id")).put("version", t.getString("version")),
+            command(op).put("target", target).put("version", t.getString("version")),
             failure = failure,
             success = success,
         )

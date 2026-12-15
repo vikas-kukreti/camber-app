@@ -237,7 +237,7 @@ private fun Agenda.stopSession(s: JSONObject) {
 
 private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
     if (s.getBoolean("resting") || s.getString("task").isEmpty()) stopSession(s)
-    else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it) }
+    else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it, s.getString("id")) }
 }
 
 internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add }

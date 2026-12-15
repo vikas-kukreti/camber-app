@@ -295,9 +295,9 @@ final class Store: ObservableObject {
         }
     }
 
-    func act(_ op: String, _ t: Item) {
-        send(op, ["target": t.id, "version": t.version]) {
-            guard op == "done" else { return }
+    func act(_ op: String, _ t: Item, session: Session? = nil) {
+        send(op, ["target": session?.id ?? t.id, "version": t.version]) {
+            guard op == "done" || op == "finish" else { return }
             self.notice = nil
             guard !t.done, let updated = self.plan.tasks.first(where: { $0.id == t.id }) else { return }
             if t.repeat != "none" {

@@ -264,7 +264,12 @@ class AgendaTest {
         // the neutral frame while the keyboard is still on screen.
         content.dispatchApplyWindowInsets(keyboard(0))
         content.dispatchApplyWindowInsets(keyboard(400))
+        // Robolectric relayouts the root with its own empty IME insets when
+        // advancing the clock. Keep the simulated keyboard up for that pass.
+        content.setOnApplyWindowInsetsListener { _, _ -> keyboard(400) }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+        content.setOnApplyWindowInsetsListener(null)
+        assertEquals(raised, saveY())
         assertTrue(field.isFocused)
         assertEquals(3, field.selectionStart)
         // Android sends the target insets before the first animation frame. The sheet

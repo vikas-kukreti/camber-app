@@ -30,14 +30,11 @@
             }
         }
 
-        // AppKit may retain a closed menu's old children until menu tracking
-        // starts. Inspect the open menu in its tracking run loop, then cancel.
+        // AppKit sometimes populates menu children only on opening. Do not
+        // re-enter accessibility from the AXPress tracking loop.
         private static func checkOpenMenu(_ item: AXUIElement, action: String) async {
-            var observed: [String]?
-            let inspect = Timer(timeInterval: 0.15, repeats: false) { _ in
+            let dismiss = Timer(timeInterval: 0.35, repeats: false) { _ in
                 MainActor.assumeIsolated {
-                    observed = enabledActions(item)
-                    print("Tracking AX actions:", observed ?? [])
                     let escape = NSEvent.keyEvent(
                         with: .keyDown, location: .zero, modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: NSApp.keyWindow?.windowNumber ?? 0,
@@ -47,12 +44,13 @@
                     NSApp.postEvent(escape, atStart: true)
                 }
             }
-            RunLoop.main.add(inspect, forMode: .common)
+            RunLoop.main.add(dismiss, forMode: .common)
             let result = AXUIElementPerformAction(item, "AXPress" as CFString)
-            // Depending on the OS, AXPress can also enqueue tracking and return.
-            if result == .success && observed == nil { try? await Task.sleep(for: .milliseconds(300)) }
-            inspect.invalidate()
-            precondition(result == .success && observed?.contains(action) == true, "Missing action in the open menu")
+            if result == .success && dismiss.isValid { try? await Task.sleep(for: .milliseconds(450)) }
+            dismiss.invalidate()
+            let observed = enabledActions(item)
+            print("AX actions after tracking:", observed)
+            precondition(result == .success && observed.contains(action), "Missing action after opening the menu")
         }
 
         static func checkMenu(_ clock: MenuClock, paused: Bool) async {

@@ -646,11 +646,12 @@ sealed partial class Agenda
             () => SelectDay(date), undo);
     }
 
-    async void Complete(JsonNode task)
+    async void Complete(JsonNode task, string? sessionId = null)
     {
         DismissNotice();
         var id = task["id"]!.ToString();
-        if (!await Send(new { op = "done", target = id, version = task["version"], today = Today })) return;
+        var op = sessionId == null ? "done" : "finish";
+        if (!await Send(new { op, target = sessionId ?? id, version = task["version"], today = Today })) return;
         if ((bool)task["done"]!) return;
         var updated = state!["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t => t["id"]!.ToString() == id);
         if (updated == null) return;
