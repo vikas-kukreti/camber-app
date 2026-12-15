@@ -11,8 +11,7 @@
         private static var widths = [Int: CGFloat]()
 
         static func window(_ label: String) { windowLabels[label, default: 0] += 1 }
-        static func menu(_ icon: NSImage) {
-            guard let label = icon.accessibilityDescription else { preconditionFailure("Missing menu timer label") }
+        static func menu(_ icon: NSImage, label: String) {
             precondition(icon.isTemplate && icon.size.width > 0)
             precondition(widths[label.count, default: icon.size.width] == icon.size.width, "Menu digits moved")
             widths[label.count] = icon.size.width
@@ -80,6 +79,7 @@
                 try! await Task.sleep(for: .seconds(1))
                 await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
                 precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
+                await TimerAccessibility.checkMenu(store.menuClock, paused: true)
             }
             store.send("resume", ["target": id])
             await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
@@ -94,19 +94,19 @@
                 }
                 await waitFor { ClockRenderProbe.menuLabels.contains(tick) && ClockRenderProbe.windowLabels[tick] != nil }
                 precondition(store.menuClock.label == tick, "A display missed a countdown tick")
+                if index <= 2 { await TimerAccessibility.checkMenu(store.menuClock, paused: false) }
                 // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.
                 precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
                 precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
                 if switchPrompt && index == 5 {
-                    func cancelButton(in view: NSView) -> NSButton? {
-                        if let button = view as? NSButton, button.title == "Cancel" { return button }
-                        return view.subviews.compactMap { cancelButton(in: $0) }.first
+                    func hasEscape(_ view: NSView) -> Bool {
+                        if let button = view as? NSButton, button.title == "Cancel" { return button.keyEquivalent == "\u{1b}" }
+                        return view.subviews.contains(where: hasEscape)
                     }
-                    guard let content = planWindow.attachedSheet?.contentView, let cancel = cancelButton(in: content) else {
-                        preconditionFailure("Missing Switch focus Cancel button")
+                    guard let content = planWindow.attachedSheet?.contentView, hasEscape(content) else {
+                        preconditionFailure("Escape must cancel the switch confirmation")
                     }
-                    precondition(cancel.keyEquivalent == "\u{1b}")
-                    cancel.performClick(nil)
+                    await TimerAccessibility.pressSwitchButton(task: "Review notes", confirm: false)
                     await waitFor { planWindow.attachedSheet == nil }
                     precondition(store.plan.session?.id == id)
                 }
@@ -137,6 +137,17 @@
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
             store.act("undoRepeat", store.notice!.undo!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
+            NSApp.activate(ignoringOtherApps: true)
+            await waitFor { NSApp.keyWindow != nil }
+            let original = store.plan.tasks.first { $0.title == "First task" }!
+            store.act("start", original)
+            await waitFor { store.plan.session?.task == original.id }
+            let next = store.plan.tasks.first { $0.id == saved.id }!
+            prompt(next)
+            await TimerAccessibility.pressSwitchButton(task: next.title, confirm: true)
+            await waitFor { store.plan.session?.task == next.id }
+            precondition(store.plan.tasks.contains { $0.id == original.id && !$0.done })
+            print("AX Switch focus started the selected task and kept the original open")
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
         exit(0)

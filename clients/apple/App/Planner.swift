@@ -57,8 +57,8 @@ struct PlannerApp: App {
             MenuBarExtra(isInserted: $menuVisible) {
                 QuickPlan(store: store)
             } label: {
-                if store.plan.session != nil {
-                    MenuTime(clock: store.menuClock)
+                if let session = store.plan.session {
+                    MenuTime(clock: store.menuClock, phase: session.phase)
                 } else {
                     Image("BrandMark").accessibilityLabel(Text(appName))
                 }
@@ -85,9 +85,10 @@ struct PlannerApp: App {
     // the system tint and keeps the status item's width steady as the digits change.
     private struct MenuTime: View {
         @ObservedObject var clock: MenuClock
+        let phase: String
         private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
 
-        private func template(_ label: String) -> NSImage {
+        private func template(_ label: String, description: String) -> NSImage {
             let text = NSAttributedString(string: label, attributes: [.font: Self.digits, .foregroundColor: NSColor.black])
             let size = text.size()
             let icon = NSImage(size: NSSize(width: ceil(size.width), height: ceil(size.height)), flipped: false) { _ in
@@ -95,17 +96,22 @@ struct PlannerApp: App {
                 return true
             }
             icon.isTemplate = true
-            icon.accessibilityDescription = label
+            icon.accessibilityDescription = description
             return icon
         }
 
         var body: some View {
             let label = clock.label
-            let icon = template(label)
+            // Speak a duration rather than a time of day, including while paused.
+            let time = Duration.seconds(Int(ceil(clock.remaining))).formatted(
+                .units(allowed: [.hours, .minutes, .seconds], width: .wide)
+            )
+            let description = "\(appName), \(phase), \(time) remaining"
+            let icon = template(label, description: description)
             #if FOCUS_SMOKE_TEST
-                let _ = ClockRenderProbe.menu(icon)
+                let _ = ClockRenderProbe.menu(icon, label: label)
             #endif
-            Image(nsImage: icon).accessibilityLabel(Text(verbatim: label))
+            Image(nsImage: icon).accessibilityLabel(Text(verbatim: description))
         }
     }
 
