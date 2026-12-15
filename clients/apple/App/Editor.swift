@@ -118,15 +118,34 @@ struct Editor: View {
             }
         }.listRowBackground(Design.surface(scheme))
     }
-    private var repeatPicker: some View {
-        Picker("Repeat", selection: Binding(
+    @ViewBuilder private var repeatPicker: some View {
+        let choices = Picker("Repeat", selection: Binding(
             get: { item.repeat },
             set: { item.setRepeat($0, defaultDay: defaultDay) })
         ) {
             ForEach(Item.repeatOptions, id: \.self) { option in
                 Text(Item.repeatLabel(option)).tag(option)
             }
-        }.pickerStyle(.menu)
+        }
+        #if os(iOS)
+            // A menu-style Picker only accepts taps on its short inner button.
+            let value = Item.repeatLabel(item.repeat)
+            Menu {
+                choices.pickerStyle(.inline).labelsHidden()
+            } label: {
+                LabeledContent("Repeat") {
+                    HStack(spacing: 5) {
+                        Text(value)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    }.foregroundStyle(Design.muted(scheme))
+                }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).menuOrder(.fixed)
+                .accessibilityLabel("Repeat").accessibilityValue(value)
+                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+        #else
+            choices.pickerStyle(.menu)
+        #endif
     }
     private func save() {
         guard canSave else { return }
