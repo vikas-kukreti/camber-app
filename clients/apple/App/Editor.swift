@@ -114,8 +114,9 @@ struct Editor: View {
         } footer: {
             if item.day.isEmpty {
                 Text("Choose a time or repeat to set a start day. Otherwise, this task stays in Inbox.")
+                    .foregroundStyle(Design.muted(scheme))
             }
-        }
+        }.listRowBackground(Design.surface(scheme))
     }
     private var repeatPicker: some View {
         Picker("Repeat", selection: Binding(
@@ -227,7 +228,7 @@ struct Editor: View {
                             #if os(iOS)
                                 .keyboardType(.numberPad)
                             #endif
-                        Text("min").foregroundStyle(.secondary)
+                        Text("min").foregroundStyle(Design.muted(scheme))
                     }
                 }
                 if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
@@ -235,12 +236,12 @@ struct Editor: View {
                 #if os(macOS)
                     Text(title)
                 #endif
-            }
+            }.listRowBackground(Design.surface(scheme))
             schedule
             #if os(macOS)
-                actions.buttonStyle(.bordered)
+                actions.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
             #else
-                deleteTask
+                deleteTask.listRowBackground(Design.surface(scheme))
             #endif
         }.formStyle(.grouped)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
@@ -366,10 +367,10 @@ struct Preferences: View {
                     Text("5 min").tag(5)
                     Text("10 min").tag(10)
                 }.pickerStyle(.segmented).labelsHidden()
-            }
+            }.listRowBackground(Design.surface(scheme))
             Section {
                 DisclosureGroup(isExpanded: $showSync) {
-                    Text(store.plan.syncDetail).font(.callout).foregroundStyle(.secondary)
+                    Text(store.plan.syncDetail).font(.callout).foregroundStyle(Design.muted(scheme))
                     #if os(iOS)
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Server URL").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
@@ -384,7 +385,7 @@ struct Preferences: View {
                         tokenField
                     #endif
                     if !store.plan.url.isEmpty {
-                        Text(Design.disconnectHint).foregroundStyle(.secondary)
+                        Text(Design.disconnectHint).foregroundStyle(Design.muted(scheme))
                     }
                     if !syncError.isEmpty {
                         Text(syncError).foregroundStyle(Design.danger(scheme))
@@ -392,13 +393,13 @@ struct Preferences: View {
                 } label: {
                     LabeledContent(Design.syncDevices, value: store.plan.status)
                 }
-            }
+            }.listRowBackground(Design.surface(scheme))
             #if os(iOS)
                 if previewBuild > PreviewUpdates.installed {
                     Section("Update available") {
                         Link("View the new iOS preview", destination: PreviewUpdates.release)
-                        Text("Device previews require Apple signing.").foregroundStyle(.secondary)
-                    }
+                        Text("Device previews require Apple signing.").foregroundStyle(Design.muted(scheme))
+                    }.listRowBackground(Design.surface(scheme))
                 }
             #endif
             if !store.error.isEmpty { Text(store.error).foregroundStyle(Design.danger(scheme)) }
@@ -408,7 +409,7 @@ struct Preferences: View {
                     Spacer()
                     Button("Save sync", action: saveSync)
                         .buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
-                }.buttonStyle(.bordered)
+                }.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
             }
         }.formStyle(.grouped)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
