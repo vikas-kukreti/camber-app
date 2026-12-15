@@ -146,7 +146,8 @@ def back_dispatches(include_fallback=False):
     # During a window transition Android can deliver ordinary Back without
     # startBackNavigation. Repeating it would close the destination as well.
     return [line for line in shell("logcat", "-d", "-s", "CoreBackPreview").splitlines()
-            if "startBackNavigation" in line or (include_fallback and "A transition is happening." in line)]
+            if "startBackNavigation" in line or (include_fallback and
+                ("A transition is happening." in line or "onBackNavigationDone" in line))]
 
 
 def edge_back():
@@ -156,7 +157,16 @@ def edge_back():
         previous = set(back_dispatches(include_fallback=True))
         shell("input", "swipe", 1, 950, 635, 950, 320)
         time.sleep(.7)
-        dispatched = [line for line in back_dispatches(include_fallback=True) if line not in previous]
+        events = [line for line in back_dispatches(include_fallback=True) if line not in previous]
+        dispatched = [line for line in events if "onBackNavigationDone" not in line]
+        # A predictive swipe can start but be cancelled by System UI. Only retry
+        # an explicit cancellation, never a slow or missing destination change.
+        if (len(events) == 2 and "startBackNavigation" in events[0]
+                and "onBackNavigationDone" in events[1] and "triggerBack=false" in events[1]):
+            with (out / "back-cancelled.txt").open("a") as log:
+                print(f"Swipe {attempt + 1}:", *events, file=log)
+            time.sleep(.7)
+            continue
         with (out / "back-dispatch.txt").open("a") as log:
             print(f"Swipe {attempt + 1}:", *dispatched or ["not dispatched"], file=log)
         if dispatched:
