@@ -364,7 +364,7 @@ private struct SessionTime<Content: View>: View {
     let end: Date
     @ViewBuilder let content: (TimeInterval) -> Content
     #if os(macOS)
-        @EnvironmentObject private var clock: MenuClock
+        @EnvironmentObject private var clock: MenuClock.WindowFace
     #endif
 
     var body: some View {
@@ -551,7 +551,7 @@ struct TimerCard: View {
             } else { strip }
         }.foregroundStyle(Design.ink(scheme))
             #if os(macOS)
-                .environmentObject(store.menuClock)
+                .environmentObject(store.menuClock.window)
             #endif
             .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
     }

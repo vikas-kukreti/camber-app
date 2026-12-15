@@ -52,8 +52,13 @@ struct Session: Decodable, Identifiable {
 
 #if os(macOS)
     final class MenuClock: ObservableObject {
+        final class WindowFace: ObservableObject {
+            @Published fileprivate(set) var remaining: TimeInterval = 0
+        }
+
         // One tick drives the status item, window digits and dial. Independent
         // timelines can disagree for most of a second after a window transition.
+        let window = WindowFace()
         @Published private(set) var remaining: TimeInterval = 0
         var label: String { TimerStyle.clockText(Int(ceil(remaining))) }
         private var timer: Timer?
@@ -62,6 +67,8 @@ struct Session: Decodable, Identifiable {
             timer?.invalidate()
             timer = nil
             guard let session = plan.session else { return }
+            // Session changes (including pause and resume) update both immediately.
+            defer { window.remaining = remaining }
             if let pause = session.pause {
                 remaining = max(0, Double(session.end - pause) / 1000)
                 return
@@ -72,8 +79,14 @@ struct Session: Decodable, Identifiable {
             let next = end.addingTimeInterval(1 - ceil(remaining))
             let timer = Timer(fire: next, interval: 1, repeats: true) { [weak self] timer in
                 let left = max(0, end.timeIntervalSinceNow)
-                self?.remaining = left
-                if left == 0 || self == nil { timer.invalidate() }
+                guard let self else { timer.invalidate(); return }
+                self.remaining = left
+                // Let MenuBarExtra process the tick before SwiftUI lays out the window.
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.timer === timer else { return }
+                    self.window.remaining = self.remaining
+                }
+                if left == 0 { timer.invalidate() }
             }
             timer.tolerance = 0.1
             self.timer = timer

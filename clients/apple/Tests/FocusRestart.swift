@@ -8,15 +8,22 @@
     enum ClockRenderProbe {
         static private(set) var windowLabels = [String: Int]()
         static private(set) var menuLabels = Set<String>()
+        private static var widths = [Int: CGFloat]()
 
         static func window(_ label: String) { windowLabels[label, default: 0] += 1 }
-        static func menu(_ label: String) { menuLabels.insert(label) }
+        static func menu(_ icon: NSImage) {
+            guard let label = icon.accessibilityDescription else { preconditionFailure("Missing menu timer label") }
+            precondition(icon.isTemplate && icon.size.width > 0)
+            precondition(widths[label.count, default: icon.size.width] == icon.size.width, "Menu digits moved")
+            widths[label.count] = icon.size.width
+            menuLabels.insert(label)
+        }
     }
 
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
-    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>) async {
+    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, prompt: (Item?) -> Void) async {
         func waitFor(_ condition: () -> Bool) async {
             let deadline = Date().addingTimeInterval(5)
             while !condition() && Date() < deadline {
@@ -43,14 +50,14 @@
             await waitFor { NSApp.keyWindow != nil }
             let window = NSApp.keyWindow!
             for cycle in 1...2 {
-                await checkCycle(window)
+                await checkCycle(window, switchPrompt: cycle == 1)
                 print("Fullscreen exit \(cycle): menu and compact timer matched six resumed ticks")
             }
         } else {
             await checkCycle(nil)
         }
 
-        func checkCycle(_ planWindow: NSWindow?) async {
+        func checkCycle(_ planWindow: NSWindow?, switchPrompt: Bool = false) async {
             let initial = store.menuClock.label
             if let planWindow {
                 expanded.wrappedValue = true
@@ -65,6 +72,7 @@
             precondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
             try! await Task.sleep(for: .milliseconds(1300))
             precondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
+            precondition(store.menuClock.window.remaining == frozen)
             if let planWindow {
                 expanded.wrappedValue = false
                 await waitFor { !planWindow.styleMask.contains(.fullScreen) }
@@ -77,14 +85,23 @@
             await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
             guard let planWindow else { return }
             var previous = paused
-            for _ in 1...6 {
+            for index in 1...6 {
                 await waitFor { store.menuClock.label != previous }
                 let tick = store.menuClock.label
+                if switchPrompt && index == 3 {
+                    prompt(Item(title: "Review notes"))
+                    await waitFor { planWindow.attachedSheet != nil }
+                }
                 await waitFor { ClockRenderProbe.menuLabels.contains(tick) && ClockRenderProbe.windowLabels[tick] != nil }
                 precondition(store.menuClock.label == tick, "A display missed a countdown tick")
                 // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.
                 precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
                 precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
+                if switchPrompt && index == 5 {
+                    prompt(nil)
+                    await waitFor { planWindow.attachedSheet == nil }
+                    precondition(store.plan.session?.id == id)
+                }
                 previous = tick
             }
         }

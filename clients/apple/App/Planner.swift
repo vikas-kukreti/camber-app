@@ -2,6 +2,7 @@ import SwiftUI
 
 #if os(macOS)
     import AppKit
+    import QuartzCore
 #endif
 
 let forest = Color("BrandPrimary")
@@ -80,15 +81,31 @@ struct PlannerApp: App {
 }
 
 #if os(macOS)
-    // A live SwiftUI timer in MenuBarExtra can continually invalidate the status button.
-    // Give the host a plain label, independent of the window's render schedule.
+    // MenuBarExtra ignores monospacedDigit on its text title. A template preserves
+    // the system tint and keeps the status item's width steady as the digits change.
     private struct MenuTime: View {
         @ObservedObject var clock: MenuClock
+        private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+
+        private func template(_ label: String) -> NSImage {
+            let text = NSAttributedString(string: label, attributes: [.font: Self.digits, .foregroundColor: NSColor.black])
+            let size = text.size()
+            let icon = NSImage(size: NSSize(width: ceil(size.width), height: ceil(size.height)), flipped: false) { _ in
+                text.draw(at: NSPoint(x: 0, y: 1))
+                return true
+            }
+            icon.isTemplate = true
+            icon.accessibilityDescription = label
+            return icon
+        }
+
         var body: some View {
+            let label = clock.label
+            let icon = template(label)
             #if FOCUS_SMOKE_TEST
-                let _ = ClockRenderProbe.menu(clock.label)
+                let _ = ClockRenderProbe.menu(icon)
             #endif
-            Text(verbatim: clock.label)
+            Image(nsImage: icon).accessibilityLabel(Text(verbatim: label))
         }
     }
 
@@ -181,7 +198,20 @@ struct Agenda: View {
 
     private func startFocus(_ task: Item, replacing previous: String? = nil) {
         if let current = store.plan.session, previous == nil {
-            pendingSwitch = SwitchRequest(task: task, previous: current)
+            #if os(macOS)
+                // Attaching a sheet mid-tick can snapshot the new window digits
+                // while the menu bar still shows the previous second.
+                CATransaction.begin()
+                CATransaction.setCompletionBlock {
+                    DispatchQueue.main.async {
+                        guard let session = store.plan.session, session.id == current.id, pendingSwitch == nil else { return }
+                        pendingSwitch = SwitchRequest(task: task, previous: session)
+                    }
+                }
+                CATransaction.commit()
+            #else
+                pendingSwitch = SwitchRequest(task: task, previous: current)
+            #endif
             return
         }
         store.send(previous == nil ? "start" : "switch",
@@ -233,7 +263,11 @@ struct Agenda: View {
                 }
             }.animation(motion, value: settings)
                 #if FOCUS_SMOKE_TEST
-                    .task { await checkFocusRestart(store, expanded: $expanded) }
+                    .task {
+                        await checkFocusRestart(store, expanded: $expanded) { task in
+                            if let task { startFocus(task) } else { pendingSwitch = nil }
+                        }
+                    }
                 #endif
         #endif
     }
