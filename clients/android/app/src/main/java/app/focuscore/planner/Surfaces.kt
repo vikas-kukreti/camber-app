@@ -300,8 +300,8 @@ abstract class Surfaces : Activity() {
         focus: EditText? = null,
         saveLabel: String = "Save",
         error: TextView? = null,
-        save: ((Dialog, View) -> Unit)? = null,
-    ): Dialog {
+        save: ((PlannerDialog, View) -> Unit)? = null,
+    ): PlannerDialog {
         val dialog = object : PlannerDialog(this) {
             override fun cancel() {
                 if (fieldAction?.isEnabled == false) return

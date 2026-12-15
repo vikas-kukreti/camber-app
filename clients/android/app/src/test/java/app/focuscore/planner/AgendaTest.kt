@@ -349,6 +349,8 @@ class AgendaTest {
         sheet.button("Repeat: Doesn’t repeat").performClick()
         choose(3) // Weekly
         sheet.button("Save").performClick()
+        assertTrue(!sheet.button("Save").isEnabled && !sheet.button("Cancel").isEnabled)
+        assertTrue(!sheet.tree().filterIsInstance<EditText>().single().isEnabled)
         until { review() != null }
         assertEquals(45, review()!!.getInt("minutes"))
         assertEquals(today.plusDays(1).toString(), review()!!.getString("day"))
@@ -419,6 +421,16 @@ class AgendaTest {
         val remote = JSONObject(review()!!.toString()).put("minutes", 30)
         app.send(command("save").put("task", remote))
         until { review()?.getInt("minutes") == 30 }
+        // A rejected delete belongs in the open editor and must allow recovery.
+        editor.button("Delete task").performClick()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        until {
+            editor.tree().filterIsInstance<TextView>().any {
+                it.visibility == View.VISIBLE && it.text.contains("plan changed")
+            }
+        }
+        assertTrue(name.isEnabled && editor.button("Save").isEnabled)
+        assertEquals("Draft review", name.text.toString())
         editor.button("Save").performClick()
         val conflict = ShadowAlertDialog.getLatestAlertDialog()
         val copy = conflict.getButton(android.app.AlertDialog.BUTTON_POSITIVE)

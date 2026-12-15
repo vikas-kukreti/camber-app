@@ -467,7 +467,8 @@ impl Board {
     pub fn apply(&mut self, e: &Event) -> Result<(), &'static str> {
         self.advance(e.at);
         let c = &e.command;
-        let stale = "This changed on another device. Check the latest plan.";
+        // Local auto-completion can invalidate an open editor just like a remote edit.
+        let stale = "The plan changed. Check the latest version and try again.";
         match c.op.as_str() {
             "save" => {
                 let mut item = c.task.clone().ok_or("Missing task")?;

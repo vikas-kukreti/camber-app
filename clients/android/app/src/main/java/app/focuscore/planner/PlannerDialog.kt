@@ -33,6 +33,38 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private var keyboardVisible = false
     private var initialField: EditText? = null
     internal var fieldAction: View? = null
+    private val pendingControls = mutableListOf<View>()
+    private val dimWhileSaving = Runnable { panel.alpha = .65f }
+    private var previousFocus: View? = null
+
+    // A write can outlast a tap or keystroke. Freeze the submitted draft,
+    // including Delete and Cancel, until the editor closes or the write fails.
+    internal fun beginWrite(): Boolean {
+        if (fieldAction?.isEnabled != true) return false
+        fun disable(view: View) {
+            if (view.isEnabled && (view.isClickable || view is EditText)) {
+                pendingControls.add(view)
+                view.isEnabled = false
+            }
+            if (view is ViewGroup) for (i in 0 until view.childCount) disable(view.getChildAt(i))
+        }
+        previousFocus = currentFocus
+        disable(panel)
+        // Avoid flashing disabled styling on ordinary fast local writes.
+        panel.postDelayed(dimWhileSaving, Design.pressMs.toLong())
+        return true
+    }
+
+    internal fun restoreControls() {
+        panel.removeCallbacks(dimWhileSaving)
+        pendingControls.forEach { it.isEnabled = true }
+        pendingControls.clear()
+        panel.alpha = 1f
+        if (isShowing && frame.hasWindowFocus() && (currentFocus == null || currentFocus === frame))
+            previousFocus?.requestFocus()
+        previousFocus = null
+    }
+
     private val bounds = Rect()
     private var tappedOutside = false
     private var downX = 0f
@@ -106,6 +138,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     }
 
     override fun onStop() {
+        panel.removeCallbacks(dimWhileSaving)
         unregisterBack?.invoke()
         unregisterBack = null
         super.onStop()

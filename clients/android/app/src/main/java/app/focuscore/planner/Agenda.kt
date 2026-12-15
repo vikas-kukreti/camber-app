@@ -1273,9 +1273,11 @@ class Agenda : Surfaces() {
         undo.postDelayed(dismissUndo, timeout.toLong())
     }
 
-    fun taskAction(op: String, t: JSONObject, success: (() -> Unit)? = null) =
+    fun taskAction(op: String, t: JSONObject, failure: (String) -> Unit = app::message,
+                   success: (() -> Unit)? = null) =
         app.send(
             command(op).put("target", t.getString("id")).put("version", t.getString("version")),
+            failure = failure,
             success = success,
         )
 }

@@ -114,8 +114,8 @@ private fun TextView.clearWhenEditing(vararg fields: EditText) {
     fields.forEach { it.addTextChangedListener(changes) }
 }
 
-private fun TextView.rejected(save: View, reason: String) {
-    save.isEnabled = true
+private fun TextView.rejected(dialog: PlannerDialog, reason: String) {
+    dialog.restoreControls()
     text = reason
     visibility = View.VISIBLE
 }
@@ -328,7 +328,7 @@ fun Agenda.taskSheet(
     val error = submissionError()
     val dialog =
         sheet(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus,
-            error = error) { sheet, save ->
+            error = error) { sheet, _ ->
             val name = title.text.toString().trim()
             val problem = when {
                 name.isEmpty() -> "Enter a task name."
@@ -348,8 +348,8 @@ fun Agenda.taskSheet(
                     .put("minute", if (minute < 0) JSONObject.NULL else minute)
                     .put("minutes", duration)
                     .put("repeat", rules[repeat])
-                save.isEnabled = false
-                app.send(command("save").put("task", item), failure = { error.rejected(save, it) }) {
+                if (!sheet.beginWrite()) return
+                app.send(command("save").put("task", item), failure = { error.rejected(sheet, it) }) {
                     sheet.dismiss()
                     if (copy || day != selected && day != task?.getString("day")) showDestination(day)
                 }
@@ -376,7 +376,11 @@ fun Agenda.taskSheet(
                     .setMessage(message.joinToString("\n\n").ifEmpty { null })
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
-                        taskAction("delete", task) { dialog.dismiss() }
+                        if (dialog.beginWrite()) {
+                            taskAction("delete", task, failure = { error.rejected(dialog, it) }) {
+                                dialog.dismiss()
+                            }
+                        }
                     }
                     .present(destructive = true)
             },
@@ -490,13 +494,13 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
         token.text.isNotEmpty() || listen.isChecked != app.companionEnabled
     val error = submissionError().apply { clearWhenEditing(url, token) }
     listen.setOnCheckedChangeListener { _, _ -> error.visibility = View.GONE }
-    sheet(Design.syncDevices, body, confirmDiscard = ::changed, error = error) { dialog, save ->
+    sheet(Design.syncDevices, body, confirmDiscard = ::changed, error = error) { dialog, _ ->
         val server = url.text.toString().trim()
         if (server.isEmpty() && listen.isChecked && !app.companionEnabled) {
-            error.rejected(save, "Connect a server before listening for sessions.")
+            error.rejected(dialog, "Connect a server before listening for sessions.")
             return@sheet
         }
-        save.isEnabled = false
+        if (!dialog.beginWrite()) return@sheet
         val listening = listen.isChecked && server.isNotEmpty()
         fun finish() {
             app.companionEnabled = listening
@@ -508,7 +512,7 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
                 command("connect")
                     .put("url", server)
                     .put("token", token.text.toString()),
-                failure = { error.rejected(save, it) },
+                failure = { error.rejected(dialog, it) },
             ) {
                 finish()
             }
