@@ -146,3 +146,13 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer and history | `Focus.kt`, `ProgressRing.kt` | `TimerStyle.swift`, `Controls.swift`, `Store.swift` | `Program.cs`, `Workspace.cs` |
 | System surfaces | `DayApp.kt`, `TimerCard.kt`, `BackMotion.kt` | `Planner.swift`, `LiveTimer.swift` | `Program.cs` |
 | Settings and updates | `TaskSheet.kt`, `UpdatePanel.kt`, `Updates.kt` | `Editor.swift`, `MacUpdates.swift`, `PreviewUpdates.swift` | `Program.cs`, `Updates.cs` |
+
+## Reading the measurements
+
+The inventory has 120 cases and 398 applicable platform checks. A case can require more than one check: a visible alert, its activation and the resulting task action are different observations. An accessibility-tree query is not a screen-reader walkthrough. A test-host widget is not evidence of the system's final placement.
+
+- [Mac dual clock capture](https://github.com/vikas-kukreti/camber-app/actions/runs/49449816400): 16 exits from fullscreen, six consecutive changes after each Resume. Both clocks showed the new second in the same captured frame 71 times and one frame apart 25 times. For a repeat, record both clocks together at 60 Hz. Mark missing intermediate samples inconclusive; a timestamp from a render callback alone does not measure visible pixels.
+- [Android timer transitions](https://github.com/vikas-kukreti/camber-app/actions/runs/49466888275): with 31 tasks, Pause and Resume rebuilt one row instead of 31. Across 24 changes per build, median plan-render CPU fell from 24.77 to 4.17 ms. Check that unaffected controls retain identity, that fullscreen entry skips hidden plan work and that paused and hidden clocks schedule no visible ticks.
+- [Android scrolling](https://github.com/vikas-kukreti/camber-app/actions/runs/49470260173): with recording off, median UI work fell from 0.86 to 0.74 ms. Missed deadlines were 217/228 before, 216/221 after and 244/246 in Android Settings. The emulator used KVM with software graphics. Repeat on a GPU-backed phone before drawing conclusions about smoothness or battery life.
+
+For the scroll comparison, use the same device, display settings and 31-task plan. Run builds in A B B A B A A B order. In each block, reset `dumpsys gfxinfo` for the app, perform three pairs of opposite 540 ms swipes, and collect `framestats`. Repeat the swipes in system Settings after each pair of blocks. Report the aggregate missed-deadline counters separately from unflagged, complete frame samples. Compare median and p95 for `HandleInputStart` to `SyncQueued` (UI work), `SyncQueued` to `SyncStart` (wait), `IssueDrawCommandsStart` to `SwapBuffers` (draw commands), and `IntendedVsync` to `FrameCompleted` (total). These elapsed intervals are not CPU measurements.
