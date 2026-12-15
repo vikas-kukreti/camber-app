@@ -539,7 +539,7 @@ struct Agenda: View {
                 Button { expanded = false } label: {
                     Label(Design.backToPlan, systemImage: "chevron.down")
                         .frame(minHeight: Design.desktopTarget)
-                }.buttonStyle(Press()).padding(.horizontal)
+                }.buttonStyle(Press()).keyboardShortcut(.cancelAction).padding(.horizontal)
                     .frame(maxWidth: .infinity, alignment: .leading)
             #endif
             GeometryReader { viewport in
