@@ -68,7 +68,7 @@ struct PlannerApp: App {
         #else
             WindowGroup {
                 Agenda(store: store)
-                    .dynamicTypeSize(.small ... .accessibility2)
+                    .dynamicTypeSize(Design.textSizes)
                     .task { await PreviewUpdates.check() }
             }.onChange(of: phase) { _, newPhase in
                 guard store.plan.serial > 0 else { return }
@@ -295,6 +295,7 @@ struct Agenda: View {
                     .toolbar(.hidden, for: .navigationBar)
                     .navigationDestination(isPresented: $settings) {
                         Preferences(store: store, url: store.plan.url)
+                            .dynamicTypeSize(Design.textSizes)
                             .navigationTitle("Settings")
                             .toolbar(.visible, for: .navigationBar)
                     }
@@ -485,14 +486,18 @@ struct Agenda: View {
                 returnToAdd = false
                 addFocused = true
             }
-        }) { Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day).tint(accent) }
+        }) {
+            // Presented sheets can start with the system size rather than the plan's range.
+            Editor(store: store, item: $0, sourceDay: showingInbox ? "" : day)
+                .dynamicTypeSize(Design.textSizes).tint(accent)
+        }
         .sheet(isPresented: $searching) {
             TaskSearch(store: store) { task in
                 searching = false
                 inboxOpen = task.day.isEmpty && !desktop
                 if let value = Date.localDay.date(from: task.day) { choose(value) }
                 found = task
-            }.tint(accent)
+            }.dynamicTypeSize(Design.textSizes).tint(accent)
         }
         .task(id: found?.id) {
             guard found != nil else { return }

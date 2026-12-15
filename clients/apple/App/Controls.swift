@@ -1,6 +1,7 @@
 import SwiftUI
 
 extension Design {
+    static let textSizes = DynamicTypeSize.small ... DynamicTypeSize.accessibility2
     #if os(macOS)
         static let controlTarget = desktopTarget
     #else
