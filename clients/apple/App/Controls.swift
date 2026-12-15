@@ -100,7 +100,7 @@ final class CalendarPull {
         final class Anchor: UIView, UIGestureRecognizerDelegate {
             var pull: CalendarPull?
             var reduced = false
-            private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(move(_:)))
+            private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(handleCalendarPan(_:)))
 
             override func didMoveToWindow() {
                 super.didMoveToWindow()
@@ -122,7 +122,7 @@ final class CalendarPull {
                 return abs(velocity.y) > abs(velocity.x) && (pull.expanded ? velocity.y < 0 : velocity.y > 0)
             }
 
-            @objc private func move(_ gesture: UIPanGestureRecognizer) {
+            @objc private func handleCalendarPan(_ gesture: UIPanGestureRecognizer) {
                 let dy = gesture.translation(in: window).y
                 switch gesture.state {
                 case .began, .changed: pull?.drag(dy, reduced: reduced)
