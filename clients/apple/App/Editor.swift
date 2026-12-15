@@ -285,8 +285,8 @@ struct Preferences: View {
     @ObservedObject var store: Store
     @State var url: String
     var close: ((Bool) -> Void)? = nil
-    @State private var confirming = false
-    @State private var quickEntry = false
+    private enum Discard { case reset, back, quickEntry }
+    @State private var discard: Discard?
     @State private var saving = false
     @State private var showSync = false
     @State private var token = ""
@@ -298,8 +298,7 @@ struct Preferences: View {
     private func back(quick: Bool = false) {
         guard !saving else { return }
         if editingSync {
-            quickEntry = quick
-            confirming = true
+            discard = quick ? .quickEntry : .back
         } else { finish(quick: quick) }
     }
     private func saveSync() {
@@ -324,9 +323,17 @@ struct Preferences: View {
             settingsForm
         }
         .disabled(saving)
-        .confirmationDialog(Design.discardChanges, isPresented: $confirming, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { finish(quick: quickEntry) }
-            Button(Design.keepEditing, role: .cancel) { quickEntry = false }
+        .confirmationDialog(Design.discardChanges, isPresented: Binding(
+            get: { discard != nil }, set: { if !$0 { discard = nil } }
+        ), titleVisibility: .visible, presenting: discard) { intent in
+            Button("Discard", role: .destructive) {
+                if intent == .reset {
+                    input = nil
+                    url = store.plan.url
+                    token = ""
+                } else { finish(quick: intent == .quickEntry) }
+            }
+            Button(Design.keepEditing, role: .cancel) {}
         }
         #if os(macOS)
             .onExitCommand { back() }
@@ -358,15 +365,19 @@ struct Preferences: View {
             Section {
                 DisclosureGroup(isExpanded: $showSync) {
                     Text(store.plan.syncDetail).font(.callout).foregroundStyle(.secondary)
-                    TextField("Server URL", text: $url).autocorrectionDisabled()
-                        .focused($input, equals: .url).submitLabel(.next)
-                        .onSubmit { input = .token }
-                        #if os(iOS)
-                            .textInputAutocapitalization(.never).keyboardType(.URL)
-                        #endif
-                    SecureField("Pairing token", text: $token)
-                        .focused($input, equals: .token).submitLabel(.done)
-                        .onSubmit { input = nil }
+                    #if os(iOS)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Server URL").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                            serverField.textInputAutocapitalization(.never).keyboardType(.URL)
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Pairing token").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                            tokenField
+                        }
+                    #else
+                        serverField
+                        tokenField
+                    #endif
                     if !store.plan.url.isEmpty {
                         Text("Clear the URL to disconnect.").foregroundStyle(.secondary)
                     }
@@ -385,7 +396,7 @@ struct Preferences: View {
             if !store.error.isEmpty { Text(store.error).foregroundStyle(Design.danger(scheme)) }
             if editingSync {
                 HStack {
-                    Button("Cancel") { url = store.plan.url; token = "" }
+                    Button("Cancel") { discard = .reset }
                     Spacer()
                     Button("Save sync", action: saveSync)
                         .buttonStyle(.borderedProminent).tint(forest).keyboardShortcut(.defaultAction)
@@ -396,5 +407,17 @@ struct Preferences: View {
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
             #endif
+    }
+
+    private var serverField: some View {
+        TextField("Server URL", text: $url, prompt: Text("https://sync.example.com"))
+            .autocorrectionDisabled().focused($input, equals: .url).submitLabel(.next)
+            .onSubmit { input = .token }
+    }
+
+    private var tokenField: some View {
+        SecureField("Pairing token", text: $token, prompt: Text("Enter token"))
+            .focused($input, equals: .token).submitLabel(.done)
+            .onSubmit { input = nil }
     }
 }

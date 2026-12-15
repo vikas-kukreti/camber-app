@@ -57,6 +57,7 @@ sealed partial class Agenda : Window
         Visible = true
     };
     readonly DispatcherTimer tick = new() { Interval = TimeSpan.FromSeconds(1) };
+    Action<JsonNode, string>? updateTrayClock;
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
     readonly StackPanel inboxRows = new();
@@ -218,15 +219,30 @@ sealed partial class Agenda : Window
         {
             if (StillCurrent() && menuSession is { } s) Control("stop", s);
         });
+        void ShowTrayTime(JsonNode s, string label)
+        {
+            menuSession = s;
+            phase.Text = $"{Phase(s)} · {label}";
+            toggle.Text = s["pause"] == null ? "Pause" : "Resume";
+        }
         tray.ContextMenuStrip.Opening += (_, _) =>
         {
             var s = menuSession = session;
             phase.Visible = toggle.Visible = stop.Visible = s != null;
             finish.Visible = s != null && !(bool)s["resting"]! && s["task"]!.ToString() != "";
             if (s == null) return;
-            phase.Text = $"{Phase(s)} · {ClockText(Remaining(s))}";
-            toggle.Text = s["pause"] == null ? "Pause" : "Resume";
+            ShowTrayTime(s, ClockText(Remaining(s)));
             stop.Text = (bool)s["resting"]! ? Design.SkipBreak : Design.EndSession;
+        };
+        tray.ContextMenuStrip.Opened += (_, _) =>
+        {
+            updateTrayClock = ShowTrayTime;
+            TimerVisibility();
+        };
+        tray.ContextMenuStrip.Closed += (_, _) =>
+        {
+            updateTrayClock = null;
+            TimerVisibility();
         };
         tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => { tray.Dispose(); Application.Current.Shutdown(); });
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
@@ -296,6 +312,8 @@ sealed partial class Agenda : Window
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
         var change = previous?["id"]?.ToString() != session?["id"]?.ToString();
+        // Never retarget an open menu's actions to a replacement session.
+        if (change && updateTrayClock != null) tray.ContextMenuStrip?.Close();
         var issue = next["issue"]!.ToString();
         status.Text = issue == "" ? next["status"]!.ToString() : issue;
         refreshSettings?.Invoke();
@@ -343,7 +361,8 @@ sealed partial class Agenda : Window
     void TimerVisibility()
     {
         if (needsDraw && plannerVisible) Draw();
-        tick.IsEnabled = session != null && session["pause"] == null && (plannerVisible || overlay != null);
+        tick.IsEnabled = session != null && session["pause"] == null &&
+            (plannerVisible || overlay != null || updateTrayClock != null);
         UpdateClock();
     }
     static string ClockText(long remaining)
@@ -355,11 +374,15 @@ sealed partial class Agenda : Window
     void UpdateClock()
     {
         if (plannerVisible && lastDay != DateTime.Today) { lastDay = DateTime.Today; Draw(); }
-        updateFocusTime?.Invoke();
+        if (plannerVisible) updateFocusTime?.Invoke();
         if (session == null) return;
         var remaining = Remaining(session);
+        // Re-align to the deadline after resume or a delayed dispatcher turn.
+        if (tick.IsEnabled) tick.Interval = TimeSpan.FromMilliseconds(remaining > 0 ? (remaining - 1) % 1000 + 1 : 1000);
         var duration = (long)session["end"]! - (long)session["start"]!;
         var label = ClockText(remaining);
+        updateTrayClock?.Invoke(session, label);
+        if (!plannerVisible && overlay == null) return;
         var fraction = Math.Clamp((double)remaining / Math.Max(1, duration), 0, 1);
         if (overlay != null && largeClock != null) { largeClock.Text = label; if (focusDial != null) focusDial.Fraction = fraction; }
         else { clockDigits.Text = label; if (miniDial != null) miniDial.Fraction = fraction; }
