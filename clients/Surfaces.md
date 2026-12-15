@@ -112,7 +112,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
 | Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
-| Interaction | Predictive Back | Android | Preview, reverse and commit sheet, search, Inbox and focus |
+| Interaction | Predictive Back | Android | Preview, reverse and commit month, sheet, search, Inbox and focus |
 | Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
 | Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
 | Interaction | Large text or narrow layout | all | No clipped clock, critical labels or unreachable actions |

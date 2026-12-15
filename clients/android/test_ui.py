@@ -165,7 +165,7 @@ def edge_back():
     raise AssertionError("System UI did not recognize the edge gesture")
 
 
-def cancel_back(label, axis, name):
+def cancel_back(label, axis, name, direction=1):
     # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
     before = find(label)
     # On a busy emulator System UI can time out before the first MOVE arrives.
@@ -181,7 +181,7 @@ def cancel_back(label, axis, name):
                 done""")
             time.sleep(.45)
             during = find(label)
-            moved = during[axis] > before[axis] + 10
+            moved = (during[axis] - before[axis]) * direction > 10
             print("Back progress:", label, before, during, flush=True)
             shot = name if moved else f"{name}-miss-{attempt}"
             (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
@@ -573,8 +573,10 @@ def break_picker():
     find("Start Review design notes")
 
 
-def calendar_pull():
+def calendar_pull(predictive=False):
     def check(name, count):
+        if predictive:
+            name = "back-" + name
         capture(name)
         tree = ET.fromstring(device.dump_hierarchy())
         days = [node for node in tree.iter("node")
@@ -593,8 +595,14 @@ def calendar_pull():
     x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
     travel = (bounds[3] - bounds[1]) * 5
     shell("input", "swipe", x, y, x, y + travel, 400)
-    assert check("date-month", 42)[0] == chosen
-    shell("input", "swipe", x, y + travel, x, y, 350)
+    month = check("date-month", 42)
+    assert month[0] == chosen
+    if predictive:
+        cancel_back("Write project brief", 1, "back-month", direction=-1)
+        assert check("date-restored", 42) == month
+        edge_back()
+    else:
+        shell("input", "swipe", x, y + travel, x, y, 350)
     assert check("date-collapsed", 7) == (chosen, bounds)
 
 
@@ -623,6 +631,7 @@ def scenario():
     tap("Save")
     find("Start Write project brief")
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
+        calendar_pull(predictive=True)
         keyboard_and_back()
         tap("Start Write project brief")
         find("Focusing")
