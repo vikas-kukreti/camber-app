@@ -355,22 +355,28 @@ final class Store: ObservableObject {
                 || (update.session != nil && update.session?.pause == nil && update.offset != old.offset)
                 || old.serial == 0
             {
-                if let previous = old.session, previous.pause == nil,
-                    old.end(previous).timeIntervalSinceNow < 1,
-                    update.session == nil
-                {
-                    if update.breakPrompt == nil { show(Notice(message: "Focus complete")) }
+                let expired = old.session.flatMap { previous -> Session? in
+                    guard previous.pause == nil, previous.id != update.session?.id,
+                        old.end(previous) <= Date.now else { return nil }
+                    return previous
                 }
-                scheduleAlerts()
+                if let expired, !expired.resting, update.session == nil, update.breakPrompt == nil {
+                    show(Notice(message: "Focus complete"))
+                }
+                scheduleAlerts(expired: expired)
                 #if os(iOS)
                     updateActivity()
                 #endif
             }
         }
     }
-    private func scheduleAlerts() {
+    private func scheduleAlerts(expired: Session?) {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["work", "rest"])
+        // The engine can advance before the OS presents a due alert. Leave
+        // that request alone, but cancel future alerts on pause or early exit.
+        var cancel = ["work", "rest"]
+        if let expired { cancel.removeAll { $0 == (expired.resting ? "rest" : "work") } }
+        center.removePendingNotificationRequests(withIdentifiers: cancel)
         guard let s = plan.session, s.pause == nil else { return }
         func notify(_ id: String, _ title: String, _ time: Date) {
             let content = UNMutableNotificationContent()
