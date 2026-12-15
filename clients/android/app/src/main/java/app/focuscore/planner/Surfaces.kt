@@ -175,6 +175,18 @@ abstract class Surfaces : Activity() {
         }
     }
 
+    // The ripple alone barely changes the fill when navigating with Tab.
+    // Draw inside the control so focus never changes its size or clips at an edge.
+    private fun View.buttonFocus(color: Int) {
+        defaultFocusHighlightEnabled = false
+        setOnFocusChangeListener { view, focused ->
+            view.foreground = if (focused) {
+                val outline = shape(Color.TRANSPARENT, 21).apply { setStroke(dp(2), color) }
+                InsetDrawable(outline, dp(3))
+            } else null
+        }
+    }
+
     fun button(value: String, bg: Int = mint, fg: Int = accent, action: () -> Unit) =
         label(value, 15, fg, true).apply {
             accessibilityDelegate = buttonRole
@@ -183,6 +195,7 @@ abstract class Surfaces : Activity() {
             minWidth = dp(Design.mobileTarget)
             pad(14, 8)
             feedback(bg)
+            buttonFocus(fg)
             isFocusable = true
             setOnClickListener { action() }
         }
@@ -202,6 +215,7 @@ abstract class Surfaces : Activity() {
             minimumWidth = dp(Design.mobileTarget)
             pad(0)
             feedback(bg)
+            buttonFocus(fg)
             setOnClickListener { action() }
         }
 

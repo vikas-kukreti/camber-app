@@ -460,7 +460,7 @@ fun Agenda.nextTask(
                     button(Design.backToPlan, paper, muted, back).apply {
                         leading(R.drawable.back, muted)
                         gravity = Gravity.CENTER_VERTICAL
-                        pad(0, 8)
+                        pad(8, 8)
                     }
                 )
                 add(
@@ -517,7 +517,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                         tag = TimerAction.Back
                         leading(R.drawable.chevron, muted)
                         gravity = Gravity.CENTER_VERTICAL
-                        pad(0, 8)
+                        pad(8, 8)
                     }
                 )
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
