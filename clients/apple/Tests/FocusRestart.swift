@@ -23,12 +23,18 @@
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
     func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, prompt: (Item) -> Void) async {
-        func waitFor(_ condition: () -> Bool) async {
+        // Release assertions trap without a message. Keep the last native
+        // checkpoint in the smoke log, including when AppKit terminates early.
+        setbuf(stdout, nil)
+        func waitFor(_ condition: () -> Bool, line: Int = #line) async {
             let deadline = Date().addingTimeInterval(5)
             while !condition() && Date() < deadline {
                 try! await Task.sleep(for: .milliseconds(50))
             }
-            precondition(condition(), "Focus operation failed: \(store.error)")
+            if !condition() {
+                print("Focus timeout at line \(line): \(store.error), clock \(store.menuClock.label)")
+                preconditionFailure("Focus operation failed")
+            }
         }
         await waitFor { store.plan.serial > 0 }
         precondition(TimerStyle.clockText(3599) == "59:59")
@@ -98,6 +104,7 @@
                     await waitFor { planWindow.attachedSheet != nil }
                 }
                 await waitFor { ClockRenderProbe.menuLabels.contains(tick) && ClockRenderProbe.windowLabels[tick] != nil }
+                print("Resumed tick \(index): \(tick), current \(store.menuClock.label), compact renders \(ClockRenderProbe.windowLabels[tick]!)")
                 precondition(store.menuClock.label == tick, "A display missed a countdown tick")
                 if index <= 2 { await TimerAccessibility.checkMenu(store.menuClock, paused: false) }
                 // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.

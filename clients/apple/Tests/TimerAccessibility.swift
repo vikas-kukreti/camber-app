@@ -27,6 +27,7 @@
             let expected = "\(appName), \(paused ? Design.paused : Design.focusing), \(duration) remaining"
             let action = paused ? "Resume" : "Pause"
             let app = AXUIElementCreateApplication(getpid())
+            print("Checking AX menu: \(expected) · \(action)")
             for _ in 0..<12 {
                 if let bar = element(app, "AXExtrasMenuBar"),
                    let item = children(bar).first(where: { attribute($0, "AXTitle") as? String == expected }),
@@ -40,6 +41,11 @@
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(25))
+            }
+            if let bar = element(app, "AXExtrasMenuBar") {
+                for item in children(bar) {
+                    print("Observed AX item:", attribute(item, "AXTitle") as? String ?? "untitled")
+                }
             }
             preconditionFailure("Missing accessible countdown or \(action): \(expected)")
         }
