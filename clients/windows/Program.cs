@@ -325,11 +325,18 @@ sealed partial class Agenda : Window
         if (await Send(new { op, target = s["id"] }) && op == "stop" && session == null && !(bool)s["resting"]!)
             ShowNotice(s["task"]!.ToString() == "" ? Design.FreeEnded : Design.SessionEnded);
     }
+    // The session's parent is the plan snapshot that built this control.
+    // Looking up the task on the latest state could finish a newer edit.
+    static JsonNode? SessionTask(JsonNode s)
+    {
+        var id = s["task"]!.ToString();
+        if (id == "" || (bool)s["resting"]!) return null;
+        return s.Root["tasks"]!.AsArray().OfType<JsonNode>()
+            .FirstOrDefault(t => t["id"]!.ToString() == id && !(bool)t["done"]!);
+    }
     void FinishTask(JsonNode s)
     {
-        var active = state!["tasks"]!.AsArray().OfType<JsonNode>()
-            .FirstOrDefault(t => t["id"]!.ToString() == s["task"]!.ToString() && !(bool)t["done"]!);
-        if (active != null) Complete(active, s["id"]!.ToString());
+        if (SessionTask(s) is { } active) Complete(active, s["id"]!.ToString());
     }
     async void Act(string op, JsonNode t)
     {
@@ -353,8 +360,12 @@ sealed partial class Agenda : Window
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
         var change = previous?["id"]?.ToString() != session?["id"]?.ToString();
-        // Never retarget an open menu's actions to a replacement session.
-        if (change && updateTrayClock != null) tray.ContextMenuStrip?.Close();
+        // A duration or repeat edit can change the version without changing
+        // any session fields. Refresh persistent controls in that case too.
+        var edited = !change && (overlay != null || updateTrayClock != null) &&
+            previous != null && session != null &&
+            SessionTask(previous)?["version"]?.ToString() != SessionTask(session)?["version"]?.ToString();
+        if ((change || edited) && updateTrayClock != null) tray.ContextMenuStrip?.Close();
         var issue = next["issue"]!.ToString();
         status.Text = issue == "" ? next["status"]!.ToString() : issue;
         refreshSettings?.Invoke();
@@ -385,7 +396,7 @@ sealed partial class Agenda : Window
         // Tray updates shouldn't create controls that no one can see.
         needsDraw = true;
         if (overlay != null && session != null &&
-            (change || !JsonNode.DeepEquals(previous, session)))
+            (change || edited || !JsonNode.DeepEquals(previous, session)))
             overlay.Content = TimerCard(session, true, change || previous == null || Phase(previous) != Phase(session));
         TimerVisibility();
         if (!change && phaseChanged && plannerVisible && previous != null && session != null &&

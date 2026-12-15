@@ -108,9 +108,15 @@ with tempfile.TemporaryDirectory() as folder:
         restarted = send(a, "start", target=other["id"], version=other["version"])["session"]
         expect(b, lambda s: s["session"] and s["session"]["id"] == restarted["id"])
         send(b, "finish", target=replacement["id"], version=other["version"], reject=True)
-        send(b, "finish", target=restarted["id"], version="stale", reject=True)
+        # Edit the duration without changing anything on the active session.
+        # The stale button still has the right session ID but the old version.
+        edited = send(a, "save", task=dict(other, minutes=45))["tasks"][1]
+        assert edited["version"] != other["version"]
+        updated = expect(b, lambda s: s["tasks"][1]["version"] == edited["version"])
+        assert updated["session"] == restarted
+        send(b, "finish", target=restarted["id"], version=other["version"], reject=True)
         assert send(b)["session"]["id"] == restarted["id"] and not send(b)["tasks"][1]["done"]
-        send(a, "finish", target=restarted["id"], version=other["version"])
+        send(a, "finish", target=restarted["id"], version=edited["version"])
         expect(b, lambda s: not s["session"])
         assert send(b)["tasks"][1]["done"] and not send(b)["tasks"][0]["done"]
         send(b, "visible", value=False)

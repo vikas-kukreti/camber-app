@@ -466,11 +466,15 @@ struct TimerCard: View {
     private var finishLabel: String {
         session.resting ? Design.skipBreak : session.task.isEmpty ? Design.endSession : Design.finishTask
     }
-    private func finish() {
+    private var finish: () -> Void {
         if session.resting || session.task.isEmpty {
-            store.stop(session)
-        } else if let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
-            store.act("finish", task, session: session)
+            return { store.stop(session) }
+        }
+        // Capture the displayed version when building the button. An update
+        // between rendering and activation must not retarget the action.
+        let task = store.plan.tasks.first { $0.id == session.task && !$0.done }
+        return {
+            if let task { store.act("finish", task, session: session) }
         }
     }
     private var controls: some View {
