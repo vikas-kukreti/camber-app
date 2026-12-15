@@ -57,7 +57,7 @@ struct WeekStrip: View {
                 } label: {
                     Image(systemName: "chevron.left").frame(width: Design.desktopTarget, height: Design.desktopTarget)
                         .contentShape(Rectangle())
-                }.buttonStyle(Press()).help("Previous week")
+                }.buttonStyle(Press()).accessibilityLabel("Previous week").help("Previous week")
             #endif
             ForEach(0..<7, id: \.self) { offset in
                 if let value = calendar.date(byAdding: .day, value: offset, to: start) {
@@ -98,7 +98,7 @@ struct WeekStrip: View {
                 } label: {
                     Image(systemName: "chevron.right").frame(width: Design.desktopTarget, height: Design.desktopTarget)
                         .contentShape(Rectangle())
-                }.buttonStyle(Press()).help("Next week")
+                }.buttonStyle(Press()).accessibilityLabel("Next week").help("Next week")
             #endif
         }.animation(reduced ? nil : Design.arrivalMotion, value: date.day)
             .simultaneousGesture(
@@ -153,7 +153,7 @@ struct QuickEntry: View {
             saving = false
             store.error = message
         }) {
-            if draft.title == submitted.title { draft.clearTask() }
+            if draft.task(on: day) == submitted { draft.clearTask() }
             saving = false
         }
     }
@@ -188,6 +188,7 @@ struct QuickEntry: View {
     var body: some View {
         HStack(spacing: 6) {
             TextField(Design.quickAdd, text: $draft.title).textFieldStyle(.plain)
+                .accessibilityLabel("Quick add a task")
                 .font(.system(size: Design.taskTitle)).focused($focused).onSubmit(save).submitLabel(
                     .done)
                 .onChange(of: focusEntry) { _, _ in focused = true }

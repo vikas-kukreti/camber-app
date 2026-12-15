@@ -421,7 +421,7 @@ sealed partial class Agenda
             var title = input.Text;
             if (NameTooLong(title))
             {
-                MessageBox.Show(this, Design.ShortenTitle, "Task name");
+                ShowProblem(Design.ShortenTitle, "Task name");
                 input.Focus();
                 return;
             }
@@ -430,19 +430,21 @@ sealed partial class Agenda
             {
                 if (!TimeOnly.TryParse(Start(), out var slot))
                 {
-                    MessageBox.Show(this, "Enter a time like 09:15 or choose Anytime.", "Start time");
+                    ShowProblem("Enter a time like 09:15 or choose Anytime.", "Start time");
                     time.Focus();
                     return;
                 }
                 minute = slot.Hour * 60 + slot.Minute;
             }
+            var submitted = new QuickDraft(title, minutes, recurrence, Start());
             var task = new { title, day, minute, minutes, repeat = recurrence };
             saving = true;
             Refresh();
-            if (await Send(new { op = "save", task }) && title == input.Text) ClearTask();
+            if (await Send(new { op = "save", task }) &&
+                submitted == new QuickDraft(input.Text, minutes, recurrence, Start())) ClearTask();
             saving = false;
             Refresh();
-            input.Focus();
+            if (IsActive && (quickEntryFocused || Keyboard.FocusedElement == this)) input.Focus();
         }
         input.TextChanged += (_, _) => Refresh();
         input.KeyDown += (_, e) =>

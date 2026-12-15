@@ -337,7 +337,11 @@ final class Store: ObservableObject {
                 }
             #endif
             if update.issue != old.issue { error = update.issue }
+            // Renaming an active task or correcting its deadline doesn't change
+            // the session ID. Keep pending alerts and Live Activity in sync too.
             if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
+                || update.session?.title != old.session?.title || update.session?.end != old.session?.end
+                || (update.session != nil && update.session?.pause == nil && update.offset != old.offset)
                 || old.serial == 0
             {
                 if let previous = old.session, previous.pause == nil,

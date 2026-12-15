@@ -58,6 +58,7 @@
                 }.font(.callout.weight(.medium)).foregroundStyle(Design.ink(scheme))
                     .padding(.horizontal, 10).frame(minHeight: 32)
                     .background(Design.selection(scheme), in: Capsule())
+                    .frame(minHeight: Design.desktopTarget)
             }.buttonStyle(Press(radius: 16))
                 .accessibilityLabel(inHeader ? "Jump to date" : "Day")
                 .accessibilityValue(inbox ? Design.inbox : selection.formatted(date: .complete, time: .omitted))
@@ -115,12 +116,12 @@
                     Text(cursor, format: .dateTime.month(.wide).year())
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
                 }.menuStyle(.borderlessButton).menuOrder(.fixed).fixedSize()
-                    .padding(.vertical, 4).modifier(MacHover()).help("Change year")
+                    .frame(minHeight: Design.desktopTarget).modifier(MacHover()).help("Change year")
                 Spacer()
                 ForEach([-1, 1], id: \.self) { direction in
                     Button { move(.month, direction) } label: {
                         Image(systemName: direction < 0 ? "chevron.backward" : "chevron.forward")
-                            .font(.headline).frame(width: 32, height: 32)
+                            .font(.headline).frame(width: Design.desktopTarget, height: Design.desktopTarget)
                     }.buttonStyle(Press(radius: 16))
                         .accessibilityLabel(direction < 0 ? "Previous month" : "Next month")
                 }
@@ -145,6 +146,7 @@
                     .overlay(alignment: .bottom) {
                         if today { Circle().fill(selected ? lime : accent).frame(width: 4, height: 4).padding(.bottom, 3) }
                     }
+                    .frame(width: Design.desktopTarget, height: Design.desktopTarget)
             }.buttonStyle(Press(radius: 17))
                 .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -156,7 +158,7 @@
                 if let month = calendar.dateInterval(of: .month, for: cursor),
                     let week = calendar.dateInterval(of: .weekOfYear, for: month.start)
                 {
-                    Grid(horizontalSpacing: 6, verticalSpacing: 3) {
+                    Grid(horizontalSpacing: 0, verticalSpacing: 0) {
                         GridRow {
                             ForEach(0..<7) { column in
                                 let index = (calendar.firstWeekday - 1 + column) % 7
@@ -195,6 +197,7 @@
                             Text(Design.inbox).font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 32)
                                 .background(Design.selection(scheme), in: Capsule())
+                                .frame(minHeight: Design.desktopTarget)
                         }.buttonStyle(Press(radius: 16)).help("Remove date, time and repeat")
                     }
                     ForEach(0...1, id: \.self) { offset in
@@ -204,10 +207,11 @@
                             Text(offset == 0 ? "Today" : "Tomorrow").font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 32)
                                 .background(Design.selection(scheme), in: Capsule())
+                                .frame(minHeight: Design.desktopTarget)
                         }.buttonStyle(Press(radius: 16))
                     }
                 }
-            }.frame(width: 274).padding(16).foregroundStyle(Design.ink(scheme))
+            }.frame(width: 7 * Design.desktopTarget).padding(16).foregroundStyle(Design.ink(scheme))
                 .background(Design.surface(scheme))
         }
     }

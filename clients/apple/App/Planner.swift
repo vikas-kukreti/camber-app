@@ -642,6 +642,7 @@ struct Agenda: View {
             Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
                 .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
                 .background(Design.selection(scheme), in: Capsule())
+                .frame(minHeight: Design.controlTarget)
         }.buttonStyle(Press(radius: 16))
     }
 

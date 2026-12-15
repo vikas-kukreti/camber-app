@@ -349,7 +349,7 @@ sealed partial class Agenda : Window
 
     bool Accept(JsonNode next)
     {
-        if (next["error"] is { } error) { MessageBox.Show(error.ToString(), Title); return false; }
+        if (next["error"] is { } error) { ShowProblem(error.ToString(), Title); return false; }
         if (state != null && (long)state["serial"]! >= (long)next["serial"]!) return true;
         var previous = session;
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
@@ -761,6 +761,26 @@ sealed partial class Agenda : Window
             FontSize = 16
         };
     }
+    void ShowProblem(string message, string title)
+    {
+        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? overlay ?? this;
+        if (!owner.IsVisible || owner.WindowState == WindowState.Minimized)
+        {
+            tray.ShowBalloonTip(5000, title, message, Forms.ToolTipIcon.Warning);
+            return;
+        }
+        var body = new StackPanel();
+        body.Children.Add(Text(message, 16, Ink));
+        var close = Btn("OK", null, Forest, White);
+        close.HorizontalAlignment = HorizontalAlignment.Right;
+        close.MinHeight = Design.DesktopTarget;
+        close.IsDefault = close.IsCancel = true;
+        var dialog = Sheet(title, body, owner, close);
+        close.Click += (_, _) => dialog.Close();
+        dialog.Loaded += (_, _) => close.Focus();
+        dialog.ShowDialog();
+    }
+
     static bool Confirm(Window owner, string question, string detail, string action,
         string cancel = "Cancel", bool destructive = false)
     {
