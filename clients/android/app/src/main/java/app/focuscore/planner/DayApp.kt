@@ -42,6 +42,7 @@ class DayApp : Application() {
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
+    var agendaFocused = false
     var syncListener: ((JSONObject) -> Unit)? = null
     var live: Live? = null
     private var syncing = true
@@ -118,16 +119,19 @@ class DayApp : Application() {
         val issue = state.getString("issue")
         if (issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)
         view = state
-        if ((hadPrompt && !nextTask) || (current != null && before == null))
+        if ((hadPrompt && !nextTask) || (current != null && before == null) ||
+            (nextTask && !hadPrompt && agendaFocused))
             getSystemService(NotificationManager::class.java).cancel(2)
-        if (
-            (nextTask && !hadPrompt && listener == null) ||
-                (before != null &&
-                    current?.optBoolean("resting") != false &&
-                    current?.optString("id") != before.getString("id") &&
-                    before.isNull("pause") &&
-                    state.remaining(before) < 1500)
-        ) {
+        // A heads-up notification covers Back to plan on the next-task picker.
+        // Still alert when the picker is behind another screen or the phone is asleep.
+        val alert =
+            if (nextTask) !hadPrompt && !agendaFocused
+            else before != null &&
+                current?.optBoolean("resting") != false &&
+                current?.optString("id") != before.getString("id") &&
+                before.isNull("pause") &&
+                state.remaining(before) < 1500
+        if (alert) {
             val title =
                 if (current != null) "Time for a break"
                 else if (nextTask) Design.breakComplete else "Focus complete"

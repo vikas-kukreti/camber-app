@@ -523,9 +523,10 @@ def break_picker():
     tap("Resume")
     find("What’s next\\?")
     find("Back to plan")
-    # Let the system's heads-up completion alert clear the navigation action.
-    time.sleep(5)
     capture("next-task")
+    assert not any(f"pkg={package} " in line and "channel=phase" in line
+                   for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line), \
+        "A duplicate notification can cover Back to plan while What's next is visible"
     tap("Start Review design notes, 25 min")
     find("Focusing")
     tap("End session")

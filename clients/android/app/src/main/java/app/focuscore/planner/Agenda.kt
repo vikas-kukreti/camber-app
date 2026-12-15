@@ -54,7 +54,7 @@ class Agenda : Surfaces() {
         val list = column()
         val actions = row()
         val scroll = ScrollView(this@Agenda)
-        val rowCache = mutableMapOf<String, View>()
+        val rowCache = mutableMapOf<String, TaskRow>()
         val undo = row().apply { visibility = View.GONE }
         val root = planner(this)
     }
@@ -210,6 +210,16 @@ class Agenda : Surfaces() {
         super.onResume()
         // The first notification grant can resume the activity without another onStart.
         app.live?.refresh(force = true)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (app.listener === observe) app.agendaFocused = hasFocus
+    }
+
+    override fun onPause() {
+        app.agendaFocused = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -457,6 +467,7 @@ class Agenda : Surfaces() {
                         gravity = Gravity.CENTER_VERTICAL
                         contentDescription = "Choose date, $text"
                         isFocusable = true
+                        accessibilityDelegate = buttonRole
                         defaultFocusHighlightEnabled = false
                         setOnFocusChangeListener { _, focused ->
                             subtitle.setTextColor(if (focused) accent else muted)
@@ -893,28 +904,23 @@ class Agenda : Surfaces() {
                 val id = task.getString("id")
                 val next = !inbox && session == null && task === first
                 val preview = id in previews
-                // Only the active row displays the phase. Other play buttons read
-                // the current session at click time, so pause/resume must not
-                // rebuild or replay the entrance of every task in a long plan.
+                // Only the active row displays the phase. Secondary play buttons
+                // can switch mode without rebuilding the entire row.
                 val active = !completed && !preview && session != null &&
                     !session.getBoolean("resting") && session.getString("task") == id
-                val action = when {
-                    active -> session!!.phase()
-                    completed || preview || inbox -> ""
-                    session != null -> Design.switchFocus
-                    else -> Design.startFocus
-                }
+                val action = if (active) session!!.phase() else ""
                 val key =
                     "$id:${task.getString("version")}:$heading:$action:$selected:$next:$preview"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
                         taskRow(task, session, active, next, preview, inbox, selected).also {
-                            if (animate && !active) it.arrive()
+                            if (animate && !active) it.view.arrive()
                         }
                     }
-                (item.parent as? ViewGroup)?.removeView(item)
-                group.add(item)
+                item.updatePlay(session != null)
+                (item.view.parent as? ViewGroup)?.removeView(item.view)
+                group.add(item.view)
             }
             list.add(group, gap = if (completed) 0 else 10)
         }
@@ -925,12 +931,24 @@ class Agenda : Surfaces() {
     private var caughtUp = false
     private var revealTimes = false
 
+    private inner class TaskRow(val view: View, val title: String, val play: ImageButton?) {
+        private var switching: Boolean? = null
+
+        fun updatePlay(switch: Boolean) {
+            if (play == null || switch == switching) return
+            switching = switch
+            play.contentDescription = if (switch) "Switch focus to $title" else "Start $title"
+            play.setColorFilter(if (switch) muted else accent)
+        }
+    }
+
     private fun taskRow(t: JSONObject, s: JSONObject?, active: Boolean, next: Boolean, preview: Boolean,
-                        inbox: Boolean, selected: LocalDate) =
-        row().apply {
+                        inbox: Boolean, selected: LocalDate): TaskRow {
+        val title = t.getString("title")
+        var play: ImageButton? = null
+        val view = row().apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
-            val title = t.getString("title")
             val archived = t.getString("id").startsWith("history:")
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
             if (active) setBackgroundColor(sessionField(s!!))
@@ -979,7 +997,10 @@ class Agenda : Surfaces() {
                     minimumHeight = dp(56)
                     setPadding(0, dp(6), dp(4), dp(6))
                     gravity = Gravity.CENTER_VERTICAL
-                    if (!archived) setOnClickListener { if (preview) viewSeries() else edit(t) }
+                    if (!archived) {
+                        accessibilityDelegate = buttonRole
+                        setOnClickListener { if (preview) viewSeries() else edit(t) }
+                    }
                     add(
                         label(title, Design.taskTitle, if (done) muted else ink, true).apply {
                             setLineSpacing(dp(2).toFloat(), 1f)
@@ -1049,15 +1070,9 @@ class Agenda : Surfaces() {
                 add(button(Design.viewTask, card, accent, ::viewSeries).apply { pad(8, 6) })
             else if (!done && !inbox && !active)
                 square(
-                    iconButton(
-                            R.drawable.play,
-                            if (s == null) "Start $title" else "Switch focus to $title",
-                            if (next) mint else card,
-                            if (s == null) accent else muted,
-                        ) {
-                            startFocus(t)
-                        }
+                    iconButton(R.drawable.play, "", if (next) mint else card, accent) { startFocus(t) }
                         .apply {
+                            play = this
                             background = android.graphics.drawable.InsetDrawable(background, dp(5))
                         },
                     48,
@@ -1077,6 +1092,8 @@ class Agenda : Surfaces() {
                     4,
                 )
         }
+        return TaskRow(view, title, play)
+    }
 
     private fun requestAlerts() {
         if (

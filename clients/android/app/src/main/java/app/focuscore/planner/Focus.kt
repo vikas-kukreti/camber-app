@@ -350,6 +350,7 @@ internal fun Agenda.timer(
                 add(
                     column().apply {
                         feedback(card, 10)
+                        accessibilityDelegate = buttonRole
                         setOnClickListener { expand() }
                         add(
                             (if (
@@ -457,6 +458,7 @@ fun Agenda.nextTask(
                             pad(16, 12)
                             feedback(card, Design.cardRadius)
                             isFocusable = true
+                            accessibilityDelegate = buttonRole
                             contentDescription = "Start $title, $details"
                             setOnClickListener { start(task) }
                             add(
