@@ -10,6 +10,7 @@ import org.json.JSONObject
 /** Filter only while the window is open. Reuse native rows for long lists. */
 class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open: (JSONObject) -> Unit) :
     PlannerDialog(agenda) {
+    private val compact = agenda.resources.configuration.screenHeightDp < 480
     private val field = agenda.field(Design.searchHint)
     private val query get() = this.field.text.toString()
     private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, agenda.paper, agenda.muted) {
@@ -28,7 +29,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
 
         override fun getView(position: Int, reused: View?, parent: ViewGroup): View = with(agenda) {
             val row = reused as? LinearLayout ?: column().apply {
-                pad(6, 12)
+                pad(6, if (compact) 6 else 12)
                 add(label("", Design.taskTitle, ink, true))
                 add(label("", Design.metadata, muted), gap = 4)
             }
@@ -44,7 +45,8 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         fieldAction = clear
         results.adapter = rows
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
-        field.imeOptions = EditorInfo.IME_ACTION_SEARCH
+        // Fullscreen IME extraction hides the matches we're filtering.
+        field.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_FULLSCREEN
         field.restoreInput(saved, "")
         field.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_SEARCH) { choose(0); true } else false
@@ -56,20 +58,28 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         })
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
+            val cancel = button("Cancel", card, muted) { dismiss() }.apply { pad(6, 4) }
             val content = column().apply {
                 background = sheetBackground()
-                pad(Design.mobileGutter, 14)
-                add(row().apply {
+                pad(Design.mobileGutter, if (compact) 6 else 14)
+                if (!compact) add(row().apply {
                     add(label(Design.searchTasks, Design.summaryTitle, ink, true), 1f)
-                    add(button("Cancel", card, muted) { dismiss() }.apply { pad(6, 4) })
+                    add(cancel)
                 })
                 add(row().apply {
                     field.leading(R.drawable.search, muted)
                     add(field, 1f)
                     square(clear, Design.mobileTarget, 6)
-                }, gap = 8)
-                add(status, gap = 12)
-                addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+                    if (compact) {
+                        status.maxWidth = dp(176)
+                        add(status, gap = 8)
+                        add(cancel, gap = 8)
+                    }
+                }, gap = if (compact) 0 else 8)
+                if (!compact) add(status, gap = 12)
+                addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                    topMargin = dp(if (compact) 2 else 6)
+                })
             }
             install(content, expand = true, focus = field.takeIf { saved?.getBoolean("focused") != false })
         }
