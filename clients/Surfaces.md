@@ -111,7 +111,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Idle menu bar or tray | desktop | Open plan and quit; Mac offers today's tasks |
 | System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
-| Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer and accessible save above IME |
+| Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
 | Interaction | Predictive Back | Android | Preview, reverse and commit sheet, search, Inbox and focus |
 | Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
 | Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
@@ -146,6 +146,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer and history | `Focus.kt`, `ProgressRing.kt` | `TimerStyle.swift`, `Controls.swift`, `Store.swift` | `Program.cs`, `Workspace.cs` |
 | System surfaces | `DayApp.kt`, `TimerCard.kt`, `BackMotion.kt` | `Planner.swift`, `LiveTimer.swift` | `Program.cs` |
 | Settings and updates | `TaskSheet.kt`, `UpdatePanel.kt`, `Updates.kt` | `Editor.swift`, `MacUpdates.swift`, `PreviewUpdates.swift` | `Program.cs`, `Updates.cs` |
+| Install and reopen | `Updates.kt` | `dmg.py`, `brand/generate.py` | `Installer.iss`, `brand/generate.py` |
 
 ## Reading the measurements
 
@@ -153,6 +154,8 @@ The inventory has 120 cases and 398 applicable platform checks. A case can requi
 
 - [Mac dual clock capture](https://github.com/vikas-kukreti/camber-app/actions/runs/49449816400): 16 exits from fullscreen, six consecutive changes after each Resume. Both clocks showed the new second in the same captured frame 71 times and one frame apart 25 times. For a repeat, record both clocks together at 60 Hz. Mark missing intermediate samples inconclusive; a timestamp from a render callback alone does not measure visible pixels.
 - [Desktop dial capture](https://github.com/vikas-kukreti/camber-app/actions/runs/49478104820): use the first new arc color as the reference frame. In six animated Windows changes the three major marks away from the endpoint reached 90% of their settled contrast after 385–416 ms. With Reduce Motion, all six Mac changes showed the final marks in the first frame. These samples measure visible changes, not time from user input. Also check that the menu advances while the Mac window is minimized and both clocks agree on return.
+- [Mac phase and visibility](https://github.com/vikas-kukreti/camber-app/actions/runs/49481479867): sample the text, symbol and description separately from the badge fill. The outgoing and incoming labels must never overlap. With app motion enabled on the test host, marks reached 90% after 367–383 ms. During three five-second intervals (visible, minimized, restored), the clock and Focus time each rendered 5, 0 and 5 times while the menu kept ticking. `FocusRestart.swift` checks that the window stops receiving ticks and catches up when restored.
+- [Desktop installation](https://github.com/vikas-kukreti/camber-app/actions/runs/49482014598): open the built DMG in Finder and check that the direction cue, both icons and their labels fit without scrolling. Verify the Applications link, copy and check the signature. On Windows use the installer’s Install and Finish actions. Start with an existing plan and verify the same task and duration in the installed app and file.
 - [iPhone form targets](https://github.com/vikas-kukreti/camber-app/actions/runs/49477864879): tap 23 points above and below the center of Repeat. Both taps should open the choices. Check the new value, interrupt the draft, keep editing and then discard it. Measuring the enclosing form row alone missed a 34-point button.
 - [Windows minimum height](https://github.com/vikas-kukreti/camber-app/actions/runs/49475051171): at 740 × 510 check the first task's complete bounds against the scrolling viewport at offset zero with the timer both running and paused. Resize while Search has keyboard focus. Confirm the same control keeps focus and the compact timer still accepts keyboard input.
 - [Android timer transitions](https://github.com/vikas-kukreti/camber-app/actions/runs/49466888275): with 31 tasks, Pause and Resume rebuilt one row instead of 31. Across 24 changes per build, median plan-render CPU fell from 24.77 to 4.17 ms. Check that unaffected controls retain identity, that fullscreen entry skips hidden plan work and that paused and hidden clocks schedule no visible ticks.

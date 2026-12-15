@@ -7,35 +7,53 @@ struct TaskSearch: View {
     @Environment(\.colorScheme) private var scheme
     @State private var query = ""
     @FocusState private var focused: Bool
+    #if os(iOS)
+        @Environment(\.verticalSizeClass) private var height
+        private var compact: Bool { height == .compact }
+    #else
+        private let compact = false
+    #endif
+
+    private var cancel: some View {
+        Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+    }
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let tasks = store.plan.tasks.filter { !$0.done }
         let results = term.isEmpty ? tasks : tasks.filter { $0.title.localizedCaseInsensitiveContains(term) }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(Design.searchTasks).font(Design.summaryHeading)
-                Spacer()
-                Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+        VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+            if !compact {
+                HStack {
+                    Text(Design.searchTasks).font(Design.summaryHeading)
+                    Spacer()
+                    cancel
+                }
             }
-            HStack {
-                Image(systemName: "magnifyingglass").accessibilityHidden(true)
-                TextField(Design.searchHint, text: $query).textFieldStyle(.plain).focused($focused)
-                    .autocorrectionDisabled().submitLabel(.search)
-                    .onSubmit { if let first = results.first { open(first) } }
-                if !query.isEmpty {
-                    Button { query = ""; focused = true } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
-                }
-            }.padding(.leading, 12).frame(minHeight: Design.mobileTarget)
-                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-                .overlay {
-                    RoundedRectangle(cornerRadius: Design.fieldRadius)
-                        .strokeBorder(focused ? Design.focusSignal(scheme) : Design.divider(scheme))
-                        .allowsHitTesting(false)
-                }
+            // Keep the same text field across rotation. The landscape keyboard
+            // leaves room for one toolbar row above the results.
+            HStack(spacing: 12) {
+                HStack {
+                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                    TextField(Design.searchHint, text: $query).textFieldStyle(.plain).focused($focused)
+                        .accessibilityLabel(Design.searchTasks)
+                        .autocorrectionDisabled().submitLabel(.search)
+                        .onSubmit { if let first = results.first { open(first) } }
+                    if !query.isEmpty {
+                        Button { query = ""; focused = true } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .frame(width: Design.controlTarget, height: Design.controlTarget)
+                        }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
+                    }
+                }.padding(.leading, 12).frame(minHeight: Design.mobileTarget)
+                    .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Design.fieldRadius)
+                            .strokeBorder(focused ? Design.focusSignal(scheme) : Design.divider(scheme))
+                            .allowsHitTesting(false)
+                    }
+                if compact { cancel }
+            }
             Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
                 "\(Design.searchScope) · \(results.count)")
                 .font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -60,7 +78,8 @@ struct TaskSearch: View {
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
             #endif
-        }.padding(Design.mobileGutter).foregroundStyle(Design.ink(scheme))
+        }.padding(.horizontal, Design.mobileGutter).padding(.vertical, compact ? 8 : Design.mobileGutter)
+            .foregroundStyle(Design.ink(scheme))
             .background(Design.canvas(scheme)).onAppear { focused = true }
             #if os(macOS)
                 .frame(width: 490, height: 440)
