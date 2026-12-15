@@ -19,6 +19,7 @@ struct Item: Codable, Identifiable, Equatable {
     var done = false
     var version = ""
     var anchor: Int?
+    var series: String?
     var archived: Bool { id.hasPrefix("history:") }
     var nameTooLong: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > 1024 }
     var dateLabel: String {
@@ -126,11 +127,10 @@ struct Plan: Decodable {
 
 struct DayLog: Decodable {
     struct Entry: Decodable {
+        let task: String
         let title: String
-        let ms: Int64
         let displayMs: Int64
         let running: Bool
-        let free: Bool
     }
     var completed = [Item]()
     var entries = [Entry]()
@@ -226,7 +226,7 @@ final class Store: ObservableObject {
     }
 
     // A SwiftUI render can run for every keystroke. Only query the ledger when
-    // the plan or the local day changes; FocusTime advances its own live row.
+    // the plan or the local day changes; WorkedTime advances its own live row.
     private var lastLog: (serial: Int64, interval: DateInterval, log: DayLog)?
     func dayLog(_ date: Date) -> DayLog {
         guard plan.serial > 0, let interval = Calendar.current.dateInterval(of: .day, for: date)

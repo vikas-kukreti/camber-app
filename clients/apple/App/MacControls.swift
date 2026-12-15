@@ -32,18 +32,13 @@
     }
 
     struct MacHover: ViewModifier {
-        var radius: CGFloat = 12
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduced
         @State private var hovering = false
 
         func body(content: Content) -> some View {
             let control = content.contentShape(Rectangle())
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius)
-                        .fill(.primary.opacity(hovering && enabled ? 0.09 : 0))
-                        .allowsHitTesting(false)
-                }
+                .brightness(hovering && enabled ? 0.09 : 0)
                 .onHover { hovering = $0 }
                 .animation(reduced ? nil : Design.pressMotion, value: hovering)
             if #available(macOS 15, *) {
@@ -66,7 +61,6 @@
 
     struct MacDayPicker: View {
         @Binding var selection: Date
-        var inHeader = false
         var inbox = false
         var clear: (() -> Void)?
         @State private var open = false
@@ -78,8 +72,6 @@
                     Image(systemName: inbox ? "tray" : "calendar")
                     if inbox {
                         Text(Design.inbox)
-                    } else if inHeader {
-                        Text(selection, format: .dateTime.month(.wide).day().year())
                     } else {
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
                     }
@@ -88,10 +80,10 @@
                     .padding(.horizontal, 10).frame(minHeight: 32)
                     .background(Design.selection(scheme), in: Capsule())
                     .frame(minHeight: Design.desktopTarget)
-            }.buttonStyle(Press(radius: 16))
-                .accessibilityLabel(inHeader ? "Jump to date" : "Day")
+            }.buttonStyle(Press())
+                .accessibilityLabel("Day")
                 .accessibilityValue(inbox ? Design.inbox : selection.formatted(date: .complete, time: .omitted))
-                .help(inHeader ? "Jump to date" : "Change day")
+                .help("Change day")
                 .popover(isPresented: $open, arrowEdge: .top) {
                     MonthPicker(selection: selection, clear: clear.map { action in
                         { action(); open = false }
@@ -151,7 +143,7 @@
                     Button { move(.month, direction) } label: {
                         Image(systemName: direction < 0 ? "chevron.backward" : "chevron.forward")
                             .font(.headline).frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                    }.buttonStyle(Press(radius: 16))
+                    }.buttonStyle(Press())
                         .accessibilityLabel(direction < 0 ? "Previous month" : "Next month")
                 }
             }
@@ -176,7 +168,7 @@
                         if today { Circle().fill(selected ? lime : accent).frame(width: 4, height: 4).padding(.bottom, 3) }
                     }
                     .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-            }.buttonStyle(Press(radius: 17))
+            }.buttonStyle(Press())
                 .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
                 .accessibilityAddTraits(selected ? .isSelected : [])
         }
@@ -227,7 +219,7 @@
                                 .frame(maxWidth: .infinity, minHeight: 32)
                                 .background(Design.selection(scheme), in: Capsule())
                                 .frame(minHeight: Design.desktopTarget)
-                        }.buttonStyle(Press(radius: 16)).help("Remove date, time and repeat")
+                        }.buttonStyle(Press()).help("Remove date, time and repeat")
                     }
                     ForEach(0...1, id: \.self) { offset in
                         Button {
@@ -237,7 +229,7 @@
                                 .frame(maxWidth: .infinity, minHeight: 32)
                                 .background(Design.selection(scheme), in: Capsule())
                                 .frame(minHeight: Design.desktopTarget)
-                        }.buttonStyle(Press(radius: 16))
+                        }.buttonStyle(Press())
                     }
                 }
             }.frame(width: 7 * Design.desktopTarget).padding(16).foregroundStyle(Design.ink(scheme))

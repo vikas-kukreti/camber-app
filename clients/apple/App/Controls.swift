@@ -17,17 +17,16 @@ extension Design {
 }
 
 extension Notification.Name {
-    static let focusQuickEntry = Notification.Name("Camber.focusQuickEntry")
+    static let newTaskRequest = Notification.Name("Camber.newTaskRequest")
 }
 
 struct Press: ButtonStyle {
-    var radius: CGFloat = 12
     @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
             #if os(macOS)
-                .modifier(MacHover(radius: radius))
+                .modifier(MacHover())
             #endif
             .opacity(configuration.isPressed ? 0.72 : 1)
             .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
@@ -217,18 +216,18 @@ struct WeekStrip: View {
             Text(value, format: .dateTime.day())
                 .font(.system(size: Design.dayNumber, weight: .medium).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .foregroundStyle(active ? Color.white : today ? accent : ink)
+                .foregroundStyle(active ? Color.white : today ? Design.selection(scheme) : ink)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
-                .background(active ? forest : today ? Design.selection(scheme) : .clear, in: Circle())
+                .background(active ? forest : today ? accent : .clear, in: Circle())
                 .overlay {
                     if busy && !active {
-                        Circle().fill(local ? accent : Design.muted(scheme))
+                        Circle().fill(today ? Design.selection(scheme) : local ? accent : Design.muted(scheme))
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }
                 .frame(maxWidth: .infinity).frame(height: Design.controlTarget)
                 .contentShape(Rectangle())
-        }.buttonStyle(Press(radius: Design.dayRadius))
+        }.buttonStyle(Press())
             .accessibilityElement(children: .combine)
             .accessibilityLabel(value.formatted(date: .complete, time: .omitted))
             .accessibilityHidden(!visible)
@@ -313,162 +312,6 @@ struct WeekStrip: View {
             .accessibilityAction(named: Text(pull.expanded ? Design.showWeek : Design.showMonth)) {
                 pull.toggle(reduced: reduced)
             }
-    }
-}
-
-@Observable
-final class Draft {
-    var title = ""
-    var minute: Int?
-    var minutes = Design.defaultMinutes
-    var recurrence = "none"
-
-    func task(on day: String) -> Item {
-        Item(title: title, day: day, minute: minute, minutes: minutes, repeat: recurrence)
-    }
-
-    func clearTask() {
-        title = ""
-        minute = nil
-        recurrence = "none"
-    }
-}
-
-struct QuickEntry: View {
-    @ObservedObject var store: Store
-    let day: String
-    @Bindable var draft: Draft
-    let focusEntry: Bool
-    @State private var saving = false
-    @State private var choosingTime = false
-    @State private var time = Date()
-    @State private var configuring: Item?
-    @FocusState private var focused: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    private var valid: Bool {
-        !saving && !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-    private func save() {
-        guard valid else { return }
-        saving = true
-        let submitted = draft.task(on: day)
-        store.save(submitted, failure: { message in
-            saving = false
-            store.error = message
-        }) {
-            if draft.task(on: day) == submitted { draft.clearTask() }
-            saving = false
-        }
-    }
-    private var timeSlot: some View {
-        let label = draft.minute.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } ?? "Anytime"
-        return Button {
-            let minutes = draft.minute ?? 540
-            time = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
-            choosingTime = true
-        } label: {
-            HStack(spacing: 4) {
-                Text(label).monospacedDigit()
-                Image(systemName: "chevron.down").font(.caption)
-            }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
-        }.buttonStyle(Press()).fixedSize().accessibilityLabel("Start time").accessibilityValue(label)
-            .help("Choose a start time")
-            .popover(isPresented: $choosingTime) {
-                VStack(spacing: 14) {
-                    DatePicker("Start", selection: $time, displayedComponents: .hourAndMinute)
-                    HStack {
-                        Button("Anytime") { draft.minute = nil; choosingTime = false }
-                        Spacer()
-                        Button("Set time") {
-                            draft.minute = Calendar.current.component(.hour, from: time) * 60
-                                + Calendar.current.component(.minute, from: time)
-                            choosingTime = false
-                        }.keyboardShortcut(.defaultAction)
-                    }
-                }.padding().frame(minWidth: 220)
-            }
-    }
-    var body: some View {
-        HStack(spacing: 6) {
-            TextField(Design.quickAdd, text: $draft.title).textFieldStyle(.plain)
-                .accessibilityLabel("Quick add a task")
-                .font(.system(size: Design.taskTitle)).focused($focused).onSubmit(save).submitLabel(
-                    .done)
-                .onChange(of: focusEntry) { _, _ in focused = true }
-            timeSlot
-            // A Picker inside a Menu becomes another submenu on macOS.
-            Menu {
-                ForEach(Design.quickMinutes, id: \.self) { minutes in
-                    let selected = draft.minutes == minutes
-                    Button {
-                        draft.minutes = minutes
-                        focused = true
-                    } label: {
-                        if selected {
-                            Label("\(minutes) min", systemImage: "checkmark")
-                        } else {
-                            Text("\(minutes) min")
-                        }
-                    }.accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "timer")
-                    Text("\(draft.minutes) min").monospacedDigit()
-                }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
-            }.menuOrder(.fixed)
-                #if os(macOS)
-                    .menuStyle(.borderlessButton)
-                    .modifier(MacHover())
-                #endif
-                .fixedSize().accessibilityLabel(Design.focusDuration)
-                .accessibilityValue("\(draft.minutes) minutes").help(Design.focusDuration)
-            #if os(macOS)
-                Menu {
-                    ForEach(Item.repeatOptions, id: \.self) { option in
-                        Button {
-                            draft.recurrence = option
-                            focused = true
-                        } label: {
-                            let name = Item.repeatLabel(option)
-                            if draft.recurrence == option {
-                                Label(name, systemImage: "checkmark")
-                            } else {
-                                Text(name)
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "repeat")
-                        if draft.recurrence != "none" { Text(Item.repeatLabel(draft.recurrence)) }
-                    }.font(.subheadline.weight(.medium)).frame(minHeight: Design.desktopTarget)
-                }.menuOrder(.fixed).menuStyle(.borderlessButton).modifier(MacHover())
-                    .fixedSize().accessibilityLabel("Repeat")
-                    .accessibilityValue(Item.repeatLabel(draft.recurrence)).help("Repeat task")
-            #endif
-            Button {
-                configuring = draft.task(on: day)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-            }.buttonStyle(Press()).disabled(saving)
-                .accessibilityLabel("Task details").help("Set date, time, duration and repeat")
-                .sheet(item: $configuring, onDismiss: { focused = true }) { task in
-                    Editor(store: store, item: task, sourceDay: day, onSaved: draft.clearTask)
-                }
-            Button(action: save) {
-                Image(systemName: "arrow.up").font(.headline).foregroundStyle(.white)
-                    .frame(width: 36, height: 36).background(forest, in: Circle())
-                    .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-            }.buttonStyle(Press(radius: 22)).disabled(!valid).opacity(valid ? 1 : 0.38)
-                .accessibilityLabel("Save task")
-        }.padding(.leading, 19).padding(.trailing, 8).padding(.vertical, 8)
-            .overlay {
-                RoundedRectangle(cornerRadius: Design.cardRadius)
-                    .strokeBorder(.tint.opacity(focused ? 1 : 0)).allowsHitTesting(false)
-            }
-            .animation(reduced ? nil : Design.pressMotion, value: focused)
     }
 }
 
@@ -652,7 +495,7 @@ struct TimerCard: View {
                 Text(finishLabel).padding(.horizontal, 18).frame(minHeight: Design.mobileTarget)
                     .foregroundStyle(signal).background(field, in: Capsule())
             }
-        }.buttonStyle(Press(radius: 22)).font(.headline)
+        }.buttonStyle(Press()).font(.headline)
     }
 
     private func digits(_ remaining: TimeInterval) -> some View {
@@ -811,135 +654,36 @@ struct TimerCard: View {
     }
 }
 
-private struct FocusBreakdown: View {
-    let log: DayLog
-    let delta: Int64
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private struct Segment {
-        let title: String
-        let displayMs: Int64
-        let share: CGFloat
-        let color: Color
-
-        var percent: String {
-            let n = Int((share * 100).rounded())
-            if n == 0 && share > 0 { return "<1%" }
-            if n == 100 && share < 1 { return ">99%" }
-            return "\(n)%"
-        }
-    }
-
-    private var segments: [Segment] {
-        let palette = [Design.chartPine(scheme), Design.chartSky(scheme), Design.chartClay(scheme),
-                       Design.chartIris(scheme), Design.chartMoss(scheme)]
-        var task = 0
-        return log.entries.map { entry in
-            let color = entry.free ? Design.chartFree(scheme) : palette[task % palette.count]
-            if !entry.free { task += 1 }
-            let advance = entry.running ? delta : 0
-            return Segment(title: entry.title, displayMs: entry.displayMs + advance,
-                           share: CGFloat(entry.ms + advance) / CGFloat(max(1, log.total + delta)), color: color)
-        }
-    }
-
-    var body: some View {
-        let parts = segments
-        VStack(spacing: 12) {
-            Canvas { context, size in
-                var x: CGFloat = 0
-                for i in parts.indices {
-                    let span = size.width * parts[i].share
-                    let inset = min(1, span / 5)
-                    let left = i == 0 ? x : x + inset
-                    let right = i == parts.count - 1 ? x + span : x + span - inset
-                    let rect = CGRect(x: left, y: 0, width: right - left, height: size.height)
-                    context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(parts[i].color))
-                    x += span
-                }
-            }.frame(height: 16).accessibilityHidden(true)
-            Grid(horizontalSpacing: 10, verticalSpacing: 12) {
-                ForEach(parts.indices, id: \.self) { i in
-                    let part = parts[i]
-                    GridRow(alignment: .firstTextBaseline) {
-                        let name = Text(part.title).font(.callout.weight(.medium))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        let share = Text(part.percent).font(.subheadline).foregroundStyle(Design.muted(scheme))
-                        let time = Text(FocusTime.duration(part.displayMs)).font(.callout)
-                        if typeSize >= .xxLarge {
-                            VStack(alignment: .leading, spacing: 3) {
-                                name
-                                HStack(alignment: .firstTextBaseline) { share; Spacer(); time }
-                            }.padding(.leading, 20)
-                                .overlay(alignment: .leading) { Circle().fill(part.color).frame(width: 10, height: 10) }
-                        } else {
-                            name.padding(.leading, 20)
-                                .overlay(alignment: .leading) { Circle().fill(part.color).frame(width: 10, height: 10) }
-                            share.fixedSize().gridColumnAlignment(.trailing)
-                            time.fixedSize().gridColumnAlignment(.trailing)
-                        }
-                    }.accessibilityElement(children: .combine)
-                }
-            }.monospacedDigit()
-        }.padding(16).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
-    }
-}
-
-struct FocusTime: View {
+struct WorkedTime: View {
+    let entry: DayLog.Entry
     let log: DayLog
     let offset: Int64
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var expanded = false
+
     #if os(macOS)
-        // Subscribe only for days with a running entry. The menu's window
-        // tick stops when covered, unlike an independent TimelineView.
-        private struct LiveSummary<Content: View>: View {
+        private struct Live<Content: View>: View {
             @EnvironmentObject private var clock: MenuClock.WindowFace
             let content: (Date) -> Content
             var body: some View { content(clock.date) }
         }
     #endif
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    fileprivate static func duration(_ ms: Int64) -> String {
-        let s = ms / 1000
-        return s >= 3600 ? String(format: "%lld:%02lld:%02lld", s / 3600, s / 60 % 60, s % 60)
-            : String(format: "%02lld:%02lld", s / 60, s % 60)
-    }
+
     var body: some View {
-        let live = log.entries.contains { $0.running }
-        if live {
+        if entry.running {
             #if os(macOS)
-                LiveSummary { summary(at: $0) }
+                Live { time(at: $0) }
             #else
-                TimelineView(.periodic(from: .now, by: 1)) { summary(at: $0.date) }
+                TimelineView(.periodic(from: .now, by: 1)) { time(at: $0.date) }
             #endif
         } else {
-            summary(at: nil)
+            time(at: nil)
         }
     }
-    private func summary(at date: Date?) -> some View {
+
+    private func time(at date: Date?) -> some View {
         let delta = date.map { max(0, min(Int64($0.timeIntervalSince1970 * 1000) + offset, log.until) - log.asOf) } ?? 0
-        return VStack(spacing: 0) {
-            Button { expanded.toggle() } label: {
-                HStack {
-                    let layout = typeSize.isAccessibilitySize
-                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-                    layout {
-                        Text(Design.focusTime).font(Design.sectionHeading)
-                        if !typeSize.isAccessibilitySize { Spacer() }
-                        Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down").controlSymbol().rotationEffect(.degrees(expanded ? 0 : -90))
-                }.frame(minHeight: Design.controlTarget)
-            }.buttonStyle(Press()).accessibilityHint(expanded ? "Hide breakdown" : "Show breakdown")
-            if expanded {
-                FocusBreakdown(log: log, delta: delta)
-                    .transition(.opacity.combined(with: .offset(y: -5)))
-            }
-        }.animation(reduced ? nil : Design.arrivalMotion, value: expanded)
+        let seconds = Int((entry.displayMs + delta) / 1000)
+        return Text(Design.focused + " " + TimerStyle.clockText(seconds))
+            .font(.subheadline).monospacedDigit().foregroundStyle(.tint)
     }
 }
 
@@ -949,6 +693,7 @@ struct TaskRow: View {
     let overdue: Bool
     let next: Bool
     let session: Session?
+    let worked: WorkedTime?
     let edit: () -> Void
     let act: (String) -> Void
     @State private var hovered = false
@@ -959,10 +704,7 @@ struct TaskRow: View {
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
         HStack(spacing: 5) {
-            if task.archived {
-                Image(systemName: "checkmark.circle.fill").font(.title2).controlSymbol().foregroundStyle(.tint)
-                    .frame(width: Design.controlTarget, height: Design.controlTarget).accessibilityLabel("Completed")
-            } else if preview {
+            if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             } else {
@@ -971,7 +713,7 @@ struct TaskRow: View {
                 } label: {
                     Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                         .font(.title2).controlSymbol().foregroundStyle(.tint).frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.buttonStyle(Press(radius: 22)).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+                }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -980,11 +722,12 @@ struct TaskRow: View {
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                     Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
                         .font(.system(size: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                    worked
                 }.multilineTextAlignment(.leading).frame(
                     maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading
                 )
                 .contentShape(Rectangle())
-            }.disabled(task.archived).help(task.archived ? "Completed" : preview ? Design.viewTask : "Edit task")
+            }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
             if preview {
                 Button(action: edit) {
                     Text(Design.viewTask).font(.subheadline.bold()).foregroundStyle(.tint)
@@ -1004,7 +747,7 @@ struct TaskRow: View {
                         .background(primary ? Design.selection(scheme) : Color.clear, in: Capsule())
                         .foregroundStyle(session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-                }.buttonStyle(Press(radius: 22))
+                }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active, let session {

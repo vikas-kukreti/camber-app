@@ -6,6 +6,7 @@ struct TaskSearch: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var query = ""
+    @State private var selection: String?
     @FocusState private var focused: Bool
     #if os(iOS)
         @Environment(\.verticalSizeClass) private var height
@@ -53,7 +54,17 @@ struct TaskSearch: View {
                     TextField(Design.searchHint, text: $query).textFieldStyle(.plain).focused($focused)
                         .accessibilityLabel(Design.searchTasks)
                         .autocorrectionDisabled().submitLabel(.search)
-                        .onSubmit { if let first = results.first { open(first) } }
+                        .onChange(of: query) { selection = nil }
+                        .onKeyPress(keys: [.upArrow, .downArrow]) { key in
+                            guard !results.isEmpty else { return .ignored }
+                            let down = key.key == .downArrow
+                            let index = results.firstIndex { $0.id == selection } ?? (down ? -1 : results.count)
+                            selection = results[min(results.count - 1, max(0, index + (down ? 1 : -1)))].id
+                            return .handled
+                        }
+                        .onSubmit {
+                            if let task = results.first(where: { $0.id == selection }) ?? results.first { open(task) }
+                        }
                     if !query.isEmpty {
                         Button { query = ""; focused = true } label: {
                             Image(systemName: "xmark.circle.fill").controlSymbol()
@@ -70,7 +81,8 @@ struct TaskSearch: View {
                 if compact && !largeText { cancel.fixedSize() }
             }
             if !compact { summary }
-            ScrollView {
+            ScrollViewReader { proxy in
+              ScrollView {
                 LazyVStack(spacing: 0) {
                     // Leave space for the first match above a landscape keyboard
                     // or at accessibility sizes. Keep the count in scroll reach.
@@ -87,14 +99,20 @@ struct TaskSearch: View {
                                 Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
                             }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
+                            .background(selection == task.id ? Design.selection(scheme) : .clear,
+                                        in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                            .id(task.id)
                         Divider()
                     }
                     if compact && !results.isEmpty { summary.padding(.top, 6) }
                 }
-            }
+              }.onChange(of: selection) { _, id in
+                  if let id { proxy.scrollTo(id, anchor: .center) }
+              }
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
             #endif
+            }
         }.padding(.horizontal, Design.mobileGutter).padding(.vertical, compact ? 8 : Design.mobileGutter)
             .foregroundStyle(Design.ink(scheme))
             .background(Design.canvas(scheme)).onAppear { focused = true }
@@ -111,6 +129,7 @@ struct InboxList: View {
     let sidebar: Bool
     let edit: (Item) -> Void
     let schedule: (Item) -> Void
+    let toggle: (Item) -> Void
     let foundID: String?
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
@@ -132,7 +151,7 @@ struct InboxList: View {
                         Image(systemName: "plus").font(.headline).frame(width: 34, height: 34)
                             .background(Design.selection(scheme), in: Circle())
                             .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    }.buttonStyle(Press(radius: 17)).accessibilityLabel(Design.addToInbox)
+                    }.buttonStyle(Press()).accessibilityLabel(Design.addToInbox)
                         .help(Design.addToInbox)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
@@ -141,7 +160,7 @@ struct InboxList: View {
                     }
                 }
             }.padding(.leading, 6)
-            if open.isEmpty {
+            if items.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(Design.emptyInbox).font(.headline)
                     Text(Design.inboxHint).foregroundStyle(Design.muted(scheme))
@@ -159,9 +178,14 @@ struct InboxList: View {
                     }
             }
             if !done.isEmpty {
-                DisclosureGroup("Completed · \(done.count)", isExpanded: $completed) {
-                    ForEach(done) { row($0) }
-                }.font(.headline).padding(.vertical, 8)
+                Button { completed.toggle() } label: {
+                    HStack {
+                        Text("Completed · \(done.count)").font(.headline)
+                        Spacer()
+                        Image(systemName: completed ? "chevron.down" : "chevron.forward")
+                    }.frame(minHeight: Design.controlTarget)
+                }.buttonStyle(Press()).accessibilityValue(completed ? "Expanded" : "Collapsed")
+                if completed { ForEach(done) { row($0) } }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -170,7 +194,7 @@ struct InboxList: View {
         let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Button { store.act("done", task) } label: {
+                Button { toggle(task) } label: {
                     Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
                         .font(.title3).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)

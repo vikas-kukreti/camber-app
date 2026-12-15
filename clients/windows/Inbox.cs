@@ -30,7 +30,7 @@ sealed partial class Agenda
         inboxRows.Children.Clear();
         int count = tasks.Count(t => !(bool)t["done"]!);
         inboxCount.Text = count.ToString();
-        if (count == 0)
+        if (tasks.Count == 0)
         {
             var hint = new StackPanel { Margin = new Thickness(14) };
             hint.Children.Add(Text(Design.EmptyInbox, 14, Ink, true));
@@ -42,10 +42,12 @@ sealed partial class Agenda
         foreach (var task in tasks.Where(t => !(bool)t["done"]!)) InboxRow(task);
         if (count == tasks.Count) return;
         var heading = new DockPanel();
-        Docked(heading, Chevron(!inboxFolded), Dock.Right);
+        var arrow = Chevron(!inboxFolded);
+        Docked(heading, arrow, Dock.Right);
         heading.Children.Add(Text($"Completed · {tasks.Count - count}", 14, Accent, true));
         var toggle = Btn(heading,
             () => { inboxFolded = !inboxFolded; DrawInbox(tasks); }, Surface);
+        HighlightArrow(toggle, arrow);
         toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed · {tasks.Count - count}");
         inboxRows.Children.Add(toggle);
@@ -63,7 +65,7 @@ sealed partial class Agenda
             BorderBrush = done ? Forest : Muted, Background = done ? Forest : Brushes.Transparent,
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
             Child = done ? Glyph("\uE73E", White) : null
-        }, () => Complete(task), Brushes.Transparent);
+        }, () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);

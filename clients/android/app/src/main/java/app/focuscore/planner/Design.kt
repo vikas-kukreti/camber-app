@@ -14,12 +14,6 @@ object Design {
     fun pauseSignal(dark: Boolean) = if (dark) 0xffFFD69B.toInt() else 0xff89450F.toInt()
     fun breakField(dark: Boolean) = if (dark) 0xff10394B.toInt() else 0xffE1F2F9.toInt()
     fun breakSignal(dark: Boolean) = if (dark) 0xffAAEDFA.toInt() else 0xff116080.toInt()
-    fun chartPine(dark: Boolean) = if (dark) 0xff69D6B5.toInt() else 0xff137568.toInt()
-    fun chartSky(dark: Boolean) = if (dark) 0xff83C1F0.toInt() else 0xff3578AA.toInt()
-    fun chartClay(dark: Boolean) = if (dark) 0xffFA9982.toInt() else 0xffB95842.toInt()
-    fun chartIris(dark: Boolean) = if (dark) 0xffC5AEFF.toInt() else 0xff8164B0.toInt()
-    fun chartMoss(dark: Boolean) = if (dark) 0xffBFD77B.toInt() else 0xff718339.toInt()
-    fun chartFree(dark: Boolean) = if (dark) 0xffFFC766.toInt() else 0xffBE791A.toInt()
     fun danger(dark: Boolean) = if (dark) 0xffFFB7A9.toInt() else 0xffA23425.toInt()
     const val pageTitle = 34
     const val emptyTitle = 24
@@ -65,7 +59,6 @@ object Design {
     const val syncDevices = "Sync devices"
     const val disconnectHint = "Leave both fields empty to disconnect."
     const val breakAfter = "Break after focus"
-    const val caughtUp = "All caught up"
     const val focusing = "Focusing"
     const val paused = "Paused"
     const val onBreak = "Break"
@@ -86,7 +79,6 @@ object Design {
     const val inbox = "Inbox"
     const val addToInbox = "Add to Inbox"
     const val backToDay = "Back to day"
-    const val quickAdd = "Quick add…"
     const val focusDuration = "Focus duration"
     const val expandTimer = "Expand timer"
     const val startFocus = "Start focus"
@@ -95,16 +87,19 @@ object Design {
     const val breakComplete = "Break complete"
     const val whatsNext = "What’s next?"
     const val viewTask = "View task"
-    const val freeFocus = "Free focus"
-    const val focusTime = "Focus time"
+    const val pomodoro = "Start a 25-minute Pomodoro"
+    const val continueFocus = "Another 25 minutes"
+    const val undoCompletion = "Undo completion?"
+    const val repeatChanged = "This series has changed since completion. Reopening would overwrite a later change."
+    const val focused = "Focused"
     const val backToPlan = "Back to plan"
     const val finishTask = "Finish task"
     const val endSession = "End session"
     const val sessionEnded = "Session ended. Task left open."
-    const val freeEnded = "Free focus ended. Time saved."
+    const val freeEnded = "Pomodoro ended. Time saved."
     const val switchFocus = "Switch focus"
     const val switchHint = "The current timer will end. The task will stay open."
-    const val switchFreeHint = "Free focus will end. Your focus time will be saved."
+    const val switchFreeHint = "The Pomodoro will end. Your focus time will be saved."
     const val nextDay = "next day"
     const val skipHint = "Your break will end and the new timer will start."
     const val emptyDay = "Your day is open"
@@ -113,5 +108,4 @@ object Design {
     const val inboxHint = "Keep tasks here until you’re ready to pick a day."
     const val defaultMinutes = 25
     val presets = listOf(15, 25, 45, 60)
-    val quickMinutes = listOf(5, 10, 15, 25, 30, 45, 60, 90)
 }

@@ -89,7 +89,7 @@ internal class WeekStrip(
             setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(when {
                 selectedDay -> Color.WHITE
-                current -> host.accent
+                current -> host.mint
                 day.month != date.month -> host.muted
                 else -> host.ink
             })
@@ -118,12 +118,12 @@ internal class WeekStrip(
             val y = height / 2f
             val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
             if (selectedDay || current || isPressed) {
-                marker.color = if (selectedDay) host.forest else host.mint
+                marker.color = if (selectedDay) host.forest else if (current) host.accent else host.mint
                 canvas.drawCircle(x, y, radius, marker)
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                marker.color = if (day.month == date.month) host.accent else host.muted
+                marker.color = if (current) host.mint else if (day.month == date.month) host.accent else host.muted
                 canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }

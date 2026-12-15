@@ -12,12 +12,6 @@
     "pauseSignal": ["#89450F", "#FFD69B"],
     "breakField": ["#E1F2F9", "#10394B"],
     "breakSignal": ["#116080", "#AAEDFA"],
-    "chartPine": ["#137568", "#69D6B5"],
-    "chartSky": ["#3578AA", "#83C1F0"],
-    "chartClay": ["#B95842", "#FA9982"],
-    "chartIris": ["#8164B0", "#C5AEFF"],
-    "chartMoss": ["#718339", "#BFD77B"],
-    "chartFree": ["#BE791A", "#FFC766"],
     "danger": ["#A23425", "#FFB7A9"]
   },
   "metrics": {
@@ -69,7 +63,6 @@
     "syncDevices": "Sync devices",
     "disconnectHint": "Leave both fields empty to disconnect.",
     "breakAfter": "Break after focus",
-    "caughtUp": "All caught up",
     "focusing": "Focusing",
     "paused": "Paused",
     "onBreak": "Break",
@@ -90,7 +83,6 @@
     "inbox": "Inbox",
     "addToInbox": "Add to Inbox",
     "backToDay": "Back to day",
-    "quickAdd": "Quick add…",
     "focusDuration": "Focus duration",
     "expandTimer": "Expand timer",
     "startFocus": "Start focus",
@@ -99,16 +91,19 @@
     "breakComplete": "Break complete",
     "whatsNext": "What’s next?",
     "viewTask": "View task",
-    "freeFocus": "Free focus",
-    "focusTime": "Focus time",
+    "pomodoro": "Start a 25-minute Pomodoro",
+    "continueFocus": "Another 25 minutes",
+    "undoCompletion": "Undo completion?",
+    "repeatChanged": "This series has changed since completion. Reopening would overwrite a later change.",
+    "focused": "Focused",
     "backToPlan": "Back to plan",
     "finishTask": "Finish task",
     "endSession": "End session",
     "sessionEnded": "Session ended. Task left open.",
-    "freeEnded": "Free focus ended. Time saved.",
+    "freeEnded": "Pomodoro ended. Time saved.",
     "switchFocus": "Switch focus",
     "switchHint": "The current timer will end. The task will stay open.",
-    "switchFreeHint": "Free focus will end. Your focus time will be saved.",
+    "switchFreeHint": "The Pomodoro will end. Your focus time will be saved.",
     "nextDay": "next day",
     "skipHint": "Your break will end and the new timer will start.",
     "emptyDay": "Your day is open",
@@ -118,7 +113,6 @@
   },
   "focus": {
     "defaultMinutes": 25,
-    "presets": [15, 25, 45, 60],
-    "quickMinutes": [5, 10, 15, 25, 30, 45, 60, 90]
+    "presets": [15, 25, 45, 60]
   }
 }

@@ -18,6 +18,13 @@ import java.time.LocalDate
 
 /** Shared native controls for the planner and its sheets. */
 abstract class Surfaces : Activity() {
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(base)
+        val scale = base.resources.configuration.fontScale
+        val bounded = scale.coerceIn(0.9f, 2f)
+        if (bounded != scale) applyOverrideConfiguration(Configuration().apply { fontScale = bounded })
+    }
+
     val app
         get() = application as DayApp
 
@@ -183,10 +190,10 @@ abstract class Surfaces : Activity() {
     }
 
     // The ripple alone barely changes the fill when navigating with Tab.
-    private fun View.buttonFocus(color: Int) {
+    fun View.buttonFocus(color: Int, radius: Int = 24) {
         defaultFocusHighlightEnabled = false
         setOnFocusChangeListener { view, focused ->
-            view.foreground = if (focused) focusOutline(color, 24) else null
+            view.foreground = if (focused) focusOutline(color, radius) else null
         }
     }
 

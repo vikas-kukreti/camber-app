@@ -48,8 +48,19 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         // Fullscreen IME extraction hides the matches we're filtering.
         field.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_FULLSCREEN
         field.restoreInput(saved, "")
-        field.setOnEditorActionListener { _, action, _ ->
-            if (action == EditorInfo.IME_ACTION_SEARCH) { choose(0); true } else false
+        field.setOnEditorActionListener { _, action, event ->
+            if (action == EditorInfo.IME_ACTION_SEARCH || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event == null || event.action == KeyEvent.ACTION_DOWN) choose(0)
+                true
+            } else false
+        }
+        field.setOnKeyListener { _, key, event ->
+            if (event.action != KeyEvent.ACTION_DOWN || key != KeyEvent.KEYCODE_DPAD_DOWN || matches.isEmpty()) false
+            else {
+                results.requestFocus()
+                results.setSelection(0)
+                true
+            }
         }
         field.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}

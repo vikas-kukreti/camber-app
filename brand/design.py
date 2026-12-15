@@ -23,9 +23,6 @@ def validate(colors, palette, focus):
             raise ValueError(f"Insufficient contrast: {text} on {background}")
 
     for mode, accent in enumerate((colors["primary"], colors["highlight"])):
-        for name, pair in palette.items():
-            if name.startswith("chart"):
-                check(pair[mode], palette["surface"][mode], 3)
         for background in ("canvas", "surface"):
             for role in ("ink", "muted", "danger"):
                 check(palette[role][mode], palette[background][mode])
@@ -39,11 +36,11 @@ def validate(colors, palette, focus):
             check(palette["muted"][mode], field)
     check("#FFFFFF", colors["primary"])
     check(colors["primary"], colors["highlight"])
-    if focus["defaultMinutes"] not in focus["presets"] or not set(focus["presets"]) <= set(focus["quickMinutes"]):
-        raise ValueError("Quick entry must include every editor preset and the default")
-    for options in (focus["presets"], focus["quickMinutes"]):
-        if options != sorted(set(options)) or not 1 <= min(options) <= max(options) <= 1440:
-            raise ValueError("Focus durations must be distinct, sorted and within 1–1440 minutes")
+    options = focus["presets"]
+    if focus["defaultMinutes"] not in options:
+        raise ValueError("The default Pomodoro duration must be an editor preset")
+    if options != sorted(set(options)) or not 1 <= min(options) <= max(options) <= 1440:
+        raise ValueError("Focus durations must be distinct, sorted and within 1–1440 minutes")
 
 
 def generate(check=False):

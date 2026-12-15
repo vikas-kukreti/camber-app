@@ -24,7 +24,7 @@ sealed partial class Agenda
 
     void FindTask()
     {
-        if (state == null || leaveSettings != null || state["breakPrompt"] != null) return;
+        if (state == null || refreshSettings != null || state["breakPrompt"] != null) return;
         var body = new StackPanel();
         var cancel = Btn("Cancel", null, Surface);
         cancel.IsCancel = true;
@@ -95,7 +95,9 @@ sealed partial class Agenda
             if (e.Key == Key.Down && query.IsKeyboardFocusWithin)
             {
                 results.SelectedIndex = 0;
-                results.Focus();
+                results.ScrollIntoView(results.SelectedItem);
+                results.UpdateLayout();
+                (results.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
                 e.Handled = true;
             }
             else if (e.Key == Key.Up && results.SelectedIndex == 0 && results.IsKeyboardFocusWithin)

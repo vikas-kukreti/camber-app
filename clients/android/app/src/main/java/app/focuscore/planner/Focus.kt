@@ -1,9 +1,7 @@
 package app.focuscore.planner
 
 import android.animation.ValueAnimator
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.TextUtils
@@ -51,175 +49,18 @@ internal fun dayLog(day: LocalDate): JSONObject {
     )
 }
 
-private class FocusChart(agenda: Agenda, val colors: IntArray) : View(agenda) {
-    val shares = FloatArray(colors.size)
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val gap = agenda.dp(2).toFloat()
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+internal fun TextView.bindWork(entry: JSONObject, log: JSONObject, clock: SessionClock?) {
+    val elapsed = entry.getLong("displayMs")
+    fun update(delta: Long) {
+        text = "${Design.focused} ${DateUtils.formatElapsedTime((elapsed + delta) / 1000)}"
     }
-
-    override fun onDraw(canvas: Canvas) {
-        var x = 0f
-        for (i in shares.indices) {
-            val span = width * shares[i]
-            val end = x + span
-            val inset = minOf(gap / 2, span / 5)
-            paint.color = colors[i]
-            canvas.drawRoundRect(
-                if (i == 0) x else x + inset,
-                0f,
-                if (i == shares.lastIndex) end else end - inset,
-                height.toFloat(),
-                gap * 2,
-                gap * 2,
-                paint,
-            )
-            x = end
-        }
+    update(0)
+    if (clock != null && entry.getBoolean("running")) {
+        val asOf = log.getLong("asOf")
+        val until = log.getLong("until")
+        clock.onTick = { now -> update((minOf(now, until) - asOf).coerceAtLeast(0)) }
     }
 }
-
-internal fun Agenda.focusTime(
-    log: JSONObject,
-    sessionClock: SessionClock?,
-    expanded: Boolean,
-    reveal: Boolean,
-    toggle: () -> Unit,
-) =
-    column().apply {
-        val entries = log.getJSONArray("entries")
-        val total = log.getLong("total")
-        val asOf = log.getLong("asOf")
-        val limit = (log.getLong("until") - asOf).coerceAtLeast(0)
-        val updates = mutableListOf<(Long) -> Unit>()
-        val clock =
-            TextView(this@focusTime).apply {
-                textSize = 16f
-                includeFontPadding = false
-                setTextColor(accent)
-                fontFeatureSettings = "tnum"
-            }
-        val rows = List(entries.length()) { entries.getJSONObject(it) }
-        add(
-            row().apply {
-                minimumHeight = dp(Design.mobileTarget)
-                feedback(paper, 12)
-                isFocusable = true
-                accessibilityDelegate = buttonRole
-                if (android.os.Build.VERSION.SDK_INT >= 30)
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
-                setOnClickListener { toggle() }
-                add(
-                    textRow().apply {
-                        add(label(Design.focusTime, Design.sectionTitle, ink, true), 1f)
-                        add(clock)
-                    },
-                    1f,
-                )
-                square(
-                    ImageView(this@focusTime).apply {
-                        setImageDrawable(icon(R.drawable.chevron, muted))
-                        rotation = if (expanded) 0f else -90f
-                    },
-                    24,
-                    8,
-                )
-            }
-        )
-        if (expanded)
-            add(
-                column().apply {
-                    background = shape(card, Design.cardRadius)
-                    pad(16)
-                    val palette =
-                        intArrayOf(
-                            Design.chartPine(dark),
-                            Design.chartSky(dark),
-                            Design.chartClay(dark),
-                            Design.chartIris(dark),
-                            Design.chartMoss(dark),
-                        )
-                    var task = 0
-                    val colors =
-                        IntArray(rows.size) {
-                            if (rows[it].getBoolean("free")) Design.chartFree(dark)
-                            else palette[task++ % palette.size]
-                        }
-                    val chart = FocusChart(this@focusTime, colors)
-                    addView(chart, LinearLayout.LayoutParams(-1, dp(16)))
-                    val stacked =
-                        resources.configuration.fontScale > 1.3f ||
-                            resources.configuration.screenWidthDp < 350
-                    for ((i, entry) in rows.withIndex()) {
-                        val ms = entry.getLong("ms")
-                        val displayMs = entry.getLong("displayMs")
-                        val running = entry.getBoolean("running")
-                        val percent = label("", 14, muted)
-                        val value =
-                            label(DateUtils.formatElapsedTime(displayMs / 1000), 15, ink).apply {
-                                fontFeatureSettings = "tnum"
-                                gravity = Gravity.END
-                                minWidth =
-                                    paint
-                                        .measureText(
-                                            if (total + limit >= 3600000) "00:00:00" else "00:00"
-                                        )
-                                        .toInt()
-                            }
-                        val title = label(entry.getString("title"), 15, ink, true)
-                        val line = textRow()
-                        if (!stacked) line.add(title, 1f)
-                        line.add(percent, if (stacked) 1f else 0f, if (stacked) 0 else 8)
-                        line.add(value, gap = 12)
-                        add(
-                            row().apply {
-                                square(
-                                    View(this@focusTime).apply { background = shape(colors[i], 5) },
-                                    10,
-                                )
-                                add(
-                                    if (stacked)
-                                        column().apply {
-                                            add(title)
-                                            add(line, gap = 3)
-                                        }
-                                    else line,
-                                    1f,
-                                    10,
-                                )
-                            },
-                            gap = 12,
-                        )
-                        updates.add { delta ->
-                            val elapsed = ms + if (running) delta else 0
-                            if (running) value.text = DateUtils.formatElapsedTime((displayMs + delta) / 1000)
-                            val share = elapsed.toFloat() / maxOf(1L, total + delta)
-                            chart.shares[i] = share
-                            val rounded = (share * 100 + .5f).toInt()
-                            val text =
-                                when {
-                                    rounded == 0 && elapsed > 0 -> "<1%"
-                                    rounded == 100 && elapsed < total + delta -> ">99%"
-                                    else -> "$rounded%"
-                                }
-                            if (percent.text != text) percent.text = text
-                        }
-                    }
-                    updates.add { chart.invalidate() }
-                    if (reveal) arrive()
-                }
-            )
-        fun refresh(delta: Long) {
-            clock.text = DateUtils.formatElapsedTime((total + delta) / 1000)
-            updates.forEach { it(delta) }
-        }
-        refresh(0)
-        if (sessionClock != null && rows.any { it.getBoolean("running") }) {
-            sessionClock.onTick = { now -> refresh((now - asOf).coerceIn(0L, limit)) }
-        }
-    }
 
 private fun JSONObject.finishLabel() =
     when {
@@ -469,6 +310,7 @@ fun Agenda.nextTask(
                     gap = 26,
                 )
                 add(label(Design.whatsNext, Design.pageTitle, ink, true), gap = 6)
+                add(button(Design.continueFocus) { startPomodoro() }, gap = 14)
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
                 tasks.forEach { task ->
                     val title = task.getString("title")

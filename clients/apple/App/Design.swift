@@ -38,24 +38,6 @@ enum Design {
     static func breakSignal(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 170/255, green: 237/255, blue: 250/255) : Color(red: 17/255, green: 96/255, blue: 128/255)
     }
-    static func chartPine(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 105/255, green: 214/255, blue: 181/255) : Color(red: 19/255, green: 117/255, blue: 104/255)
-    }
-    static func chartSky(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 131/255, green: 193/255, blue: 240/255) : Color(red: 53/255, green: 120/255, blue: 170/255)
-    }
-    static func chartClay(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 250/255, green: 153/255, blue: 130/255) : Color(red: 185/255, green: 88/255, blue: 66/255)
-    }
-    static func chartIris(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 197/255, green: 174/255, blue: 255/255) : Color(red: 129/255, green: 100/255, blue: 176/255)
-    }
-    static func chartMoss(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 191/255, green: 215/255, blue: 123/255) : Color(red: 113/255, green: 131/255, blue: 57/255)
-    }
-    static func chartFree(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 255/255, green: 199/255, blue: 102/255) : Color(red: 190/255, green: 121/255, blue: 26/255)
-    }
     static func danger(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 255/255, green: 183/255, blue: 169/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
     }
@@ -103,7 +85,6 @@ enum Design {
     static let syncDevices = "Sync devices"
     static let disconnectHint = "Leave both fields empty to disconnect."
     static let breakAfter = "Break after focus"
-    static let caughtUp = "All caught up"
     static let focusing = "Focusing"
     static let paused = "Paused"
     static let onBreak = "Break"
@@ -124,7 +105,6 @@ enum Design {
     static let inbox = "Inbox"
     static let addToInbox = "Add to Inbox"
     static let backToDay = "Back to day"
-    static let quickAdd = "Quick add…"
     static let focusDuration = "Focus duration"
     static let expandTimer = "Expand timer"
     static let startFocus = "Start focus"
@@ -133,16 +113,19 @@ enum Design {
     static let breakComplete = "Break complete"
     static let whatsNext = "What’s next?"
     static let viewTask = "View task"
-    static let freeFocus = "Free focus"
-    static let focusTime = "Focus time"
+    static let pomodoro = "Start a 25-minute Pomodoro"
+    static let continueFocus = "Another 25 minutes"
+    static let undoCompletion = "Undo completion?"
+    static let repeatChanged = "This series has changed since completion. Reopening would overwrite a later change."
+    static let focused = "Focused"
     static let backToPlan = "Back to plan"
     static let finishTask = "Finish task"
     static let endSession = "End session"
     static let sessionEnded = "Session ended. Task left open."
-    static let freeEnded = "Free focus ended. Time saved."
+    static let freeEnded = "Pomodoro ended. Time saved."
     static let switchFocus = "Switch focus"
     static let switchHint = "The current timer will end. The task will stay open."
-    static let switchFreeHint = "Free focus will end. Your focus time will be saved."
+    static let switchFreeHint = "The Pomodoro will end. Your focus time will be saved."
     static let nextDay = "next day"
     static let skipHint = "Your break will end and the new timer will start."
     static let emptyDay = "Your day is open"
@@ -151,5 +134,4 @@ enum Design {
     static let inboxHint = "Keep tasks here until you’re ready to pick a day."
     static let defaultMinutes = 25
     static let presets = [15, 25, 45, 60]
-    static let quickMinutes = [5, 10, 15, 25, 30, 45, 60, 90]
 }

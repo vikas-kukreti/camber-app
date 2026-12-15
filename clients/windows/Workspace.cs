@@ -19,37 +19,14 @@ sealed partial class Agenda
 {
     readonly ScrollViewer viewport = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Border scene = new();
-    readonly TextBox input = new()
-    {
-        FontSize = 16, Foreground = Ink, Background = Brushes.Transparent, CaretBrush = Ink,
-        BorderThickness = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center
-    };
     readonly BitmapImage meadow = new(new Uri("pack://application:,,,/meadow.png"));
     readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Forest,
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
-    bool folded, saving, quickEntryFocused;
-    bool showTimes, completedVisible, revealTimes;
+    bool folded, completedVisible;
     Action? updateFocusTime;
-
-    sealed class FocusChart : FrameworkElement
-    {
-        public readonly List<(Brush dye, double share)> Parts = new();
-        protected override void OnRender(DrawingContext dc)
-        {
-            double x = 0;
-            for (int i = 0; i < Parts.Count; i++)
-            {
-                var (dye, share) = Parts[i];
-                double span = ActualWidth * share, inset = Math.Min(1, span / 5);
-                double left = i == 0 ? 0 : inset;
-                double right = i == Parts.Count - 1 ? 0 : inset;
-                dc.DrawRoundedRectangle(dye, null, new Rect(x + left, 0, span - left - right, ActualHeight), 4, 4);
-                x += span;
-            }
-        }
-    }
+    readonly Button pomodoro;
 
     static TextBlock Chevron(bool open)
     {
@@ -59,86 +36,33 @@ sealed partial class Agenda
         return arrow;
     }
 
-    void FocusTime(JsonNode log)
+    static void HighlightArrow(Button button, TextBlock arrow)
     {
-        var entries = log["entries"]!.AsArray();
-        if (entries.Count == 0) return;
-        long total = (long)log["total"]!;
-        static string Duration(long ms) => ms >= 3600000
+        button.Tag = "Disclosure";
+        button.MouseEnter += (_, _) => arrow.Foreground = Accent;
+        button.MouseLeave += (_, _) => arrow.Foreground = Muted;
+    }
+
+    TextBlock WorkedTime(JsonNode entry, JsonNode log)
+    {
+        static string Duration(long ms) => Design.Focused + " " + (ms >= 3600000
             ? $"{ms / 3600000}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}"
-            : $"{ms / 60000:00}:{ms / 1000 % 60:00}";
-        var heading = new DockPanel();
-        var sum = Text(Duration(total), Design.SectionTitle, Accent);
-        Docked(heading, Chevron(showTimes), Dock.Right);
-        Docked(heading, sum, Dock.Right);
-        heading.Children.Add(Text(Design.FocusTime, Design.SectionTitle, Ink, true));
-        var button = Btn(heading, () =>
-            {
-                showTimes = !showTimes;
-                revealTimes = showTimes;
-                Draw();
-                revealTimes = false;
-            }, Paper);
-        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.Padding = new Thickness(0, 8, 0, 8);
-        button.Margin = new Thickness(0, 12, 0, 0);
-        AutomationProperties.SetName(button, Design.FocusTime);
-        rows.Children.Add(button);
-        Action<long>? refreshChart = null;
-        if (showTimes)
-        {
-            var body = new StackPanel { Margin = new Thickness(16) };
-            var chart = new FocusChart { Height = 16 };
-            body.Children.Add(chart);
-            var palette = new[] { Color(Design.ChartPine(Dark)), Color(Design.ChartSky(Dark)),
-                Color(Design.ChartClay(Dark)), Color(Design.ChartIris(Dark)), Color(Design.ChartMoss(Dark)) };
-            int task = 0;
-            var legend = new List<(TextBlock time, TextBlock percent, long ms, long displayMs, bool running)>();
-            foreach (var entry in entries.OfType<JsonNode>())
-            {
-                var dye = (bool)entry["free"]! ? Color(Design.ChartFree(Dark)) : palette[task++ % palette.Length];
-                chart.Parts.Add((dye, 0));
-                var line = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-                Docked(line, new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5),
-                    Background = dye, Margin = new Thickness(0, 0, 10, 0) }, Dock.Left);
-                var time = Text("", 15);
-                time.Width = 76;
-                time.TextAlignment = TextAlignment.Right;
-                Docked(line, time, Dock.Right);
-                var percent = Text("", 15, Muted);
-                percent.Margin = new Thickness(10, 0, 0, 0);
-                Docked(line, percent, Dock.Right);
-                line.Children.Add(Text(entry["title"]!.ToString(), 15, Ink, true));
-                body.Children.Add(line);
-                legend.Add((time, percent, (long)entry["ms"]!, (long)entry["displayMs"]!, (bool)entry["running"]!));
-            }
-            refreshChart = delta =>
-            {
-                for (int i = 0; i < legend.Count; i++)
-                {
-                    var (time, percent, ms, displayMs, running) = legend[i];
-                    long advance = running ? delta : 0;
-                    long elapsed = ms + advance;
-                    double share = (double)elapsed / Math.Max(1, total + delta);
-                    chart.Parts[i] = (chart.Parts[i].dye, share);
-                    int n = (int)(share * 100 + .5);
-                    percent.Text = n == 0 && elapsed > 0 ? "<1%" : n == 100 && share < 1 ? ">99%" : $"{n}%";
-                    time.Text = Duration(displayMs + advance);
-                }
-                chart.InvalidateVisual();
-            };
-            refreshChart(0);
-            rows.Children.Add(new Border { Child = body, Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius) });
-            if (revealTimes) Appear(body);
-        }
-        if (!entries.Any(e => (bool)e!["running"]!)) return;
-        updateFocusTime = () =>
+            : $"{ms / 60000:00}:{ms / 1000 % 60:00}");
+        long elapsed = (long)entry["displayMs"]!;
+        var label = Text(Duration(elapsed), Design.Metadata, Accent);
+        if ((bool)entry["running"]!) updateFocusTime = () =>
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!;
             long delta = Math.Max(0, Math.Min(now, (long)log["until"]!) - (long)log["asOf"]!);
-            sum.Text = Duration(total + delta);
-            refreshChart?.Invoke(delta);
+            label.Text = Duration(elapsed + delta);
         };
+        return label;
+    }
+
+    async void StartPomodoro()
+    {
+        if (await Send(new { op = "free", minutes = Design.DefaultMinutes, today = Today }) &&
+            session?["task"]?.ToString() == "" && IsActive) Expand();
     }
 
     // The owning control supplies the name. A private-use font character
@@ -155,11 +79,13 @@ sealed partial class Agenda
 
     Button SettingsButton()
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        panel.Children.Add(Glyph("\uE713", Muted));
+        var panel = new DockPanel();
+        Docked(panel, Glyph("\uE713", Muted), Dock.Left);
+        var labels = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
         var label = Text("Settings", 15, Muted);
-        label.Margin = new Thickness(12, 0, 0, 0);
-        panel.Children.Add(label);
+        labels.Children.Add(label);
+        labels.Children.Add(status);
+        panel.Children.Add(labels);
         var button = Btn(panel, Settings, Brushes.Transparent);
         button.HorizontalContentAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(button, "Settings");
@@ -178,67 +104,32 @@ sealed partial class Agenda
     bool shortPlan;
     Action? arrangeHeading;
 
+    Action? toggleMonth;
+    TextBlock monthArrow = Chevron(false);
     FrameworkElement DateHeading()
     {
-        var titles = new WrapPanel();
-        var title = (selected - DateTime.Today).Days switch
-        {
-            0 => "Today", 1 => "Tomorrow", -1 => "Yesterday", _ => selected.ToString("dddd")
-        };
-        var heading = Text(title, Design.PageTitle, Ink, true);
-        titles.Children.Add(heading);
-        var line = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-        var pick = Btn(selected.ToString("MMM d, yyyy") + "  ▾", null);
-        pick.ToolTip = "Jump to date";
-        pick.Click += (_, _) =>
-        {
-            var calendar = new System.Windows.Controls.Calendar { SelectedDate = selected, DisplayDate = selected };
-            var popup = new Popup { Child = calendar, Placement = PlacementMode.Bottom, PlacementTarget = pick, StaysOpen = false };
-            calendar.SelectedDatesChanged += (_, _) =>
-            {
-                if (calendar.SelectedDate is not { } value) return;
-                popup.IsOpen = false;
-                SelectDay(value);
-            };
-            calendar.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) popup.IsOpen = false; };
-            popup.IsOpen = true;
-            calendar.Focus();
-        };
-        line.Children.Add(pick);
-        if (selected == DateTime.Today && session == null)
-        {
-            var free = Btn(Design.FreeFocus + "  ▾", null, Paper);
-            free.ToolTip = "Focus without a task";
-            free.Click += (_, _) =>
-            {
-                var menu = new ContextMenu { PlacementTarget = free, Placement = PlacementMode.Bottom };
-                foreach (int minutes in Design.Presets)
-                {
-                    var option = new MenuItem { Header = $"{minutes} min" };
-                    option.Click += async (_, _) =>
-                    {
-                        if (await Send(new { op = "free", minutes, today = Today }) && session?["task"]?.ToString() == "" && IsActive)
-                            Expand();
-                    };
-                    menu.Items.Add(option);
-                }
-                menu.IsOpen = true;
-            };
-            line.Children.Add(free);
-        }
-        if (selected != DateTime.Today) line.Children.Add(Btn("Today", () => SelectDay(DateTime.Today), Paper));
-        titles.Children.Add(line);
+        var title = selected.ToString(selected.Year == DateTime.Today.Year ? "MMMM" : "MMMM yyyy");
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        label.Children.Add(Text(title, Design.PageTitle, Ink, true));
+        monthArrow = Chevron(monthOpen);
+        label.Children.Add(monthArrow);
+        var heading = Btn(label, () => toggleMonth?.Invoke(), Brushes.Transparent);
+        HighlightArrow(heading, monthArrow);
+        heading.Padding = new Thickness(0, 2, 6, 2);
+        heading.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetName(heading, title);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        if (selected != DateTime.Today) actions.Children.Add(Btn("Today", () => SelectDay(DateTime.Today)));
+        var add = Btn(Glyph("\uE710", White), () => Editor(null), Forest, White);
+        add.ToolTip = Design.AddTask + " (Ctrl+N)";
+        AutomationProperties.SetName(add, Design.AddTask);
+        actions.Children.Add(add);
         var find = Btn(Glyph("\uE721", Accent), FindTask, Surface);
         find.ToolTip = Design.SearchTasks + " (Ctrl+F)";
         AutomationProperties.SetName(find, Design.SearchTasks);
-        find.VerticalAlignment = VerticalAlignment.Top;
-        var bar = ReadingRow(titles, titles, find);
-        arrangeHeading = () =>
-        {
-            titles.Orientation = shortPlan ? Orientation.Horizontal : Orientation.Vertical;
-            heading.Margin = new Thickness(0, 0, shortPlan ? 12 : 0, 0);
-            bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16);
-        };
+        actions.Children.Add(find);
+        var bar = ReadingRow(heading, heading, actions);
+        arrangeHeading = () => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16);
         arrangeHeading();
         return bar;
     }
@@ -287,6 +178,12 @@ sealed partial class Agenda
             Describe(previous, monthOpen ? "Previous month" : "Previous week");
             Describe(next, monthOpen ? "Next month" : "Next week");
             var hint = monthOpen ? Design.ShowWeek : Design.ShowMonth;
+            monthArrow.Text = monthOpen ? "\uE70D" : "\uE76C";
+            if (monthArrow.Parent is StackPanel { Parent: Button heading })
+            {
+                heading.ToolTip = hint;
+                AutomationProperties.SetHelpText(heading, hint);
+            }
             selectedButton!.ToolTip = hint;
             // Narrator reads the button's help, but skips ItemStatus.
             AutomationProperties.SetHelpText(selectedButton, AutomationProperties.GetItemStatus(selectedButton) + ". " + hint);
@@ -307,14 +204,14 @@ sealed partial class Agenda
                     bool marked = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                     var face = new Grid { Width = Design.DayCircle, Height = Design.DayCircle };
                     if (active || today)
-                        face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = active ? Forest : Mint });
+                        face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = active ? Forest : Accent });
                     var number = Text(d.Day.ToString(), Design.DayNumber,
-                        active ? White : today ? Accent : d.Month == date.Month ? Ink : Muted, true);
+                        active ? White : today ? Mint : d.Month == date.Month ? Ink : Muted, true);
                     number.TextAlignment = TextAlignment.Center;
                     face.Children.Add(number);
                     if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
                     {
-                        Width = Design.DayDot, Height = Design.DayDot, Fill = d.Month == date.Month ? Accent : Muted,
+                        Width = Design.DayDot, Height = Design.DayDot, Fill = today ? Mint : d.Month == date.Month ? Accent : Muted,
                         RenderTransform = new TranslateTransform(0, 13)
                     });
                     var button = Btn(face, () => { if (active) Settle(!monthOpen); else SelectDay(d); }, Paper);
@@ -371,6 +268,7 @@ sealed partial class Agenda
             clip.BeginAnimation(HeightProperty, resize);
             slide.BeginAnimation(TranslateTransform.YProperty, Tween(offset, slide.Y));
         }
+        toggleMonth = () => Settle(!monthOpen);
         Populate(monthOpen);
         ShowRows(monthOpen);
         Navigation();
@@ -426,6 +324,7 @@ sealed partial class Agenda
         heading.Margin = new Thickness(0, 24, 0, 6);
         panel.Children.Add(heading);
         panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle, Ink, true));
+        panel.Children.Add(Btn(Design.ContinueFocus, StartPomodoro));
         var open = tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
             string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0).ToList();
         if (open.Count == 0) panel.Children.Add(Text(Design.EmptyDay, 16, Muted));
@@ -448,7 +347,7 @@ sealed partial class Agenda
         {
             if (!await Send(new { op = "dismissBreak", target })) return;
             SelectDay(DateTime.Today);
-            input.Focus();
+            Editor(null);
         }, Forest, White);
         add.Margin = new Thickness(0, 20, 0, 0);
         panel.Children.Add(add);
@@ -465,199 +364,8 @@ sealed partial class Agenda
         body.Children.Add(title);
         var hint = Text(Design.DayHint, 15, Muted);
         hint.TextAlignment = TextAlignment.Center;
-        var prompt = Btn(hint, () => input.Focus(), Brushes.Transparent);
-        AutomationProperties.SetName(prompt, Design.AddTask);
-        body.Children.Add(prompt);
+        body.Children.Add(hint);
         return body;
-    }
-
-    FrameworkElement QuickEntry()
-    {
-        int minutes = Design.DefaultMinutes;
-        bool compact = false;
-        string recurrence = "none";
-        var time = new ComboBox { IsEditable = true, IsTextSearchEnabled = false, Width = 116,
-            VerticalAlignment = VerticalAlignment.Center, MaxDropDownHeight = 260, TabIndex = 1 };
-        time.Items.Add("Anytime");
-        for (int m = 0; m < 1440; m += 30) time.Items.Add($"{m / 60:00}:{m % 60:00}");
-        time.SelectedIndex = 0;
-        time.ToolTip = "Choose or type a start time, such as 09:15";
-        AutomationProperties.SetName(time, "Start time");
-        string Start() => time.Text.Trim() == "Anytime" ? "" : time.Text.Trim();
-        var repeats = new ContextMenu();
-        var repeat = Btn("Repeat", () => repeats.IsOpen = true, Surface);
-        void EditDetails()
-        {
-            if (!saving && state != null)
-                Editor(null, draft: new QuickDraft(input.Text, minutes, recurrence, Start()), onSaved: ClearTask);
-            input.Focus();
-        }
-        var details = Btn(Glyph("\uE787", Accent), EditDetails, Surface);
-        details.ToolTip = "Set date, time, duration and repeat";
-        AutomationProperties.SetName(details, "Task details");
-        details.Padding = new Thickness(3);
-        repeat.Padding = new Thickness(5);
-        repeats.PlacementTarget = repeat;
-        repeats.Placement = PlacementMode.Bottom;
-        void RepeatLabel()
-        {
-            string label = $"Repeat, {RepeatName(recurrence)}";
-            repeat.Content = compact ? Glyph("\uE712", Accent)
-                : (recurrence == "none" ? "Repeat" : RepeatName(recurrence)) + "  ▾";
-            repeat.Background = compact && recurrence != "none" ? Mint : Surface;
-            repeat.ToolTip = compact ? $"Task details and repeat ({RepeatName(recurrence)})" : "Repeat task";
-            AutomationProperties.SetName(repeat, compact ? $"Task details and {label}" : label);
-        }
-        void SetRepeat(string rule)
-        {
-            recurrence = rule;
-            RepeatLabel();
-            foreach (var item in repeats.Items.OfType<MenuItem>()) item.IsChecked = item.Tag as string == rule;
-        }
-        var edit = new MenuItem { Header = "Task details…", Visibility = Visibility.Collapsed };
-        edit.Click += (_, _) => EditDetails();
-        var divider = new Separator { Visibility = Visibility.Collapsed };
-        repeats.Items.Add(edit);
-        repeats.Items.Add(divider);
-        foreach (var rule in RepeatRules)
-        {
-            var option = new MenuItem { Header = RepeatName(rule), Tag = rule };
-            option.Click += (_, _) => { SetRepeat(rule); input.Focus(); };
-            repeats.Items.Add(option);
-        }
-        SetRepeat("none");
-        void ClearTask()
-        {
-            input.Clear();
-            SetRepeat("none");
-            // Custom input can leave the selection at index zero while the text changes.
-            time.SelectedIndex = 0;
-            time.Text = "Anytime";
-        }
-        var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
-        placeholder.TextWrapping = TextWrapping.NoWrap;
-        placeholder.TextTrimming = TextTrimming.CharacterEllipsis;
-        placeholder.IsHitTestVisible = false;
-        input.Template = (ControlTemplate)Application.Current.FindResource("FramedInput");
-        var field = new Grid { MinWidth = 100, Margin = new Thickness(6, 0, 6, 0) };
-        field.Children.Add(placeholder);
-        field.Children.Add(input);
-        var submit = Btn(Glyph("\uE74A", White), null, Forest, White);
-        submit.Width = submit.Height = Design.DesktopTarget;
-        submit.Click += (_, _) => _ = Submit();
-        submit.ToolTip = "Save task (Enter)";
-        submit.Padding = new Thickness(8);
-        AutomationProperties.SetName(submit, "Save task");
-        AutomationProperties.SetName(input, "Quick add a task");
-        input.TabIndex = 0;
-        input.ToolTip = "Quick add (Ctrl+N)";
-        void Refresh()
-        {
-            placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
-            submit.IsEnabled = !saving && !string.IsNullOrWhiteSpace(input.Text);
-        }
-        async Task Submit()
-        {
-            if (state == null || saving || string.IsNullOrWhiteSpace(input.Text)) return;
-            var title = input.Text;
-            if (NameTooLong(title))
-            {
-                ShowProblem(Design.ShortenTitle, "Task name");
-                input.Focus();
-                return;
-            }
-            int? minute = null;
-            if (Start() != "")
-            {
-                if (!TimeOnly.TryParse(Start(), out var slot))
-                {
-                    ShowProblem("Enter a time like 09:15 or choose Anytime.", "Start time");
-                    time.Focus();
-                    return;
-                }
-                minute = slot.Hour * 60 + slot.Minute;
-            }
-            var submitted = new QuickDraft(title, minutes, recurrence, Start());
-            var task = new { title, day, minute, minutes, repeat = recurrence };
-            saving = true;
-            Refresh();
-            if (await Send(new { op = "save", task }) &&
-                submitted == new QuickDraft(input.Text, minutes, recurrence, Start())) ClearTask();
-            saving = false;
-            Refresh();
-            if (IsActive && (quickEntryFocused || Keyboard.FocusedElement == this)) input.Focus();
-        }
-        input.TextChanged += (_, _) => Refresh();
-        input.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter) { e.Handled = true; _ = Submit(); }
-        };
-        time.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter && !time.IsDropDownOpen) { e.Handled = true; _ = Submit(); }
-        };
-        var lengths = new ContextMenu();
-        var caption = new StackPanel { Orientation = Orientation.Horizontal };
-        string DurationLabel() => compact ? $"{minutes}m" : $"{minutes} min";
-        var value = Text(DurationLabel(), 14, Accent, true);
-        value.Margin = new Thickness(6, 0, 6, 0);
-        var clock = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse("M8,1 A7,7 0 1 0 8,15 A7,7 0 1 0 8,1 M8,4 V8 L11,10"),
-            Stroke = Accent, StrokeThickness = 1.5, StrokeLineJoin = PenLineJoin.Round,
-            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center
-        };
-        caption.Children.Add(clock);
-        caption.Children.Add(value);
-        caption.Children.Add(Glyph("\uE70D", Accent));
-        var length = Btn(caption, () => lengths.IsOpen = true, Surface);
-        lengths.PlacementTarget = length;
-        lengths.Placement = PlacementMode.Bottom;
-        length.ToolTip = Design.FocusDuration;
-        length.Padding = new Thickness(6);
-        AutomationProperties.SetName(length, $"{Design.FocusDuration}, {minutes} minutes");
-        foreach (var n in Design.QuickMinutes)
-        {
-            var option = new MenuItem { Header = $"{n} min", IsChecked = n == minutes };
-            option.Click += (_, _) =>
-            {
-                minutes = n;
-                value.Text = DurationLabel();
-                AutomationProperties.SetName(length, $"{Design.FocusDuration}, {n} minutes");
-                foreach (MenuItem item in lengths.Items) item.IsChecked = item == option;
-                input.Focus();
-            };
-            lengths.Items.Add(option);
-        }
-        length.TabIndex = 2;
-        repeat.TabIndex = 3;
-        details.TabIndex = 4;
-        submit.TabIndex = 5;
-        var panel = ReadingRow(field, field, time, length, repeat, details, submit);
-        Refresh();
-        var outer = new Border
-        {
-            Child = panel, Padding = new Thickness(12, 7, 8, 7), Background = Surface,
-            CornerRadius = new CornerRadius(Design.CardRadius), BorderThickness = new Thickness(1),
-            Margin = new Thickness(Design.DesktopGutter, 12, Design.DesktopGutter, 16), MaxWidth = Design.DesktopWidth
-        };
-        outer.IsKeyboardFocusWithinChanged += (_, _) =>
-        {
-            quickEntryFocused = outer.IsKeyboardFocusWithin;
-            outer.BorderBrush = quickEntryFocused ? Accent : null;
-        };
-        outer.SizeChanged += (_, _) =>
-        {
-            bool narrow = outer.ActualWidth < 550;
-            if (compact == narrow) return;
-            compact = narrow;
-            details.Visibility = clock.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            edit.Visibility = divider.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
-            value.Text = DurationLabel();
-            RepeatLabel();
-        };
-        return outer;
     }
 
     static TextBlock SectionLabel(string name, int count)
@@ -733,14 +441,6 @@ sealed partial class Agenda
 
     FrameworkElement Progress(int total, int done, int minutes)
     {
-        if (done == total)
-        {
-            var finished = new DockPanel();
-            Docked(finished, new Image { Source = meadow, Width = 84, Height = 52 }, Dock.Right);
-            Docked(finished, Glyph("\uE73E", Accent), Dock.Left);
-            finished.Children.Add(Text("  " + Design.CaughtUp, Design.SummaryTitle, Accent, true));
-            return finished;
-        }
         var panel = new StackPanel();
         var copy = new DockPanel();
         var time = minutes < 60 ? $"{minutes} min" :
@@ -780,6 +480,25 @@ sealed partial class Agenda
         var date = DateTime.ParseExact(target, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         ShowNotice((recurring ? "Next: " : "Saved to ") + date.ToString("ddd, MMM d"), "View",
             () => SelectDay(date), undo);
+    }
+
+    JsonNode? Series(JsonNode task) => state!["tasks"]!.AsArray().OfType<JsonNode>()
+        .FirstOrDefault(t => t["id"]!.ToString() == task["series"]?.ToString());
+
+    void Toggle(JsonNode task)
+    {
+        if (!(bool)task["done"]!) { Complete(task); return; }
+        if (!Confirm(this, Design.UndoCompletion, task["title"]!.ToString(), "Undo")) return;
+        if (!task["id"]!.ToString().StartsWith("history:", StringComparison.Ordinal)) { Complete(task); return; }
+        var next = Series(task);
+        if (next == null || task["id"]!.ToString() != "history:" + next["version"] ||
+            state!["repeatUndo"]?[next["id"]!.ToString()] == null)
+        {
+            ShowProblem(Design.RepeatChanged, "Undo");
+            return;
+        }
+        DismissNotice();
+        _ = Send(new { op = "undoRepeat", target = next["id"], version = next["version"] });
     }
 
     async void Complete(JsonNode task, string? sessionId = null)

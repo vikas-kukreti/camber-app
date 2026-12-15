@@ -90,12 +90,26 @@ fn completed_repeats_stay_on_the_day_without_mutating_the_next_task() {
     assert_eq!(first["total"], 1_500_000);
     assert_eq!(first["completed"][0]["title"], "Write");
     assert_eq!(first["completed"][0]["done"], true);
+    assert_eq!(first["completed"][0]["series"], "write");
+    assert_eq!(first["entries"][0]["task"], first["completed"][0]["id"]);
     assert_eq!(first["completed"].as_array().unwrap().len(), 1);
     let second = b.day_log("2026-02-01", 86_400_000, 172_800_000, 2_005_000);
     assert_eq!(second["completed"][0]["day"], "2026-02-01");
     assert_eq!(second["total"], 0);
     assert_eq!(b.tasks["write"].day, "2026-02-02");
     assert_eq!(b.tasks.len(), 1);
+}
+
+#[test]
+fn timed_repeat_can_be_reopened_without_losing_work() {
+    let mut board = plan("daily");
+    board.advance(2_000_000);
+    action(&mut board, "undoRepeat", 2_001_000, "write").unwrap();
+    let day = board.day_log("2026-01-31", 0, 86_400_000, 2_005_000);
+    assert_eq!(day["completed"], serde_json::json!([]));
+    assert_eq!(day["entries"][0]["task"], "write");
+    assert_eq!(day["entries"][0]["ms"], 1_500_000);
+    assert_eq!(board.tasks["write"].day, "2026-01-31");
 }
 
 #[test]

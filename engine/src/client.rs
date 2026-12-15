@@ -130,7 +130,7 @@ impl Runtime {
                     i64::from(s.rest) * 60_000
                 };
             if s.pause.is_none()
-                && (s.resting || s.rest > 0)
+                && (s.resting || s.rest > 0 || s.task.is_empty())
                 && (0..3_600_000).contains(&(now() + disk.offset - end))
             {
                 self.break_prompt = Some(s.id.clone());
@@ -187,7 +187,7 @@ impl Runtime {
                     serde_json::from_value(input).map_err(|e| e.to_string())?;
                 command.rest = d.rest;
                 if command.op == "free" && d.legacy_relay && !d.url.is_empty() {
-                    return Err("Update your sync relay to use Free focus.".into());
+                    return Err("Update your sync relay to start a Pomodoro.".into());
                 }
                 if command.op == "undoRepeat" && !d.can_undo_repeat() {
                     return Err("Connect to an updated sync relay to undo a repeat.".into());

@@ -24,7 +24,6 @@ struct Editor: View {
     @State private var item: Item
     @State private var duration: String
     let sourceDay: String
-    let onSaved: (() -> Void)?
     private enum Input { case title, minutes }
     @FocusState private var input: Input?
     @Environment(\.colorScheme) private var scheme
@@ -37,13 +36,12 @@ struct Editor: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
 
-    init(store: Store, item: Item, sourceDay: String, onSaved: (() -> Void)? = nil) {
+    init(store: Store, item: Item, sourceDay: String) {
         self.store = store
         original = item
         _item = State(initialValue: item)
         _duration = State(initialValue: String(item.minutes))
         self.sourceDay = sourceDay
-        self.onSaved = onSaved
     }
 
     private var dirty: Bool { item != original || minutes != original.minutes }
@@ -167,7 +165,6 @@ struct Editor: View {
             if copy || (task.day != sourceDay && (task.id.isEmpty || task.day != original.day)) {
                 store.destination(task.day)
             }
-            onSaved?()
             dismiss()
         }
     }
@@ -238,7 +235,7 @@ struct Editor: View {
                                 .background(
                                     minutes == length ? forest : Design.canvas(scheme),
                                     in: Capsule())
-                        }.buttonStyle(Press(radius: 22))
+                        }.buttonStyle(Press())
                             .accessibilityLabel("\(length) minutes")
                             .accessibilityAddTraits(minutes == length ? .isSelected : [])
                     }
@@ -311,43 +308,40 @@ struct Preferences: View {
     #endif
     @ObservedObject var store: Store
     @State var url: String
-    var close: ((Bool) -> Void)? = nil
-    private enum Discard { case reset, back, quickEntry }
+    private enum Discard { case reset, back }
     @State private var discard: Discard?
     @State private var saving = false
-    @State private var showSync = false
     @State private var token = ""
     @State private var syncError = ""
     @Environment(\.dismiss) private var dismiss
     private var editingSync: Bool { url != store.plan.url || !token.isEmpty }
-    private func finish(quick: Bool = false) {
-        if let close { close(quick) } else { dismiss() }
-    }
-    private func back(quick: Bool = false) {
+    private func back() {
         guard !saving else { return }
         if editingSync {
-            discard = quick ? .quickEntry : .back
-        } else { finish(quick: quick) }
+            discard = .back
+        } else { dismiss() }
     }
     private func saveSync() {
         guard !saving && editingSync else { return }
         saving = true
         syncError = ""
         store.send("connect", ["url": url.trimmingCharacters(in: .whitespacesAndNewlines), "token": token],
-                   success: { finish() }, failure: { message in
+                   success: { dismiss() }, failure: { message in
                        saving = false
                        syncError = message
-                       showSync = true
                    })
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             #if os(macOS)
-                Button { back() } label: {
-                    Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: Design.desktopTarget)
-                }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
-                Text("Settings").font(Design.pageHeading)
+                HStack {
+                    Text("Settings").font(Design.pageHeading)
+                    Spacer()
+                    Button(action: back) {
+                        Image(systemName: "xmark").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                    }.buttonStyle(Press()).accessibilityLabel("Close settings")
+                }
             #endif
             settingsForm
                 .onChange(of: url) { _, _ in syncError = "" }
@@ -362,13 +356,13 @@ struct Preferences: View {
                     input = nil
                     url = store.plan.url
                     token = ""
-                } else { finish(quick: intent == .quickEntry) }
+                } else { dismiss() }
             }
             Button(Design.keepEditing, role: .cancel) {}
         }
         #if os(macOS)
             .onExitCommand { back() }
-            .onReceive(NotificationCenter.default.publisher(for: .focusQuickEntry)) { _ in back(quick: true) }
+            .interactiveDismissDisabled(editingSync || saving)
         #else
             .navigationBarBackButtonHidden(editingSync || saving)
             .toolbar {
@@ -394,7 +388,8 @@ struct Preferences: View {
                 }.pickerStyle(.segmented).labelsHidden()
             }.listRowBackground(Design.surface(scheme))
             Section {
-                DisclosureGroup(isExpanded: $showSync) {
+                LabeledContent(Design.syncDevices, value: store.plan.status)
+                Group {
                     Text(store.plan.syncDetail).font(.callout).foregroundStyle(Design.muted(scheme))
                     #if os(iOS)
                         VStack(alignment: .leading, spacing: 6) {
@@ -415,8 +410,6 @@ struct Preferences: View {
                     if !syncError.isEmpty {
                         Text(syncError).foregroundStyle(Design.danger(scheme))
                     }
-                } label: {
-                    LabeledContent(Design.syncDevices, value: store.plan.status)
                 }
             }.listRowBackground(Design.surface(scheme))
             #if os(iOS)

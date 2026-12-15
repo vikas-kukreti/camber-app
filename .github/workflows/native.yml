@@ -11,6 +11,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.paths.outputs.android }}
+      windows: ${{ steps.paths.outputs.windows }}
+      apple: ${{ steps.paths.outputs.apple }}
+      full: ${{ steps.paths.outputs.full }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: paths
+        env:
+          BASE: ${{ github.event.before }}
+        run: |
+          # Validate every platform on main, pull requests, tags and manual builds.
+          all=true
+          full=true
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF_NAME" != main ]]; then
+            full=false
+            if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then BASE=main; fi
+            if git fetch --no-tags --depth=1 origin "$BASE"; then
+              git diff --name-only --no-renames FETCH_HEAD HEAD > "$RUNNER_TEMP/changes"
+              if ! grep -Eq '^(engine/|clients/shared/|brand/|\.github/)' "$RUNNER_TEMP/changes"; then all=false; fi
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          for platform in apple windows android; do
+            run=$all
+            if ! $all && grep -q "^clients/$platform/" "$RUNNER_TEMP/changes"; then run=true; fi
+            echo "$platform=$run" >> "$GITHUB_OUTPUT"
+          done
   sync:
     name: Engine, sync and relay
     runs-on: ubuntu-latest
@@ -36,6 +68,8 @@ jobs:
           path: engine/target/release/relay
           if-no-files-found: error
   android:
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
     name: Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -130,6 +164,8 @@ jobs:
           path: screenshots/
           if-no-files-found: warn
   windows:
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
     name: Windows x64
     runs-on: windows-latest
     timeout-minutes: 25
@@ -176,22 +212,15 @@ jobs:
           path: installer/*.exe
           if-no-files-found: error
   apple:
-    name: ${{ matrix.label }}
+    needs: scope
+    if: needs.scope.outputs.apple == 'true'
+    name: ${{ matrix.sdk == 'macosx' && 'macOS (Apple silicon)' || matrix.sdk == 'iphonesimulator' && 'iOS Simulator' || 'iOS device (unsigned)' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - label: macOS (Apple silicon)
-            sdk: macosx
-            artifact: desktop-macos
-          - label: iOS Simulator
-            sdk: iphonesimulator
-            artifact: ios-simulator
-          - label: iOS device (unsigned)
-            sdk: iphoneos
-            artifact: ios-unsigned
+        sdk: ${{ fromJSON(needs.scope.outputs.full == 'true' && '["macosx","iphonesimulator","iphoneos"]' || '["macosx","iphonesimulator"]') }}
     env:
       SDK: ${{ matrix.sdk }}
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -267,7 +296,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
+          name: ${{ matrix.sdk == 'macosx' && 'desktop-macos' || matrix.sdk == 'iphonesimulator' && 'ios-simulator' || 'ios-unsigned' }}
           path: |
             *.zip
             *.dmg

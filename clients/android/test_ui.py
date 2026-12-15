@@ -495,9 +495,8 @@ def idle_expiry():
     shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     tap("Skip break")
-    find("Completed Idle deadline")
-    tap("Focus time")
-    find("01:00")
+    find("Reopen Idle deadline")
+    find("Focused 01:00")
     capture("after-break")
     assert not timer_record(), "Stale timer still visible after the break"
 
@@ -518,36 +517,40 @@ def daily_history():
     time.sleep(2)
     tap("Back to plan")
     tap("Complete DSA")
-    find("All caught up")
-    find("Completed DSA")
+    find("Reopen DSA")
+    find(r"Focused \d\d:\d\d")
+    tap("DSA")
+    find("Repeat: Daily")
+    tap("Cancel")
+    tap("Reopen DSA")
+    find(r"Undo completion\?")
+    tap("Cancel")
+    find("Reopen DSA")
     tap("Hide completed tasks")
     find("Show completed tasks")
     capture("14-collapsed")
     tap("Show completed tasks")
-    tap("Free focus")
-    find("Focus without a task")
-    capture("free-choices")
-    tap("25 min")
+    tap("Start a 25-minute Pomodoro")
     find("Focusing")
-    capture("15-free-focus")
+    capture("15-pomodoro")
     tap("End session")
-    find(r"Free focus ended\. Time saved\.")
-    find("Completed DSA")
+    find(r"Pomodoro ended\. Time saved\.")
+    find("Reopen DSA")
     shell("am", "force-stop", package)
     shell("am", "start", "-W", "-n", launch)
-    tap("Focus time")
-    find("Completed DSA")
-    assert device(text="Free focus").count == 2
-    assert device(text="DSA").count == 2
+    find("Reopen DSA")
+    find("Other")
+    assert device(text="DSA").count == 1
     labels = [node.get("text", "") for node in ET.fromstring(device.dump_hierarchy()).iter("node")
               if node.get("package") == package]
-    shares = [int(s[:-1]) for s in labels if re.fullmatch(r"\d+%", s)]
-    assert len(shares) == 2 and abs(sum(shares) - 100) <= 1, shares
-    # The only clocks in this fixture are the total and two legend rows.
-    durations = [int(s[:2]) * 60 + int(s[3:]) for s in labels if re.fullmatch(r"\d\d:\d\d", s)]
-    assert len(durations) == 3 and durations[0] == sum(durations[1:]), durations
-    print("Focus seconds: total and two rows", durations, flush=True)
+    durations = [s for s in labels if re.fullmatch(r"Focused \d\d:\d\d", s)]
+    assert len(durations) == 2 and "Focused 00:00" not in durations, durations
+    assert "All caught up" not in labels and "Focus time" not in labels
     capture("16-focus-history")
+    tap("Reopen DSA")
+    tap("Undo")
+    find("Start DSA")
+    find(r"Focused \d\d:\d\d")
 
 
 def break_picker():
@@ -654,8 +657,10 @@ def scenario():
         find("Start Write project brief")
         live_update()
         tap("Reopen Write project brief")
+        tap("Undo")
         live_update("second-")
         tap("Reopen Write project brief")
+        tap("Undo")
         tap("Settings.*")
         find("Back to plan")
         capture("settings")

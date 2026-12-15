@@ -15,12 +15,6 @@ static class Design
     public static string PauseSignal(bool dark) => dark ? "#FFD69B" : "#89450F";
     public static string BreakField(bool dark) => dark ? "#10394B" : "#E1F2F9";
     public static string BreakSignal(bool dark) => dark ? "#AAEDFA" : "#116080";
-    public static string ChartPine(bool dark) => dark ? "#69D6B5" : "#137568";
-    public static string ChartSky(bool dark) => dark ? "#83C1F0" : "#3578AA";
-    public static string ChartClay(bool dark) => dark ? "#FA9982" : "#B95842";
-    public static string ChartIris(bool dark) => dark ? "#C5AEFF" : "#8164B0";
-    public static string ChartMoss(bool dark) => dark ? "#BFD77B" : "#718339";
-    public static string ChartFree(bool dark) => dark ? "#FFC766" : "#BE791A";
     public static string Danger(bool dark) => dark ? "#FFB7A9" : "#A23425";
     public const int PageTitle = 34;
     public const int EmptyTitle = 24;
@@ -66,7 +60,6 @@ static class Design
     public const string SyncDevices = "Sync devices";
     public const string DisconnectHint = "Leave both fields empty to disconnect.";
     public const string BreakAfter = "Break after focus";
-    public const string CaughtUp = "All caught up";
     public const string Focusing = "Focusing";
     public const string Paused = "Paused";
     public const string OnBreak = "Break";
@@ -87,7 +80,6 @@ static class Design
     public const string Inbox = "Inbox";
     public const string AddToInbox = "Add to Inbox";
     public const string BackToDay = "Back to day";
-    public const string QuickAdd = "Quick add…";
     public const string FocusDuration = "Focus duration";
     public const string ExpandTimer = "Expand timer";
     public const string StartFocus = "Start focus";
@@ -96,16 +88,19 @@ static class Design
     public const string BreakComplete = "Break complete";
     public const string WhatsNext = "What’s next?";
     public const string ViewTask = "View task";
-    public const string FreeFocus = "Free focus";
-    public const string FocusTime = "Focus time";
+    public const string Pomodoro = "Start a 25-minute Pomodoro";
+    public const string ContinueFocus = "Another 25 minutes";
+    public const string UndoCompletion = "Undo completion?";
+    public const string RepeatChanged = "This series has changed since completion. Reopening would overwrite a later change.";
+    public const string Focused = "Focused";
     public const string BackToPlan = "Back to plan";
     public const string FinishTask = "Finish task";
     public const string EndSession = "End session";
     public const string SessionEnded = "Session ended. Task left open.";
-    public const string FreeEnded = "Free focus ended. Time saved.";
+    public const string FreeEnded = "Pomodoro ended. Time saved.";
     public const string SwitchFocus = "Switch focus";
     public const string SwitchHint = "The current timer will end. The task will stay open.";
-    public const string SwitchFreeHint = "Free focus will end. Your focus time will be saved.";
+    public const string SwitchFreeHint = "The Pomodoro will end. Your focus time will be saved.";
     public const string NextDay = "next day";
     public const string SkipHint = "Your break will end and the new timer will start.";
     public const string EmptyDay = "Your day is open";
@@ -114,5 +109,4 @@ static class Design
     public const string InboxHint = "Keep tasks here until you’re ready to pick a day.";
     public const int DefaultMinutes = 25;
     public static readonly int[] Presets = [15, 25, 45, 60];
-    public static readonly int[] QuickMinutes = [5, 10, 15, 25, 30, 45, 60, 90];
 }

@@ -38,6 +38,9 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Feedback" Property="Opacity" Value="0.09"/>
                         </Trigger>
+                        <Trigger Property="Tag" Value="Disclosure">
+                            <Setter TargetName="Feedback" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Feedback" Property="Opacity" Value="0.18"/>
                         </Trigger>

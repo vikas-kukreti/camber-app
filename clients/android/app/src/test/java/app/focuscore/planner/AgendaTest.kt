@@ -191,16 +191,14 @@ class AgendaTest {
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
-        val dateButton =
-            control(
-                "Choose date, " +
-                    LocalDate.now()
-                        .format(java.time.format.DateTimeFormatter.ofPattern("MMM d, uuuu"))
-            )!!
-        dateButton.performClick()
-        val picker = ShadowDialog.getLatestDialog() as android.app.DatePickerDialog
-        picker.updateDate(tomorrow.year, tomorrow.monthValue - 1, tomorrow.dayOfMonth)
-        picker.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        val month = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("LLLL"))
+        control("$month, Show month")!!.performClick()
+        assertTrue(control("$month, Show week") != null)
+        val strip = root.tree().filterIsInstance<WeekStrip>().first()
+        strip.reveal(1f)
+        val longDate = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
+        if (control(tomorrow.format(longDate)) == null) strip.page(true)
+        control(tomorrow.format(longDate))!!.performClick()
         control("Inbox · 1")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
         control("Schedule Inbox idea for $target")!!.performClick()
@@ -214,7 +212,7 @@ class AgendaTest {
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
         until { control("Reopen Review") != null }
-        assertTrue(text("All caught up") != null)
+        assertTrue(text("All caught up") == null)
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         control("Complete Review")!!.performClick()
@@ -223,6 +221,9 @@ class AgendaTest {
         assertTrue(control("Reopen Review") == null)
         control("Show completed tasks")!!.performClick()
         control("Reopen Review")!!.performClick()
+        val confirm = ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        assertTrue(control("Start Review") == null)
+        confirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         until { control("Start Review") != null }
         control("Start Review")!!.performClick()
         until { text("Back to plan") != null }
@@ -399,7 +400,8 @@ class AgendaTest {
         root().button("Inbox · 1").performClick()
         root().button("Schedule Inbox idea for Today")
         root().button("Back to day").performClick()
-        root().button("Today")
+        val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
+        assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
         root().button("Expand timer").performClick()
         root().button("End session").performClick()

@@ -156,20 +156,16 @@
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
             store.act("done", store.notice!.undo!)
             await waitFor { !store.plan.tasks[0].done }
-            let draft = Draft()
-            draft.title = "DSA"
-            draft.minutes = 60
-            draft.recurrence = "daily"
             let start = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
             let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start)!.day
-            var task = draft.task(on: start.day)
+            var task = Item(title: "DSA", day: start.day, minutes: 60, repeat: "daily")
             task.moveToInbox()
             precondition(task.repeat == "none" && task.day.isEmpty)
             task.setRepeat("daily", defaultDay: start.day)
-            store.save(task) { draft.clearTask() }
-            await waitFor { draft.title.isEmpty && store.plan.tasks.count == 2 }
+            store.save(task) {}
+            await waitFor { store.plan.tasks.count == 2 }
             let saved = store.plan.tasks.first { $0.title == "DSA" }!
-            precondition(saved.day == start.day && saved.minutes == 60 && draft.recurrence == "none")
+            precondition(saved.day == start.day && saved.minutes == 60 && saved.repeat == "daily")
             store.act("done", saved)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == nextDay && !$0.done } }
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }

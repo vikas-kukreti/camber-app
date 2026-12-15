@@ -198,6 +198,8 @@ pub struct Item {
     anchor: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed_on: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    series: Option<String>,
 }
 
 impl Item {
@@ -355,7 +357,15 @@ impl History {
 
     fn complete(&mut self, t: &mut Item, today: &str, key: &str) {
         if t.repeat != "none" && !t.done {
+            self.reversible.insert(
+                t.id.clone(),
+                PriorOccurrence {
+                    day: t.day.clone(),
+                    version: t.version.clone(),
+                },
+            );
             let mut snapshot = t.clone();
+            snapshot.series = Some(t.id.clone());
             snapshot.id = format!("history:{key}");
             snapshot.version = snapshot.id.clone();
             snapshot.done = true;
@@ -391,6 +401,7 @@ pub struct Event {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct FocusTotal {
+    task: String,
     title: String,
     ms: i64,
     display_ms: i64,
@@ -442,6 +453,40 @@ impl Board {
         }
         if let Some(free) = entries.get_mut("") {
             free.free = true;
+            free.title = "Other".into();
+        }
+        for (id, entry) in &mut entries {
+            entry.task = (*id).into();
+        }
+        // Link by identity, never title. Older snapshots can still be linked by
+        // their completion event or the interval closed by that event.
+        let mut completed = Vec::new();
+        for (key, item) in &self.history.completed {
+            if item.day != day {
+                continue;
+            }
+            let mut snapshot = item.clone();
+            if snapshot.series.is_none() {
+                snapshot.series =
+                    self.history
+                        .spans
+                        .get(key)
+                        .map(|s| s.task.clone())
+                        .or_else(|| {
+                            self.tasks
+                                .values()
+                                .find(|t| t.version == *key)
+                                .map(|t| t.id.clone())
+                        });
+            }
+            if let Some(row) = snapshot
+                .series
+                .as_deref()
+                .and_then(|id| entries.get_mut(id))
+            {
+                row.task.clone_from(&snapshot.id);
+            }
+            completed.push(snapshot);
         }
         let mut rows: Vec<_> = entries.into_values().collect();
         // Carry fractional seconds forward instead of truncating every row.
@@ -454,12 +499,6 @@ impl Board {
             carry = row.display_ms % 1000;
         }
         rows.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.title.cmp(&b.title)));
-        let completed: Vec<_> = self
-            .history
-            .completed
-            .values()
-            .filter(|t| t.day == day)
-            .collect();
         serde_json::json!({"completed":completed, "entries":rows, "total":total, "asOf":now,
             "until":self.deadline().unwrap_or(now).min(to)})
     }
@@ -502,6 +541,7 @@ impl Board {
         match c.op.as_str() {
             "save" => {
                 let mut item = c.task.clone().ok_or("Missing task")?;
+                item.series = None;
                 item.title = item.title.trim().into();
                 if !item.valid() {
                     return Err(
@@ -566,15 +606,6 @@ impl Board {
                 if c.op == "delete" {
                     self.tasks.remove(&c.target);
                 } else {
-                    if t.repeat != "none" && !t.done {
-                        self.history.reversible.insert(
-                            c.target.clone(),
-                            PriorOccurrence {
-                                day: t.day.clone(),
-                                version: t.version.clone(),
-                            },
-                        );
-                    }
                     self.history.complete(t, &c.today, &e.key);
                 }
                 if self
@@ -594,12 +625,7 @@ impl Board {
                     if !(1..=1440).contains(&c.minutes) {
                         return Err("Invalid focus duration");
                     }
-                    (
-                        String::new(),
-                        "Free focus".into(),
-                        c.today.clone(),
-                        c.minutes,
-                    )
+                    (String::new(), "Pomodoro".into(), c.today.clone(), c.minutes)
                 } else {
                     let t = self.tasks.get(&c.target).ok_or(stale)?;
                     if t.done || c.version != t.version {
