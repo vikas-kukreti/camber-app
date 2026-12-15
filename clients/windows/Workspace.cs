@@ -377,10 +377,12 @@ sealed partial class Agenda
             double dy = e.GetPosition(viewport).Y - origin.Value;
             if (!strip.IsMouseCaptured)
             {
-                if (Math.Abs(dy) < SystemParameters.MinimumVerticalDragDistance || !strip.CaptureMouse()) return;
+                if (Math.Abs(dy) < SystemParameters.MinimumVerticalDragDistance) return;
+                // Capturing the pointer can synchronously route another move.
+                initialHeight = clip.Height;
+                if (!strip.CaptureMouse()) return;
                 Populate(true);
                 ShowRows(true);
-                initialHeight = clip.Height;
                 clip.BeginAnimation(HeightProperty, null);
                 slide.BeginAnimation(TranslateTransform.YProperty, null);
             }
