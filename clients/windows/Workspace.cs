@@ -239,48 +239,157 @@ sealed partial class Agenda
         return bar;
     }
 
+    bool monthOpen;
+
     FrameworkElement Week(DateTime date, IEnumerable<JsonNode> tasks, JsonArray? repeats)
     {
         var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
-        var start = date.AddDays(-((7 + (int)date.DayOfWeek - (int)first) % 7));
+        var month = date.AddDays(1 - date.Day);
+        var start = month.AddDays(-((7 + (int)month.DayOfWeek - (int)first) % 7));
+        int anchor = (date - start).Days / 7;
         var busy = tasks.Where(t => !(bool)t["done"]!).Select(t => t["day"]!.ToString()).ToHashSet();
         if (repeats != null) busy.UnionWith(repeats.Select(d => d!.ToString()));
         var panel = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        foreach (var step in new[] { -7, 7 })
+        var strip = new StackPanel { Background = Brushes.Transparent };
+        var labels = new UniformGrid { Rows = 1, Columns = 7, Height = 21 };
+        for (int i = 0; i < 7; i++)
         {
-            var arrow = Btn(Glyph(step < 0 ? "\uE76B" : "\uE76C", Muted),
-                () => SelectDay(date.AddDays(step)), Paper);
-            arrow.ToolTip = step < 0 ? "Previous week" : "Next week";
-            AutomationProperties.SetName(arrow, arrow.ToolTip.ToString());
-            arrow.Padding = new Thickness(0);
-            Docked(panel, arrow, step < 0 ? Dock.Left : Dock.Right);
+            var label = Text(start.AddDays(i).ToString("ddd"), Design.Weekday, Muted);
+            label.TextAlignment = TextAlignment.Center;
+            labels.Children.Add(label);
         }
-        var days = new UniformGrid { Rows = 1, Columns = 7 };
-        for (int i = 0; i < 7; ++i)
+        strip.Children.Add(labels);
+        const double row = Design.DesktopTarget, travel = 5 * row;
+        var clip = new Canvas { ClipToBounds = true, Height = monthOpen ? 6 * row : row };
+        var slide = new TranslateTransform(0, monthOpen ? 0 : -anchor * row);
+        var grid = new StackPanel { RenderTransform = slide };
+        clip.SizeChanged += (_, e) => { if (e.WidthChanged) grid.Width = e.NewSize.Width; };
+        clip.Children.Add(grid);
+        strip.Children.Add(clip);
+        var previous = Btn(Glyph("\uE76B", Muted), () => Page(-1), Paper);
+        var next = Btn(Glyph("\uE76C", Muted), () => Page(1), Paper);
+        previous.Padding = next.Padding = new Thickness(0);
+        Docked(panel, previous, Dock.Left);
+        Docked(panel, next, Dock.Right);
+        panel.Children.Add(strip);
+        void Page(int step) => SelectDay(monthOpen ? date.AddMonths(step) : date.AddDays(7 * step));
+
+        Button? selectedButton = null;
+        void Navigation()
         {
-            var d = start.AddDays(i);
-            bool active = d == date;
-            var labels = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            var shortDay = Text(d.ToString("ddd"), Design.Weekday, active ? White : Muted);
-            shortDay.TextAlignment = TextAlignment.Center;
-            labels.Children.Add(shortDay);
-            var number = Text(d.Day.ToString(), 17, active ? White : Ink, true);
-            number.TextAlignment = TextAlignment.Center;
-            labels.Children.Add(number);
-            labels.Children.Add(new Border
+            void Describe(Button button, string name)
             {
-                Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 3, 0, 0),
-                Background = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) ? (active ? Lime : Accent) : Brushes.Transparent
-            });
-            var button = Btn(labels, () => SelectDay(d), active ? Forest : Paper, active ? White : Accent);
-            AutomationProperties.SetName(button, d.ToLongDateString());
-            AutomationProperties.SetItemStatus(button, (active ? "Selected. " : "") +
-                (busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) ? "Has open tasks" : ""));
-            button.Padding = new Thickness(1, 7, 1, 7);
-            button.MinWidth = 0;
-            days.Children.Add(button);
+                button.ToolTip = name;
+                AutomationProperties.SetName(button, name);
+            }
+            Describe(previous, monthOpen ? "Previous month" : "Previous week");
+            Describe(next, monthOpen ? "Next month" : "Next week");
+            var hint = monthOpen ? Design.ShowWeek : Design.ShowMonth;
+            selectedButton!.ToolTip = hint;
+            AutomationProperties.SetHelpText(selectedButton, hint);
         }
-        panel.Children.Add(days);
+
+        // Create only the selected week until the first expansion.
+        void Populate(bool all)
+        {
+            for (int w = 0; w < 6; w++)
+            {
+                if (!all && w != anchor) continue;
+                var days = (UniformGrid)grid.Children[w];
+                if (days.Children.Count != 0) continue;
+                for (int i = 0; i < 7; ++i)
+                {
+                    var d = start.AddDays(w * 7 + i);
+                    bool active = d == date, today = d == DateTime.Today;
+                    bool marked = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    var face = new Grid { Width = Design.DayCircle, Height = Design.DayCircle };
+                    if (active || today)
+                        face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = active ? Forest : Mint });
+                    var number = Text(d.Day.ToString(), Design.DayNumber,
+                        active ? White : today ? Accent : d.Month == date.Month ? Ink : Muted, true);
+                    number.TextAlignment = TextAlignment.Center;
+                    face.Children.Add(number);
+                    if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
+                    {
+                        Width = Design.DayDot, Height = Design.DayDot, Fill = d.Month == date.Month ? Accent : Muted,
+                        RenderTransform = new TranslateTransform(0, 13)
+                    });
+                    var button = Btn(face, () => { if (active) Settle(!monthOpen); else SelectDay(d); }, Paper);
+                    if (active) selectedButton = button;
+                    AutomationProperties.SetName(button, d.ToLongDateString());
+                    AutomationProperties.SetItemStatus(button, (active ? "Selected. " : "") + (marked ? "Has open tasks" : ""));
+                    button.Padding = new Thickness(0);
+                    button.MinWidth = 0;
+                    days.Children.Add(button);
+                }
+            }
+        }
+
+        for (int w = 0; w < 6; w++) grid.Children.Add(new UniformGrid { Rows = 1, Columns = 7, Height = row });
+        void ShowRows(bool all)
+        {
+            for (int w = 0; w < 6; w++)
+                grid.Children[w].Visibility = all || w == anchor ? Visibility.Visible : Visibility.Hidden;
+        }
+        void Settle(bool open)
+        {
+            if (open) Populate(true);
+            monthOpen = open;
+            Navigation();
+            double height = clip.Height, offset = slide.Y;
+            clip.BeginAnimation(HeightProperty, null);
+            slide.BeginAnimation(TranslateTransform.YProperty, null);
+            clip.Height = open ? 6 * row : row;
+            slide.Y = open ? 0 : -anchor * row;
+            if (!SystemParameters.ClientAreaAnimation) { ShowRows(open); return; }
+            ShowRows(true);
+            DoubleAnimation Tween(double from, double to) => new(from, to, TimeSpan.FromMilliseconds(Design.ArrivalMs))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
+            };
+            var resize = Tween(height, clip.Height);
+            resize.Completed += (_, _) => ShowRows(monthOpen);
+            clip.BeginAnimation(HeightProperty, resize);
+            slide.BeginAnimation(TranslateTransform.YProperty, Tween(offset, slide.Y));
+        }
+        Populate(monthOpen);
+        ShowRows(monthOpen);
+        Navigation();
+        double? origin = null;
+        strip.PreviewMouseLeftButtonDown += (_, e) => origin = e.GetPosition(viewport).Y;
+        strip.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || origin == null) return;
+            double dy = e.GetPosition(viewport).Y - origin.Value;
+            if (!strip.IsMouseCaptured)
+            {
+                if (Math.Abs(dy) < SystemParameters.MinimumVerticalDragDistance || !strip.CaptureMouse()) return;
+                Populate(true);
+                ShowRows(true);
+                clip.BeginAnimation(HeightProperty, null);
+                slide.BeginAnimation(TranslateTransform.YProperty, null);
+            }
+            if (!SystemParameters.ClientAreaAnimation) return;
+            double extra = Math.Clamp((monthOpen ? travel : 0) + dy, 0, travel);
+            clip.Height = row + extra;
+            slide.Y = (extra - travel) * anchor / 5;
+        };
+        strip.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (origin == null) return;
+            double dy = e.GetPosition(viewport).Y - origin.Value;
+            origin = null;
+            if (!strip.IsMouseCaptured) return;
+            strip.ReleaseMouseCapture();
+            Settle(monthOpen ? dy > -travel / 4 : dy > travel / 4);
+            e.Handled = true;
+        };
+        strip.LostMouseCapture += (_, e) =>
+        {
+            if (e.OriginalSource != strip || origin == null) return;
+            origin = null;
+            Settle(monthOpen);
+        };
         return panel;
     }
 
