@@ -111,7 +111,12 @@ impl Runtime {
         } else {
             ("Live", "Connected. Your plan is up to date.")
         };
-        json!({"tasks":tasks,"session":d.board.session,"serial":self.serial,"offset":d.offset,
+        let mut session = d.board.session.clone();
+        if let Some(timer) = session.as_mut().filter(|timer| timer.task.is_empty()) {
+            // Existing plans and older relays may still use the legacy label.
+            timer.title = "Pomodoro".into();
+        }
+        json!({"tasks":tasks,"session":session,"serial":self.serial,"offset":d.offset,
             "repeatUndo":d.can_undo_repeat().then(|| d.board.history.reversible()),
             "url":d.url,"rest":d.rest,"issue":self.issue,"breakPrompt":self.break_prompt,
             "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
@@ -130,7 +135,7 @@ impl Runtime {
                     i64::from(s.rest) * 60_000
                 };
             if s.pause.is_none()
-                && (s.resting || s.rest > 0 || s.task.is_empty())
+                && (s.resting || s.rest > 0)
                 && (0..3_600_000).contains(&(now() + disk.offset - end))
             {
                 self.break_prompt = Some(s.id.clone());

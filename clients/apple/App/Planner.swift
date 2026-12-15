@@ -183,6 +183,7 @@ struct Agenda: View {
     @State private var searching = false
     @State private var found: Item?
     @State private var editing: Item?
+    @State private var reopening: Item?
     @AccessibilityFocusState(for: .voiceOver) private var addFocused: Bool
     @State private var returnToAdd = false
     @State private var settings = false
@@ -274,8 +275,6 @@ struct Agenda: View {
         }
     }
 
-    @State private var reopening: Item?
-
     private func editTask(_ task: Item) {
         if !task.archived { editing = task }
         else if let series = store.plan.tasks.first(where: { $0.id == task.series }) { editing = series }
@@ -283,7 +282,7 @@ struct Agenda: View {
     }
 
     private func toggle(_ task: Item) {
-        if task.done { reopening = task }
+        if task.done { store.notice = nil; reopening = task }
         else { store.act("done", task) }
     }
 

@@ -677,6 +677,7 @@ sealed partial class Agenda : Window
         if (state == null) return;
         needsDraw = false;
         updateFocusTime = null;
+        taskButtons.Clear();
         header.Children.Clear(); rows.Children.Clear();
         arrangeHeading = null;
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
@@ -793,6 +794,7 @@ sealed partial class Agenda : Window
                 else ShowProblem("This series is no longer available.", Design.EditTask);
             }
             var edit = Btn(body, preview ? ViewTask : Edit, Brushes.Transparent);
+            TrackTask(edit, t, preview);
             if (foundId == t["id"]!.ToString()) foundRow = edit;
             edit.Padding = new Thickness(6, 2, 6, 2);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;

@@ -82,36 +82,36 @@ struct TaskSearch: View {
             }
             if !compact { summary }
             ScrollViewReader { proxy in
-              ScrollView {
-                LazyVStack(spacing: 0) {
-                    // Leave space for the first match above a landscape keyboard
-                    // or at accessibility sizes. Keep the count in scroll reach.
-                    if compact && results.isEmpty { summary }
-                    ForEach(results) { task in
-                        Button { open(task) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(task.title).font(Design.taskHeading)
-                                    Text(task.dateLabel + "  ·  " + task.details)
-                                        .font(.subheadline).foregroundStyle(Design.muted(scheme))
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
-                            }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
-                        }.buttonStyle(Press()).accessibilityHint("Show in plan")
-                            .background(selection == task.id ? Design.selection(scheme) : .clear,
-                                        in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-                            .id(task.id)
-                        Divider()
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        // Leave space for the first match above a landscape keyboard
+                        // or at accessibility sizes. Keep the count in scroll reach.
+                        if compact && results.isEmpty { summary }
+                        ForEach(results) { task in
+                            Button { open(task) } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(task.title).font(Design.taskHeading)
+                                        Text(task.dateLabel + "  ·  " + task.details)
+                                            .font(.subheadline).foregroundStyle(Design.muted(scheme))
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
+                                }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
+                            }.buttonStyle(Press()).accessibilityHint("Show in plan")
+                                .background(selection == task.id ? Design.selection(scheme) : .clear,
+                                            in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                                .id(task.id)
+                            Divider()
+                        }
+                        if compact && !results.isEmpty { summary.padding(.top, 6) }
                     }
-                    if compact && !results.isEmpty { summary.padding(.top, 6) }
+                }.onChange(of: selection) { _, id in
+                    if let id { proxy.scrollTo(id, anchor: .center) }
                 }
-              }.onChange(of: selection) { _, id in
-                  if let id { proxy.scrollTo(id, anchor: .center) }
-              }
-            #if os(iOS)
-                .scrollDismissesKeyboard(.interactively)
-            #endif
+                #if os(iOS)
+                    .scrollDismissesKeyboard(.interactively)
+                #endif
             }
         }.padding(.horizontal, Design.mobileGutter).padding(.vertical, compact ? 8 : Design.mobileGutter)
             .foregroundStyle(Design.ink(scheme))

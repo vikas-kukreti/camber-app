@@ -46,7 +46,7 @@ sealed partial class Agenda
         Docked(heading, arrow, Dock.Right);
         heading.Children.Add(Text($"Completed · {tasks.Count - count}", 14, Accent, true));
         var toggle = Btn(heading,
-            () => { inboxFolded = !inboxFolded; DrawInbox(tasks); }, Surface);
+            () => { inboxFolded = !inboxFolded; Draw(); }, Surface);
         HighlightArrow(toggle, arrow);
         toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed · {tasks.Count - count}");
@@ -74,6 +74,7 @@ sealed partial class Agenda
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var edit = Btn(label, () => Editor(task), Brushes.Transparent);
+        TrackTask(edit, task);
         if (foundId == task["id"]!.ToString()) foundRow = edit;
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         edit.Padding = new Thickness(0);

@@ -101,6 +101,34 @@ fn completed_repeats_stay_on_the_day_without_mutating_the_next_task() {
 }
 
 #[test]
+fn adding_a_repeat_to_a_completed_task_preserves_undo_and_work() {
+    let mut b = plan("none");
+    action(&mut b, "done", 61_000, "write").unwrap();
+    let mut task = b.tasks["write"].clone();
+    task.title = "Write notes".into();
+    task.repeat = "daily".into();
+    b.apply(&Event {
+        seq: 2,
+        key: id(),
+        at: 62_000,
+        command: Command {
+            op: "save".into(),
+            task: Some(task),
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    action(&mut b, "done", 63_000, "write").unwrap();
+    assert!(!b.tasks["write"].done);
+    assert_eq!(b.tasks["write"].day, "2026-01-31");
+    let log = b.day_log("2026-01-31", 0, 86_400_000, 64_000);
+    assert_eq!(log["entries"][0]["title"], "Write notes");
+    assert_eq!(log["entries"][0]["ms"], 60_000);
+    action(&mut b, "done", 65_000, "write").unwrap();
+    assert_eq!(b.tasks["write"].day, "2026-02-01");
+}
+
+#[test]
 fn timed_repeat_can_be_reopened_without_losing_work() {
     let mut board = plan("daily");
     board.advance(2_000_000);
@@ -179,7 +207,7 @@ fn focus_labels_add_up_across_live_ticks_and_pause_without_rounding_the_ledger()
     action(&mut b, "pause", 9_749, "free").unwrap();
     let paused = b.day_log("d", 0, 86_400_000, 12_000);
     assert_eq!(paused["total"], 8_349);
-    // Free focus has moved to the top of the legend.
+    // The untitled Pomodoro now has the most elapsed time.
     assert_eq!(paused["entries"][0]["ms"], 4_749);
     assert_eq!(paused["entries"][0]["displayMs"], live + 2350);
     assert_eq!(paused["entries"][1]["displayMs"], rows[0]["displayMs"]);

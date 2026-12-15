@@ -216,12 +216,13 @@ struct WeekStrip: View {
             Text(value, format: .dateTime.day())
                 .font(.system(size: Design.dayNumber, weight: .medium).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .foregroundStyle(active ? Color.white : today ? Design.selection(scheme) : ink)
+                .foregroundStyle(active ? Color.white : today ? forest : ink)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
-                .background(active ? forest : today ? accent : .clear, in: Circle())
+                .background(active ? forest : today ? (scheme == .dark ? lime : Color.white) : .clear, in: Circle())
                 .overlay {
+                    if today && !active { Circle().strokeBorder(accent) }
                     if busy && !active {
-                        Circle().fill(today ? Design.selection(scheme) : local ? accent : Design.muted(scheme))
+                        Circle().fill(today ? forest : local ? accent : Design.muted(scheme))
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }

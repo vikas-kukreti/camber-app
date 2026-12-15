@@ -218,7 +218,9 @@ impl Item {
 
     fn complete(&mut self, today: &str, version: &str) {
         self.version = version.into();
-        if self.repeat == "none" {
+        // A completed one-off can acquire a repeat rule in the editor.
+        // Its next checkbox action must still reopen it on the same date.
+        if self.repeat == "none" || self.done {
             self.done = !self.done;
             self.completed_on = (self.done
                 && !self.day.is_empty()
@@ -491,7 +493,7 @@ impl Board {
         let mut rows: Vec<_> = entries.into_values().collect();
         // Carry fractional seconds forward instead of truncating every row.
         // The live row goes last so it ticks with the total without changing
-        // any finished labels. Chart shares still use the exact milliseconds.
+        // any finished labels. The ledger keeps exact milliseconds.
         rows.sort_by_key(|row| (row.running, row.last));
         let mut carry = 0;
         for row in &mut rows {

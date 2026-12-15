@@ -20,12 +20,12 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Today with open tasks | all | Date, week, progress, time left and first actionable task |
 | Plan | Selected day and return to Today | all | Selected date, day dots and return action survive navigation |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
-| Plan | Calendar picker | all | Month, year, selection and dismiss; preserve day on cancel |
+| Plan | Month heading | all | Click to expand or collapse in place without changing the day |
 | Plan | Overdue | all | Distinct heading, original date and available actions |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |
-| Plan | All caught up | all | Completion summary and history remain available |
+| Plan | All tasks completed | all | Show completed items once with time spent |
 | Plan | Completed expanded or folded | all | Count, disclosure state and reopen where permitted |
 | Plan | Future repeat preview | all | View task leads to actual occurrence; no phantom completion |
 | Inbox | Empty | all | Distinct from empty day; clear destination for new work |
@@ -33,15 +33,14 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Inbox | Completed items | all | Toggle history without affecting the day list |
 | Inbox | Schedule and Undo | all | Uses selected date; Undo returns the original item |
 | Inbox | Back to day | phone | Restore selected day, including after search |
-| Inbox | Sidebar | desktop | Independent scrolling; no duplicated quick entry |
+| Inbox | Sidebar | desktop | Independent scrolling and one editor for each destination |
 | Search | No open tasks | all | Explain how to add work |
 | Search | All open tasks | all | Show scope and count, date or Inbox, duration and recurrence |
 | Search | Filtered results | all | Ignore case, trim whitespace and omit completed tasks |
 | Search | No matches | all | Recovery hint, clear and keyboard focus |
 | Search | Reveal result | all | Scroll to and distinguish the actual row |
 | Search | Cancel or clear | all | Clear keeps editing; cancel preserves the previous plan |
-| Entry | Quick entry | desktop | Shortcut, submit, empty title and focus after save |
-| Entry | Time, duration and repeat menus | desktop | Selection, custom value, Anytime, task details and cancel |
+| Entry | Add task | desktop | Shortcut and plus open the same editor |
 | Entry | Narrow window | desktop | Keep details and submit reachable; retain the draft |
 | Editor | New dated task | all | Correct date, task name focus and default duration |
 | Editor | New Inbox task | all | No date, time or repeat by default |
@@ -62,9 +61,9 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Feedback | Saved or moved to another date | all | View opens destination |
 | Feedback | Completion and Undo | all | Reopen correct task; other completed rows stay untouched |
 | Feedback | Repeat completed | all | Next date, View, Undo only for an untouched successor |
-| Feedback | End session or Free focus | all | Distinguish task left open from time saved |
+| Feedback | End session | all | Distinguish task left open from time saved |
 | Feedback | General error | all | Readable error with a way back to the task |
-| Timer | Free focus chooser | all | Duration options and dismissal without starting |
+| Timer | Pomodoro shortcut | all | Start 25 minutes immediately and offer another interval after a break |
 | Timer | Fullscreen focus | all | Green badge, task name, ring, endpoint, finish and end |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
 | Timer | Back to plan and expand | all | Same running or paused session, no duplicate clock |
@@ -72,9 +71,9 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | Compact paused | all | Same frozen time; only active task shows pause |
 | Timer | Resume | all | No skipped seconds, stale overlay or replay of the whole list |
 | Timer | Hour boundary | all | 1:00:00 to 59:59 with no clipping |
-| Timer | Free focus active | all | End session saves time without a task completion |
+| Timer | Pomodoro active | all | End session saves time without a task completion |
 | Timer | Switch from a task | all | Identify destination, explain end, preserve old task |
-| Timer | Switch from Free focus | all | Explain saved time, no reference to an open task |
+| Timer | Switch from Pomodoro | all | Explain saved time, no reference to an open task |
 | Timer | Switch from break | all | Explain break ends and selected task starts |
 | Timer | Finish task | all | Complete only the displayed session and version, even after restarting the same task; return to plan |
 | Timer | Natural focus expiry | all | Complete automatically; start break only if configured |
@@ -84,11 +83,10 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | What's next with tasks | all | Eligible tasks only, Add task and Back to plan |
 | Timer | What's next empty | all | Empty hint, Add task and Back to plan |
 | Timer | Restart or remote session change | all | Correct phase, guarded actions and restored time |
-| History | Focus time collapsed | all | Total excludes pauses and breaks |
-| History | Expanded breakdown | all | Legend, shares and durations agree with the total |
-| History | Free focus and repeat snapshots | all | Separate untitled work; immutable history is not editable |
+| History | Time on each task | all | Daily total excludes pauses and breaks and survives Undo |
+| History | Other and repeat snapshots | all | Separate untitled work; edit the series from a snapshot |
 | History | Midnight or time zone change | all | Split at local midnight and update Today |
-| Settings | Settings page | all | Dedicated page and predictable return to plan |
+| Settings | Open and close | all | Desktop dialog or mobile page with predictable return to plan |
 | Settings | Break after focus | all | Off, 5 and 10 minutes; persist selection |
 | Settings | Sync devices | all | Status, detail, server URL and protected token |
 | Settings | Filled sync fields | all | Field purpose remains visible; never expose saved token |

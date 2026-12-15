@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json.Nodes;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -27,6 +26,28 @@ sealed partial class Agenda
     bool folded, completedVisible;
     Action? updateFocusTime;
     readonly Button pomodoro;
+    readonly List<Button> taskButtons = new();
+
+    void TrackTask(Button edit, JsonNode task, bool preview = false)
+    {
+        taskButtons.Add(edit);
+        edit.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down)
+            {
+                int index = taskButtons.IndexOf(edit) + (e.Key == Key.Down ? 1 : -1);
+                if (index < 0 || index >= taskButtons.Count) return;
+                taskButtons[index].Focus();
+                taskButtons[index].BringIntoView();
+            }
+            else if (!preview && Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Space)
+                Toggle(task);
+            else if (!preview && Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.Enter && !(bool)task["done"]!)
+                Act("start", task);
+            else return;
+            e.Handled = true;
+        };
+    }
 
     static TextBlock Chevron(bool open)
     {
@@ -204,14 +225,16 @@ sealed partial class Agenda
                     bool marked = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                     var face = new Grid { Width = Design.DayCircle, Height = Design.DayCircle };
                     if (active || today)
-                        face.Children.Add(new System.Windows.Shapes.Ellipse { Fill = active ? Forest : Accent });
+                        face.Children.Add(new System.Windows.Shapes.Ellipse {
+                            Fill = active ? Forest : Dark ? Lime : White, Stroke = active ? null : Accent
+                        });
                     var number = Text(d.Day.ToString(), Design.DayNumber,
-                        active ? White : today ? Mint : d.Month == date.Month ? Ink : Muted, true);
+                        active ? White : today ? Forest : d.Month == date.Month ? Ink : Muted, true);
                     number.TextAlignment = TextAlignment.Center;
                     face.Children.Add(number);
                     if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
                     {
-                        Width = Design.DayDot, Height = Design.DayDot, Fill = today ? Mint : d.Month == date.Month ? Accent : Muted,
+                        Width = Design.DayDot, Height = Design.DayDot, Fill = today ? Forest : d.Month == date.Month ? Accent : Muted,
                         RenderTransform = new TranslateTransform(0, 13)
                     });
                     var button = Btn(face, () => { if (active) Settle(!monthOpen); else SelectDay(d); }, Paper);

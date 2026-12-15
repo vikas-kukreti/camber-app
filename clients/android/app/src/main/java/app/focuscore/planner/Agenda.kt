@@ -215,6 +215,22 @@ class Agenda : Surfaces() {
     @Deprecated("Back navigation on Android 12 and earlier")
     override fun onBackPressed() = back()
 
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (!immersive && app.view != null && event.isCtrlPressed && !event.isAltPressed) {
+            when {
+                keyCode == KeyEvent.KEYCODE_F -> findTask()
+                keyCode == KeyEvent.KEYCODE_N -> edit()
+                keyCode == KeyEvent.KEYCODE_M && event.isShiftPressed && !inbox ->
+                    plan.scroll.strip?.settle(!monthOpen)
+                keyCode == KeyEvent.KEYCODE_P && event.isShiftPressed && app.view?.isNull("session") == true ->
+                    startPomodoro()
+                else -> return super.onKeyShortcut(keyCode, event)
+            }
+            return true
+        }
+        return super.onKeyShortcut(keyCode, event)
+    }
+
     override fun onStart() {
         super.onStart()
         registerReceiver(
