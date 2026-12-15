@@ -683,9 +683,18 @@ struct TimerCard: View {
             compactPhase.font(.subheadline.bold()).fixedSize()
         }
     }
-    private var compactPhase: some View {
-        Text(session.phase).foregroundStyle(signal).contentTransition(.identity)
+    @ViewBuilder private var compactPhase: some View {
+        let phase = Text(session.phase).foregroundStyle(signal).contentTransition(.identity)
             .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
+        #if os(iOS)
+            // Keep the controls and scroll viewport still through Pause and Resume.
+            ZStack(alignment: .leading) {
+                Text(Design.focusing).lineLimit(1).hidden()
+                phase.lineLimit(1).minimumScaleFactor(0.4)
+            }
+        #else
+            phase
+        #endif
     }
     @ViewBuilder private var compactTime: some View {
         #if os(macOS)
@@ -693,8 +702,7 @@ struct TimerCard: View {
             // remeasures the live clock many times before the menu bar can draw.
             inlineTime(clock)
         #else
-            // Measure both layouts with the same snapshot. A separate live
-            // timeline in each candidate can stall layout when the row wraps.
+            // Measure both layouts with one snapshot instead of two live clocks.
             SessionTime(session: session, end: store.plan.end(session)) { remaining in
                 let time = digits(remaining)
                 ViewThatFits(in: .horizontal) {

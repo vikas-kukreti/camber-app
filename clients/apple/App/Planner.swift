@@ -798,7 +798,8 @@ struct Agenda: View {
             if t.day < key && !previews.contains(t.id) { return "Overdue" }
             return t.minute == nil ? "Anytime" : "Schedule"
         }
-        return LazyVStack(alignment: .leading, spacing: 0) {
+        // Keep the four section headers and live summary out of row height estimation.
+        return VStack(alignment: .leading, spacing: 0) {
             ForEach(["Overdue", "Schedule", "Anytime", "Completed"], id: \.self) { name in
                 if name == "Completed" && !log.entries.isEmpty {
                     FocusTime(log: log, offset: store.plan.offset)
@@ -827,7 +828,7 @@ struct Agenda: View {
                         header.accessibilityAddTraits(.isHeader)
                     }
                     if !collapsible || !folded {
-                        ForEach(tasks, id: \.agendaRowID) { task in
+                        let rows = ForEach(tasks, id: \.agendaRowID) { task in
                             let first = tasks.first?.id == task.id
                             let last = tasks.last?.id == task.id
                             TaskRow(
@@ -864,6 +865,7 @@ struct Agenda: View {
                             }.id(task.agendaRowID)
                             .transition(.opacity)
                         }
+                        LazyVStack(spacing: 0) { rows }
                         Color.clear.frame(height: 10)
                     }
                 }
