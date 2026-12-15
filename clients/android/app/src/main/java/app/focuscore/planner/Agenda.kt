@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.*
 import android.text.TextUtils
 import android.view.*
@@ -122,6 +121,7 @@ class Agenda : Surfaces() {
         BackMotion(
             plan.root,
             preview = ::previewPlan,
+            openMonth = { if (!immersive && !inbox && monthOpen) plan.scroll.strip else null },
             clearPreview = {
                 if (pages.childCount > 1) pages.removeViewAt(0)
                 plan.root.elevation = 0f
@@ -149,7 +149,7 @@ class Agenda : Surfaces() {
 
     private fun updateBack() {
         if (Build.VERSION.SDK_INT < 33) return
-        val intercept = immersive || inbox || date != null
+        val intercept = immersive || inbox || monthOpen || date != null
         if (intercept == registeredBack) return
         registeredBack = intercept
         if (intercept) onBackInvokedDispatcher.registerOnBackInvokedCallback(0, backHandler)
@@ -205,6 +205,9 @@ class Agenda : Surfaces() {
             draw()
         } else if (inbox) {
             showInbox(false)
+        } else if (monthOpen) {
+            plan.scroll.strip?.settle(false)
+            plan.scroll.scrollTo(0, 0)
         } else if (date != null) {
             select(LocalDate.now())
         } else moveTaskToBack(true)
@@ -388,6 +391,7 @@ class Agenda : Surfaces() {
         if (surface.header == header) return
         surface.header = header
         val headingArea = surface.headingArea
+        val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         headingArea.removeAllViews()
         if (inbox) {
             surface.scroll.strip = null
@@ -409,54 +413,27 @@ class Agenda : Surfaces() {
             return
         }
         val text = value.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
-        val subtitle = label(text, 14, muted).apply {
-            setCompoundDrawablesWithIntrinsicBounds(null, null, icon(R.drawable.chevron, muted), null)
-            compoundDrawablePadding = dp(3)
-        }
         headingArea.add(
             row().apply {
-                add(
-                    column().apply {
-                        val title =
-                            when (value) {
-                                today -> "Today"
-                                today.plusDays(1) -> "Tomorrow"
-                                today.minusDays(1) -> "Yesterday"
-                                else -> value.format(DateTimeFormatter.ofPattern("EEEE"))
-                            }
-                        add(
-                            label(title, Design.pageTitle, ink, true).apply {
-                                maxLines = 1
-                                setAutoSizeTextTypeUniformWithConfiguration(
-                                    18,
-                                    Design.pageTitle,
-                                    1,
-                                    android.util.TypedValue.COMPLEX_UNIT_SP,
-                                )
-                            }
-                        )
-                        minimumHeight = dp(48)
-                        gravity = Gravity.CENTER_VERTICAL
-                        contentDescription = "Choose date, $text"
-                        isFocusable = true
-                        accessibilityDelegate = buttonRole
-                        defaultFocusHighlightEnabled = false
-                        setOnFocusChangeListener { _, focused ->
-                            subtitle.setTextColor(if (focused) accent else muted)
-                            subtitle.setTypeface(
-                                null,
-                                if (focused) Typeface.BOLD else Typeface.NORMAL,
-                            )
-                        }
-                        setOnClickListener { chooseDate(value, ::select) }
-                    },
-                    1f,
-                )
+                val title = when (value) {
+                    today -> "Today"
+                    today.plusDays(1) -> "Tomorrow"
+                    today.minusDays(1) -> "Yesterday"
+                    else -> value.format(DateTimeFormatter.ofPattern("EEEE"))
+                }
+                add(label(title, Design.pageTitle, ink, true).apply {
+                    if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                    maxLines = 1
+                    setAutoSizeTextTypeUniformWithConfiguration(
+                        18, Design.pageTitle, 1, android.util.TypedValue.COMPLEX_UNIT_SP,
+                    )
+                    minHeight = dp(Design.mobileTarget)
+                    gravity = Gravity.CENTER_VERTICAL
+                }, 1f)
                 square(searchButton(), 48, 4)
                 val inboxLabel = if (count > 0) "Inbox · $count" else Design.inbox
                 val compact =
-                    value != today ||
-                        resources.configuration.screenWidthDp < 395 ||
+                    resources.configuration.screenWidthDp < 395 ||
                         resources.configuration.fontScale > 1.2f
                 add(
                     button(
@@ -488,20 +465,24 @@ class Agenda : Surfaces() {
             }
         )
         headingArea.add(row().apply {
-            add(subtitle.apply {
-                minHeight = dp(Design.mobileTarget)
-                gravity = Gravity.CENTER_VERTICAL
-                isFocusable = true
-                accessibilityDelegate = buttonRole
-                setOnClickListener { chooseDate(value, ::select) }
+            add(button(text, paper, muted) { chooseDate(value, ::select) }.apply {
+                contentDescription = "Choose date, $text"
+                textSize = 14f
+                pad(10, 6)
+                setCompoundDrawablesWithIntrinsicBounds(null, null, icon(R.drawable.chevron, muted), null)
+                compoundDrawablePadding = dp(3)
             })
             if (value != today) {
                 add(button("Today") { select(LocalDate.now()) }.apply { pad(12, 6) }, gap = 12)
             }
         })
-        val calendar = WeekStrip(this, value, busy, monthOpen, { monthOpen = it }, ::select)
+        val calendar = WeekStrip(this, value, busy, monthOpen, {
+            monthOpen = it
+            updateBack()
+        }, ::select)
         surface.scroll.strip = calendar
         headingArea.add(calendar, gap = 6)
+        if (restoreDayFocus) calendar.focusSelection()
     }
 
     private fun draw() {

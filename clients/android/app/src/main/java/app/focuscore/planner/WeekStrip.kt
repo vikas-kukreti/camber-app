@@ -39,6 +39,7 @@ internal class WeekStrip(
     private val viewport = FrameLayout(host)
     private val grid = host.column()
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
+    private lateinit var selection: Day
     private var animation: ValueAnimator? = null
     var expanded = open
         private set
@@ -93,7 +94,12 @@ internal class WeekStrip(
                 else -> host.ink
             })
             isSelected = selectedDay
+            if (selectedDay) selection = this
             isFocusable = true
+            defaultFocusHighlightEnabled = false
+            setOnFocusChangeListener { view, focused ->
+                view.foreground = if (focused) host.focusOutline(host.accent, Design.dayRadius) else null
+            }
             contentDescription = day.format(full)
             if (Build.VERSION.SDK_INT >= 30 && marked) stateDescription = "Has open tasks"
             accessibilityDelegate = host.buttonRole
@@ -123,6 +129,8 @@ internal class WeekStrip(
         }
     }
 
+    fun focusSelection() = selection.requestFocus()
+
     fun reveal(value: Float) {
         progress = value.coerceIn(0f, 1f)
         if (progress > 0 && grid.childCount == 1) {
@@ -144,6 +152,7 @@ internal class WeekStrip(
 
     fun settle(open: Boolean) {
         interrupt()
+        if (!open && grid.hasFocus()) focusSelection()
         expanded = open
         onExpand(open)
         val end = if (open) 1f else 0f
@@ -185,10 +194,11 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
             dragging = false
             startX = event.x
             startY = event.y
-            candidate = strip?.takeIf { scrollY == 0 && it.isShown }
+            candidate = strip?.takeIf { it.isShown }
             candidate?.let {
                 it.getDrawingRect(bounds)
                 offsetDescendantRectToMyCoords(it, bounds)
+                bounds.offset(0, -scrollY)
             }
         }
         val calendar = candidate ?: return super.dispatchTouchEvent(event)
@@ -196,9 +206,15 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
         val dy = event.y - startY
         if (!dragging && action == MotionEvent.ACTION_MOVE && maxOf(abs(dx), abs(dy)) > slop) {
             horizontal = abs(dx) > abs(dy)
-            val canStart = if (horizontal) bounds.contains(startX.toInt(), startY.toInt())
-                else if (dy > 0) calendar.progress < 1f else calendar.progress > 0f
-            if (!canStart || scrollY != 0) {
+            val canStart = when {
+                horizontal -> bounds.contains(startX.toInt(), startY.toInt())
+                scrollY != 0 -> false
+                dy > 0 -> calendar.progress < 1f
+                // If the month doesn't fit, let the list scroll to its last row.
+                // The selected date and Back still collapse the month.
+                else -> calendar.progress > 0f && bounds.bottom <= height
+            }
+            if (!canStart) {
                 candidate = null
                 return super.dispatchTouchEvent(event)
             }

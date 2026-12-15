@@ -13,16 +13,29 @@ internal class BackMotion(
     private val bottomSheet: Boolean = false,
     private val preview: () -> Unit = {},
     private val clearPreview: () -> Unit = {},
+    private val openMonth: () -> WeekStrip? = { null },
     private val commit: () -> Unit,
 ) : OnBackAnimationCallback {
+    private var folding: WeekStrip? = null
+    private var start = 0f
+
     override fun onBackStarted(backEvent: BackEvent) {
         reset()
-        if (ValueAnimator.areAnimatorsEnabled()) preview()
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        folding = openMonth()
+        folding?.let {
+            it.interrupt()
+            start = it.progress
+        } ?: preview()
     }
 
     override fun onBackProgressed(backEvent: BackEvent) {
         if (!ValueAnimator.areAnimatorsEnabled()) return
         val progress = backEvent.progress.coerceIn(0f, 1f)
+        folding?.let {
+            it.reveal(start * (1 - progress))
+            return
+        }
         if (bottomSheet) {
             surface.translationY = surface.height * .35f * progress
         } else {
@@ -34,6 +47,11 @@ internal class BackMotion(
     }
 
     override fun onBackCancelled() {
+        folding?.let {
+            folding = null
+            if (it === openMonth()) it.settle(true)
+            return
+        }
         if (!ValueAnimator.areAnimatorsEnabled()) return reset()
         surface.animate().translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
             .setDuration(Design.arrivalMs.toLong()).withEndAction { clearPreview() }.start()
@@ -45,6 +63,7 @@ internal class BackMotion(
     }
 
     fun reset() {
+        folding = null
         surface.animate().cancel()
         surface.translationX = 0f
         surface.translationY = 0f

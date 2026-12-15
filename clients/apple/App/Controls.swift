@@ -118,6 +118,11 @@ final class CalendarPull {
             override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
                 guard let scroll = pan.view as? UIScrollView, let pull,
                     scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
+                // Let short windows scroll to the final week rather than
+                // intercepting every upward swipe as a request to collapse.
+                if pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
+                    return false
+                }
                 let velocity = pan.velocity(in: scroll)
                 return abs(velocity.y) > abs(velocity.x) && (pull.expanded ? velocity.y < 0 : velocity.y > 0)
             }
