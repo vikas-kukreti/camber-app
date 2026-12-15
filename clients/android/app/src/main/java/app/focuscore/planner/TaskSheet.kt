@@ -388,15 +388,12 @@ private fun SettingsPage.notificationOptions() {
 
 private fun SettingsPage.syncSettings(state: JSONObject) {
     val url =
-        field("Server URL", state.getString("url")).apply {
+        field("https://sync.example.com", state.getString("url")).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_NEXT
-            setOnFocusChangeListener { _, focused ->
-                hint = if (focused) "https://sync.example.com" else "Server URL"
-            }
         }
     val token =
-        field("Pairing token").apply {
+        field("").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             imeOptions = EditorInfo.IME_ACTION_DONE
         }
@@ -417,8 +414,13 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
             add(syncLabel(state, detail = true))
             if (state.getString("url").isNotBlank())
                 add(label("Clear the server URL to disconnect.", 14, muted), gap = 6)
-            add(url, gap = 12)
-            add(token, gap = 8)
+            fun addInput(name: String, input: EditText) {
+                input.id = View.generateViewId()
+                add(label(name, Design.metadata, ink, true).apply { labelFor = input.id }, gap = 12)
+                add(input, gap = 5)
+            }
+            addInput("Server URL", url)
+            addInput("Pairing token", token)
             add(listen, gap = 8)
             add(
                 label(

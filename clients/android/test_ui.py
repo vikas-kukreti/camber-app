@@ -25,7 +25,7 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label, fields=("text", "content-desc"), owner=package, *, top=None, focused=None):
+def find(label, fields=("text", "content-desc"), owner=package, *, top=None, focused=None, role=None):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
@@ -43,6 +43,8 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None, foc
                 continue
             for elem in nodes:
                 if elem.get("package") != owner:
+                    continue
+                if role is not None and elem.get("class") != role:
                     continue
                 if focused is not None and (elem.get("focused") == "true") != focused:
                     continue
@@ -175,6 +177,8 @@ def keyboard_and_back():
     capture("keyboard-closed")
     cancel_back("Save", 1, "back-sheet")
     edge_back()
+    find("Keep editing")
+    capture("discard-draft")
     tap("Keep editing")
     tap("Temporary draft")
     expect_field(True)
@@ -204,16 +208,19 @@ def keyboard_and_back():
 
 
 def sync_keyboard():
-    # URI and password keyboards can differ in height. Use the sheet's actual
-    # movement and field hints rather than a delay and a cached EditText index.
-    token = "Pairing token"
-    lowered = find(token, focused=False)[1]
-    tap("Server URL")
+    # Match the password input independently of its persistent label.
+    def password(**kwargs):
+        return find("true", ("password",), role="android.widget.EditText", **kwargs)
+
+    find("Server URL", role="android.widget.TextView")
+    find("Pairing token", role="android.widget.TextView")
+    lowered = password(focused=False)[1]
+    tap(r"https://sync\.example\.com")
     find(r"https://sync\.example\.com", ("hint",), focused=True)
     deadline = time.monotonic() + 15
     previous = None
     while time.monotonic() < deadline:
-        top = find(token)[1]
+        top = password()[1]
         if top < lowered - 100 and top == previous:
             break
         previous = top
@@ -221,12 +228,15 @@ def sync_keyboard():
     else:
         raise AssertionError("Sync editor did not settle above the keyboard")
     capture("sync-url")
-    tap(token)
-    assert find(token, ("hint",), focused=True)[1] < lowered - 100
+    left, top, right, bottom = password()
+    shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
+    assert password(focused=True)[1] < lowered - 100
+    find("Server URL", role="android.widget.TextView")
+    find("Pairing token", role="android.widget.TextView")
     capture("sync-token")
     edge_back()
-    find(token, top=lowered, focused=False)
-    find("Server URL", focused=False)
+    password(top=lowered, focused=False)
+    find(r"https://sync\.example\.com", ("hint",), focused=False)
     edge_back()
     find("Break after focus")
 
@@ -418,6 +428,8 @@ def daily_history():
     capture("14-collapsed")
     tap("Show completed tasks")
     tap("Free focus")
+    find("Focus without a task")
+    capture("free-choices")
     tap("25 min")
     find("Focusing")
     capture("15-free-focus")
@@ -478,10 +490,17 @@ def scenario():
     find("Add task")
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
-    find("Add task")
+    find("Add task", role="android.widget.Button")
     capture("01-empty")
+    if int(shell("getprop", "ro.build.version.sdk")) == 34:
+        tap("Search open tasks")
+        find("No open tasks.*")
+        capture("search-empty")
+        tap("Cancel")
+        find("Add task")
+        time.sleep(.7)
     tap("Add task")
-    find("Save")
+    find("Save", role="android.widget.Button")
     capture("02-editor")
     type_title("Write project brief")
     capture("03-keyboard")
@@ -511,6 +530,8 @@ def scenario():
         tap("Sync devices")
         sync_keyboard()
         tap("Timer notifications")
+        find("Text countdown")
+        capture("notification-options")
         tap("Text countdown")
         tap("Done")
         find("Break after focus")
@@ -599,6 +620,7 @@ def scenario():
     find("All dates and Inbox.*")
     type_title("unknown")
     find("No matches.*")
+    capture("search-no-matches")
     tap("Clear search")
     expect_field(True)
     find("All dates and Inbox.*")
@@ -621,9 +643,13 @@ def scenario():
     find("Schedule Plan summer trip for Today")
     tap("Plan summer trip")
     tap("Date: Inbox")
+    find("Choose date.*")
+    capture("schedule-choices")
     tap("Today")
     find("Date: Today")
     tap("Repeat: .*")
+    find("Weekly")
+    capture("repeat-choices")
     tap("Weekly")
     find("Repeat: Weekly")
     capture("09-edit")

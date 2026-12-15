@@ -57,11 +57,11 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
             val content = column().apply {
-                background = shape(card, 22)
-                pad(18, 12)
+                background = sheetBackground()
+                pad(Design.mobileGutter, 14)
                 add(row().apply {
                     add(label(Design.searchTasks, Design.summaryTitle, ink, true), 1f)
-                    add(button("Cancel", card, accent) { dismiss() }.apply { pad(6, 4) })
+                    add(button("Cancel", card, muted) { dismiss() }.apply { pad(6, 4) })
                 })
                 add(row().apply {
                     field.leading(R.drawable.search, muted)

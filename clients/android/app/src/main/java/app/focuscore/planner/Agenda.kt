@@ -874,14 +874,28 @@ class Agenda : Surfaces() {
             for ((index, task) in items.withIndex()) {
                 if (remaining-- <= 0) break
                 if (index > 0) group.divider(52)
+                val id = task.getString("id")
                 val next = !inbox && session == null && task === first
-                val preview = task.getString("id") in previews
+                val preview = id in previews
+                // Only the active row displays the phase. Other play buttons read
+                // the current session at click time, so pause/resume must not
+                // rebuild or replay the entrance of every task in a long plan.
+                val active = !completed && !preview && session != null &&
+                    !session.getBoolean("resting") && session.getString("task") == id
+                val action = when {
+                    active -> session!!.phase()
+                    completed || preview || inbox -> ""
+                    session != null -> Design.switchFocus
+                    else -> Design.startFocus
+                }
                 val key =
-                    "${task.getString("version")}:$heading:${session?.getString("task")}:${session?.phase()}:$selected:$next:$preview"
+                    "$id:${task.getString("version")}:$heading:$action:$selected:$next:$preview"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, session, next, preview, inbox, selected).also { if (animate) it.arrive() }
+                        taskRow(task, session, active, next, preview, inbox, selected).also {
+                            if (animate && !active) it.arrive()
+                        }
                     }
                 (item.parent as? ViewGroup)?.removeView(item)
                 group.add(item)
@@ -895,18 +909,13 @@ class Agenda : Surfaces() {
     private var caughtUp = false
     private var revealTimes = false
 
-    private fun taskRow(t: JSONObject, s: JSONObject?, next: Boolean, preview: Boolean,
+    private fun taskRow(t: JSONObject, s: JSONObject?, active: Boolean, next: Boolean, preview: Boolean,
                         inbox: Boolean, selected: LocalDate) =
         row().apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
             val title = t.getString("title")
             val archived = t.getString("id").startsWith("history:")
-            val active =
-                !preview &&
-                    s?.getString("task") == t.getString("id") &&
-                    !s.getBoolean("resting") &&
-                    !done
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
             if (active) setBackgroundColor(sessionField(s!!))
             pad(4, 8)

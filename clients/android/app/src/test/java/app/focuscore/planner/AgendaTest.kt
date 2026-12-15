@@ -85,6 +85,37 @@ class AgendaTest {
     }
 
     @Test
+    fun pausingKeepsUnrelatedControlsAndUpdatesTheActiveRow() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val root = activity.window.decorView
+        fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
+        fun button(name: String) = root.tree().filterIsInstance<TextView>().first { it.text.toString() == name }
+        until { action("Add task") != null }
+        for (name in listOf("Outline", "Draft")) {
+            action("Add task")!!.performClick()
+            val form = ShadowDialog.getLatestDialog().window!!.decorView
+            form.tree().filterIsInstance<EditText>().first().setText(name)
+            form.tree().filterIsInstance<TextView>().first { it.text == "Save" }.performClick()
+            until { action("Start $name") != null }
+        }
+        action("Start Outline")!!.performClick()
+        until { root.tree().any { it is TextView && it.text == Design.backToPlan } }
+        button(Design.backToPlan).performClick()
+        val switch = action("Switch focus to Draft")!!
+        action("Pause")!!.performClick()
+        until { action("Paused · Outline") != null }
+        assertTrue(switch === action("Switch focus to Draft"))
+        action("Resume")!!.performClick()
+        until { action("Focusing · Outline") != null }
+        assertTrue(switch === action("Switch focus to Draft"))
+        switch.performClick()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        until { activity.app.view?.optJSONObject("session")?.optString("title") == "Draft" }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun startFromTodayAndLeaveFullscreenWithoutCancelling() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()

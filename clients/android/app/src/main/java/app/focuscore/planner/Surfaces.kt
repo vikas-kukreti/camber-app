@@ -49,7 +49,12 @@ abstract class Surfaces : Activity() {
 
     fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
-    fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+    fun row() = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        // Weighted children only need their final width. Baseline measurement
+        // forces an extra unconstrained pass through each nested task body.
+        isBaselineAligned = false
+    }
 
     // LinearLayout only lines up text baselines with TOP or BOTTOM gravity.
     fun textRow() = LinearLayout(this).apply { gravity = Gravity.TOP or Gravity.START }
@@ -121,8 +126,18 @@ abstract class Surfaces : Activity() {
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
+    private val buttonRole = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(
+            host: View, info: android.view.accessibility.AccessibilityNodeInfo,
+        ) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.className = Button::class.java.name
+        }
+    }
+
     fun button(value: String, bg: Int = mint, fg: Int = accent, action: () -> Unit) =
         label(value, 15, fg, true).apply {
+            accessibilityDelegate = buttonRole
             gravity = Gravity.CENTER
             minHeight = dp(Design.mobileTarget)
             minWidth = dp(Design.mobileTarget)
@@ -212,6 +227,11 @@ abstract class Surfaces : Activity() {
         style(AlertDialog.BUTTON_POSITIVE, if (destructive) danger else accent)
     }
 
+    fun sheetBackground() = shape(card, Design.bannerRadius).apply {
+        val r = dp(Design.bannerRadius).toFloat()
+        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+    }
+
     /** Keep actions outside the scrollable form, including with a short screen and the IME open. */
     fun sheet(
         name: String,
@@ -271,10 +291,7 @@ abstract class Surfaces : Activity() {
                     LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = dp(14) },
                 )
             }
-        content.background = shape(card, 26).apply {
-            val r = dp(26).toFloat()
-            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        }
+        content.background = sheetBackground()
         dialog.install(content, focus = focus)
         dialog.show()
         return dialog
