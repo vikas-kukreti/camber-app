@@ -164,15 +164,15 @@ struct Agenda: View {
     @State private var folded = false
     @State private var draft = Draft()
     @State private var focusEntry = false
-    private struct SwitchRequest {
-        let task: Item
-        let previous: Session
-    }
-    @State private var pendingSwitch: SwitchRequest?
     #if os(macOS)
         @State private var expandedWindow: NSWindow?
         private let desktop = true
     #else
+        private struct SwitchRequest {
+            let task: Item
+            let previous: Session
+        }
+        @State private var pendingSwitch: SwitchRequest?
         @Environment(\.horizontalSizeClass) private var size
         private var desktop: Bool { size == .regular }
     #endif
@@ -196,19 +196,40 @@ struct Agenda: View {
         date = Calendar.current.isDateInToday(value) ? nil : value
     }
 
+    private func switchHint(_ session: Session) -> String {
+        session.resting ? Design.skipHint : session.task.isEmpty ? Design.switchFreeHint : Design.switchHint
+    }
+
+    #if os(macOS)
+        private func confirmSwitch(to task: Item, from current: Session) {
+            guard let window = NSApp.keyWindow else { return }
+            // Finish any in-flight countdown paint before attaching the sheet.
+            // Present directly so the whole agenda isn't rebuilt on open and cancel.
+            CATransaction.begin()
+            CATransaction.setCompletionBlock {
+                DispatchQueue.main.async {
+                    guard window.isKeyWindow, window.attachedSheet == nil,
+                          let session = store.plan.session, session.id == current.id else { return }
+                    let alert = NSAlert()
+                    alert.messageText = "Switch focus to “\(task.title)”?"
+                    alert.informativeText = switchHint(session)
+                    alert.addButton(withTitle: Design.switchFocus)
+                    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+                    alert.beginSheetModal(for: window) { response in
+                        if response == .alertFirstButtonReturn {
+                            startFocus(task, replacing: session.id)
+                        }
+                    }
+                }
+            }
+            CATransaction.commit()
+        }
+    #endif
+
     private func startFocus(_ task: Item, replacing previous: String? = nil) {
         if let current = store.plan.session, previous == nil {
             #if os(macOS)
-                // Attaching a sheet mid-tick can snapshot the new window digits
-                // while the menu bar still shows the previous second.
-                CATransaction.begin()
-                CATransaction.setCompletionBlock {
-                    DispatchQueue.main.async {
-                        guard let session = store.plan.session, session.id == current.id, pendingSwitch == nil else { return }
-                        pendingSwitch = SwitchRequest(task: task, previous: session)
-                    }
-                }
-                CATransaction.commit()
+                confirmSwitch(to: task, from: current)
             #else
                 pendingSwitch = SwitchRequest(task: task, previous: current)
             #endif
@@ -264,9 +285,7 @@ struct Agenda: View {
             }.animation(motion, value: settings)
                 #if FOCUS_SMOKE_TEST
                     .task {
-                        await checkFocusRestart(store, expanded: $expanded) { task in
-                            if let task { startFocus(task) } else { pendingSwitch = nil }
-                        }
+                        await checkFocusRestart(store, expanded: $expanded) { startFocus($0) }
                     }
                 #endif
         #endif
@@ -411,15 +430,16 @@ struct Agenda: View {
             try? await Task.sleep(for: .milliseconds(2500))
             if !Task.isCancelled { found = nil }
         }
-        .alert("Switch focus to “\(pendingSwitch?.task.title ?? "")”?", isPresented: Binding(
-            get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }
-        ), presenting: pendingSwitch) { request in
-            Button(Design.switchFocus) { startFocus(request.task, replacing: request.previous.id) }
-            Button("Cancel", role: .cancel) {}
-        } message: { request in
-            Text(request.previous.resting ? Design.skipHint :
-                 request.previous.task.isEmpty ? Design.switchFreeHint : Design.switchHint)
-        }
+        #if os(iOS)
+            .alert("Switch focus to “\(pendingSwitch?.task.title ?? "")”?", isPresented: Binding(
+                get: { pendingSwitch != nil }, set: { if !$0 { pendingSwitch = nil } }
+            ), presenting: pendingSwitch) { request in
+                Button(Design.switchFocus) { startFocus(request.task, replacing: request.previous.id) }
+                Button("Cancel", role: .cancel) {}
+            } message: { request in
+                Text(switchHint(request.previous))
+            }
+        #endif
         .alert(
             appName,
             isPresented: Binding(

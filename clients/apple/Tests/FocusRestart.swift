@@ -23,7 +23,7 @@
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
-    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, prompt: (Item?) -> Void) async {
+    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, prompt: (Item) -> Void) async {
         func waitFor(_ condition: () -> Bool) async {
             let deadline = Date().addingTimeInterval(5)
             while !condition() && Date() < deadline {
@@ -98,7 +98,15 @@
                 precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
                 precondition(planWindow.occlusionState.contains(.visible), "Fullscreen overlay obscured the resumed timer")
                 if switchPrompt && index == 5 {
-                    prompt(nil)
+                    func cancelButton(in view: NSView) -> NSButton? {
+                        if let button = view as? NSButton, button.title == "Cancel" { return button }
+                        return view.subviews.compactMap { cancelButton(in: $0) }.first
+                    }
+                    guard let content = planWindow.attachedSheet?.contentView, let cancel = cancelButton(in: content) else {
+                        preconditionFailure("Missing Switch focus Cancel button")
+                    }
+                    precondition(cancel.keyEquivalent == "\u{1b}")
+                    cancel.performClick(nil)
                     await waitFor { planWindow.attachedSheet == nil }
                     precondition(store.plan.session?.id == id)
                 }
