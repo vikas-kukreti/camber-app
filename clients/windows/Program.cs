@@ -934,6 +934,13 @@ sealed partial class Agenda : Window
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         Field(body, "Date · leave empty for Inbox", date);
+        // Keyboard focus lands on the template's edit box, not the picker.
+        date.Loaded += (_, _) =>
+        {
+            if (date.Template?.FindName("PART_TextBox", date) is TextBox field)
+                System.Windows.Automation.AutomationProperties.SetLabeledBy(field,
+                    System.Windows.Automation.AutomationProperties.GetLabeledBy(date));
+        };
         var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : draft?.Start ?? "" };
         Field(body, "Start · HH:mm or leave empty for Anytime", start);
         var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? (draft?.Minutes ?? Design.DefaultMinutes).ToString() };
