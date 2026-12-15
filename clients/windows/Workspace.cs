@@ -141,7 +141,13 @@ sealed partial class Agenda
         };
     }
 
-    static TextBlock Glyph(string symbol, Brush color) => new()
+    // The owning control supplies the name. A private-use font character
+    // shouldn't appear as a second, unreadable text node in UI Automation.
+    sealed class DecorativeGlyph : TextBlock
+    {
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => null!;
+    }
+    static TextBlock Glyph(string symbol, Brush color) => new DecorativeGlyph
     {
         Text = symbol, Foreground = color, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
         FontSize = 17, VerticalAlignment = VerticalAlignment.Center
@@ -222,13 +228,11 @@ sealed partial class Agenda
         }
         if (selected != DateTime.Today) line.Children.Add(Btn("Today", () => SelectDay(DateTime.Today), Paper));
         titles.Children.Add(line);
-        var bar = new DockPanel();
         var find = Btn(Glyph("\uE721", Accent), FindTask, Surface);
         find.ToolTip = Design.SearchTasks + " (Ctrl+F)";
         AutomationProperties.SetName(find, Design.SearchTasks);
         find.VerticalAlignment = VerticalAlignment.Top;
-        Docked(bar, find, Dock.Right);
-        bar.Children.Add(titles);
+        var bar = ReadingRow(titles, titles, find);
         arrangeHeading = () =>
         {
             titles.Orientation = shortPlan ? Orientation.Horizontal : Orientation.Vertical;
@@ -249,7 +253,6 @@ sealed partial class Agenda
         int anchor = (date - start).Days / 7;
         var busy = tasks.Where(t => !(bool)t["done"]!).Select(t => t["day"]!.ToString()).ToHashSet();
         if (repeats != null) busy.UnionWith(repeats.Select(d => d!.ToString()));
-        var panel = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         var strip = new StackPanel { Background = Brushes.Transparent };
         var labels = new UniformGrid { Rows = 1, Columns = 7, Height = 21 };
         for (int i = 0; i < 7; i++)
@@ -269,9 +272,8 @@ sealed partial class Agenda
         var previous = Btn(Glyph("\uE76B", Muted), () => Page(-1), Paper);
         var next = Btn(Glyph("\uE76C", Muted), () => Page(1), Paper);
         previous.Padding = next.Padding = new Thickness(0);
-        Docked(panel, previous, Dock.Left);
-        Docked(panel, next, Dock.Right);
-        panel.Children.Add(strip);
+        var panel = ReadingRow(strip, previous, strip, next);
+        panel.Margin = new Thickness(0, 0, 0, 16);
         void Page(int step) => SelectDay(monthOpen ? date.AddMonths(step) : date.AddDays(7 * step));
 
         Button? selectedButton = null;
@@ -528,7 +530,6 @@ sealed partial class Agenda
             time.SelectedIndex = 0;
             time.Text = "Anytime";
         }
-        var panel = new DockPanel();
         var placeholder = Text(Design.QuickAdd, Design.TaskTitle, Muted);
         placeholder.TextWrapping = TextWrapping.NoWrap;
         placeholder.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -591,9 +592,6 @@ sealed partial class Agenda
         {
             if (e.Key == Key.Enter && !time.IsDropDownOpen) { e.Handled = true; _ = Submit(); }
         };
-        Docked(panel, submit, Dock.Right);
-        Docked(panel, details, Dock.Right);
-        Docked(panel, repeat, Dock.Right);
         var lengths = new ContextMenu();
         var caption = new StackPanel { Orientation = Orientation.Horizontal };
         string DurationLabel() => compact ? $"{minutes}m" : $"{minutes} min";
@@ -628,13 +626,11 @@ sealed partial class Agenda
             };
             lengths.Items.Add(option);
         }
-        Docked(panel, length, Dock.Right);
-        Docked(panel, time, Dock.Right);
         length.TabIndex = 2;
         repeat.TabIndex = 3;
         details.TabIndex = 4;
         submit.TabIndex = 5;
-        panel.Children.Add(field);
+        var panel = ReadingRow(field, field, time, length, repeat, details, submit);
         Refresh();
         var outer = new Border
         {

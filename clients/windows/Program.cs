@@ -129,6 +129,33 @@ sealed partial class Agenda : Window
     {
         DockPanel.SetDock(view, side); row.Children.Add(view);
     }
+
+    // DockPanel requires trailing actions first. Lay out controls in reading
+    // order instead, so Tab and UI Automation follow the visible sequence.
+    static Grid ReadingRow(UIElement stretch, params UIElement?[] items)
+    {
+        var grid = new Grid();
+        foreach (var item in items)
+        {
+            if (item == null) continue;
+            Grid.SetColumn(item, grid.ColumnDefinitions.Count);
+            grid.ColumnDefinitions.Add(item == stretch ? new ColumnDefinition() : new ColumnDefinition { Width = GridLength.Auto });
+            grid.Children.Add(item);
+        }
+        return grid;
+    }
+
+    static Grid ReadingColumn(UIElement stretch, params UIElement[] items)
+    {
+        var grid = new Grid();
+        foreach (var item in items)
+        {
+            Grid.SetRow(item, grid.RowDefinitions.Count);
+            grid.RowDefinitions.Add(item == stretch ? new RowDefinition() : new RowDefinition { Height = GridLength.Auto });
+            grid.Children.Add(item);
+        }
+        return grid;
+    }
     static void Appear(UIElement view)
     {
         if (!SystemParameters.ClientAreaAnimation) return;
@@ -151,26 +178,20 @@ sealed partial class Agenda : Window
             Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         Background = Paper; FontFamily = Body;
         var shell = new DockPanel();
-        var side = new DockPanel { Width = Design.SidebarWidth, Background = Surface };
         var footer = new StackPanel { Margin = new Thickness(16) };
         footer.Children.Add(SettingsButton());
         status.Margin = new Thickness(16, 0, 0, 4);
         footer.Children.Add(status);
-        Docked(side, footer, Dock.Bottom);
         var brand = new DockPanel { Margin = new Thickness(20, 36, 12, 30) };
         Docked(brand, new Image { Source = Icon, Width = 32, Height = 32, Margin = new Thickness(0, 0, 9, 0) }, Dock.Left);
         brand.Children.Add(Text(Brand.Name, 21, Ink, true));
-        Docked(side, brand, Dock.Top);
-        Docked(side, InboxHeading(), Dock.Top);
         inboxRows.Margin = new Thickness(14, 0, 14, 0);
         inboxScroll.Content = inboxRows;
-        side.Children.Add(inboxScroll);
+        var side = ReadingColumn(inboxScroll, brand, InboxHeading(), inboxScroll, footer);
+        side.Width = Design.SidebarWidth;
+        side.Background = Surface;
         Docked(shell, side, Dock.Left);
-        var workspace = new DockPanel();
         quickBar = QuickEntry();
-        Docked(workspace, quickBar, Dock.Bottom);
-        Docked(workspace, notice, Dock.Bottom);
-        Docked(workspace, player, Dock.Bottom);
         clearNotice.Tick += (_, _) => DismissNotice();
         var content = new StackPanel { MaxWidth = Design.DesktopWidth };
         SizeChanged += (_, e) =>
@@ -186,8 +207,7 @@ sealed partial class Agenda : Window
         content.Children.Add(scene);
         content.Children.Add(rows);
         viewport.Content = content;
-        workspace.Children.Add(viewport);
-        shell.Children.Add(workspace);
+        shell.Children.Add(ReadingColumn(viewport, viewport, player, notice, quickBar));
         var opening = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         Content = opening;
@@ -470,6 +490,16 @@ sealed partial class Agenda : Window
         return seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" :
             $"{seconds / 60:00}:{seconds % 60:00}";
     }
+    static string RemainingDescription(long remaining)
+    {
+        var time = TimeSpan.FromSeconds(Math.Max(0, (remaining + 999) / 1000));
+        static string Unit(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")}";
+        var hours = (int)time.TotalHours;
+        var text = hours > 0 ? Unit(hours, "hour") : "";
+        if (time.Minutes > 0) text += (text.Length == 0 ? "" : ", ") + Unit(time.Minutes, "minute");
+        if (time.Seconds > 0 || text.Length == 0) text += (text.Length == 0 ? "" : ", ") + Unit(time.Seconds, "second");
+        return text + " remaining";
+    }
     void UpdateClock()
     {
         if (plannerVisible) updateFocusTime?.Invoke();
@@ -482,8 +512,18 @@ sealed partial class Agenda : Window
         updateTrayClock?.Invoke(session, label);
         if (!plannerVisible && overlay == null) return;
         var fraction = Math.Clamp((double)remaining / Math.Max(1, duration), 0, 1);
-        if (overlay != null && largeClock != null) { largeClock.Text = label; if (focusDial != null) focusDial.Fraction = fraction; }
-        else { clockDigits.Text = label; if (miniDial != null) miniDial.Fraction = fraction; }
+        if (overlay != null && largeClock != null)
+        {
+            largeClock.Text = label;
+            System.Windows.Automation.AutomationProperties.SetName(largeClock, RemainingDescription(remaining));
+            if (focusDial != null) focusDial.Fraction = fraction;
+        }
+        else
+        {
+            clockDigits.Text = label;
+            System.Windows.Automation.AutomationProperties.SetName(clock, $"{Phase(session)}, {RemainingDescription(remaining)}");
+            if (miniDial != null) miniDial.Fraction = fraction;
+        }
     }
     void Expand()
     {
@@ -541,7 +581,6 @@ sealed partial class Agenda : Window
         {
             var display = clock;
             if (display.Parent is Panel old) old.Children.Remove(display);
-            var strip = new DockPanel { Margin = new Thickness(14, 8, 14, 8) };
             miniDial = new Dial(44, 3, signal);
             var expand = Btn(Glyph("\uE70E", signal), Expand, Brushes.Transparent);
             Track(expand, "expand");
@@ -549,9 +588,6 @@ sealed partial class Agenda : Window
             expand.ToolTip = Design.ExpandTimer;
             System.Windows.Automation.AutomationProperties.SetName(expand, Design.ExpandTimer);
             miniDial.Children.Add(expand);
-            Docked(strip, miniDial, Dock.Left);
-            Docked(strip, finish, Dock.Right);
-            Docked(strip, toggle, Dock.Right);
             var details = new StackPanel { Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             display.Foreground = signal;
             display.FontFamily = Body;
@@ -563,7 +599,8 @@ sealed partial class Agenda : Window
             task.TextWrapping = TextWrapping.NoWrap;
             task.TextTrimming = TextTrimming.CharacterEllipsis;
             details.Children.Add(task);
-            strip.Children.Add(details);
+            var strip = ReadingRow(details, miniDial, details, toggle, finish);
+            strip.Margin = new Thickness(14, 8, 14, 8);
             return new Border { Background = Surface, BorderBrush = Divider,
                 BorderThickness = new Thickness(0, 1, 0, 0), Child = strip };
         }
@@ -711,7 +748,7 @@ sealed partial class Agenda : Window
                 if (done && !folded && !completedVisible) Appear(groupRows);
             }
             if (done && folded) continue;
-            var row = new DockPanel();
+            Button? trailing = null;
             var check = preview ? Btn(Glyph("\uE8EE", Muted), ViewTask, Brushes.Transparent) : Btn(new Border {
                 BorderBrush = done ? Forest : Muted, Background = done ? Forest : Brushes.Transparent,
                 BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(11), Height = 22, Width = 22,
@@ -727,15 +764,14 @@ sealed partial class Agenda : Window
                 check.ToolTip = "Completed";
                 System.Windows.Automation.AutomationProperties.SetName(check, "Completed " + t["title"]);
             }
-            Docked(row, check, Dock.Left);
-            if (preview) Docked(row, Btn(Design.ViewTask, ViewTask, Brushes.Transparent), Dock.Right);
+            if (preview) trailing = Btn(Design.ViewTask, ViewTask, Brushes.Transparent);
             else if (!done && session != null && !(bool)session["resting"]! && session["task"]!.ToString() == t["id"]!.ToString())
             {
                 var signal = Color(session["pause"] != null ? Design.PauseSignal(Dark) : Design.FocusSignal(Dark));
                 var expand = Btn(Glyph(session["pause"] != null ? "\uE769" : "\uE823", signal), Expand, Brushes.Transparent);
                 expand.ToolTip = Design.ExpandTimer;
                 System.Windows.Automation.AutomationProperties.SetName(expand, $"{Phase(session)} · {t["title"]}. {Design.ExpandTimer}");
-                Docked(row, expand, Dock.Right);
+                trailing = expand;
             }
             else if (!done)
             {
@@ -745,7 +781,7 @@ sealed partial class Agenda : Window
                 play.Padding = new Thickness(8);
                 play.ToolTip = (session == null ? "Start " : "Switch focus to ") + t["title"];
                 System.Windows.Automation.AutomationProperties.SetName(play, play.ToolTip.ToString());
-                Docked(row, play, Dock.Right);
+                trailing = play;
             }
             var meta = TaskDetails(t, group == "Overdue");
             var body = new StackPanel();
@@ -765,7 +801,7 @@ sealed partial class Agenda : Window
                 edit.Opacity = 1;
                 System.Windows.Automation.AutomationProperties.SetName(edit, title.Text);
             }
-            row.Children.Add(edit);
+            var row = ReadingRow(edit, check, edit, trailing);
             if (groupRows.Children.Count > 0) groupRows.Children.Add(new Border {
                 Background = Divider, Height = 1, Margin = new Thickness(52, 0, 8, 0) });
             groupRows.Children.Add(new Border { Padding = new Thickness(2, 5, 2, 5), CornerRadius = new CornerRadius(13),
@@ -778,11 +814,9 @@ sealed partial class Agenda : Window
 
     static Window Sheet(string title, StackPanel body, Window owner, FrameworkElement footer)
     {
-        var panel = new DockPanel();
         footer.Margin = new Thickness(20, 12, 20, 16);
-        Docked(panel, footer, Dock.Bottom);
         body.Margin = new Thickness(24, 14, 24, 4);
-        panel.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         return new Window
         {
             Owner = owner,
@@ -790,7 +824,7 @@ sealed partial class Agenda : Window
             Width = 440, MinWidth = 400, MinHeight = 200,
             SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = panel,
+            Content = ReadingColumn(scroll, scroll, footer),
             MaxHeight = SystemParameters.WorkArea.Height * .92,
             Background = Paper, Foreground = Ink, FontFamily = Body,
             FontSize = 16
@@ -939,7 +973,7 @@ sealed partial class Agenda : Window
             error.Text = message;
             field.Focus();
         }
-        void ClearValidation(object sender, RoutedEventArgs _)
+        void ClearValidation(object? sender, RoutedEventArgs _)
         {
             if (sender != invalidField) return;
             invalidField = null;
