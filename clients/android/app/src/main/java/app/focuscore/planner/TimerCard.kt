@@ -98,12 +98,12 @@ internal class TimerCard(
         }
     }
 
-    // System UI runs the exact clock. On text-only islands update at minute
-    // boundaries, then in ten-second steps, to avoid rebinding the shade actions.
+    // System UI owns the clock. Reposting the card also rebinds its buttons,
+    // so refresh the graphic at dial steps (5%) or once a minute for long runs.
     fun nextTick(ms: Long): Long {
         val step =
             when {
-                !timer.textCountdown -> (timer.duration / 100).coerceIn(5000, 60000)
+                !timer.textCountdown -> (timer.duration / 20).coerceIn(10000, 60000)
                 ms > 60000 -> 60000L
                 else -> 10000L
             }

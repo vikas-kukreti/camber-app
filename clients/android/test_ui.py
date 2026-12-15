@@ -5,6 +5,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from PIL import Image
 import uiautomator2 as u2
 
 package = "app.focuscore.planner.preview"
@@ -419,6 +420,8 @@ def live_update(prefix="", text=False):
                 break
         else:
             capture("action-not-applied")
+            (out / "action-record.txt").write_text(record)
+            (out / "action-plan.json").write_text(shell("run-as", package, "cat", "files/plan.json"))
             raise AssertionError("Notification action failed on first tap: " + name)
         shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
@@ -570,6 +573,31 @@ def break_picker():
     find("Start Review design notes")
 
 
+def calendar_pull():
+    def check(name, count):
+        capture(name)
+        tree = ET.fromstring(device.dump_hierarchy())
+        days = [node for node in tree.iter("node")
+                if re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
+        assert len(days) == count, (name, len(days))
+        chosen, = [node for node in days if node.get("selected") == "true"]
+        bounds = [int(v) for v in re.findall(r"\d+", chosen.get("bounds"))]
+        # The accessibility tree can report a selection even when its circle
+        # is missing and the white number is unreadable on the paper canvas.
+        with Image.open(out / f"{name}.png") as image:
+            colors = image.crop(bounds).convert("RGB").getcolors(10000)
+        assert any(g > r + 40 and g > b and n > 500 for n, (r, g, b) in colors), name
+        return chosen.get("content-desc"), bounds
+
+    chosen, bounds = check("date-week", 7)
+    x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
+    travel = (bounds[3] - bounds[1]) * 5
+    shell("input", "swipe", x, y, x, y + travel, 400)
+    assert check("date-month", 42)[0] == chosen
+    shell("input", "swipe", x, y + travel, x, y, 350)
+    assert check("date-collapsed", 7) == (chosen, bounds)
+
+
 def scenario():
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
@@ -635,6 +663,7 @@ def scenario():
         find("Start " + title)
     find("1 hr 35 min left")
     capture("04-plan")
+    calendar_pull()
     tap("Start Write project brief")
     find("Focusing")
     capture("06-fullscreen")

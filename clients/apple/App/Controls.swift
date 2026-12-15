@@ -141,6 +141,21 @@ final class CalendarPull {
     }
 #endif
 
+// Only the clip and offset depend on the finger position. Keep the calendar
+// arithmetic, task lookup and date buttons out of per-frame gesture updates.
+private struct WeekWindow: ViewModifier {
+    let pull: CalendarPull
+    let anchor: Int
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .offset(y: CGFloat(anchor) * Design.controlTarget * (pull.progress - 1))
+            .frame(height: Design.controlTarget * (1 + 5 * pull.progress), alignment: .top)
+            .clipped()
+    }
+}
+
 struct WeekStrip: View {
     let date: Date
     let tasks: [Item]
@@ -222,10 +237,7 @@ struct WeekStrip: View {
                         }.accessibilityHidden(!visible).allowsHitTesting(visible).disabled(!visible)
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .offset(y: CGFloat(anchor) * Design.controlTarget * (pull.progress - 1))
-                .frame(height: Design.controlTarget * (1 + 5 * pull.progress), alignment: .top)
-                .clipped()
+                .modifier(WeekWindow(pull: pull, anchor: anchor))
             }
             #if os(macOS)
                 Button {
