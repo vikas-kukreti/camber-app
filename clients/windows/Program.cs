@@ -412,11 +412,17 @@ sealed partial class Agenda : Window
         {
             button.Tag = (s["id"]!.ToString(), expanded, action);
             if (Keyboard.FocusedElement is Button previous && Equals(previous.Tag, button.Tag))
-                button.Loaded += (_, _) =>
-                {
-                    if (Window.GetWindow(button)?.IsActive == true && Keyboard.FocusedElement == null)
-                        button.Focus();
-                };
+                button.Loaded += RestoreFocus;
+
+            static void RestoreFocus(object sender, RoutedEventArgs args)
+            {
+                var target = (Button)sender;
+                target.Loaded -= RestoreFocus;
+                var owner = Window.GetWindow(target);
+                // WPF hands focus back to the window when the old card leaves.
+                if (owner?.IsActive == true && (Keyboard.FocusedElement == null || Keyboard.FocusedElement == owner))
+                    target.Focus();
+            }
         }
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
         var signal = Color(!running ? Design.PauseSignal(Dark) :
