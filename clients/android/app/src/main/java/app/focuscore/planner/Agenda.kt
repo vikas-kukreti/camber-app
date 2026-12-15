@@ -1063,7 +1063,8 @@ class Agenda : Surfaces() {
                 add(button(Design.viewTask, card, accent, ::viewSeries).apply { pad(8, 6) })
             else if (!done && !inbox && !active)
                 square(
-                    iconButton(R.drawable.play, "", if (next) mint else card, accent) { startFocus(t) }
+                    // The section already paints the card behind every secondary action.
+                    iconButton(R.drawable.play, "", if (next) mint else Color.TRANSPARENT, accent) { startFocus(t) }
                         .apply {
                             play = this
                             background = android.graphics.drawable.InsetDrawable(background, dp(5))

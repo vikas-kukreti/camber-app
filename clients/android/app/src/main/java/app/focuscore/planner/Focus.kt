@@ -409,7 +409,7 @@ internal fun Agenda.timer(
                     8,
                 )
                 square(
-                    iconButton(
+                    phaseButton(
                         if (running) R.drawable.pause else R.drawable.play,
                         if (running) "Pause" else "Resume",
                         sessionField(s),
@@ -421,7 +421,7 @@ internal fun Agenda.timer(
                     6,
                 )
                 square(
-                    iconButton(
+                    phaseButton(
                         if (rest || s.getString("task").isEmpty()) R.drawable.stop
                         else R.drawable.check,
                         s.finishLabel(),

@@ -112,7 +112,7 @@ abstract class Surfaces : Activity() {
         background =
             RippleDrawable(
                 ColorStateList.valueOf(if (dark || fill == forest) 0x30ffffff else 0x200c4a40),
-                shape(fill, radius, border),
+                if (fill == Color.TRANSPARENT && border == 0) null else shape(fill, radius, border),
                 shape(Color.WHITE, radius),
             )
     }
@@ -211,13 +211,27 @@ abstract class Surfaces : Activity() {
     }
 
     fun iconButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
+        iconControl(id, description, fg, action).apply { feedback(bg) }
+
+    // A phase change replaces the control before a ripple can finish. Use the
+    // existing circle's fill for immediate feedback, even on the first press.
+    fun phaseButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
+        iconControl(id, description, fg, action).apply {
+            val blend = android.animation.ArgbEvaluator()
+            val colors = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf(android.R.attr.state_hovered), intArrayOf()),
+                intArrayOf(blend.evaluate(.18f, bg, fg) as Int, blend.evaluate(.09f, bg, fg) as Int, bg),
+            )
+            background = shape(bg, 24).apply { setColor(colors) }
+        }
+
+    private fun iconControl(id: Int, description: String, fg: Int, action: () -> Unit) =
         ImageButton(this).apply {
             setImageDrawable(icon(id, fg))
             contentDescription = description
             minimumHeight = dp(Design.mobileTarget)
             minimumWidth = dp(Design.mobileTarget)
             pad(0)
-            feedback(bg)
             buttonFocus(fg)
             setOnClickListener { action() }
         }
