@@ -57,12 +57,24 @@ class Agenda : Surfaces() {
         val busy: Set<String>,
     )
 
+    private data class ListLayout(
+        val day: String,
+        val selected: LocalDate,
+        val today: LocalDate,
+        val collapsed: Boolean,
+        val previews: Set<String>,
+        val tasks: List<Pair<String, String>>,
+    )
+
     private inner class Plan {
         val player = FrameLayout(this@Agenda)
         val headingArea = column()
         var header: Header? = null
         val scene = FrameLayout(this@Agenda)
         val list = column()
+        var layout: ListLayout? = null
+        val sections = mutableMapOf<String, LinearLayout>()
+        val summary = FrameLayout(this@Agenda)
         val actions = row()
         val scroll = ScrollView(this@Agenda)
         val rowCache = mutableMapOf<String, TaskRow>()
@@ -794,12 +806,23 @@ class Agenda : Surfaces() {
     ) {
         val list = surface.list
         val rowCache = surface.rowCache
-        list.removeAllViews()
         val keys = hashSetOf<String>()
         val day = if (inbox) "" else selected.toString()
+        val collapsed = if (inbox) inboxFolded else folded
+        // Task versions change with every edit. A timer-only update needs
+        // neither new section headers nor a detach/attach of every other row.
+        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, previews,
+            tasks.map { it.getString("id") to it.getString("version") })
+        val rebuild = layout != surface.layout
+        if (rebuild) {
+            list.removeAllViews()
+            surface.sections.clear()
+            if (surface.layout?.today != layout.today) rowCache.clear()
+            surface.layout = layout
+        }
         val open = tasks.filterNot { it.getBoolean("done") }
         val first = open.firstOrNull { it.getString("id") !in previews }
-        if (!inbox && tasks.isNotEmpty() && open.isEmpty()) {
+        if (rebuild && !inbox && tasks.isNotEmpty() && open.isEmpty()) {
             list.add(
                 row().apply {
                     add(
@@ -816,7 +839,7 @@ class Agenda : Surfaces() {
                 },
                 gap = 14,
             )
-        } else if (!inbox && open.isNotEmpty()) {
+        } else if (rebuild && !inbox && open.isNotEmpty()) {
             list.add(
                 textRow().apply {
                     add(
@@ -853,7 +876,7 @@ class Agenda : Surfaces() {
                 else -> "Schedule"
             }
         }
-        if (inbox && Design.inbox !in groups) {
+        if (rebuild && inbox && Design.inbox !in groups) {
             list.add(
                 column().apply {
                     background = shape(card, Design.cardRadius)
@@ -865,16 +888,21 @@ class Agenda : Surfaces() {
             )
         }
         fun summary() {
-            if (log != null && log.optJSONArray("entries")?.let { it.length() > 0 } == true)
-                list.add(
+            val slot = surface.summary
+            if (rebuild) list.add(slot, gap = 12)
+            slot.removeAllViews()
+            if (log != null && log.optJSONArray("entries")?.let { it.length() > 0 } == true) {
+                slot.visibility = View.VISIBLE
+                slot.addView(
                     focusTime(log, clock, showTimes, revealTimes) {
                         showTimes = !showTimes
                         revealTimes = showTimes
                         draw()
                         revealTimes = false
                     },
-                    gap = 12,
+                    FrameLayout.LayoutParams(-1, -2),
                 )
+            } else slot.visibility = View.GONE
         }
         // The preview cannot scroll. Avoid building offscreen rows on the gesture path.
         var remaining = if (surface === plan) Int.MAX_VALUE else resources.configuration.screenHeightDp / 48 + 1
@@ -882,8 +910,7 @@ class Agenda : Surfaces() {
             if (remaining <= 0) break
             val completed = heading == "Completed"
             if (completed) summary()
-            val collapsed = if (inbox) inboxFolded else folded
-            if (heading != Design.inbox)
+            if (rebuild && heading != Design.inbox)
                 list.add(
                     row().apply {
                         add(
@@ -923,14 +950,15 @@ class Agenda : Surfaces() {
                     gap = if (completed) 8 else 22,
                 )
             if (completed && collapsed) continue
-            val group =
+            val group = surface.sections.getOrPut(heading) {
                 column().apply {
                     background = shape(card, Design.cardRadius)
                     clipToOutline = true
                 }
+            }
             for ((index, task) in items.withIndex()) {
                 if (remaining-- <= 0) break
-                if (index > 0) group.divider(52)
+                if (rebuild && index > 0) group.divider(52)
                 val id = task.getString("id")
                 val next = !inbox && session == null && task === first
                 val preview = id in previews
@@ -949,10 +977,16 @@ class Agenda : Surfaces() {
                         }
                     }
                 item.updatePlay(session != null)
+                val position = index * 2 // Rows alternate with dividers.
+                if (group.getChildAt(position) === item.view) continue
                 (item.view.parent as? ViewGroup)?.removeView(item.view)
-                group.add(item.view)
+                if (rebuild) group.add(item.view)
+                else {
+                    group.removeViewAt(position)
+                    group.addView(item.view, position, LinearLayout.LayoutParams(-1, -2))
+                }
             }
-            list.add(group, gap = if (completed) 0 else 10)
+            if (rebuild) list.add(group, gap = if (completed) 0 else 10)
         }
         if ("Completed" !in groups) summary()
         rowCache.keys.retainAll(keys)

@@ -112,11 +112,15 @@ class AgendaTest {
         // actions should change tint and accessible name in place.
         assertTrue(idle.any { (title, view) -> action("Switch focus to $title") === view })
         val switch = action("Switch focus to Draft")!!
+        val section = (switch.parent as View).parent
+        val progress = root.tree().filterIsInstance<android.widget.ProgressBar>().first()
         assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
         until { action("Paused · Outline") != null }
         assertTrue(action("Resume")!!.isFocused)
         assertTrue(switch === action("Switch focus to Draft"))
+        assertTrue(section === (switch.parent as View).parent)
+        assertTrue(progress.isAttachedToWindow)
         action("Resume")!!.performClick()
         until { action("Focusing · Outline") != null }
         assertTrue(action("Pause")!!.isFocused)
