@@ -254,7 +254,7 @@ struct Editor: View {
                                 .keyboardType(.numberPad)
                             #endif
                         Text("min").foregroundStyle(Design.muted(scheme))
-                    }
+                    }.frame(minHeight: 24)
                 }
                 if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
             } header: {
