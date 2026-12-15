@@ -10,8 +10,10 @@ struct TaskSearch: View {
     #if os(iOS)
         @Environment(\.verticalSizeClass) private var height
         @Environment(\.dynamicTypeSize) private var typeSize
-        private var compact: Bool { height == .compact || typeSize.isAccessibilitySize }
+        private var largeText: Bool { typeSize.isAccessibilitySize }
+        private var compact: Bool { height == .compact || largeText }
     #else
+        private let largeText = false
         private let compact = false
     #endif
 
@@ -40,15 +42,21 @@ struct TaskSearch: View {
             // Keep the same text field across rotation. The landscape keyboard
             // leaves room for one toolbar row above the results.
             HStack(spacing: 12) {
+                if largeText {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.backward").controlSymbol()
+                            .frame(width: Design.controlTarget, height: Design.controlTarget)
+                    }.buttonStyle(Press()).accessibilityLabel("Cancel").keyboardShortcut(.cancelAction)
+                }
                 HStack {
-                    Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                    Image(systemName: "magnifyingglass").controlSymbol().accessibilityHidden(true)
                     TextField(Design.searchHint, text: $query).textFieldStyle(.plain).focused($focused)
                         .accessibilityLabel(Design.searchTasks)
                         .autocorrectionDisabled().submitLabel(.search)
                         .onSubmit { if let first = results.first { open(first) } }
                     if !query.isEmpty {
                         Button { query = ""; focused = true } label: {
-                            Image(systemName: "xmark.circle.fill")
+                            Image(systemName: "xmark.circle.fill").controlSymbol()
                                 .frame(width: Design.controlTarget, height: Design.controlTarget)
                         }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
                     }
@@ -59,7 +67,7 @@ struct TaskSearch: View {
                             .strokeBorder(focused ? Design.focusSignal(scheme) : Design.divider(scheme))
                             .allowsHitTesting(false)
                     }
-                if compact { cancel.fixedSize() }
+                if compact && !largeText { cancel.fixedSize() }
             }
             if !compact { summary }
             ScrollView {
@@ -76,7 +84,7 @@ struct TaskSearch: View {
                                         .font(.subheadline).foregroundStyle(Design.muted(scheme))
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.forward").accessibilityHidden(true)
+                                Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
                             }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
                         Divider()

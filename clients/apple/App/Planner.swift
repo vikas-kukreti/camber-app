@@ -606,7 +606,7 @@ struct Agenda: View {
             editing = Item(day: showingInbox ? "" : day)
         } label: {
             HStack(spacing: 7) {
-                Image(systemName: "plus")
+                Image(systemName: "plus").controlSymbol()
                 if !compact { Text(label) }
             }.font(.headline).foregroundStyle(.white).padding(.horizontal, compact ? 0 : 18)
                 .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
@@ -635,7 +635,7 @@ struct Agenda: View {
 
     private var searchButton: some View {
         Button { found = nil; searching = true } label: {
-            Image(systemName: "magnifyingglass").font(.title3)
+            Image(systemName: "magnifyingglass").font(.title3).controlSymbol()
                 .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                 .background(surface, in: Circle())
         }.buttonStyle(Press()).accessibilityLabel(Design.searchTasks)
@@ -684,7 +684,7 @@ struct Agenda: View {
             if !desktop {
                 Button { inboxOpen = true } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "tray")
+                        Image(systemName: "tray").controlSymbol()
                         let count = inbox.filter { !$0.done }.count
                         if count > 0 { Text("\(count)").monospacedDigit() }
                     }.font(.headline).foregroundStyle(accent).padding(.horizontal, 10)
@@ -695,7 +695,7 @@ struct Agenda: View {
                 Button {
                     settings = true
                 } label: {
-                    Image(systemName: "gearshape").font(.title3)
+                    Image(systemName: "gearshape").font(.title3).controlSymbol()
                         .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(surface, in: Circle())
                 }.accessibilityLabel("Settings, \(store.plan.status)").buttonStyle(Press())

@@ -35,6 +35,9 @@ struct Press: ButtonStyle {
 }
 
 extension View {
+    // Keep symbols inside their fixed touch surfaces as adjacent text grows.
+    func controlSymbol() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+
     @ViewBuilder func formAction(primary: Bool = false) -> some View {
         #if os(iOS)
             buttonStyle(FormAction(primary: primary))
@@ -712,7 +715,7 @@ struct TimerCard: View {
             Button { expand?() } label: {
                 HStack(spacing: 8) {
                     progress.frame(width: 44, height: 44)
-                        .overlay(Image(systemName: "chevron.up").foregroundStyle(signal))
+                        .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal))
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)
                         Text(session.resting ? Design.breakTitle : session.title)
@@ -729,11 +732,13 @@ struct TimerCard: View {
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
                     Image(systemName: running ? "pause.fill" : "play.fill")
+                        .controlSymbol()
                         .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end.fill" : session.task.isEmpty ? "stop.fill" : "checkmark")
+                        .controlSymbol()
                         .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
                 }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
@@ -900,7 +905,7 @@ struct FocusTime: View {
                         if !typeSize.isAccessibilitySize { Spacer() }
                         Text(Self.duration(log.total + delta)).monospacedDigit().foregroundStyle(.tint)
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 0 : -90))
+                    Image(systemName: "chevron.down").controlSymbol().rotationEffect(.degrees(expanded ? 0 : -90))
                 }.frame(minHeight: Design.controlTarget)
             }.buttonStyle(Press()).accessibilityHint(expanded ? "Hide breakdown" : "Show breakdown")
             if expanded {
@@ -928,17 +933,17 @@ struct TaskRow: View {
         let active = !preview && session?.task == task.id && session?.resting == false
         HStack(spacing: 5) {
             if task.archived {
-                Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(.tint)
+                Image(systemName: "checkmark.circle.fill").font(.title2).controlSymbol().foregroundStyle(.tint)
                     .frame(width: Design.controlTarget, height: Design.controlTarget).accessibilityLabel("Completed")
             } else if preview {
-                Image(systemName: "repeat").foregroundStyle(Design.muted(scheme))
+                Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             } else {
                 Button {
                     act("done")
                 } label: {
                     Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                        .font(.title2).foregroundStyle(.tint).frame(width: Design.controlTarget, height: Design.controlTarget)
+                        .font(.title2).controlSymbol().foregroundStyle(.tint).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press(radius: 22)).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
@@ -964,7 +969,7 @@ struct TaskRow: View {
                     act("start")
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "play.fill")
+                        Image(systemName: "play.fill").controlSymbol()
                         if primary && typeSize < .xxxLarge {
                             Text(Design.startFocus).font(.subheadline.weight(.semibold)).fixedSize()
                         }
@@ -977,7 +982,7 @@ struct TaskRow: View {
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active, let session {
                 Button { act("expand") } label: {
-                    Image(systemName: session.style.symbol).foregroundStyle(session.style.signal(scheme))
+                    Image(systemName: session.style.symbol).controlSymbol().foregroundStyle(session.style.signal(scheme))
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }
