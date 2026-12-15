@@ -63,6 +63,9 @@ sealed partial class Agenda
                 .Where(t => !(bool)t["done"]! && t["title"]!.ToString().Contains(term, StringComparison.CurrentCultureIgnoreCase))
                 .Select(t => new Match(t)).ToArray();
             results.ItemsSource = matches;
+            // Preserve the dialog's height while typing, without presenting an
+            // empty white field or a dead keyboard stop below the recovery hint.
+            results.Visibility = matches.Length == 0 ? Visibility.Hidden : Visibility.Visible;
             if (selected != null)
                 results.SelectedItem = matches.FirstOrDefault(m => m.Task["id"]?.ToString() == selected);
             count.Text = matches.Length > 0 ? $"{Design.SearchScope} · {matches.Length}" :

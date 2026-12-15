@@ -203,8 +203,8 @@ sealed partial class Agenda : Window
             {
                 if (await Updates.Check() is { } message) NotifyUpdate(message);
             });
-        var phase = tray.ContextMenuStrip.Items.Add("");
-        phase.Enabled = false;
+        var phase = new Forms.ToolStripLabel { AccessibleRole = Forms.AccessibleRole.StaticText };
+        tray.ContextMenuStrip.Items.Add(phase);
         JsonNode? menuSession = null;
         bool StillCurrent() => menuSession != null && menuSession["id"]!.ToString() == session?["id"]?.ToString();
         var toggle = tray.ContextMenuStrip.Items.Add("Pause", null, (_, _) =>
