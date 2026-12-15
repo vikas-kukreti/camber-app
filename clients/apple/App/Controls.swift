@@ -596,24 +596,6 @@ private struct SessionTime<Content: View>: View {
     }
 }
 
-struct Clock: View {
-    let session: Session
-    let end: Date
-
-    var body: some View {
-        SessionTime(session: session, end: end) { remaining in
-            let seconds = Int(ceil(remaining))
-            let label = TimerStyle.clockText(seconds)
-            #if FOCUS_SMOKE_TEST
-                let _ = ClockRenderProbe.window(label)
-            #endif
-            Text(verbatim: label)
-                .lineLimit(1).minimumScaleFactor(0.56)
-                .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
-        }.monospacedDigit()
-    }
-}
-
 struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
@@ -663,9 +645,19 @@ struct TimerCard: View {
         }.buttonStyle(Press(radius: 22)).font(.headline)
     }
 
-    private var clock: some View {
-        Clock(session: session, end: store.plan.end(session))
+    private func digits(_ remaining: TimeInterval) -> some View {
+        let seconds = Int(ceil(remaining))
+        let label = TimerStyle.clockText(seconds)
+        #if FOCUS_SMOKE_TEST
+            let _ = ClockRenderProbe.window(label)
+        #endif
+        return Text(verbatim: label).monospacedDigit()
             .font(.system(size: expanded ? Design.timerDigits : 21, weight: .semibold, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.56)
+            .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
+    }
+    private var clock: some View {
+        SessionTime(session: session, end: store.plan.end(session)) { digits($0) }
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
     private var phaseBadge: some View {
@@ -685,9 +677,9 @@ struct TimerCard: View {
             Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase).transition(.identity)
         }
     }
-    private var inlineTime: some View {
+    private func inlineTime(_ digits: some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            clock
+            digits
             compactPhase.font(.subheadline.bold()).fixedSize()
         }
     }
@@ -699,13 +691,18 @@ struct TimerCard: View {
         #if os(macOS)
             // The minimum window width fits this row. Probing alternate layouts
             // remeasures the live clock many times before the menu bar can draw.
-            inlineTime
+            inlineTime(clock)
         #else
-            ViewThatFits(in: .horizontal) {
-                inlineTime.fixedSize()
-                VStack(alignment: .leading, spacing: 1) {
-                    clock
-                    compactPhase.font(.caption.bold())
+            // Measure both layouts with the same snapshot. A separate live
+            // timeline in each candidate can stall layout when the row wraps.
+            SessionTime(session: session, end: store.plan.end(session)) { remaining in
+                let time = digits(remaining)
+                ViewThatFits(in: .horizontal) {
+                    inlineTime(time).fixedSize()
+                    VStack(alignment: .leading, spacing: 1) {
+                        time
+                        compactPhase.font(.caption.bold())
+                    }
                 }
             }
         #endif
