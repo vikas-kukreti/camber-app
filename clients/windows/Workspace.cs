@@ -288,7 +288,8 @@ sealed partial class Agenda
             Describe(next, monthOpen ? "Next month" : "Next week");
             var hint = monthOpen ? Design.ShowWeek : Design.ShowMonth;
             selectedButton!.ToolTip = hint;
-            AutomationProperties.SetHelpText(selectedButton, hint);
+            // Narrator reads the button's help, but skips ItemStatus.
+            AutomationProperties.SetHelpText(selectedButton, AutomationProperties.GetItemStatus(selectedButton) + ". " + hint);
         }
 
         // Create only the selected week until the first expansion.
@@ -331,7 +332,10 @@ sealed partial class Agenda
                         }, System.Windows.Threading.DispatcherPriority.Background);
                     }
                     AutomationProperties.SetName(button, d.ToLongDateString());
-                    AutomationProperties.SetItemStatus(button, (active ? "Selected. " : "") + (marked ? "Has open tasks" : ""));
+                    AutomationProperties.SetItemStatus(button, active
+                        ? (marked ? "Selected. Has open tasks" : "Selected")
+                        : (marked ? "Has open tasks" : ""));
+                    if (marked && !active) AutomationProperties.SetHelpText(button, "Has open tasks");
                     button.Padding = new Thickness(0);
                     button.MinWidth = 0;
                     days.Children.Add(button);
