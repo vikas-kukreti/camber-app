@@ -541,7 +541,7 @@ struct Agenda: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Image("BrandMark").renderingMode(.template).foregroundStyle(lime)
+                Image(decorative: "BrandMark").renderingMode(.template).foregroundStyle(lime)
                     .frame(width: 34, height: 34).background(
                         forest, in: RoundedRectangle(cornerRadius: 10))
                 Text(appName).font(.system(size: 21, weight: .bold, design: .rounded))

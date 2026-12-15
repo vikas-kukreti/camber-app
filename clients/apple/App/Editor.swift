@@ -219,7 +219,10 @@ struct Editor: View {
                     if typeSize.isAccessibilitySize { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
                 #endif
                 TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
-                    .labelsHidden().accessibilityLabel("Task name").focused($input, equals: .title).font(Design.taskHeading)
+                    .labelsHidden().focused($input, equals: .title).font(Design.taskHeading)
+                    #if os(iOS)
+                        .accessibilityLabel("Task name")
+                    #endif
                     .submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
                 let columns = typeSize.isAccessibilitySize ? 2 : 4
@@ -244,9 +247,10 @@ struct Editor: View {
                     HStack(spacing: 4) {
                         TextField("Minutes", text: $duration)
                             .focused($input, equals: .minutes)
-                            .labelsHidden().accessibilityLabel("Minutes")
+                            .labelsHidden()
                             .multilineTextAlignment(.trailing).frame(maxWidth: 90)
                             #if os(iOS)
+                                .accessibilityLabel("Minutes")
                                 .keyboardType(.numberPad)
                             #endif
                         Text("min").foregroundStyle(Design.muted(scheme))
