@@ -24,7 +24,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowUiAutomation
 import org.robolectric.shadows.ShadowViewRootImpl
 
 @RunWith(RobolectricTestRunner::class)
@@ -42,6 +44,37 @@ class AgendaTest {
             Thread.yield()
         }
         assertTrue(check())
+    }
+
+    private fun View.navigateBack() {
+        performClick()
+        // Wait for the live page, so subsequent clicks never target its preview.
+        until { !isAttachedToWindow }
+    }
+
+    @Test
+    fun bottomSheetTravelsBothWaysBeforeDismissal() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val main = shadowOf(Looper.getMainLooper())
+        ShadowUiAutomation.setAnimationScaleCompat(1f)
+        ShadowChoreographer.setPaused(true)
+        fun frames(count: Int) = repeat(count) { main.idleFor(Duration.ofMillis(16)) }
+        val body = host.column()
+        var dismissals = 0
+        val sheet = host.sheet("Options", body, dismissed = { dismissals++ })
+        val panel = body.parent.parent as View
+        frames(5)
+        assertTrue("Entry ${panel.translationY} / ${panel.height}", panel.translationY > 0 && panel.translationY < panel.height)
+        frames(16)
+        assertEquals(0f, panel.translationY, 0f)
+        sheet.cancel()
+        frames(5)
+        assertTrue(sheet.isShowing && panel.translationY > 0 && panel.translationY < panel.height)
+        frames(16)
+        assertTrue(!sheet.isShowing)
+        assertEquals(1, dismissals)
+        controller.pause().stop().destroy()
     }
 
     @Test
@@ -111,7 +144,7 @@ class AgendaTest {
         until { root.tree().any { it is TextView && it.text == Design.backToPlan } }
         // Entering focus shouldn't replace all controls in the hidden agenda.
         assertTrue(start === action("Start Outline"))
-        button(Design.backToPlan).performClick()
+        button(Design.backToPlan).navigateBack()
         assertTrue(search === action(Design.searchTasks))
         // The first task may lose its wide Start focus button. Secondary
         // actions should change tint and accessible name in place.
@@ -163,13 +196,13 @@ class AgendaTest {
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
         until { text("Back to plan") != null }
         assertTrue(text("Focusing") != null)
-        text("Back to plan")!!.performClick()
+        text("Back to plan")!!.navigateBack()
         control("Pause")!!.performClick()
         until { control("Resume") != null }
         assertTrue(text("Paused") != null && text("Back to plan") == null)
         control("Expand timer")!!.performClick()
         assertTrue(text("Paused") != null)
-        text("Back to plan")!!.performClick()
+        text("Back to plan")!!.navigateBack()
         control("Resume")!!.performClick()
         until { control("Pause") != null }
         verifyNotificationRestore()
@@ -187,7 +220,7 @@ class AgendaTest {
         until { control("Complete Inbox idea") != null }
         assertTrue(control("Start Inbox idea") == null)
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
-        text("Back to day")!!.performClick()
+        text("Back to day")!!.navigateBack()
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
@@ -206,7 +239,7 @@ class AgendaTest {
         assertTrue(text("25 min left") != null && text("Review") == null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
-        text("Back to day")!!.performClick()
+        text("Back to day")!!.navigateBack()
         assertTrue(text("Your day is open") != null)
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
@@ -395,11 +428,11 @@ class AgendaTest {
         root().button("Today").performClick()
         root().button("Start Review").performClick()
         until { root().tree().any { it is TextView && it.text == "Back to plan" } }
-        root().button("Back to plan").performClick()
+        root().button("Back to plan").navigateBack()
         val session = app.view!!.getJSONObject("session").getString("id")
         root().button("Inbox · 1").performClick()
         root().button("Schedule Inbox idea for Today")
-        root().button("Back to day").performClick()
+        root().button("Back to day").navigateBack()
         val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
         assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))

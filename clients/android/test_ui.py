@@ -175,9 +175,10 @@ def edge_back():
     raise AssertionError("System UI did not recognize the edge gesture")
 
 
-def cancel_back(label, axis, name, direction=1):
+def cancel_back(label, axis, name, direction=1, fixed=()):
     # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
     before = find(label)
+    anchors = {item: find(item) for item in fixed}
     # On a busy emulator System UI can time out before the first MOVE arrives.
     # Retry only gestures that never reached Android's Back dispatcher.
     for attempt in range(4):
@@ -192,6 +193,10 @@ def cancel_back(label, axis, name, direction=1):
             time.sleep(.45)
             during = find(label)
             moved = (during[axis] - before[axis]) * direction > 10
+            if anchors:
+                assert during[1::2] == before[1::2], "The day moved vertically"
+                for item, bounds in anchors.items():
+                    assert find(item) == bounds, f"{item} moved with the day"
             print("Back progress:", label, before, during, flush=True)
             shot = name if moved else f"{name}-miss-{attempt}"
             (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
@@ -242,6 +247,11 @@ def keyboard_and_back():
     assert device(text="45m", selected=True).exists
     edge_back()
     tap("Discard")
+    find("Add task")
+    # A clean editor follows the same drag through dismissal without a discard prompt.
+    tap("Write project brief")
+    find("Edit task")
+    edge_back()
     find("Add task")
     tap("Search open tasks")
     expect_field(True)
@@ -617,6 +627,18 @@ def calendar_pull(predictive=False):
     else:
         shell("input", "swipe", x, y + travel, x, y, 350)
     assert check("date-collapsed", 7) == (chosen, bounds)
+    if predictive:
+        # Next week is empty on every test day, including the last day of the week.
+        width = int(shell("wm", "size").split()[-1].split("x")[0])
+        shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
+        future = check("date-future", 7)
+        assert future[0] != chosen and future[1] == bounds
+        cancel_back("Your day is open", 0, "back-day",
+                    fixed=(future[0], "Today", "Search open tasks", "Add task"))
+        assert check("date-cancelled", 7) == future
+        edge_back()
+        find("Start Write project brief")
+        assert check("date-today", 7) == (chosen, bounds)
 
 
 def scenario():

@@ -150,7 +150,7 @@ fun Agenda.taskSheet(
     selected: String,
     saved: Bundle?,
     dismissed: () -> Unit,
-): () -> Bundle {
+): () -> Bundle? {
     val title =
         field(Design.titleHint)
             .apply {
@@ -388,7 +388,7 @@ fun Agenda.taskSheet(
         )
     title.submitWithKeyboard(dialog)
     return {
-        title.inputState().apply {
+        if (dialog.closing) null else title.inputState().apply {
             putString("task", task?.toString())
             putString("day", day)
             putInt("minute", minute)

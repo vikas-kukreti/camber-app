@@ -71,7 +71,9 @@ abstract class Surfaces : Activity() {
     }
 
     override fun onDestroy() {
-        sheets.toList().asReversed().forEach { it.dismiss() }
+        sheets.toList().asReversed().forEach {
+            if (it is PlannerDialog) it.dismissNow() else it.dismiss()
+        }
         sheets.clear()
         super.onDestroy()
     }
@@ -127,8 +129,7 @@ abstract class Surfaces : Activity() {
     fun View.arrive() {
         if (!ValueAnimator.areAnimatorsEnabled()) return
         alpha = .5f
-        translationY = dp(7).toFloat()
-        animate().alpha(1f).translationY(0f).setDuration(Design.arrivalMs.toLong()).start()
+        animate().alpha(1f).setDuration(Design.arrivalMs.toLong()).start()
     }
 
     fun LinearLayout.add(v: View, weight: Float = 0f, gap: Int = 0) {

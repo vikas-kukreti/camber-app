@@ -29,7 +29,8 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
         }
     }
     private lateinit var panel: View
-    private var fullHeight = false
+    private lateinit var slide: Slide
+    internal val closing get() = slide.closing
     private var keyboardVisible = false
     private var pendingBlur: Runnable? = null
     private var initialField: EditText? = null
@@ -77,7 +78,15 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     @Suppress("DEPRECATION")
     fun install(content: View, expand: Boolean = false, focus: EditText? = null) {
         panel = content
-        fullHeight = expand
+        val shade = ColorDrawable(Color.BLACK).apply { alpha = 0 }
+        frame.background = shade
+        slide = Slide(panel, vertical = !expand) { shade.alpha = (87 * it).toInt() }
+        content.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                v.removeOnLayoutChangeListener(this)
+                slide.enter()
+            }
+        })
         initialField = focus
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         frame.addView(
@@ -88,7 +97,8 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
         window!!.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(-1, -1)
-            setDimAmount(.34f)
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setWindowAnimations(0)
             // Floating windows otherwise get an opaque black navigation strip,
             // even when edge-to-edge is enforced for the activity behind them.
             addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
@@ -128,14 +138,29 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
 
     @TargetApi(34)
     private fun registerBack() {
-        val callback = BackMotion(panel, bottomSheet = !fullHeight) {
+        val callback = BackMotion(slide) {
             if (keyboardVisible) blur() else cancel()
+            // An unsaved draft or pending write can keep the sheet open.
+            if (!closing) slide.restore()
         }
         // Use default priority: Android's predictive IME callback takes precedence while typing.
         onBackInvokedDispatcher.registerOnBackInvokedCallback(
             OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback
         )
         unregisterBack = { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+    }
+
+    override fun dismiss() {
+        if (!isShowing || host.isFinishing || host.isDestroyed || host.isChangingConfigurations)
+            return dismissNow()
+        panel.removeCallbacks(dimWhileSaving)
+        if (keyboardVisible) blur()
+        slide.exit { super.dismiss() }
+    }
+
+    internal fun dismissNow() {
+        slide.reset()
+        super.dismiss()
     }
 
     override fun onStop() {
@@ -153,6 +178,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (closing) return true
         fun inside(view: View) = view.getGlobalVisibleRect(bounds) &&
             bounds.contains(event.x.toInt(), event.y.toInt())
         when (event.actionMasked) {
