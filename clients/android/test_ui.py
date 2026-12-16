@@ -514,6 +514,9 @@ def daily_history():
     shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
     launch = package + "/app.focuscore.planner.Agenda"
     shell("am", "start", "-W", "-n", launch)
+    # The cold-start frame can expose Add before the system accepts input.
+    find("Add task")
+    time.sleep(2)
     tap("Add task")
     find("Save")
     type_title("DSA")
@@ -633,7 +636,7 @@ def calendar_pull(predictive=False):
         find("Your day is open")
         # Back at the root belongs to Android. Reopening must keep the selected date.
         edge_back()
-        assert device.app_current()["package"] != package
+        assert device(packageName=package).wait_gone(timeout=15), "Back did not leave the plan"
         shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
         find("Your day is open")
         assert check("date-retained", 7) == future
