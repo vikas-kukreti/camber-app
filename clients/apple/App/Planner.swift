@@ -178,6 +178,50 @@ private extension Item {
     var agendaRowID: String { done ? "completed:\(id)" : id }
 }
 
+// Keep the drag local to the timer. Mount the plan behind it only during a pull,
+// so the covered agenda and compact clock don't keep rendering every second.
+private struct FocusPull: ViewModifier {
+    @Binding var expanded: Bool
+    @Binding var preview: Bool
+    let atTop: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @GestureState private var tracking = false
+    @State private var distance: CGFloat = 0
+    @State private var accepted: Bool?
+
+    func body(content: Content) -> some View {
+        content.offset(y: reduced ? 0 : distance)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .updating($tracking) { _, active, _ in active = true }
+                    .onChanged { drag in
+                        let delta = drag.translation
+                        if accepted == nil { accepted = atTop && delta.height > abs(delta.width) }
+                        guard accepted == true else { return }
+                        if !preview && !reduced { preview = true }
+                        distance = max(0, delta.height - 12)
+                    }
+                    .onEnded { drag in
+                        guard accepted == true else { return }
+                        if distance > 100 || (distance > 32 && drag.predictedEndTranslation.height > 180) {
+                            expanded = false
+                        }
+                    }
+            )
+            .onChange(of: tracking) { _, active in
+                guard !active else { return }
+                accepted = nil
+                if expanded {
+                    withAnimation(reduced ? nil : Design.arrivalMotion) {
+                        distance = 0
+                        preview = false
+                    }
+                }
+            }
+            .onDisappear { preview = false }
+    }
+}
+
 struct Agenda: View {
     @ObservedObject var store: Store
     @Environment(\.scenePhase) private var phase
@@ -196,6 +240,8 @@ struct Agenda: View {
     @State private var returnToAdd = false
     @State private var settings = false
     @State private var expanded = false
+    @State private var previewPlan = false
+    @State private var timerAtTop = true
     @State private var folded = false
     @State private var hoveringCompleted = false
     @State private var highlighted: String?
@@ -322,13 +368,14 @@ struct Agenda: View {
                     }
                     .navigationTitle("Plan")
                     .toolbar(.hidden, for: .navigationBar)
-                    .navigationDestination(isPresented: $settings) {
+            }.tint(accent)
+                .sheet(isPresented: $settings) {
+                    NavigationStack {
                         Preferences(store: store, url: store.plan.url)
                             .dynamicTypeSize(Design.textSizes)
                             .navigationTitle("Settings")
-                            .toolbar(.visible, for: .navigationBar)
-                    }
-            }.tint(accent)
+                    }.tint(accent).presentationDragIndicator(.visible)
+                }
         #else
             workspace
                 .sheet(isPresented: $settings) {
@@ -406,10 +453,7 @@ struct Agenda: View {
                 }.multilineTextAlignment(.center).padding()
             } else if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
-            } else if expanded, let session = store.plan.session {
-                expandedTimer(session)
-                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.97)))
-            } else {
+            } else if !expanded || previewPlan || store.plan.session == nil {
                 HStack(spacing: 0) {
                     if desktop {
                         sidebar
@@ -445,12 +489,21 @@ struct Agenda: View {
                         }
                     }
                 }.tint(accent).foregroundStyle(Design.ink(scheme))
+                    .disabled(expanded).accessibilityHidden(expanded)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+            if expanded, let session = store.plan.session, store.plan.breakPrompt == nil {
+                expandedTimer(session)
+                    .background { Design.canvas(scheme).ignoresSafeArea() }
+                    .modifier(FocusPull(expanded: $expanded, preview: $previewPlan, atTop: timerAtTop))
+                    .transition(reduceMotion ? .identity : .move(edge: .bottom))
+                    .zIndex(1)
             }
         }
-        // Keep narrow timer content centered on a window-sized canvas, even during a crossfade.
+        // Keep narrow timer content centered on a window-sized canvas.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Design.canvas(scheme).ignoresSafeArea() }
-        .animation(motion, value: expanded)
+        .animation(motion, value: expanded && store.plan.session != nil)
         .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
         .onChange(of: store.plan.session?.id) { previous, id in
@@ -498,6 +551,9 @@ struct Agenda: View {
                 if let value = Date.localDay.date(from: task.day) { choose(value) }
                 found = task
             }.dynamicTypeSize(Design.textSizes).tint(accent)
+                #if os(iOS)
+                    .presentationDragIndicator(.visible)
+                #endif
         }
         .task(id: found?.id) {
             guard found != nil else { return }
@@ -544,18 +600,24 @@ struct Agenda: View {
             #endif
             GeometryReader { viewport in
                 ScrollView {
-                    #if os(macOS)
-                        // Leave room for the title and actions even in a short window.
-                        let diameter = min(420, max(240, viewport.size.height - 220))
-                        TimerCard(store: store, session: session, expanded: true, dialSize: diameter)
-                            .frame(maxWidth: 570).padding(.horizontal)
-                            .frame(maxWidth: .infinity, minHeight: viewport.size.height)
-                    #else
-                        TimerCard(store: store, session: session, expanded: true) { expanded = false }
-                            .frame(maxWidth: 570).padding()
-                            .frame(maxWidth: .infinity, minHeight: viewport.size.height)
-                    #endif
+                    VStack(spacing: 0) {
+                        #if os(macOS)
+                            // Leave room for the title and actions even in a short window.
+                            let diameter = min(420, max(240, viewport.size.height - 220))
+                            TimerCard(store: store, session: session, expanded: true, dialSize: diameter)
+                                .frame(maxWidth: 570).padding(.horizontal)
+                                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                        #else
+                            TimerCard(store: store, session: session, expanded: true) { expanded = false }
+                                .frame(maxWidth: 570).padding()
+                                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                        #endif
+                    }
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        proxy.frame(in: .scrollView).minY >= -1
+                    } action: { timerAtTop = $0 }
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
         }
     }

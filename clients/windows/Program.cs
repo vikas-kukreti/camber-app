@@ -72,9 +72,10 @@ sealed partial class Agenda : Window
     Dial? focusDial, miniDial;
     readonly TextBlock status = Text("", 13, Muted);
     Action? refreshSettings;
-    Window? overlay;
+    SlideWindow? overlay;
     bool needsDraw;
-    bool plannerVisible => IsVisible && WindowState != WindowState.Minimized && overlay == null && refreshSettings == null;
+    bool plannerVisible => IsVisible && WindowState != WindowState.Minimized &&
+        (overlay == null || overlay.Previewing) && refreshSettings == null;
     JsonNode? state;
     JsonNode? session => state?["session"];
     DateTime? date;
@@ -158,9 +159,6 @@ sealed partial class Agenda : Window
     {
         if (!SystemParameters.ClientAreaAnimation) return;
         var time = TimeSpan.FromMilliseconds(Design.ArrivalMs);
-        var lift = new TranslateTransform();
-        view.RenderTransform = lift;
-        lift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(5, 0, time) { FillBehavior = FillBehavior.Stop });
         view.BeginAnimation(OpacityProperty, new DoubleAnimation(0.55, 1, time) { FillBehavior = FillBehavior.Stop });
     }
 
@@ -517,7 +515,7 @@ sealed partial class Agenda : Window
             System.Windows.Automation.AutomationProperties.SetName(largeClock, RemainingDescription(remaining));
             if (focusDial != null) focusDial.Fraction = fraction;
         }
-        else
+        if (plannerVisible)
         {
             clockDigits.Text = label;
             System.Windows.Automation.AutomationProperties.SetName(clock, $"{Phase(session)}, {RemainingDescription(remaining)}");
@@ -527,16 +525,18 @@ sealed partial class Agenda : Window
     void Expand()
     {
         if (session == null || overlay != null) return;
-        overlay = new Window
+        overlay = new SlideWindow
         {
             WindowStyle = WindowStyle.None,
             WindowState = WindowState.Maximized,
-            Background = Paper,
+            AllowsTransparency = true,
+            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 0, 0, 0)),
+            PreviewChanged = TimerVisibility,
             Content = TimerCard(session, true)
         };
         overlay.KeyDown += (_, e) => { if (e.Key == Key.Escape) overlay?.Close(); };
         overlay.Closed += (_, _) => { overlay = null; focusDial = null; largeClock = null; TimerVisibility(); };
-        overlay.Show(); TimerVisibility(); Appear(overlay);
+        overlay.Show(); TimerVisibility();
     }
     static Brush SessionField(JsonNode s) => Color(s["pause"] != null ? Design.PauseField(Dark) :
         (bool)s["resting"]! ? Design.BreakField(Dark) : Design.FocusField(Dark));
@@ -817,13 +817,14 @@ sealed partial class Agenda : Window
         completedVisible = !folded && counts.ContainsKey("Completed");
     }
 
-    static Window Sheet(string title, StackPanel body, Window owner, FrameworkElement footer)
+    static Window Sheet(string title, StackPanel body, Window owner, FrameworkElement footer, bool animate = false)
     {
         footer.Margin = new Thickness(20, 12, 20, 16);
         body.Margin = new Thickness(24, 14, 24, 4);
         var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        return new Window
+        return new SlideWindow
         {
+            Animate = animate,
             Owner = owner,
             Title = title,
             Width = 440, MinWidth = 400, MinHeight = 200,
@@ -837,7 +838,7 @@ sealed partial class Agenda : Window
     }
     void ShowProblem(string message, string title)
     {
-        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? overlay ?? this;
+        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (Window?)overlay ?? this;
         if (!owner.IsVisible || owner.WindowState == WindowState.Minimized)
         {
             tray.ShowBalloonTip(5000, title, message, Forms.ToolTipIcon.Warning);
@@ -931,7 +932,7 @@ sealed partial class Agenda : Window
         var body = new StackPanel();
         var actions = new DockPanel();
         var footer = new StackPanel();
-        var dialog = Sheet(t == null ? Design.NewTask : Design.EditTask, body, this, footer);
+        var dialog = Sheet(t == null ? Design.NewTask : Design.EditTask, body, this, footer, animate: true);
         var title = new TextBox { Text = t?["title"]?.ToString() ?? "",
             FontFamily = Manrope, FontWeight = FontWeights.SemiBold, FontSize = Design.TaskTitle };
         Field(body, "Task", title);
@@ -1078,7 +1079,7 @@ sealed partial class Agenda : Window
         if (state == null || refreshSettings != null || overlay != null) return;
         var body = new StackPanel();
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var dialog = Sheet("Settings", body, this, actions);
+        var dialog = Sheet("Settings", body, this, actions, animate: true);
         dialog.Width = 500;
         var close = Btn("Close", null, Surface);
         close.IsCancel = true;

@@ -1,14 +1,19 @@
 package app.focuscore.planner
 
 import android.animation.ValueAnimator
+import android.content.Context
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import kotlin.math.abs
 
 /** One position for entry, interactive Back and the remaining travel after release. */
 internal class Slide(
     private val view: View,
     private val vertical: Boolean = false,
+    private val anchor: (() -> Int)? = null,
     private val shade: (Float) -> Unit = {},
 ) {
     private var position = 0f
@@ -19,7 +24,7 @@ internal class Slide(
     private fun place(value: Float) {
         position = value
         val parent = view.parent as? View
-        if (vertical) view.translationY = value * ((parent?.height ?: view.bottom) - view.top)
+        if (vertical) view.translationY = value * (anchor?.invoke() ?: ((parent?.height ?: view.bottom) - view.top))
         else view.translationX = value * (parent?.width ?: view.width)
         shade(1f - abs(value))
     }
@@ -30,11 +35,15 @@ internal class Slide(
         place(if (vertical || !fromRight) value else -value)
     }
 
-    fun enter() {
+    fun interrupt(): Float {
+        animation?.cancel()
+        return abs(position)
+    }
+
+    fun enter(end: () -> Unit = {}) {
         if (closing) return
-        if (!ValueAnimator.areAnimatorsEnabled()) return place(0f)
         place(1f)
-        restore()
+        restore(end)
     }
 
     fun restore(end: () -> Unit = {}) {
@@ -49,7 +58,7 @@ internal class Slide(
 
     private fun animate(target: Float, end: () -> Unit) {
         animation?.cancel()
-        if (view.height == 0 || position == target || !ValueAnimator.areAnimatorsEnabled()) {
+        if ((view.height == 0 && anchor == null) || position == target || !ValueAnimator.areAnimatorsEnabled()) {
             place(target)
             return end()
         }
@@ -72,5 +81,59 @@ internal class Slide(
         animation = null
         closing = false
         place(0f)
+    }
+}
+
+/** Intercept only a downward pull that started at the top of the scrollable content. */
+internal open class PullFrame(context: Context) : FrameLayout(context) {
+    var pull: (() -> Slide?)? = null
+    var released: (Boolean) -> Unit = {}
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var x = 0f
+    private var y = 0f
+    private var tracking = false
+    private var slide: Slide? = null
+    private var start = 0f
+
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tracking = pull != null
+                // The focus layer itself translates. Local coordinates would
+                // subtract the last frame's motion from the next finger delta.
+                x = event.rawX
+                y = event.rawY
+            }
+            MotionEvent.ACTION_MOVE -> if (tracking) {
+                val dx = abs(event.rawX - x)
+                val dy = event.rawY - y
+                if (maxOf(dx, abs(dy)) <= slop) return false
+                tracking = false
+                if (dy <= dx) return false
+                val motion = pull?.invoke() ?: return false
+                slide = motion
+                start = motion.interrupt()
+                y += slop
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> tracking = false
+        }
+        return false
+    }
+
+    // Taps stay with the child controls; the frame only consumes intercepted drags.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val motion = slide ?: return super.onTouchEvent(event)
+        val distance = event.rawY - y
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> if (ValueAnimator.areAnimatorsEnabled())
+                motion.drag((start + distance / height).coerceIn(0f, 1f), false)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                slide = null
+                released(event.actionMasked == MotionEvent.ACTION_UP && distance > minOf(height / 5f, slop * 12f))
+            }
+        }
+        return true
     }
 }

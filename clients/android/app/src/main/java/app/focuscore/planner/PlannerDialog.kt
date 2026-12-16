@@ -15,7 +15,7 @@ import android.window.OnBackInvokedDispatcher
 
 /** A fixed window lets the panel follow the IME instead of jumping between window sizes. */
 open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
-    private val frame = object : FrameLayout(host) {
+    private val frame = object : PullFrame(host) {
         init {
             // Give focus a neutral home so hiding the keyboard doesn't refocus the first field.
             isFocusableInTouchMode = true
@@ -76,11 +76,15 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private var unregisterBack: (() -> Unit)? = null
 
     @Suppress("DEPRECATION")
-    fun install(content: View, expand: Boolean = false, focus: EditText? = null) {
+    fun install(content: View, expand: Boolean = false, focus: EditText? = null, scroll: View = content) {
         panel = content
         val shade = ColorDrawable(Color.BLACK).apply { alpha = 0 }
         frame.background = shade
-        slide = Slide(panel, vertical = !expand) { shade.alpha = (87 * it).toInt() }
+        slide = Slide(panel, vertical = true) { shade.alpha = (87 * it).toInt() }
+        if (expand) {
+            frame.pull = { slide.takeUnless { scroll.canScrollVertically(-1) || closing } }
+            frame.released = { close -> if (close) cancel() else slide.restore() }
+        }
         content.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                 v.removeOnLayoutChangeListener(this)
@@ -138,7 +142,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
 
     @TargetApi(34)
     private fun registerBack() {
-        val callback = BackMotion(slide) {
+        val callback = BackMotion({ slide }) {
             if (keyboardVisible) blur() else cancel()
             // An unsaved draft or pending write can keep the sheet open.
             if (!closing) slide.restore()

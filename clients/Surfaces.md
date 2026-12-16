@@ -66,7 +66,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | Pomodoro shortcut | all | Start 25 minutes immediately and offer another interval after a break |
 | Timer | Expanded focus | all | Center the dial, task and controls. On Mac keep the window frame, Space and menu bar timer through expansion, Escape and Back to plan |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
-| Timer | Back to plan and expand | all | Same running or paused session, no duplicate clock |
+| Timer | Back to plan and expand | all | Rise from the bottom strip. Cancel a short downward drag, then pull down to return to the same running or paused session. Scrolling a long timer takes priority. |
 | Timer | Compact running | all | Task, phase, remaining time and reachable actions |
 | Timer | Compact paused | all | Same frozen time; only active task shows pause |
 | Timer | Resume | all | No skipped seconds, stale overlay or replay of the whole list |
@@ -110,7 +110,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
 | Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
-| Interaction | Predictive Back | Android | Preview, reverse and commit month, day, sheet, search, Inbox and focus. Only the agenda slides between dates. Sheets rise from the bottom and finish sliding down from the release position. |
+| Interaction | Predictive Back | Android | Preview, reverse and commit month, day, sheet, Search, Settings, Inbox and focus. Only the agenda slides between dates. Sheets and focus rise from the bottom and finish sliding down from the release position. |
 | Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
 | Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
 | Interaction | Large text or narrow layout | all | No clipped clock, critical labels or unreachable actions |

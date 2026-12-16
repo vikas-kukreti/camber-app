@@ -360,16 +360,14 @@ struct Preferences: View {
             }
             Button(Design.keepEditing, role: .cancel) {}
         }
+        .interactiveDismissDisabled(editingSync || saving)
         #if os(macOS)
             .onExitCommand { back() }
-            .interactiveDismissDisabled(editingSync || saving)
         #else
-            .navigationBarBackButtonHidden(editingSync || saving)
             .toolbar {
-                if editingSync || saving {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { back() } label: { Label(Design.backToPlan, systemImage: "chevron.backward") }
-                    }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { back() } label: { Label(Design.backToPlan, systemImage: "chevron.down") }
+                        .disabled(saving).keyboardShortcut(.cancelAction)
                 }
             }
         #endif

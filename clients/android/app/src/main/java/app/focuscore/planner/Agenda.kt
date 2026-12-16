@@ -28,9 +28,12 @@ class Agenda : Surfaces() {
         if (startingTask == null || session == null || session.getString("task") != startingTask ||
             session.getBoolean("resting") || session.getString("id") == lastSession) draw()
         search?.refresh()
+        settings?.refresh(state)
     }
     private var search: TaskSearch? = null
     private var pendingQuery: Bundle? = null
+    private var settings: SettingsPage? = null
+    private var restoreSettings = false
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = draw()
@@ -87,7 +90,31 @@ class Agenda : Surfaces() {
     private val plan by lazy { Plan() }
     private val undo get() = plan.undo
     private val pages by lazy { FrameLayout(this) }
-    private val pageSlide by lazy { Slide(plan.root) }
+    private val inboxSlide by lazy { Slide(plan.root) }
+    private val focusLayer by lazy {
+        PullFrame(this).apply {
+            plannerInsets()
+            pull = {
+                if (!immersive || getChildAt(0).canScrollVertically(-1)) null
+                else {
+                    previewPlan()
+                    focusSlide
+                }
+            }
+            released = { close -> if (close) back() else focusSlide.restore(::clearPreview) }
+        }
+    }
+    private val focusSlide: Slide by lazy {
+        // The last part of the travel reveals the compact controls in the same space.
+        Slide(focusLayer, vertical = true, anchor = {
+            val strip = if (plan.player.height > 0) plan.player else plan.actions
+            strip.top.takeIf { it > 0 } ?: pages.height
+        }) { visible ->
+            focusLayer.alpha = (visible * 6f).coerceAtMost(1f)
+            focusLayer.getChildAt(0)?.alpha = ((visible - .13f) * 6f).coerceIn(0f, 1f)
+        }
+    }
+    private val pageSlide get() = if (immersive) focusSlide else inboxSlide
     private val dismissUndo = Runnable { undo.visibility = View.GONE }
     private var draft: (() -> Bundle?)? = null
     private var pending: Bundle? = null
@@ -107,10 +134,12 @@ class Agenda : Surfaces() {
         setContentView(pages)
         systemBars()
         pendingQuery = saved?.getBundle("query")
+        restoreSettings = saved?.getBoolean("settings") == true
     }
 
     override fun onDestroy() {
         search?.dismissNow()
+        settings?.dismissNow()
         pageSlide.reset()
         super.onDestroy()
     }
@@ -125,7 +154,7 @@ class Agenda : Surfaces() {
     @android.annotation.TargetApi(34)
     private fun animatedBack(): android.window.OnBackInvokedCallback =
         BackMotion(
-            pageSlide,
+            { pageSlide },
             preview = ::previewPlan,
             openMonth = { if (!immersive && !inbox && monthOpen) plan.scroll.strip else null },
             previewDay = {
@@ -146,12 +175,20 @@ class Agenda : Surfaces() {
     // dismiss a break, or issue a session command until the gesture commits.
     private fun previewPlan() {
         val state = app.view ?: return
+        if (immersive) {
+            if (plan.root.visibility != View.VISIBLE) {
+                renderPlan(plan, state, state.optJSONObject("session"), inbox, selected)
+                plan.root.visibility = View.VISIBLE
+            }
+            return
+        }
+        if (pages.childCount > 1) return
         val destination = Plan()
         destination.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         destination.root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         renderPlan(
             destination, state, state.optJSONObject("session"),
-            inbox = immersive && inbox,
+            inbox = false,
             value = selected,
         )
         pages.addView(destination.root, 0)
@@ -160,7 +197,8 @@ class Agenda : Surfaces() {
     }
 
     private fun clearPreview() {
-        if (pages.childCount > 1) pages.removeViewAt(0)
+        if (pages.getChildAt(0) !== plan.root) pages.removeViewAt(0)
+        if (immersive) plan.root.visibility = View.INVISIBLE
         plan.root.elevation = 0f
     }
 
@@ -205,14 +243,16 @@ class Agenda : Surfaces() {
         out.putBoolean("inbox", inbox)
         out.putString("date", date?.toString())
         out.putBoolean("monthOpen", monthOpen)
-        out.putBoolean("immersive", immersive)
+        out.putBoolean("immersive", immersive && !pageSlide.closing)
         out.putBoolean("folded", folded)
         out.putBundle("draft", draft?.invoke() ?: pending)
         out.putBundle("query", search?.takeUnless { it.closing }?.saveQuery() ?: pendingQuery)
+        out.putBoolean("settings", restoreSettings || settings?.closing == false)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent) =
-        pageSlide.closing || super.dispatchTouchEvent(event)
+        pageSlide.closing || (immersive && event.actionMasked == MotionEvent.ACTION_DOWN &&
+            event.y < focusLayer.y) || super.dispatchTouchEvent(event)
 
     private fun back() {
         if (immersive || inbox) {
@@ -228,11 +268,12 @@ class Agenda : Surfaces() {
     private fun leavePage() {
         if (pageSlide.closing) return
         val fromTimer = immersive
+        val slide = pageSlide
         val session = lastSession
         val prompt = app.view?.takeUnless { it.isNull("breakPrompt") }?.getString("breakPrompt")
         fun finish() {
             clearPreview()
-            pageSlide.reset()
+            slide.reset()
         }
         fun leave() {
             if (!prompt.isNullOrEmpty()) {
@@ -247,8 +288,8 @@ class Agenda : Surfaces() {
             finish()
         }
         // Buttons and three-button navigation take the same path as a released swipe.
-        if (pages.childCount == 1 && plan.root.isLaidOut && ValueAnimator.areAnimatorsEnabled()) previewPlan()
-        if (pages.childCount > 1) pageSlide.exit(::leave) else leave()
+        if (plan.root.isLaidOut && ValueAnimator.areAnimatorsEnabled()) previewPlan()
+        if (pages.childCount > 1) slide.exit(::leave) else leave()
     }
 
     // Android 13+ registers a callback only for in-app destinations.
@@ -311,20 +352,24 @@ class Agenda : Surfaces() {
         super.onStop()
     }
 
+    private fun View.plannerInsets() {
+        setBackgroundColor(paper)
+        setOnApplyWindowInsetsListener { v, i ->
+            val gutter = maxOf(0, (v.width - dp(680)) / 2)
+            @Suppress("DEPRECATION")
+            v.setPadding(
+                gutter + i.systemWindowInsetLeft,
+                i.systemWindowInsetTop,
+                gutter + i.systemWindowInsetRight,
+                i.systemWindowInsetBottom,
+            )
+            i
+        }
+    }
+
     private fun planner(plan: Plan) =
         column().apply {
-            setBackgroundColor(paper)
-            setOnApplyWindowInsetsListener { v, i ->
-                val gutter = maxOf(0, (v.width - dp(680)) / 2)
-                @Suppress("DEPRECATION")
-                v.setPadding(
-                    gutter + i.systemWindowInsetLeft,
-                    i.systemWindowInsetTop,
-                    gutter + i.systemWindowInsetRight,
-                    i.systemWindowInsetBottom,
-                )
-                i
-            }
+            plannerInsets()
             plan.scroll.isVerticalScrollBarEnabled = false
             plan.scroll.isFillViewport = true
             plan.scroll.addView(
@@ -400,6 +445,13 @@ class Agenda : Surfaces() {
     private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, ink) {
         findTask()
     }.apply { tooltipText = Design.searchTasks }
+
+    private fun openSettings() {
+        val dialog = SettingsPage(this, app.view ?: return)
+        settings = dialog
+        dialog.setOnDismissListener { if (settings === dialog) settings = null }
+        dialog.show()
+    }
 
     private fun inboxButton(count: Int) = FrameLayout(this).apply {
         val name = if (count > 0) "Inbox · $count" else Design.inbox
@@ -539,9 +591,8 @@ class Agenda : Surfaces() {
                         "Settings · ${state.getString("status")}",
                         Color.TRANSPARENT,
                         ink,
-                    ) {
-                        startActivity(android.content.Intent(this@Agenda, SettingsPage::class.java))
-                    },
+                        ::openSettings,
+                    ),
                     Design.mobileTarget,
                 )
             }
@@ -559,8 +610,6 @@ class Agenda : Surfaces() {
 
     private fun draw() {
         val state = app.view ?: return
-        val root = plan.root
-        val scroll = plan.scroll
         val s = state.optJSONObject("session")
         val changed = lastSession != s?.getString("id")
         val phaseChanged = lastPhase != s?.phase()
@@ -579,23 +628,33 @@ class Agenda : Surfaces() {
         val prompt = if (state.isNull("breakPrompt")) null else state.getString("breakPrompt")
         if (s == null) immersive = prompt != null
         updateBack()
-        val switching = immersive != (scroll.visibility == View.GONE)
+        val switching = immersive != (focusLayer.parent != null)
         // Restore hardware-keyboard focus by action, never by caption or
         // position. A replacement session must not inherit a focused action.
-        val action = if (switching || changed) null else root.findFocus()?.tag as? TimerAction
+        val action = if (switching || changed) null else pages.findFocus()?.tag as? TimerAction
         if (changed && s != null) undo.visibility = View.GONE
         if (switching) {
             plan.days.reset()
-            scroll.visibility = if (immersive) View.GONE else View.VISIBLE
             undo.visibility = View.GONE
             systemBars()
+            plan.root.importantForAccessibility = if (immersive) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            plan.root.descendantFocusability = if (immersive) ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                else ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            if (immersive) {
+                inboxSlide.reset()
+                if (pages.getChildAt(0) !== plan.root) pages.removeViewAt(0)
+                pages.addView(focusLayer)
+                focusLayer.requestApplyInsets()
+            } else {
+                pages.removeView(focusLayer)
+                focusSlide.reset()
+                plan.root.visibility = View.VISIBLE
+            }
         }
-        if (root.childCount > 4) root.removeViewAt(4)
-        plan.player.removeAllViews()
-        plan.clock = null
-        plan.actions.visibility = if (s == null && prompt == null) View.VISIBLE else View.GONE
-        if (prompt != null) {
-            val picker =
+        focusLayer.removeAllViews()
+        if (immersive) {
+            val content = if (prompt != null)
                 nextTask(state, ::startFocus, ::back) {
                     app.send(command("dismissBreak").put("target", prompt)) {
                         inbox = false
@@ -603,19 +662,20 @@ class Agenda : Surfaces() {
                         edit()
                     }
                 }
-            root.addView(picker, LinearLayout.LayoutParams(-1, -1))
-            if (switching || changed) picker.arrive()
-            return
-        }
-        if (immersive && s != null) {
-            val focus = focusScreen(state, s, switching || phaseChanged || changed) { back() }
-            root.addView(focus, LinearLayout.LayoutParams(-1, -1))
-            if (action != null) focus.findViewWithTag<View>(action)?.requestFocus()
-            if (switching) focus.arrive()
+            else focusScreen(state, checkNotNull(s), switching || phaseChanged || changed, ::back)
+            focusLayer.addView(content)
+            if (action != null) content.findViewWithTag<View>(action)?.requestFocus()
+            if (switching) {
+                if (pages.isLaidOut) focusSlide.enter(::clearPreview) else clearPreview()
+            } else if (changed) content.arrive()
             return
         }
         renderPlan(plan, state, s, inbox, selected, changed, switching, phaseChanged)
         if (action != null) plan.player.findViewWithTag<View>(action)?.requestFocus()
+        if (restoreSettings) {
+            restoreSettings = false
+            openSettings()
+        }
         pendingQuery?.let {
             pendingQuery = null
             findTask(it)
@@ -637,20 +697,22 @@ class Agenda : Surfaces() {
         phaseChanged: Boolean = false,
     ) {
         val moved = surface.header?.inbox != inbox || surface.header?.date != value
-        if (moved || switching || changed) {
+        if (moved || changed) {
             surface.days.reset()
             surface.scroll.scrollTo(0, 0)
             surface.undo.visibility = View.GONE
         }
+        surface.player.removeAllViews()
+        surface.clock = null
+        surface.actions.visibility = if (s == null) View.VISIBLE else View.GONE
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
         if (s == null) actionBar(surface.actions, inbox, addLabel)
         else {
-            surface.actions.visibility = View.GONE
             val clock = SessionClock(this, state, s)
             surface.clock = clock
             val entering = switching || changed
             surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
-            if (entering && !pageSlide.closing) surface.player.arrive()
+            if (changed && !switching) surface.player.arrive()
         }
         renderDay(surface.day, state, inbox, value, surface, !moved && !switching && !changed)
     }

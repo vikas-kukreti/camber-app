@@ -92,7 +92,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
                     topMargin = dp(if (compact) 2 else 6)
                 })
             }
-            install(content, expand = true, focus = field.takeIf { saved?.getBoolean("focused") != false })
+            install(content, expand = true, focus = field.takeIf { saved?.getBoolean("focused") != false }, scroll = results)
         }
         refresh()
     }

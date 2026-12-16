@@ -402,7 +402,7 @@ private fun NotificationManager.timerImportance() =
     if (areNotificationsEnabled()) getNotificationChannel("timer")?.importance ?: NotificationManager.IMPORTANCE_NONE
     else NotificationManager.IMPORTANCE_NONE
 
-private fun SettingsPage.timerSettings() {
+private fun Agenda.timerSettings() {
     val manager = getSystemService(NotificationManager::class.java)
     val general =
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -427,7 +427,7 @@ private fun SettingsPage.timerSettings() {
     }
 }
 
-private fun SettingsPage.notificationOptions() {
+private fun Agenda.notificationOptions() {
     val chip =
         Switch(this).apply {
             text = "Text countdown"
@@ -446,7 +446,7 @@ private fun SettingsPage.notificationOptions() {
     sheet("Timer notifications", options)
 }
 
-private fun SettingsPage.syncSettings(state: JSONObject) {
+private fun Agenda.syncSettings(state: JSONObject) {
     val url =
         field("https://sync.example.com", state.getString("url")).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -519,7 +519,7 @@ private fun SettingsPage.syncSettings(state: JSONObject) {
     }
 }
 
-private fun SettingsPage.breakOptions(initial: Int): LinearLayout {
+private fun Agenda.breakOptions(initial: Int): LinearLayout {
     val choices = row()
     fun select(minutes: Int) {
         choices.removeAllViews()
@@ -548,7 +548,7 @@ private fun SettingsPage.breakOptions(initial: Int): LinearLayout {
     return choices
 }
 
-private fun SettingsPage.syncLabel(state: JSONObject, detail: Boolean = false) =
+private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
     label("", 14, muted).apply {
         val key = if (detail) "syncDetail" else "status"
         fun update(value: JSONObject) {
@@ -570,7 +570,7 @@ private fun SettingsPage.syncLabel(state: JSONObject, detail: Boolean = false) =
         )
     }
 
-private fun SettingsPage.settingRow(name: String, value: TextView, action: () -> Unit) =
+private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
         feedback(card, 12)
         pad(2, 12)
@@ -594,44 +594,20 @@ private fun SettingsPage.settingRow(name: String, value: TextView, action: () ->
         setOnClickListener { action() }
     }
 
-class SettingsPage : Surfaces() {
-    private val status by lazy { label("", 14, muted) }
-    private val mode by lazy { label("", 14, muted) }
-    private var loaded = false
-    private val observe: (JSONObject) -> Unit = { state ->
+internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerDialog(agenda) {
+    private val status = agenda.label("", 14, agenda.muted)
+    private val mode = agenda.label("", 14, agenda.muted)
+
+    fun refresh(state: JSONObject) {
         status.text = state.getString("status")
-        if (!loaded) buildPage(state)
     }
 
-    override fun onCreate(saved: Bundle?) {
-        if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
-        super.onCreate(saved)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(paper))
-    }
-
-    override fun onStart() {
-        super.onStart()
-        app.listener = observe
-        app.view?.let(observe)
-        app.reconcile()
-    }
-
-    override fun onStop() {
-        if (app.listener === observe) app.listener = null
-        app.reconcile()
-        super.onStop()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        mode.text = notificationStatus()
-        app.live?.refresh()
-    }
-
-    private fun notificationStatus(): String {
-        val manager = getSystemService(NotificationManager::class.java)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val manager = agenda.getSystemService(NotificationManager::class.java)
         val importance = manager.timerImportance()
-        return when {
+        mode.text = when {
             importance == NotificationManager.IMPORTANCE_NONE -> "Off"
             Build.VERSION.SDK_INT >= 36 &&
                 importance > NotificationManager.IMPORTANCE_MIN &&
@@ -640,28 +616,20 @@ class SettingsPage : Surfaces() {
         }
     }
 
-    private fun buildPage(state: JSONObject) {
-        loaded = true
+    init {
+        setTitle("Settings")
+        refresh(state)
+        install(agenda.settingsContent(state), expand = true)
+    }
+
+    private fun Agenda.settingsContent(state: JSONObject): View {
         val page =
             column().apply {
-                setBackgroundColor(paper)
-                // On non-edge-to-edge windows the decor may consume all insets.
                 pad(Design.mobileGutter, 12)
-                setOnApplyWindowInsetsListener { v, i ->
-                    val gutter = maxOf(dp(Design.mobileGutter), (v.width - dp(580)) / 2)
-                    @Suppress("DEPRECATION")
-                    v.setPadding(
-                        gutter + i.systemWindowInsetLeft,
-                        i.systemWindowInsetTop + dp(8),
-                        gutter + i.systemWindowInsetRight,
-                        i.systemWindowInsetBottom + dp(16),
-                    )
-                    i
-                }
                 add(
-                    button(Design.backToPlan, paper, muted) { finish() }
+                    button(Design.backToPlan, paper, muted) { dismiss() }
                         .apply {
-                            leading(R.drawable.back, muted)
+                            leading(R.drawable.chevron, muted)
                             gravity = Gravity.CENTER_VERTICAL
                             pad(0, 6)
                         }
@@ -696,7 +664,7 @@ class SettingsPage : Surfaces() {
                     },
                     gap = 14,
                 )
-                if (Updates.enabled(this@SettingsPage))
+                if (Updates.enabled(this@settingsContent))
                     add(
                         column().apply {
                             background = shape(card, Design.cardRadius)
@@ -706,18 +674,10 @@ class SettingsPage : Surfaces() {
                         gap = 14,
                     )
             }
-        setContentView(
-            ScrollView(this).apply {
-                isFillViewport = true
-                addView(page)
-            }
-        )
-        // PhoneWindow creates its decor while installing the content view.
-        if (Build.VERSION.SDK_INT >= 30) {
-            val light =
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+        return ScrollView(this).apply {
+            background = sheetBackground().apply { setColor(paper) }
+            isFillViewport = true
+            addView(page)
         }
     }
 }

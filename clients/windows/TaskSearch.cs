@@ -29,7 +29,7 @@ sealed partial class Agenda
         var cancel = Btn("Cancel", null, Surface);
         cancel.IsCancel = true;
         cancel.HorizontalAlignment = HorizontalAlignment.Right;
-        var dialog = Sheet(Design.SearchTasks, body, this, cancel);
+        var dialog = Sheet(Design.SearchTasks, body, this, cancel, animate: true);
         dialog.Width = 490;
         var query = new TextBox();
         var search = new DockPanel();
@@ -74,7 +74,11 @@ sealed partial class Agenda
         query.TextChanged += (_, _) => Filter();
         void Open(Match task)
         {
+            dialog.Closed += (_, _) => Reveal(task);
             dialog.Close();
+        }
+        void Reveal(Match task)
+        {
             var day = task.Task["day"]!.ToString();
             foundId = task.Task["id"]!.ToString();
             if (day == "") Draw();

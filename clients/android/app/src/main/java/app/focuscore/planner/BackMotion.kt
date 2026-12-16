@@ -8,20 +8,23 @@ import android.window.OnBackAnimationCallback
 /** Keep navigation and any side effects out of the reversible part of a swipe. */
 @TargetApi(34)
 internal class BackMotion(
-    private val slide: Slide,
+    private val activeSlide: () -> Slide,
     private val preview: () -> Unit = {},
     private val clearPreview: () -> Unit = {},
     private val openMonth: () -> WeekStrip? = { null },
     private val previewDay: () -> DayPages? = { null },
     private val commit: () -> Unit,
 ) : OnBackAnimationCallback {
+    private val slide get() = activeSlide()
     private var folding: WeekStrip? = null
     private var days: DayPages? = null
     private var start = 0f
 
     override fun onBackStarted(backEvent: BackEvent) {
         if (slide.closing) return
-        reset()
+        days?.reset()
+        days = null
+        folding = null
         if (!ValueAnimator.areAnimatorsEnabled()) return
         folding = openMonth()
         folding?.let {
@@ -30,7 +33,10 @@ internal class BackMotion(
             return
         }
         days = previewDay()
-        if (days == null) preview()
+        if (days == null) {
+            preview()
+            start = slide.interrupt()
+        }
     }
 
     override fun onBackProgressed(backEvent: BackEvent) {
@@ -44,7 +50,7 @@ internal class BackMotion(
             it.seek(progress)
             return
         }
-        slide.drag(progress * .5f, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
+        slide.drag(start + (1f - start) * progress * .5f, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
     }
 
     override fun onBackCancelled() {
