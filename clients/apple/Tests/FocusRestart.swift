@@ -27,7 +27,7 @@
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
-    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, prompt: (Item) -> Void) async {
+    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, openPlan: () -> Void, prompt: (Item) -> Void) async {
         // Release assertions trap without a message. Keep the last native
         // checkpoint in the smoke log, including when AppKit terminates early.
         setbuf(stdout, nil)
@@ -38,6 +38,9 @@
             }
             if !condition() {
                 print("Focus timeout at line \(line): \(store.error), clock \(store.menuClock.label)")
+                for window in NSApp.windows {
+                    print(type(of: window), window.title, window.isVisible, window.isMiniaturized, window.isKeyWindow)
+                }
                 preconditionFailure("Focus operation failed")
             }
         }
@@ -45,21 +48,18 @@
         for name in ["cue_focus", "cue_break", "cue_complete"] {
             precondition(Bundle.main.url(forResource: name, withExtension: "wav") != nil, "Missing timer sound")
         }
-        // A relaunch can restore the minimized state from the first process.
-        // Activate the plan itself before sending accessibility actions to it.
+        // Reopen through the same SwiftUI scene as the menu bar's Open plan action.
         func activatePlan() async -> NSWindow {
-            await waitFor { NSApp.windows.contains { $0.canBecomeMain && !($0 is NSPanel) } }
-            let plan = NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }!
-            if plan.isMiniaturized { plan.deminiaturize(nil) }
-            plan.makeKeyAndOrderFront(nil)
+            openPlan()
             NSApp.activate(ignoringOtherApps: true)
-            await waitFor { plan.isKeyWindow && plan.occlusionState.contains(.visible) }
-            return plan
+            await waitFor { NSApp.keyWindow?.occlusionState.contains(.visible) == true }
+            return NSApp.keyWindow!
         }
         precondition(TimerStyle.clockText(3599) == "59:59")
         precondition(TimerStyle.clockText(3600) == "1:00:00")
         precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
+        let window = await activatePlan()
         if !restarting {
             store.save(Item(title: "First task", day: Date.now.day)) {}
             await waitFor { store.plan.tasks.count == 1 }
@@ -73,7 +73,6 @@
             precondition(store.plan.session!.preparing && store.menuClock.remaining <= 5)
             try! await Task.sleep(for: .seconds(1))
             await waitFor { store.plan.session?.preparing == false && store.menuClock.remaining > 1490 }
-            let window = await activatePlan()
             for cycle in 1...2 {
                 await checkCycle(window, switchPrompt: cycle == 1)
                 print("Window timer exit \(cycle): menu and compact timer matched six resumed ticks")
@@ -195,7 +194,7 @@
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
             store.act("undoRepeat", store.notice!.undo!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
-            _ = await activatePlan()
+            if !window.isKeyWindow { _ = await activatePlan() }
             let original = store.plan.tasks.first { $0.title == "First task" }!
             store.act("start", original)
             await waitFor { store.plan.session?.task == original.id }

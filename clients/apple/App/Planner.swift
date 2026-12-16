@@ -225,6 +225,9 @@ private struct FocusPull: ViewModifier {
 }
 
 struct Agenda: View {
+    #if FOCUS_SMOKE_TEST
+        @Environment(\.openWindow) private var openWindow
+    #endif
     @ObservedObject var store: Store
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
@@ -391,7 +394,9 @@ struct Agenda: View {
                 }
                 #if FOCUS_SMOKE_TEST
                     .task {
-                        await checkFocusRestart(store, expanded: $expanded) { startFocus($0) }
+                        await checkFocusRestart(store, expanded: $expanded, openPlan: { openWindow(id: "plan") }) {
+                            startFocus($0)
+                        }
                     }
                 #endif
         #endif
