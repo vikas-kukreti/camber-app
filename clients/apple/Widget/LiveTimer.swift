@@ -5,6 +5,10 @@ import WidgetKit
 private extension Countdown.ContentState {
     var style: TimerStyle { TimerStyle(paused: paused != nil, resting: resting) }
     var heading: String { resting ? Design.breakTitle : title }
+    func phase(_ stale: Bool) -> String {
+        if start != nil && !stale && paused == nil { return resting ? Design.breakIn : Design.focusIn }
+        return style.phase
+    }
 }
 
 @main
@@ -14,26 +18,26 @@ struct LiveTimer: Widget {
             let style = context.state.style
             HStack(spacing: 12) {
                 VStack(alignment: .leading) {
-                    Label(style.phase, systemImage: style.symbol)
+                    Label(context.state.phase(context.isStale), systemImage: style.symbol)
                         .font(.subheadline.bold()).foregroundStyle(style.signal(.dark))
                     Text(context.state.heading).bold().lineLimit(2).foregroundStyle(Design.ink(.dark))
                 }
                 Spacer()
-                remaining(context.state).font(.title2.monospacedDigit()).frame(width: 112)
+                remaining(context).font(.title2.monospacedDigit()).frame(width: 112)
                     .foregroundStyle(style.signal(.dark))
             }.padding().activityBackgroundTint(Design.surface(.dark))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(context.state.style.phase, systemImage: context.state.style.symbol)
+                    Label(context.state.phase(context.isStale), systemImage: context.state.style.symbol)
                         .foregroundStyle(context.state.style.signal(.dark))
                 }
-                DynamicIslandExpandedRegion(.trailing) { remaining(context.state).monospacedDigit() }
+                DynamicIslandExpandedRegion(.trailing) { remaining(context).monospacedDigit() }
                 DynamicIslandExpandedRegion(.bottom) { Text(context.state.heading).lineLimit(1) }
             } compactLeading: {
                 symbol(context.state)
             } compactTrailing: {
-                remaining(context.state).monospacedDigit().frame(width: 58)
+                remaining(context).monospacedDigit().frame(width: 58)
             } minimal: {
                 symbol(context.state)
             }
@@ -45,13 +49,15 @@ struct LiveTimer: Widget {
             .foregroundStyle(state.style.signal(.dark)).accessibilityLabel(state.style.phase)
     }
 
-    @ViewBuilder private func remaining(_ state: Countdown.ContentState) -> some View {
+    @ViewBuilder private func remaining(_ context: ActivityViewContext<Countdown>) -> some View {
+        let state = context.state
         if let seconds = state.paused {
             Text(verbatim: TimerStyle.clockText(seconds)).lineLimit(1).minimumScaleFactor(0.6)
                 .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
         } else {
-            let start = min(Date.now, state.end)
-            Text(timerInterval: start...state.end, countsDown: true, showsHours: true)
+            // The stale transition also runs when the phone suspends the app during preparation.
+            let end = context.isStale ? state.end : (state.start ?? state.end)
+            Text(timerInterval: min(Date.now, end)...end, countsDown: true, showsHours: true)
                 .lineLimit(1).minimumScaleFactor(0.6)
         }
     }

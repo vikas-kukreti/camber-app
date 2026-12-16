@@ -29,6 +29,8 @@ struct Disk {
     revision: String,
     offset: i64,
     rest: u16,
+    #[serde(default)]
+    muted: bool,
 }
 
 struct Runtime {
@@ -118,7 +120,7 @@ impl Runtime {
         }
         json!({"tasks":tasks,"session":session,"serial":self.serial,"offset":d.offset,
             "repeatUndo":d.can_undo_repeat().then(|| d.board.history.reversible()),
-            "url":d.url,"rest":d.rest,"issue":self.issue,"breakPrompt":self.break_prompt,
+            "url":d.url,"rest":d.rest,"sounds":!d.muted,"issue":self.issue,"breakPrompt":self.break_prompt,
             "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
     }
     fn commit(&mut self, disk: Disk) -> Result<(), String> {
@@ -128,12 +130,7 @@ impl Runtime {
         if disk.board.session.is_some() {
             self.break_prompt = None;
         } else if let Some(s) = &self.disk.board.session {
-            let end = s.end
-                + if s.resting {
-                    0
-                } else {
-                    i64::from(s.rest) * 60_000
-                };
+            let end = s.end + if s.resting { 0 } else { s.break_duration() };
             if s.pause.is_none()
                 && (s.resting || s.rest > 0)
                 && (0..3_600_000).contains(&(now() + disk.offset - end))
@@ -179,6 +176,7 @@ impl Runtime {
                 d.revision.clear();
                 self.online = false;
             }
+            "sounds" => d.muted = !input["value"].as_bool().ok_or("Missing sound setting")?,
             "rest" => {
                 d.rest = match input["minutes"].as_u64() {
                     Some(n @ (0 | 5 | 10)) => n as u16,
@@ -229,6 +227,7 @@ impl Runtime {
                     command.op = "done".into();
                     command.target.clone_from(&task.id);
                 }
+                command.countdown = matches!(command.op.as_str(), "start" | "free");
                 d.apply(command, at)?;
             }
         }

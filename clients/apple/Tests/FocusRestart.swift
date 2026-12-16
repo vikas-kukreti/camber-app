@@ -9,16 +9,17 @@
         static private(set) var windowLabels = [String: Int]()
         static private(set) var expanded = false
         static private(set) var menuLabels = Set<String>()
-        private static var widths = [Int: CGFloat]()
+        private static var widths = [String: CGFloat]()
 
         static func window(_ label: String, expanded: Bool) {
             self.expanded = expanded
             windowLabels[label, default: 0] += 1
         }
-        static func menu(_ icon: NSImage, label: String) {
+        static func menu(_ icon: NSImage, label: String, phase: String) {
             precondition(icon.isTemplate && icon.size.width > 0)
-            precondition(widths[label.count, default: icon.size.width] == icon.size.width, "Menu digits moved")
-            widths[label.count] = icon.size.width
+            let key = "\(phase)-\(label.count)"
+            precondition(widths[key, default: icon.size.width] == icon.size.width, "Menu digits moved")
+            widths[key] = icon.size.width
             menuLabels.insert(label)
         }
     }
@@ -55,6 +56,9 @@
         precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
         precondition(store.menuClock.remaining > 0)
         if !restarting {
+            precondition(store.plan.session!.preparing && store.menuClock.remaining <= 5)
+            try! await Task.sleep(for: .seconds(1))
+            await waitFor { store.plan.session?.preparing == false && store.menuClock.remaining > 1490 }
             NSApp.activate(ignoringOtherApps: true)
             await waitFor { NSApp.keyWindow != nil }
             let window = NSApp.keyWindow!

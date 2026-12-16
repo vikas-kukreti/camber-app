@@ -57,7 +57,7 @@
             let duration = Duration.seconds(Int(ceil(clock.remaining))).formatted(
                 .units(allowed: [.hours, .minutes, .seconds], width: .wide)
             )
-            let expected = "\(appName), \(paused ? Design.paused : Design.focusing), \(duration) remaining"
+            let expected = "\(appName), \(paused ? "Focus paused" : "Focus"), First task, \(duration) remaining"
             let action = paused ? "Resume" : "Pause"
             let app = AXUIElementCreateApplication(getpid())
             print("Checking AX menu: \(expected) · \(action)")

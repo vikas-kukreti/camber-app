@@ -21,7 +21,7 @@ settings:
 targetTemplates:
   Client:
     type: application
-    sources: [App, Symbols.xcassets, ../shared/meadow.png, ../shared/font, ../shared/raw/manrope_ofl.txt]
+    sources: [App, Symbols.xcassets, ../shared/meadow.png, ../shared/font, ../shared/raw]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner

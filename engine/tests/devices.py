@@ -90,10 +90,14 @@ with tempfile.TemporaryDirectory() as folder:
             assert send(device)["tasks"] == state["tasks"]
         send(b, "start", target=task["id"], version=task["version"])
         session = expect(a, lambda s: s["session"])["session"]
+        assert session["preparing"] and session["end"] - session["start"] == 12 * 60000
+        assert not send(a, "sounds", value=False)["sounds"] and send(b)["sounds"]
         send(a, "pause", target=session["id"])
         expect(b, lambda s: s["session"]["pause"])
         send(b, "resume", target=session["id"])
-        expect(a, lambda s: not s["session"]["pause"])
+        running = expect(a, lambda s: not s["session"]["pause"] and not s["session"]["preparing"])
+        assert running["session"] == send(b)["session"]
+        assert not running["sounds"]
         other = send(a)["tasks"][1]
         send(a, "switch", previous=session["id"], target=other["id"], version="stale", reject=True)
         assert send(a)["session"]["id"] == session["id"]
@@ -168,7 +172,8 @@ with tempfile.TemporaryDirectory() as folder:
         assert send(a)["tasks"][0]["title"] == "Revised"
         free = send(b, "free", minutes=25, today=task["day"])["session"]
         assert free["task"] == "" and free["end"]-free["start"] == 1500000
-        expect(a, lambda s: s["session"] and s["session"]["id"] == free["id"])
+        expect(a, lambda s: s["session"] and s["session"]["id"] == free["id"] and not s["session"]["preparing"])
+        expect(a, lambda _: any(r["free"] and r["ms"] > 0 for r in send(a, "dayLog", **bounds)["entries"]))
         send(a, "stop", target=free["id"])
         expect(b, lambda s: not s["session"])
         for device in (a,b):

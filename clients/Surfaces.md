@@ -63,7 +63,10 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Feedback | Repeat completed | all | Next date, View, Undo only for an untouched successor |
 | Feedback | End session | all | Distinguish task left open from time saved |
 | Feedback | General error | all | Readable error with a way back to the task |
-| Timer | Pomodoro shortcut | all | Start 25 minutes immediately and offer another interval after a break |
+| Timer | Pomodoro shortcut | all | Start 25 minutes with one tap and offer another interval after a break |
+| Timer | Five-second countdown | all | Before focus and each automatic break, show five seconds separately. Pause, restore or stop without counting preparation as work or reducing the interval. |
+| Timer | Timer sounds | all | Soft, distinct cues for focus, break and completion. Toggle in Settings on one device without muting the others. |
+| Timer | Menu bar | Mac | Identify focus or break alongside the clock, including preparation and pause. The menu names the task. |
 | Timer | Expanded focus | all | Center the dial, task and controls. On Mac keep the window frame, Space and menu bar timer through expansion, Escape and Back to plan |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
 | Timer | Back to plan and expand | all | Rise from the bottom strip. Cancel a short downward drag, then pull down to return to the same running or paused session. Scrolling a long timer takes priority. |

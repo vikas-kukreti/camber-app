@@ -3,6 +3,9 @@ package app.focuscore.planner
 import android.app.*
 import android.appwidget.*
 import android.content.*
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.*
 import android.view.View
 import android.widget.RemoteViews
@@ -26,13 +29,16 @@ fun command(op: String) = JSONObject().put("op", op).put("today", LocalDate.now(
 
 fun JSONObject.tasks() = getJSONArray("tasks").let { a -> List(a.length()) { a.getJSONObject(it) } }
 
+internal val JSONObject.clockEnd get() = getLong(if (optBoolean("preparing")) "start" else "end")
+
 fun JSONObject.remaining(s: JSONObject) =
-    (s.getLong("end") - s.optLong("pause", System.currentTimeMillis() + getLong("offset")))
+    (s.clockEnd - s.optLong("pause", System.currentTimeMillis() + getLong("offset")))
         .coerceAtLeast(0)
 
 fun JSONObject.phase() =
     when {
         !isNull("pause") -> Design.paused
+        optBoolean("preparing") -> if (getBoolean("resting")) Design.breakIn else Design.focusIn
         getBoolean("resting") -> Design.onBreak
         else -> Design.focusing
     }
@@ -74,7 +80,9 @@ class DayApp : Application() {
             NotificationChannel("timer", "Live timer", NotificationManager.IMPORTANCE_LOW)
         )
         notifications.createNotificationChannel(
-            NotificationChannel("phase", "Session alerts", NotificationManager.IMPORTANCE_HIGH)
+            NotificationChannel("phase", "Session alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+            }
         )
         openPlan()
     }
@@ -130,12 +138,40 @@ class DayApp : Application() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+    private fun chime(sound: Int) {
+        if (getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        val player = MediaPlayer()
+        try {
+            player.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+            resources.openRawResourceFd(sound).use {
+                player.setDataSource(it.fileDescriptor, it.startOffset, it.length)
+            }
+            player.setOnPreparedListener { it.start() }
+            player.setOnCompletionListener { it.release() }
+            player.setOnErrorListener { p, _, _ -> p.release(); true }
+            player.prepareAsync()
+        } catch (_: Exception) {
+            player.release()
+        }
+    }
+
     private fun publish(state: JSONObject) {
         if ((view?.getLong("serial") ?: 0) >= state.getLong("serial")) return
         val before = view?.optJSONObject("session")
         val current = state.optJSONObject("session")
         val nextTask = !state.isNull("breakPrompt")
         val hadPrompt = view?.isNull("breakPrompt") == false
+        val now = System.currentTimeMillis() + state.getLong("offset")
+        val finished = before != null && before.isNull("pause") && now - before.getLong("end") in 0..3000L
+        if (state.optBoolean("sounds") && before != null) {
+            if (current != null && before.optBoolean("preparing") && !current.optBoolean("preparing") &&
+                current.isNull("pause") && current.getString("id") == before.getString("id") &&
+                now - current.getLong("start") in 0..3000L
+            ) chime(if (current.getBoolean("resting")) R.raw.cue_break else R.raw.cue_focus)
+            else if (current == null && finished) chime(R.raw.cue_complete)
+        }
         val issue = state.getString("issue")
         if (issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)
         view = state
@@ -147,11 +183,8 @@ class DayApp : Application() {
         // Still alert when the picker is behind another screen or the phone is asleep.
         val alert =
             if (nextTask) !hadPrompt && !agendaFocused
-            else before != null &&
-                current?.optBoolean("resting") != false &&
-                current?.optString("id") != before.getString("id") &&
-                before.isNull("pause") &&
-                state.remaining(before) < 1500
+            else !agendaFocused && finished && (current == null || current.optBoolean("resting")) &&
+                current?.optString("id") != before?.getString("id")
         if (alert) {
             val title =
                 if (current != null) "Time for a break"
@@ -296,10 +329,11 @@ class Live : Service() {
         }
     }
 
-    private fun scheduleDeadline(remaining: Long) {
+    private fun scheduleDeadline(remaining: Long, untilEnd: Long) {
         val alarm = getSystemService(AlarmManager::class.java)
         val wake = intent("wake", "")
-        val at = SystemClock.elapsedRealtime() + remaining
+        // Don't spend the idle alarm quota on a five-second visual countdown.
+        val at = SystemClock.elapsedRealtime() + untilEnd
         // Keep an in-process deadline too: the idle alarm quota can defer a
         // short break immediately after the focus alarm. This never wakes the CPU.
         app.main.postDelayed(deadline, remaining)
@@ -342,7 +376,8 @@ class Live : Service() {
         app.main.removeCallbacks(restore)
         app.main.removeCallbacks(tick)
         app.main.removeCallbacks(deadline)
-        if (timer != null && timer.pausedLeft == null && !expired) scheduleDeadline(remaining)
+        if (timer != null && timer.pausedLeft == null && !expired)
+            scheduleDeadline(remaining, remaining + if (timer.preparing) timer.duration else 0L)
         else getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
         val n =
             Notification.Builder(this, "timer")

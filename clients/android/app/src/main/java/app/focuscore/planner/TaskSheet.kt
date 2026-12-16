@@ -641,6 +641,21 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                         pad(16, 14)
                         add(label(Design.breakAfter, Design.sectionTitle, ink, true))
                         add(breakOptions(state.getInt("rest")), gap = 12)
+                        add(Switch(this@settingsContent).apply {
+                            text = Design.timerSounds
+                            textSize = 16f
+                            setTextColor(ink)
+                            minHeight = dp(Design.mobileTarget)
+                            isChecked = state.getBoolean("sounds")
+                            setOnClickListener {
+                                isEnabled = false
+                                app.send(command("sounds").put("value", isChecked), failure = {
+                                    isChecked = !isChecked
+                                    isEnabled = true
+                                    app.message(it)
+                                }) { isEnabled = true }
+                            }
+                        }, gap = 8)
                         add(
                             settingRow("Timer notifications", mode) {
                                 // With notifications blocked, the Live Update options cannot

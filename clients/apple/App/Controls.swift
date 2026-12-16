@@ -440,7 +440,7 @@ private struct SessionTime<Content: View>: View {
             content(clock.remaining)
         #else
             if let pause = session.pause {
-                content(max(0, Double(session.end - pause) / 1000))
+                content(max(0, Double(session.clockEnd - pause) / 1000))
             } else {
                 // Anchor both views to the deadline, even after returning to the
                 // plan partway through a second or resuming a remote session.
@@ -465,7 +465,7 @@ struct TimerCard: View {
     private var signal: Color { session.style.signal(scheme) }
     private var field: Color { session.style.field(scheme) }
     private var detail: String {
-        if session.pause != nil {
+        if session.pause != nil || session.preparing {
             return "\(Int(duration / 60)) min " + (session.resting ? "break" : "focus")
         }
         let time = store.plan.end(session).formatted(date: .omitted, time: .shortened)
@@ -515,7 +515,7 @@ struct TimerCard: View {
             .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
     }
     private var clock: some View {
-        SessionTime(session: session, end: store.plan.end(session)) { digits($0) }
+        SessionTime(session: session, end: store.plan.clockEnd(session)) { digits($0) }
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
     private var phaseBadge: some View {
@@ -530,8 +530,8 @@ struct TimerCard: View {
             .multilineTextAlignment(.center)
     }
     private var progress: some View {
-        SessionTime(session: session, end: store.plan.end(session)) { remaining in
-            let fraction = min(1, remaining / duration)
+        SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
+            let fraction = min(1, remaining / (session.preparing ? 5 : duration))
             Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase).transition(.identity)
         }
     }
@@ -561,7 +561,7 @@ struct TimerCard: View {
             inlineTime(clock)
         #else
             // Measure both layouts with one snapshot instead of two live clocks.
-            SessionTime(session: session, end: store.plan.end(session)) { remaining in
+            SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                 let time = digits(remaining)
                 ViewThatFits(in: .horizontal) {
                     inlineTime(time).fixedSize()

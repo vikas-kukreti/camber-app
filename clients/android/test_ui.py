@@ -475,6 +475,7 @@ def idle_expiry():
     time.sleep(.65)
     tap("Save")
     tap("Start Idle deadline")
+    find("Focusing")
     tap("Back to plan")
     find("Pause")
     shell("input", "keyevent", "HOME")
@@ -485,7 +486,7 @@ def idle_expiry():
         shell("input", "keyevent", "SLEEP")
         assert "idle" in shell("dumpsys", "deviceidle", "force-idle").lower()
         # Verify the foreground card *before* waking the screen or opening Camber.
-        time.sleep(63)
+        time.sleep(67)
         record = timer_record()
         (out / "idle-break.txt").write_text(record.split("publicNotification=")[0])
         assert "Skip break" in record and "5 min break" in record and "Finish task" not in record
@@ -904,6 +905,7 @@ def scenario():
     tap("Settings.*")
     find("Back to plan")
     capture("12-settings")
+    tap("Timer sounds")
     tap("10 min")
     tap("Sync devices")
     find("Listen for sessions in the background")
@@ -916,6 +918,7 @@ def scenario():
     tap("Settings.*")
     find("Break after focus")
     assert device(text="10 min", selected=True).exists, "Break length was not saved"
+    assert device(text="Timer sounds", checked=False).exists, "Timer mute was not saved"
 
 
 if __name__ == "__main__":

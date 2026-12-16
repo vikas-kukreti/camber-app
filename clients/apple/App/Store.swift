@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 import UserNotifications
@@ -44,12 +45,16 @@ struct Session: Decodable, Identifiable {
     let id, title, task: String
     let start, end: Int64
     let pause: Int64?
-    let resting: Bool
+    let resting, preparing, countdown: Bool
     let rest: Int
     var style: TimerStyle { TimerStyle(paused: pause != nil, resting: resting) }
-    var phase: String { style.phase }
+    var phase: String {
+        if preparing && pause == nil { return resting ? Design.breakIn : Design.focusIn }
+        return style.phase
+    }
+    var clockEnd: Int64 { preparing ? start : end }
     var displayTitle: String { resting ? Design.breakTitle : title }
-    var frozen: Int? { pause.map { Int(max(0, end - $0 + 999) / 1000) } }
+    var frozen: Int? { pause.map { Int(max(0, clockEnd - $0 + 999) / 1000) } }
 }
 
 #if os(macOS)
@@ -82,10 +87,10 @@ struct Session: Decodable, Identifiable {
             // Session changes (including pause and resume) update both immediately.
             defer { window.remaining = remaining }
             if let pause = session.pause {
-                remaining = max(0, Double(session.end - pause) / 1000)
+                remaining = max(0, Double(session.clockEnd - pause) / 1000)
                 return
             }
-            let end = plan.end(session)
+            let end = plan.clockEnd(session)
             remaining = max(0, end.timeIntervalSinceNow)
             guard remaining > 0 else { return }
             let next = end.addingTimeInterval(1 - ceil(remaining))
@@ -121,8 +126,10 @@ struct Plan: Decodable {
     var syncDetail = ""
     var issue = ""
     var rest = 5
+    var sounds = true
     var breakPrompt: String?
     func end(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.end - offset) / 1000) }
+    func clockEnd(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.clockEnd - offset) / 1000) }
 }
 
 struct DayLog: Decodable {
@@ -151,6 +158,7 @@ extension Date {
 }
 
 final class Store: ObservableObject {
+    private var cue: AVAudioPlayer?
     #if os(macOS)
         let menuClock = MenuClock()
         @MainActor private lazy var timerPopup = TimerPopup()
@@ -339,6 +347,25 @@ final class Store: ObservableObject {
         } catch { failed(error.localizedDescription) }
     }
 
+    @MainActor private func playCue(from old: Plan, expired: Session?) {
+        guard plan.sounds else { cue?.stop(); return }
+        let sound: String
+        if let s = plan.session, let previous = old.session, s.id == previous.id, previous.preparing,
+            !s.preparing, s.pause == nil, old.clockEnd(previous).timeIntervalSinceNow > -3 {
+            sound = s.resting ? "cue_break" : "cue_focus"
+        } else if let expired, plan.session == nil, old.end(expired).timeIntervalSinceNow > -3 {
+            sound = "cue_complete"
+        } else { return }
+        guard let url = Bundle.main.url(forResource: sound, withExtension: "wav") else { return }
+        #if os(iOS)
+            // Background phase alerts use the same files through Notification Center.
+            guard UIApplication.shared.applicationState == .active else { return }
+            try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        #endif
+        cue = try? AVAudioPlayer(contentsOf: url)
+        cue?.play()
+    }
+
     @MainActor private func accept(_ result: Result<Plan, Error>) {
         switch result {
         case .failure(let failure):
@@ -351,7 +378,7 @@ final class Store: ObservableObject {
             if update.session != nil && old.session?.id != update.session?.id { notice = nil }
             #if os(macOS)
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
-                    || old.session?.end != update.session?.end || old.offset != update.offset
+                    || old.session?.clockEnd != update.session?.clockEnd || old.offset != update.offset
                 {
                     menuClock.update(update)
                 }
@@ -362,6 +389,7 @@ final class Store: ObservableObject {
                     old.end(previous) <= Date.now else { return nil }
                 return previous
             }
+            playCue(from: old, expired: expired)
             #if os(macOS)
                 timerPopup.update(from: old, store: self, expired: expired)
             #else
@@ -373,6 +401,7 @@ final class Store: ObservableObject {
             // the session ID. Keep pending alerts and Live Activity in sync too.
             if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
                 || update.session?.title != old.session?.title || update.session?.end != old.session?.end
+                || update.session?.preparing != old.session?.preparing || update.sounds != old.sounds
                 || (update.session != nil && update.session?.pause == nil && update.offset != old.offset)
                 || old.serial == 0
             {
@@ -395,7 +424,12 @@ final class Store: ObservableObject {
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = id == "rest" ? Design.whatsNext : s.title
-            content.sound = .default
+            #if os(iOS)
+                if plan.sounds {
+                    let file = id == "work" && s.rest > 0 ? "cue_break.wav" : "cue_complete.wav"
+                    content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: file))
+                }
+            #endif
             #if os(macOS)
                 // Keep the deadline in Notification Center without a second on-screen banner.
                 content.interruptionLevel = .passive
@@ -406,10 +440,12 @@ final class Store: ObservableObject {
                     trigger: UNTimeIntervalNotificationTrigger(
                         timeInterval: max(1, time.timeIntervalSinceNow), repeats: false)))
         }
-        if !s.resting { notify("work", s.rest > 0 ? "Time for a break" : "Focus complete", plan.end(s)) }
+        let breakStart = plan.end(s).addingTimeInterval(s.countdown && s.rest > 0 ? 5 : 0)
+        if !s.resting { notify("work", s.rest > 0 ? "Time for a break" : "Focus complete", breakStart) }
+        if s.resting && s.preparing { notify("work", "Time for a break", plan.clockEnd(s)) }
         if s.resting || s.rest > 0 {
             notify(
-                "rest", Design.breakComplete, plan.end(s).addingTimeInterval(s.resting ? 0 : Double(60 * s.rest)))
+                "rest", Design.breakComplete, s.resting ? plan.end(s) : breakStart.addingTimeInterval(Double(60 * s.rest)))
         }
     }
     #if os(iOS)
@@ -426,8 +462,8 @@ final class Store: ObservableObject {
                 let content = ActivityContent(
                     state: Countdown.ContentState(
                         title: s.title, end: current.end(s),
-                        paused: s.frozen, resting: s.resting),
-                    staleDate: s.pause == nil ? current.end(s) : nil)
+                        paused: s.frozen, resting: s.resting, start: s.preparing ? current.clockEnd(s) : nil),
+                    staleDate: s.pause == nil ? current.clockEnd(s) : nil)
                 if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.id })
                 {
                     await active.update(content)

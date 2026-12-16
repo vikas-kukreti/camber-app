@@ -68,7 +68,7 @@ struct PlannerApp: App {
                 QuickPlan(store: store)
             } label: {
                 if let session = store.plan.session {
-                    MenuTime(clock: store.menuClock, phase: session.phase)
+                    MenuTime(clock: store.menuClock, session: session)
                 } else {
                     Image("BrandMark").accessibilityLabel(Text(appName))
                 }
@@ -99,7 +99,7 @@ struct PlannerApp: App {
     // the system tint and keeps the status item's width steady as the digits change.
     private struct MenuTime: View {
         @ObservedObject var clock: MenuClock
-        let phase: String
+        let session: Session
         private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
 
         private func template(_ label: String, description: String) -> NSImage {
@@ -116,14 +116,16 @@ struct PlannerApp: App {
 
         var body: some View {
             let label = clock.label
+            let kind = session.resting ? "Break" : "Focus"
+            let phase = session.pause != nil ? "\(kind) paused" : session.preparing ? "\(kind) in" : kind
             // Speak a duration rather than a time of day, including while paused.
             let time = TimerStyle.remainingDescription(Int(ceil(clock.remaining)))
-            let description = "\(appName), \(phase), \(time)"
-            let icon = template(label, description: description)
+            let description = "\(appName), \(phase), \(session.displayTitle), \(time)"
+            let icon = template("\(phase)  \(label)", description: description)
             #if FOCUS_SMOKE_TEST
-                let _ = ClockRenderProbe.menu(icon, label: label)
+                let _ = ClockRenderProbe.menu(icon, label: label, phase: phase)
             #endif
-            Image(nsImage: icon).accessibilityLabel(Text(verbatim: description))
+            Image(nsImage: icon).accessibilityLabel(Text(verbatim: description)).help(session.displayTitle)
         }
     }
 

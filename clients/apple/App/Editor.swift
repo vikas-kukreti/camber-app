@@ -384,6 +384,9 @@ struct Preferences: View {
                     Text("5 min").tag(5)
                     Text("10 min").tag(10)
                 }.pickerStyle(.segmented).labelsHidden()
+                Toggle(Design.timerSounds, isOn: Binding(
+                    get: { store.plan.sounds },
+                    set: { store.send("sounds", ["value": $0]) }))
             }.listRowBackground(Design.surface(scheme))
             Section {
                 LabeledContent(Design.syncDevices, value: store.plan.status)

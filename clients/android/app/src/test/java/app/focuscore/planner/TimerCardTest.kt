@@ -40,6 +40,13 @@ class TimerCardTest {
                 TimerDisplay.from(session, 12000, enabled = true, promote = false, text = false)
             return TimerCard(app, Notification.Builder(app, "timer"), timer)
         }
+        session.put("preparing", true)
+        val countdown = card()
+        val starting = countdown.render(countdown.timer.remaining(now = 584000))
+        assertEquals(588000L, starting.`when`)
+        assertEquals(0, starting.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertTrue(starting.extras.getString(Notification.EXTRA_TEXT)!!.contains("5 min break"))
+        session.put("preparing", false)
         val running = card()
         val halfway = running.render(running.timer.remaining(now = 738000))
         assertEquals(888000L, halfway.`when`)

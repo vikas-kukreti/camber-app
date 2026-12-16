@@ -160,7 +160,7 @@ class AgendaTest {
         assertTrue(section === (switch.parent as View).parent)
         assertTrue(progress.isAttachedToWindow)
         action("Resume")!!.performClick()
-        until { action("Focusing · Outline") != null }
+        until { action("Focus in · Outline") != null }
         assertTrue(action("Pause")!!.isFocused)
         assertTrue(search === action(Design.searchTasks))
         assertTrue(switch === action("Switch focus to Draft"))
@@ -195,7 +195,7 @@ class AgendaTest {
         until { text("45 min left") != null }
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
         until { text("Back to plan") != null }
-        assertTrue(text("Focusing") != null)
+        assertTrue(text("Focus in") != null)
         text("Back to plan")!!.navigateBack()
         control("Pause")!!.performClick()
         until { control("Resume") != null }

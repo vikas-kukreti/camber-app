@@ -267,6 +267,8 @@ impl Item {
     }
 }
 
+pub const COUNTDOWN_MS: i64 = 5_000;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Session {
     pub id: String,
@@ -282,6 +284,20 @@ pub struct Session {
     pub pause: Option<i64>,
     pub rest: u16,
     pub resting: bool,
+    // Old sessions and queued events keep their original deadlines.
+    #[serde(default)]
+    pub countdown: bool,
+    #[serde(default)]
+    pub preparing: bool,
+}
+
+impl Session {
+    pub fn break_duration(&self) -> i64 {
+        if self.rest == 0 {
+            return 0;
+        }
+        i64::from(self.rest) * 60_000 + if self.countdown { COUNTDOWN_MS } else { 0 }
+    }
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -390,6 +406,7 @@ pub struct Command {
     pub today: String,
     pub rest: u16,
     pub minutes: u16,
+    pub countdown: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -509,7 +526,7 @@ impl Board {
         self.session
             .as_ref()
             .filter(|s| s.pause.is_none())
-            .map(|s| s.end)
+            .map(|s| if s.preparing { s.start } else { s.end })
     }
 
     pub fn advance(&mut self, at: i64) -> bool {
@@ -517,6 +534,11 @@ impl Board {
             return false;
         }
         let mut s = self.session.take().unwrap();
+        if at < s.end {
+            s.preparing = false;
+            self.session = Some(s);
+            return true;
+        }
         if !s.resting {
             self.history.record(&s, s.end, &s.id);
             if let Some(t) = self.tasks.get_mut(&s.task) {
@@ -524,9 +546,11 @@ impl Board {
                     self.history.complete(t, &s.today, &s.id);
                 }
             }
-            s.start = s.end;
-            s.end += i64::from(s.rest) * 60_000;
+            s.end += s.break_duration();
             if s.end > at {
+                s.start = s.end - i64::from(s.rest) * 60_000;
+                s.since = Some(s.start);
+                s.preparing = at < s.start;
                 s.resting = true;
                 s.id.push_str("-rest");
                 self.session = Some(s);
@@ -639,18 +663,21 @@ impl Board {
                     return Err(stale);
                 }
                 self.history.reversible.remove(&task);
+                let start = e.at + if c.countdown { COUNTDOWN_MS } else { 0 };
                 self.session = Some(Session {
                     id: e.key.clone(),
                     task,
                     title,
                     day,
                     today: c.today.clone(),
-                    start: e.at,
-                    since: Some(e.at),
-                    end: e.at + i64::from(minutes) * 60_000,
+                    start,
+                    since: Some(start),
+                    end: start + i64::from(minutes) * 60_000,
                     pause: None,
                     rest: c.rest,
                     resting: false,
+                    countdown: c.countdown,
+                    preparing: c.countdown,
                 });
             }
             "pause" | "resume" | "stop" => {
@@ -662,13 +689,17 @@ impl Board {
                 match c.op.as_str() {
                     "pause" if s.pause.is_none() => {
                         self.history.record(s, e.at, &e.key);
-                        s.pause = Some(e.at.max(s.since.unwrap_or(s.start)));
+                        s.pause = Some(if s.preparing {
+                            e.at.max(s.start - COUNTDOWN_MS)
+                        } else {
+                            e.at.max(s.since.unwrap_or(s.start))
+                        });
                     }
                     "resume" if s.pause.is_some() => {
                         let paused = s.pause.take().unwrap();
                         let gap = (e.at - paused).max(0);
-                        s.since = Some(e.at.max(paused));
                         s.start += gap;
+                        s.since = Some(s.start.max(e.at.max(paused)));
                         s.end += gap;
                     }
                     "stop" => {

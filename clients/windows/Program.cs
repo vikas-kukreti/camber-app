@@ -396,7 +396,16 @@ sealed partial class Agenda : Window
         status.Text = issue == "" ? next["status"]!.ToString() : issue;
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
-        var phaseChanged = previous?["pause"]?.ToString() != session?["pause"]?.ToString();
+        var phaseChanged = previous != null && session != null && Phase(previous) != Phase(session);
+        var finished = previous != null && previous["pause"] == null &&
+            (long)previous["end"]! - (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)next["offset"]!) is >= -3000 and <= 0;
+        if ((bool)next["sounds"]! && previous != null)
+        {
+            if (!change && session != null && Preparing(previous) && !Preparing(session) &&
+                session["pause"] == null && Remaining(previous) >= -3000)
+                Chime((bool)session["resting"]! ? "break" : "focus");
+            else if (session == null && finished) Chime("complete");
+        }
         if (change || phaseChanged || previous?["title"]?.ToString() != session?["title"]?.ToString())
         {
             var label = session == null ? Brand.Name : Phase(session) + " · " + SessionTitle(session);
@@ -412,9 +421,10 @@ sealed partial class Agenda : Window
         if (change)
         {
             if (session != null) DismissNotice();
-            if (!prompt && (session != null || (previous != null && previous["pause"] == null && Remaining(previous) < 1200)))
+            if (!prompt && !IsActive && overlay?.IsActive != true && (session != null || finished))
             {
-                tray.ShowBalloonTip(3000, session == null ? "Session complete" : Phase(session),
+                tray.ShowBalloonTip(3000, session == null ? "Session complete" :
+                    Preparing(session) ? $"{Phase(session)} 5 seconds" : Phase(session),
                     SessionTitle((session ?? previous)!), Forms.ToolTipIcon.Info);
             }
             if (session == null) overlay?.Close();
@@ -447,9 +457,24 @@ sealed partial class Agenda : Window
         }
         return true;
     }
-    static string Phase(JsonNode s) => s["pause"] != null ? Design.Paused : (bool)s["resting"]! ? Design.OnBreak : Design.Focusing;
+    static void Chime(string name) => _ = Task.Run(() =>
+    {
+        using var stream = typeof(Agenda).Assembly.GetManifestResourceStream($"cue_{name}.wav");
+        if (stream == null) return;
+        using var sound = new System.Media.SoundPlayer(stream);
+        try { sound.PlaySync(); }
+        catch (InvalidOperationException) { } // No audio device available.
+    });
+    static bool Preparing(JsonNode s) => (bool)s["preparing"]!;
+    static string Phase(JsonNode s)
+    {
+        if (s["pause"] != null) return Design.Paused;
+        bool rest = (bool)s["resting"]!;
+        if (Preparing(s)) return rest ? Design.BreakIn : Design.FocusIn;
+        return rest ? Design.OnBreak : Design.Focusing;
+    }
     static string SessionTitle(JsonNode s) => (bool)s["resting"]! ? Design.BreakTitle : s["title"]!.ToString();
-    long Remaining(JsonNode s) => (long)s["end"]! - (s["pause"]?.GetValue<long>() ??
+    long Remaining(JsonNode s) => (long)s[Preparing(s) ? "start" : "end"]! - (s["pause"]?.GetValue<long>() ??
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!);
     void ClockChanged(object? sender, EventArgs args) => Dispatcher.InvokeAsync(() =>
     {
@@ -504,7 +529,7 @@ sealed partial class Agenda : Window
         var remaining = Remaining(session);
         // Re-align to the deadline after resume or a delayed dispatcher turn.
         if (tick.IsEnabled) tick.Interval = TimeSpan.FromMilliseconds(remaining > 0 ? (remaining - 1) % 1000 + 1 : 1000);
-        var duration = (long)session["end"]! - (long)session["start"]!;
+        var duration = Preparing(session) ? 5000 : (long)session["end"]! - (long)session["start"]!;
         var label = ClockText(remaining);
         updateTrayClock?.Invoke(session, label);
         if (!plannerVisible && overlay == null) return;
@@ -646,7 +671,7 @@ sealed partial class Agenda : Window
         face.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
             Height = 82, HorizontalAlignment = HorizontalAlignment.Center });
         var end = DateTimeOffset.FromUnixTimeMilliseconds((long)s["end"]! - (long)state!["offset"]!).LocalDateTime;
-        var detail = !running ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
+        var detail = !running || Preparing(s) ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
             rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
         Center(face, Text(detail, Design.Metadata, Muted));
         focusDial.Children.Add(face);
@@ -1111,6 +1136,19 @@ sealed partial class Agenda : Window
             choice.Tag = minutes;
             rest.Children.Add(choice);
         }
+        var sounds = new CheckBox
+        {
+            Content = Design.TimerSounds, MinHeight = Design.DesktopTarget, VerticalContentAlignment = VerticalAlignment.Center,
+            Foreground = Ink, FontSize = 15, IsChecked = (bool)state["sounds"]!
+        };
+        sounds.Click += async (_, _) =>
+        {
+            sounds.IsEnabled = false;
+            await Send(new { op = "sounds", value = sounds.IsChecked });
+            sounds.IsChecked = (bool)state["sounds"]!;
+            sounds.IsEnabled = true;
+        };
+        body.Children.Add(sounds);
         var sync = new StackPanel();
         var summary = Text("", 15, Ink, true);
         var detail = Text("", 14, Muted);

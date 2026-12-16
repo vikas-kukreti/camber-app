@@ -29,6 +29,7 @@ internal data class TimerDisplay(
     val enabled: Boolean,
     val promote: Boolean,
     val textCountdown: Boolean,
+    val preparing: Boolean = false,
 ) {
     companion object {
         fun from(
@@ -38,17 +39,18 @@ internal data class TimerDisplay(
             promote: Boolean,
             text: Boolean,
         ): TimerDisplay {
-            val end = session.getLong("end")
+            val end = session.clockEnd
             return TimerDisplay(
                 session.getString("id"),
                 session.getString("title"),
                 session.getBoolean("resting"),
-                (end - session.getLong("start")).coerceAtLeast(1),
+                (session.getLong("end") - session.getLong("start")).coerceAtLeast(1),
                 end - offset,
                 if (session.isNull("pause")) null else end - session.getLong("pause"),
                 enabled,
                 promote,
                 text,
+                session.optBoolean("preparing"),
             )
         }
     }
@@ -87,7 +89,7 @@ internal class TimerCard(
         if (timer.pausedLeft == null) {
             val finish = DateFormat.getTimeFormat(context).format(timer.deadline)
             builder
-                .setContentText("$length · Ends $finish")
+                .setContentText(if (timer.preparing) "$length · Starting soon" else "$length · Ends $finish")
                 .setShowWhen(true)
                 .setWhen(timer.deadline)
                 .setUsesChronometer(true)
@@ -104,6 +106,7 @@ internal class TimerCard(
         val step =
             when {
                 !timer.textCountdown -> (timer.duration / 20).coerceIn(10000, 60000)
+                timer.preparing -> 1000L
                 ms > 60000 -> 60000L
                 else -> 10000L
             }
@@ -122,7 +125,7 @@ internal class TimerCard(
     }
 
     fun render(ms: Long): Notification {
-        val progress = ((timer.duration - ms) * 100 / timer.duration).toInt()
+        val progress = if (timer.preparing) 0 else ((timer.duration - ms) * 100 / timer.duration).toInt()
         if (Build.VERSION.SDK_INT >= 36) {
             if (timer.promote && (timer.textCountdown || timer.pausedLeft != null)) {
                 builder.setShortCriticalText(chipText(ms))

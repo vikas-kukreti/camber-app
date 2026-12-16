@@ -43,6 +43,48 @@ fn plan(repeat: &str) -> Board {
 }
 
 #[test]
+fn countdown_freezes_and_never_consumes_focus_or_break_time() {
+    let mut b = Board::default();
+    b.apply(&Event {
+        seq: 1,
+        key: "focus".into(),
+        at: 1000,
+        command: Command {
+            op: "free".into(),
+            countdown: true,
+            minutes: 1,
+            rest: 5,
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    assert_eq!(b.deadline(), Some(6000));
+    let mut cancelled = b.clone();
+    action(&mut cancelled, "stop", 3000, "focus").unwrap();
+    assert_eq!(cancelled.day_log("d", 0, 400_000, 7000)["total"], 0);
+    action(&mut b, "pause", 3000, "focus").unwrap();
+    assert_eq!(b.deadline(), None);
+    let mut b: Board = serde_json::from_slice(&serde_json::to_vec(&b).unwrap()).unwrap();
+    action(&mut b, "resume", 13_000, "focus").unwrap();
+    assert_eq!(b.deadline(), Some(16_000));
+    let mut asleep = b.clone();
+    assert!(b.advance(16_000));
+    assert_eq!(b.day_log("d", 0, 400_000, 16_123)["total"], 123);
+    assert_eq!(b.deadline(), Some(76_000));
+    assert!(b.advance(76_000));
+    let rest = b.session.as_ref().unwrap();
+    assert!(rest.resting && rest.preparing);
+    assert_eq!(b.deadline(), Some(81_000));
+    assert!(b.advance(81_000));
+    assert_eq!(b.deadline(), Some(381_000));
+    assert!(asleep.advance(380_999));
+    assert_eq!(asleep.deadline(), b.deadline());
+    assert!(asleep.advance(381_000));
+    assert!(asleep.session.is_none());
+    assert_eq!(asleep.day_log("d", 0, 400_000, 400_000)["total"], 60_000);
+}
+
+#[test]
 fn sleep_through_both_phases_advances_only_one_occurrence() {
     let mut b = plan("monthly");
     assert!(b.advance(2_000_000));

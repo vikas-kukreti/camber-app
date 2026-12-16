@@ -30,7 +30,7 @@ fun Agenda.signal(s: JSONObject) =
 
 private fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
-    if (!s.isNull("pause"))
+    if (!s.isNull("pause") || s.optBoolean("preparing"))
         return "$duration min " + if (s.getBoolean("resting")) "break" else "focus"
     val finish = DateFormat.getTimeFormat(this).format(s.getLong("end") - state.getLong("offset"))
     val rest = s.optInt("rest")
@@ -126,8 +126,9 @@ internal class SessionClock(
     session: JSONObject,
     expanded: Boolean = false,
 ) : TextView(activity) {
-    private val end = session.getLong("end")
-    private val duration = (end - session.getLong("start")).coerceAtLeast(1)
+    private val end = session.clockEnd
+    private val duration = (session.getLong("end") - session.getLong("start")).coerceAtLeast(1)
+    private val preparing = session.optBoolean("preparing")
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
@@ -155,7 +156,7 @@ internal class SessionClock(
         // Chronometer rounds down, making the clock jump forward on pause and reach zero early.
         val seconds = (remaining + 999) / 1000
         text = DateUtils.formatElapsedTime(seconds)
-        ring.fraction = remaining.toFloat() / duration
+        ring.fraction = remaining.toFloat() / if (preparing) 5000 else duration
         onTick?.invoke(now)
         if (schedule && pausedAt == null && remaining > 0)
             postDelayed(tick, (remaining - 1) % 1000 + 1)

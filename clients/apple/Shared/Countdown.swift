@@ -7,6 +7,7 @@ struct Countdown: ActivityAttributes {
         var end: Date
         var paused: Int?
         var resting: Bool
+        var start: Date?
     }
     var session: String
 }

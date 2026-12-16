@@ -10,13 +10,14 @@
         func update(from old: Plan, store: Store, expired: Session?) {
             let plan = store.plan
             guard old.serial > 0 else { return } // Restoring a session isn't a new start.
-            guard old.session?.id != plan.session?.id || old.breakPrompt != plan.breakPrompt else {
+            guard old.session?.id != plan.session?.id || old.breakPrompt != plan.breakPrompt
+                || old.session?.preparing != plan.session?.preparing else {
                 if old.session?.pause != plan.session?.pause { dismiss() }
                 return
             }
             dismiss()
             if let session = plan.session {
-                guard session.pause == nil, plan.end(session) > .now else { return }
+                guard !session.preparing, session.pause == nil, plan.end(session) > .now else { return }
                 let end = plan.end(session).formatted(date: .omitted, time: .shortened)
                 let title = session.resting ? Design.breakTitle : "Focus started"
                 let detail = session.resting ? "Ends \(end)" : "\(session.title) · Ends \(end)"
