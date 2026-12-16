@@ -2,7 +2,7 @@
   <Import Project="Brand.props"/>
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.10.1</Version>
+    <Version>0.10.2</Version>
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
