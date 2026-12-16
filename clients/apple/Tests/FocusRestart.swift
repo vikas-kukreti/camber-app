@@ -42,6 +42,20 @@
             }
         }
         await waitFor { store.plan.serial > 0 }
+        for name in ["cue_focus", "cue_break", "cue_complete"] {
+            precondition(Bundle.main.url(forResource: name, withExtension: "wav") != nil, "Missing timer sound")
+        }
+        // A relaunch can restore the minimized state from the first process.
+        // Activate the plan itself before sending accessibility actions to it.
+        func activatePlan() async -> NSWindow {
+            await waitFor { NSApp.windows.contains { $0.canBecomeMain && !($0 is NSPanel) } }
+            let plan = NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) }!
+            if plan.isMiniaturized { plan.deminiaturize(nil) }
+            plan.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            await waitFor { plan.isKeyWindow && plan.occlusionState.contains(.visible) }
+            return plan
+        }
         precondition(TimerStyle.clockText(3599) == "59:59")
         precondition(TimerStyle.clockText(3600) == "1:00:00")
         precondition(TimerStyle.clockText(86400) == "24:00:00")
@@ -59,9 +73,7 @@
             precondition(store.plan.session!.preparing && store.menuClock.remaining <= 5)
             try! await Task.sleep(for: .seconds(1))
             await waitFor { store.plan.session?.preparing == false && store.menuClock.remaining > 1490 }
-            NSApp.activate(ignoringOtherApps: true)
-            await waitFor { NSApp.keyWindow != nil }
-            let window = NSApp.keyWindow!
+            let window = await activatePlan()
             for cycle in 1...2 {
                 await checkCycle(window, switchPrompt: cycle == 1)
                 print("Window timer exit \(cycle): menu and compact timer matched six resumed ticks")
@@ -183,8 +195,7 @@
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
             store.act("undoRepeat", store.notice!.undo!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
-            NSApp.activate(ignoringOtherApps: true)
-            await waitFor { NSApp.keyWindow != nil }
+            _ = await activatePlan()
             let original = store.plan.tasks.first { $0.title == "First task" }!
             store.act("start", original)
             await waitFor { store.plan.session?.task == original.id }
