@@ -836,9 +836,15 @@ def scenario():
     tap("View")
     find("Complete Plan summer trip")
     find("Start Write project brief")
-    day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
+    # Paging selects the first day of next week. Pick the repeat's weekday
+    # explicitly, unless it is already selected (a second tap opens the month).
+    weekday = shell("date", "+%A") + ", .*"
+    day = find(weekday, ("content-desc",))
     y = (day[1] + day[3]) // 2
     shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
+    find("Today")
+    if not device(descriptionMatches=weekday, selected=True).exists:
+        tap(weekday)
     find("View next open Plan summer trip")
     capture("09-repeat-preview")
     tap("View task")
