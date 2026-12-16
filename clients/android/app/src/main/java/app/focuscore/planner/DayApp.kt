@@ -46,6 +46,8 @@ class DayApp : Application() {
     var openError: String? = null
         private set
     var agendaFocused = false
+    // System Back can finish the root activity even while the app stays alive.
+    var selectedDate: LocalDate? = null
     var syncListener: ((JSONObject) -> Unit)? = null
     var live: Live? = null
     private var syncing = true

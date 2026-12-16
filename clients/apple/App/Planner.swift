@@ -278,7 +278,11 @@ struct Agenda: View {
         highlighted = nil
         // A selected day stays on that calendar date across a time-zone change.
         let calendar = Calendar.current
-        chosenDay = calendar.isDateInToday(value) ? nil : calendar.dateComponents([.era, .year, .month, .day], from: value)
+        var selection = Transaction()
+        selection.disablesAnimations = true
+        withTransaction(selection) {
+            chosenDay = calendar.isDateInToday(value) ? nil : calendar.dateComponents([.era, .year, .month, .day], from: value)
+        }
     }
 
     private func switchHint(_ session: Session) -> String {

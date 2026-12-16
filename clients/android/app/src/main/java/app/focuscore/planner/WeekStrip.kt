@@ -30,7 +30,9 @@ internal class WeekStrip(
     private val onExpand: (Boolean) -> Unit,
     private val choose: (LocalDate) -> Unit,
 ) : LinearLayout(host) {
-    private val first = date.withDayOfMonth(1).with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
+    private val weekday = WeekFields.of(Locale.getDefault()).dayOfWeek()
+    private val first = date.withDayOfMonth(1).with(weekday, 1L)
+    private val weekStart = date.with(weekday, 1L)
     private val anchor = (date.toEpochDay() - first.toEpochDay()).toInt() / 7
     private val today = LocalDate.now()
     private val full = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
@@ -38,6 +40,7 @@ internal class WeekStrip(
     val travel = rowHeight * 5
     private val viewport = FrameLayout(host)
     private val grid = host.column()
+    private var neighbour: LinearLayout? = null
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
     private lateinit var selection: Day
     private var animation: ValueAnimator? = null
@@ -60,24 +63,24 @@ internal class WeekStrip(
         }
         addView(names)
         // Most visits only need seven buttons. Add the other weeks on the first pull.
-        grid.addView(week(anchor))
+        grid.addView(week(weekStart))
         viewport.addView(grid, FrameLayout.LayoutParams(-1, rowHeight * 6))
         addView(viewport, LayoutParams(-1, rowHeight))
         if (open) reveal(1f)
     }
 
-    private fun week(index: Int) = host.row().apply {
+    private fun week(start: LocalDate, page: LocalDate = date) = host.row().apply {
         layoutParams = LayoutParams(-1, rowHeight)
-        for (column in 0..6) {
-            val day = first.plusDays((7 * index + column).toLong())
-            addView(Day(day), LayoutParams(0, -1, 1f))
+        for (column in 0L..6L) {
+            addView(Day(start.plusDays(column), page), LayoutParams(0, -1, 1f))
         }
     }
 
-    private inner class Day(private val day: LocalDate) : TextView(host) {
+    private inner class Day(day: LocalDate, page: LocalDate) : TextView(host) {
         private val current = day == today
         private val marked = day.toString() in busy
-        private val selectedDay = day == date
+        private val selectedDay = day == date && page == date
+        private val inMonth = day.month == page.month
 
         init {
             text = day.dayOfMonth.toString()
@@ -90,7 +93,7 @@ internal class WeekStrip(
             setTextColor(when {
                 selectedDay -> Color.WHITE
                 current -> host.forest
-                day.month != date.month -> host.muted
+                !inMonth -> host.muted
                 else -> host.ink
             })
             isSelected = selectedDay
@@ -134,7 +137,7 @@ internal class WeekStrip(
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                marker.color = if (current) host.forest else if (day.month == date.month) host.accent else host.muted
+                marker.color = if (current) host.forest else if (inMonth) host.accent else host.muted
                 canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }
@@ -145,7 +148,7 @@ internal class WeekStrip(
     fun reveal(value: Float) {
         progress = value.coerceIn(0f, 1f)
         if (progress > 0 && grid.childCount == 1) {
-            for (i in 0..5) if (i != anchor) grid.addView(week(i), i)
+            for (i in 0..5) if (i != anchor) grid.addView(week(first.plusWeeks(i.toLong())), i)
         }
         val extra = (travel * progress).roundToInt()
         grid.translationY = if (grid.childCount == 1) 0f else (extra - travel) * anchor / 5f
@@ -176,10 +179,39 @@ internal class WeekStrip(
         }
     }
 
-    fun page(forward: Boolean) {
+    private fun destination(forward: Boolean): LocalDate {
         val step = if (forward) 1L else -1L
-        choose(if (expanded) date.plusMonths(step) else date.plusWeeks(step))
+        if (expanded) return date.plusMonths(step)
+        val start = weekStart.plusWeeks(step)
+        return if (today.with(weekday, 1L) == start) today else start
     }
+
+    // Only the date cells follow the finger. Keep weekday names and the agenda fixed.
+    fun dragPage(dx: Float, forward: Boolean) {
+        if (dx == 0f) return clearDrag()
+        if (neighbour?.tag != forward) {
+            clearDrag()
+            val target = destination(forward)
+            val start = if (expanded) target.withDayOfMonth(1).with(weekday, 1L) else target.with(weekday, 1L)
+            neighbour = host.column().apply {
+                tag = forward
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+                repeat(if (expanded) 6 else 1) { addView(week(start.plusWeeks(it.toLong()), target)) }
+                viewport.addView(this, -1, -2)
+            }
+        }
+        grid.translationX = dx.coerceIn(-width.toFloat(), width.toFloat())
+        neighbour?.translationX = grid.translationX + if (dx < 0) width else -width
+    }
+
+    fun clearDrag() {
+        grid.translationX = 0f
+        neighbour?.let { viewport.removeView(it) }
+        neighbour = null
+    }
+
+    fun page(forward: Boolean) = choose(destination(forward))
 
     override fun onDetachedFromWindow() {
         interrupt()
@@ -215,6 +247,7 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
         val calendar = candidate ?: return super.dispatchTouchEvent(event)
         val dx = event.x - startX
         val dy = event.y - startY
+        val forward = (dx < 0) != (layoutDirection == LAYOUT_DIRECTION_RTL)
         if (!dragging && action == MotionEvent.ACTION_MOVE && maxOf(abs(dx), abs(dy)) > slop) {
             horizontal = abs(dx) > abs(dy)
             val canStart = when {
@@ -240,16 +273,15 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
         if (!dragging) return super.dispatchTouchEvent(event)
         when (action) {
             MotionEvent.ACTION_MOVE -> if (ValueAnimator.areAnimatorsEnabled()) {
-                if (horizontal) calendar.scrollTo((-dx * .25f).toInt(), 0)
+                if (horizontal) calendar.dragPage(dx, forward)
                 else calendar.reveal(startProgress + dy / calendar.travel)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 candidate = null
                 val commit = action == MotionEvent.ACTION_UP && strip === calendar
                 if (horizontal) {
-                    calendar.scrollTo(0, 0)
-                    if (commit && abs(dx) > calendar.width * .16f)
-                        calendar.page((dx < 0) != (layoutDirection == LAYOUT_DIRECTION_RTL))
+                    calendar.clearDrag()
+                    if (commit && abs(dx) > calendar.width * .16f) calendar.page(forward)
                 } else {
                     val open = if (calendar.expanded) dy > -calendar.travel * .25f else dy > calendar.travel * .25f
                     if (strip === calendar) calendar.settle(if (commit) open else calendar.expanded)

@@ -201,7 +201,10 @@ struct WeekStrip: View {
     private let calendar = Calendar.current
     private func shift(_ step: Int) {
         let unit: Calendar.Component = pull.expanded ? .month : .weekOfYear
-        if let next = calendar.date(byAdding: unit, value: step, to: date) { choose(next) }
+        guard let next = calendar.date(byAdding: unit, value: step, to: date) else { return }
+        if !pull.expanded, let week = calendar.dateInterval(of: .weekOfYear, for: next) {
+            choose(week.contains(.now) ? .now : week.start)
+        } else { choose(next) }
     }
 
     private func cell(_ value: Date, busy: Bool, visible: Bool) -> some View {

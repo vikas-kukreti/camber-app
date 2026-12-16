@@ -39,10 +39,9 @@ class Agenda : Surfaces() {
             override fun onReceive(context: Context, intent: Intent) = draw()
         }
     private var inbox = false
-    private var date: LocalDate? = null
     private var monthOpen = false
     private val selected
-        get() = date ?: LocalDate.now()
+        get() = app.selectedDate ?: LocalDate.now()
 
     private var immersive = false
     private var folded = false
@@ -82,8 +81,7 @@ class Agenda : Surfaces() {
         var header: Header? = null
         val actions = row()
         val scroll = CalendarScroll(this@Agenda)
-        var day = Day()
-        val days = DayPages(scroll, day.list)
+        val day = Day()
         val undo = row().apply { visibility = View.GONE }
         val root = planner(this)
     }
@@ -125,7 +123,7 @@ class Agenda : Surfaces() {
         if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(saved)
         inbox = saved?.getBoolean("inbox") ?: false
-        date = saved?.getString("date")?.let(LocalDate::parse)
+        if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
         monthOpen = saved?.getBoolean("monthOpen") ?: false
         immersive = saved?.getBoolean("immersive") ?: false
         folded = saved?.getBoolean("folded") ?: false
@@ -157,16 +155,6 @@ class Agenda : Surfaces() {
             { pageSlide },
             preview = ::previewPlan,
             openMonth = { if (!immersive && !inbox && monthOpen) plan.scroll.strip else null },
-            previewDay = {
-                val state = app.view
-                if (immersive || inbox || date == null || state == null) null
-                else {
-                    val today = LocalDate.now()
-                    val target = Day()
-                    renderDay(target, state, false, today)
-                    plan.days.apply { preview(target.list, today > selected) }
-                }
-            },
             clearPreview = ::clearPreview,
             commit = ::back,
         )
@@ -204,7 +192,7 @@ class Agenda : Surfaces() {
 
     private fun updateBack() {
         if (Build.VERSION.SDK_INT < 33) return
-        val intercept = immersive || inbox || monthOpen || date != null
+        val intercept = immersive || inbox || monthOpen
         if (intercept == registeredBack) return
         registeredBack = intercept
         if (intercept) onBackInvokedDispatcher.registerOnBackInvokedCallback(0, backHandler)
@@ -241,7 +229,7 @@ class Agenda : Surfaces() {
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putBoolean("inbox", inbox)
-        out.putString("date", date?.toString())
+        out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
         out.putBoolean("immersive", immersive && !pageSlide.closing)
         out.putBoolean("folded", folded)
@@ -260,8 +248,6 @@ class Agenda : Surfaces() {
         } else if (monthOpen) {
             plan.scroll.strip?.settle(false)
             plan.scroll.scrollTo(0, 0)
-        } else if (date != null) {
-            select(LocalDate.now())
         } else moveTaskToBack(true)
     }
 
@@ -377,7 +363,7 @@ class Agenda : Surfaces() {
                     pad(Design.mobileGutter)
                     add(plan.headingArea)
                     if (Updates.enabled(this@Agenda)) add(updatePanel(), gap = 10)
-                    add(plan.days, 1f)
+                    add(plan.day.list, 1f)
                 }
             )
             addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -399,21 +385,15 @@ class Agenda : Surfaces() {
     }
 
     private fun select(value: LocalDate) {
-        val previous = selected
-        date = value.takeUnless { it == LocalDate.now() }
+        app.selectedDate = value.takeUnless { it == LocalDate.now() }
         val state = app.view
-        if (state != null && !immersive && !inbox && plan.header?.inbox == false && previous != value) {
-            // A date change doesn't replace the compact clock or any of its controls.
+        if (state != null && !immersive && !inbox && plan.header?.inbox == false) {
+            // Replace the rows in place, keeping the compact timer and its controls.
             undo.visibility = View.GONE
             plan.clock?.onTick = null
-            plan.day = Day()
-            renderDay(plan.day, state, false, value, plan)
-            plan.days.show(plan.day.list, value > previous)
-            updateBack()
-        } else {
-            draw()
-            plan.scroll.scrollTo(0, 0)
-        }
+            renderDay(plan, state, false, value)
+        } else draw()
+        plan.scroll.scrollTo(0, 0)
     }
 
     private fun edit(task: JSONObject? = null, restore: Bundle? = null) {
@@ -634,7 +614,6 @@ class Agenda : Surfaces() {
         val action = if (switching || changed) null else pages.findFocus()?.tag as? TimerAction
         if (changed && s != null) undo.visibility = View.GONE
         if (switching) {
-            plan.days.reset()
             undo.visibility = View.GONE
             systemBars()
             plan.root.importantForAccessibility = if (immersive) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -698,7 +677,6 @@ class Agenda : Surfaces() {
     ) {
         val moved = surface.header?.inbox != inbox || surface.header?.date != value
         if (moved || changed) {
-            surface.days.reset()
             surface.scroll.scrollTo(0, 0)
             surface.undo.visibility = View.GONE
         }
@@ -714,21 +692,21 @@ class Agenda : Surfaces() {
             surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
             if (changed && !switching) surface.player.arrive()
         }
-        renderDay(surface.day, state, inbox, value, surface, !moved && !switching && !changed)
+        renderDay(surface, state, inbox, value, !moved && !switching && !changed)
     }
 
     private fun renderDay(
-        content: Day,
+        surface: Plan,
         state: JSONObject,
         inbox: Boolean,
         value: LocalDate,
-        surface: Plan? = null,
         animate: Boolean = false,
     ) {
+        val content = surface.day
         val s = state.optJSONObject("session")
         val day = if (inbox) "" else value.toString()
         val all = state.tasks()
-        val series = if (inbox || surface == null) emptyList()
+        val series = if (inbox) emptyList()
             else all.filter { !it.getBoolean("done") && it.getString("repeat") != "none" }
         val repeats =
             if (series.isEmpty()) null
@@ -765,7 +743,7 @@ class Agenda : Surfaces() {
         val items =
             if (completed == null || completed.length() == 0) tasks
             else tasks + List(completed.length()) { completed.getJSONObject(it) }
-        if (surface != null) header(surface, inbox, state, value, all, projected("busy"))
+        header(surface, inbox, state, value, all, projected("busy"))
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         content.list.gravity = if (empty) Gravity.CENTER_VERTICAL else Gravity.TOP
         if (empty) {
@@ -775,7 +753,7 @@ class Agenda : Surfaces() {
             content.list.removeAllViews()
             content.list.add(emptyState(), gap = 16)
         } else {
-            showList(content, inbox, value, items, s, animate, previews, log, surface?.clock)
+            showList(content, inbox, value, items, s, animate, previews, log, surface.clock)
         }
     }
 

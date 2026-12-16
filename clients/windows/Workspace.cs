@@ -119,7 +119,6 @@ sealed partial class Agenda
         date = value.Date == DateTime.Today ? null : value.Date;
         Draw();
         viewport.ScrollToTop();
-        Appear(scene);
     }
 
     bool shortPlan;
@@ -186,7 +185,12 @@ sealed partial class Agenda
         previous.Padding = next.Padding = new Thickness(0);
         var panel = ReadingRow(strip, previous, strip, next);
         panel.Margin = new Thickness(0, 0, 0, 16);
-        void Page(int step) => SelectDay(monthOpen ? date.AddMonths(step) : date.AddDays(7 * step));
+        void Page(int step)
+        {
+            if (monthOpen) { SelectDay(date.AddMonths(step)); return; }
+            var week = start.AddDays(7 * (anchor + step));
+            SelectDay((DateTime.Today - week).Days is >= 0 and < 7 ? DateTime.Today : week);
+        }
 
         Button? selectedButton = null;
         void Navigation()

@@ -175,10 +175,9 @@ def edge_back():
     raise AssertionError("System UI did not recognize the edge gesture")
 
 
-def cancel_back(label, axis, name, direction=1, fixed=()):
+def cancel_back(label, axis, name, direction=1):
     # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
     before = find(label)
-    anchors = {item: find(item) for item in fixed}
     # On a busy emulator System UI can time out before the first MOVE arrives.
     # Retry only gestures that never reached Android's Back dispatcher.
     for attempt in range(4):
@@ -193,10 +192,6 @@ def cancel_back(label, axis, name, direction=1, fixed=()):
             time.sleep(.45)
             during = find(label)
             moved = (during[axis] - before[axis]) * direction > 10
-            if anchors:
-                assert during[1::2] == before[1::2], "The day moved vertically"
-                for item, bounds in anchors.items():
-                    assert find(item) == bounds, f"{item} moved with the day"
             print("Back progress:", label, before, during, flush=True)
             shot = name if moved else f"{name}-miss-{attempt}"
             (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
@@ -634,11 +629,15 @@ def calendar_pull(predictive=False):
         width = int(shell("wm", "size").split()[-1].split("x")[0])
         shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
         future = check("date-future", 7)
-        assert future[0] != chosen and future[1] == bounds
-        cancel_back("Your day is open", 0, "back-day",
-                    fixed=(future[0], "Today", "Search open tasks", "Add task"))
-        assert check("date-cancelled", 7) == future
+        assert future[0] != chosen and future[1][1::2] == bounds[1::2]
+        find("Your day is open")
+        # Back at the root belongs to Android. Reopening must keep the selected date.
         edge_back()
+        assert device.app_current()["package"] != package
+        shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+        find("Your day is open")
+        assert check("date-retained", 7) == future
+        tap("Today")
         find("Start Write project brief")
         assert check("date-today", 7) == (chosen, bounds)
 
@@ -728,6 +727,8 @@ def scenario():
     capture("06-paused")
     timer_notification("06-notification", paused=True)
     standard_notification("06-paused-shade")
+    # The system shade collapses asynchronously and can steal the first pull.
+    find("Back to plan")
     shell("input", "swipe", 380, 530, 380, 620, 250)
     time.sleep(.5)
     find("Back to plan")
