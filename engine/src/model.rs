@@ -97,93 +97,6 @@ pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value
     Ok(serde_json::json!({"ids": ids, "busy": busy}))
 }
 
-#[cfg(test)]
-mod calendar_tests {
-    use super::*;
-
-    #[test]
-    fn month_dots_cover_leading_and_trailing_weeks_without_extra_previews() {
-        let task = Item {
-            id: "series".into(),
-            day: "2026-11-01".into(),
-            repeat: "daily".into(),
-            ..Default::default()
-        };
-        let weekly = Item {
-            id: "weekday".into(),
-            day: "2026-12-08".into(),
-            repeat: "weekly".into(),
-            ..Default::default()
-        };
-        let result = occurrences("2026-12-15", &[task, weekly]).unwrap();
-        assert_eq!(result["busy"][0], "2026-11-25");
-        assert_eq!(result["busy"][47], "2027-01-11");
-        assert_eq!(result["busy"].as_array().unwrap().len(), 48);
-        assert_eq!(result["ids"], serde_json::json!(["series", "weekday"]));
-    }
-
-    #[test]
-    fn preview_dates_match_completion_without_moving_the_series() {
-        for (rule, start, next, later, absent) in [
-            (
-                "daily",
-                "2026-01-31",
-                "2026-02-01",
-                "2030-01-01",
-                "2026-01-30",
-            ),
-            (
-                "weekdays",
-                "2026-01-30",
-                "2026-02-02",
-                "2026-02-06",
-                "2026-02-01",
-            ),
-            (
-                "weekly",
-                "2026-01-31",
-                "2026-02-07",
-                "2026-02-14",
-                "2026-02-06",
-            ),
-            (
-                "monthly",
-                "2026-01-31",
-                "2026-02-28",
-                "2026-03-31",
-                "2026-03-28",
-            ),
-            (
-                "yearly",
-                "2024-02-29",
-                "2025-02-28",
-                "2028-02-29",
-                "2028-02-28",
-            ),
-        ] {
-            let mut task = Item {
-                id: "series".into(),
-                day: start.into(),
-                repeat: rule.into(),
-                anchor: date(start).unwrap().day(),
-                ..Default::default()
-            };
-            let shows = |d: &str, t: &Item| {
-                let result = occurrences(d, std::slice::from_ref(t)).unwrap();
-                result["ids"][0] == "series"
-            };
-            assert!(!shows(start, &task));
-            assert!(shows(next, &task) && shows(later, &task));
-            assert!(!shows(absent, &task));
-            task.complete(start, "v2");
-            assert_eq!(task.day, next);
-            assert!(!shows(next, &task) && shows(later, &task));
-            task.done = true;
-            assert!(!shows(later, &task));
-        }
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Item {
@@ -734,4 +647,91 @@ pub struct Reply {
     pub ack: u64,
     pub now: i64,
     pub conflict: bool,
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[test]
+    fn month_dots_cover_leading_and_trailing_weeks_without_extra_previews() {
+        let task = Item {
+            id: "series".into(),
+            day: "2026-11-01".into(),
+            repeat: "daily".into(),
+            ..Default::default()
+        };
+        let weekly = Item {
+            id: "weekday".into(),
+            day: "2026-12-08".into(),
+            repeat: "weekly".into(),
+            ..Default::default()
+        };
+        let result = occurrences("2026-12-15", &[task, weekly]).unwrap();
+        assert_eq!(result["busy"][0], "2026-11-25");
+        assert_eq!(result["busy"][47], "2027-01-11");
+        assert_eq!(result["busy"].as_array().unwrap().len(), 48);
+        assert_eq!(result["ids"], serde_json::json!(["series", "weekday"]));
+    }
+
+    #[test]
+    fn preview_dates_match_completion_without_moving_the_series() {
+        for (rule, start, next, later, absent) in [
+            (
+                "daily",
+                "2026-01-31",
+                "2026-02-01",
+                "2030-01-01",
+                "2026-01-30",
+            ),
+            (
+                "weekdays",
+                "2026-01-30",
+                "2026-02-02",
+                "2026-02-06",
+                "2026-02-01",
+            ),
+            (
+                "weekly",
+                "2026-01-31",
+                "2026-02-07",
+                "2026-02-14",
+                "2026-02-06",
+            ),
+            (
+                "monthly",
+                "2026-01-31",
+                "2026-02-28",
+                "2026-03-31",
+                "2026-03-28",
+            ),
+            (
+                "yearly",
+                "2024-02-29",
+                "2025-02-28",
+                "2028-02-29",
+                "2028-02-28",
+            ),
+        ] {
+            let mut task = Item {
+                id: "series".into(),
+                day: start.into(),
+                repeat: rule.into(),
+                anchor: date(start).unwrap().day(),
+                ..Default::default()
+            };
+            let shows = |d: &str, t: &Item| {
+                let result = occurrences(d, std::slice::from_ref(t)).unwrap();
+                result["ids"][0] == "series"
+            };
+            assert!(!shows(start, &task));
+            assert!(shows(next, &task) && shows(later, &task));
+            assert!(!shows(absent, &task));
+            task.complete(start, "v2");
+            assert_eq!(task.day, next);
+            assert!(!shows(next, &task) && shows(later, &task));
+            task.done = true;
+            assert!(!shows(later, &task));
+        }
+    }
 }
