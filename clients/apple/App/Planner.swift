@@ -95,23 +95,89 @@ struct PlannerApp: App {
 }
 
 #if os(macOS)
-    // MenuBarExtra ignores monospacedDigit on its text title. A template preserves
-    // the system tint and keeps the status item's width steady as the digits change.
+    // MenuBarExtra ignores monospacedDigit on its text title. A template icon
+    // draws the progress ring, what you are working on and a steady clock.
     private struct MenuTime: View {
         @ObservedObject var clock: MenuClock
         let session: Session
-        private static let digits = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        private static let titleFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        private static let maxTitleWidth: CGFloat = 104
+        private static let ringSize: CGFloat = 18
 
-        private func template(_ label: String, description: String) -> NSImage {
-            let text = NSAttributedString(string: label, attributes: [.font: Self.digits, .foregroundColor: NSColor.black])
-            let size = text.size()
-            let icon = NSImage(size: NSSize(width: ceil(size.width), height: ceil(size.height)), flipped: false) { _ in
-                text.draw(at: NSPoint(x: 0, y: 1))
+        private func fitted(_ text: String, width: CGFloat) -> String {
+            let attrs: [NSAttributedString.Key: Any] = [.font: Self.titleFont]
+            func measure(_ value: String) -> CGFloat {
+                (value as NSString).size(withAttributes: attrs).width
+            }
+            if measure(text) <= width { return text }
+            let chars = Array(text)
+            var low = 0
+            var high = chars.count
+            while low < high {
+                let mid = (low + high + 1) / 2
+                if measure(String(chars.prefix(mid)) + "…") <= width { low = mid } else { high = mid - 1 }
+            }
+            return low == 0 ? "…" : String(chars.prefix(low)) + "…"
+        }
+
+        private func renderIcon(
+            label: String, title: String, fraction: Double, paused: Bool, description: String
+        ) -> NSImage {
+            let concise = fitted(title, width: Self.maxTitleWidth)
+            let text = NSMutableAttributedString(
+                string: concise,
+                attributes: [.font: Self.titleFont, .foregroundColor: NSColor.black])
+            text.append(NSAttributedString(
+                string: "  " + label,
+                attributes: [.font: Self.timeFont, .foregroundColor: NSColor.black]))
+            let textSize = text.size()
+            let gap: CGFloat = 5
+            let height = max(Self.ringSize, ceil(textSize.height))
+            let width = ceil(Self.ringSize + gap + textSize.width)
+            // Template alpha separates a quiet track, solid remaining arc and pause bars.
+            let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+                let center = NSPoint(x: Self.ringSize / 2, y: height / 2)
+                let radius: CGFloat = 6.8
+                let box = NSRect(
+                    x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
+                let track = NSBezierPath(ovalIn: box)
+                track.lineWidth = 2
+                NSColor.black.withAlphaComponent(0.28).setStroke()
+                track.stroke()
+                let remaining = min(1, max(0, fraction))
+                if remaining >= 0.999 {
+                    let ring = NSBezierPath(ovalIn: box)
+                    ring.lineWidth = 2
+                    NSColor.black.setStroke()
+                    ring.stroke()
+                } else if remaining > 0 {
+                    let arc = NSBezierPath()
+                    arc.appendArc(withCenter: center, radius: radius, startAngle: 90,
+                                  endAngle: 90 - 360 * CGFloat(remaining), clockwise: true)
+                    arc.lineWidth = 2
+                    arc.lineCapStyle = .round
+                    NSColor.black.setStroke()
+                    arc.stroke()
+                }
+                NSColor.black.setFill()
+                if paused {
+                    for x in [center.x - 2.3, center.x + 0.3] {
+                        let bar = NSBezierPath(
+                            roundedRect: NSRect(x: x, y: center.y - 2.5, width: 2, height: 5),
+                            xRadius: 1, yRadius: 1)
+                        bar.fill()
+                    }
+                } else {
+                    NSBezierPath(ovalIn: NSRect(
+                        x: center.x - 1.7, y: center.y - 1.7, width: 3.4, height: 3.4)).fill()
+                }
+                text.draw(at: NSPoint(x: Self.ringSize + gap, y: floor((height - textSize.height) / 2)))
                 return true
             }
-            icon.isTemplate = true
-            icon.accessibilityDescription = description
-            return icon
+            image.isTemplate = true
+            image.accessibilityDescription = description
+            return image
         }
 
         var body: some View {
@@ -121,11 +187,18 @@ struct PlannerApp: App {
             // Speak a duration rather than a time of day, including while paused.
             let time = TimerStyle.remainingDescription(Int(ceil(clock.remaining)))
             let description = "\(appName), \(phase), \(session.displayTitle), \(time)"
-            let icon = template("\(phase)  \(label)", description: description)
+            let raw = session.resting ? "Break" : session.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = raw.isEmpty ? (session.resting ? "Break" : "Focus") : raw
+            let duration = session.preparing ? 5 : max(1, Double(session.end - session.start) / 1000)
+            let fraction = min(1, max(0, clock.remaining / duration))
+            let image = renderIcon(
+                label: label, title: title, fraction: fraction, paused: session.pause != nil,
+                description: description)
             #if FOCUS_SMOKE_TEST
-                let _ = ClockRenderProbe.menu(icon, label: label, phase: phase)
+                let _ = ClockRenderProbe.menu(image, label: label, phase: phase, title: title)
             #endif
-            Image(nsImage: icon).accessibilityLabel(Text(verbatim: description)).help(session.displayTitle)
+            Image(nsImage: image).accessibilityLabel(Text(verbatim: description))
+                .help(session.displayTitle)
         }
     }
 
@@ -137,6 +210,9 @@ struct PlannerApp: App {
                 Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
             } else if let session = store.plan.session {
                 Text("\(session.phase) · \(session.displayTitle)")
+                if session.pause == nil {
+                    Text("Ends \(store.plan.end(session).formatted(date: .omitted, time: .shortened))")
+                }
                 // Keep each native command's title, symbol and action together.
                 if session.pause == nil {
                     Button("Pause", systemImage: "pause.fill") { store.send("pause", ["target": session.id]) }
@@ -156,7 +232,7 @@ struct PlannerApp: App {
                 let tasks = store.plan.tasks.filter {
                     !$0.done && !$0.day.isEmpty && $0.day <= today
                 }
-                Text(tasks.isEmpty ? Design.emptyDay : "Today")
+                Text(tasks.isEmpty ? Design.emptyDay : "Today · \(tasks.count) open")
                 ForEach(tasks.prefix(5)) { task in
                     Button("\(task.title) · \(task.minutes) min", systemImage: "play.circle") {
                         store.act("start", task)

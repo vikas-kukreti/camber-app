@@ -15,9 +15,9 @@
             self.expanded = expanded
             windowLabels[label, default: 0] += 1
         }
-        static func menu(_ icon: NSImage, label: String, phase: String) {
+        static func menu(_ icon: NSImage, label: String, phase: String, title: String) {
             precondition(icon.isTemplate && icon.size.width > 0)
-            let key = "\(phase)-\(label.count)"
+            let key = "\(phase)-\(title)-\(label.count)"
             precondition(widths[key, default: icon.size.width] == icon.size.width, "Menu digits moved")
             widths[key] = icon.size.width
             menuLabels.insert(label)

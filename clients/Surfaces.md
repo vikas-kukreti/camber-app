@@ -66,7 +66,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | Pomodoro shortcut | all | Start 25 minutes with one tap and offer another interval after a break |
 | Timer | Five-second countdown | all | Before focus and each automatic break, show five seconds separately. Pause, restore or stop without counting preparation as work or reducing the interval. |
 | Timer | Timer sounds | all | Soft, distinct cues for focus, break and completion, paired with light phase haptics where supported. Toggle in Settings on one device without muting the others. |
-| Timer | Menu bar | Mac | Identify focus or break alongside the clock, including preparation and pause. The menu names the task. |
+| Timer | Menu bar | Mac | Template progress ring, fixed-width task name and monospaced countdown; **Break** during breaks, pause bars while paused, steady width and accessible phase, title and remaining time. |
 | Timer | Expanded focus | all | Center the dial, task and controls. On Mac keep the window frame, Space and menu bar timer through expansion, Escape and Back to plan |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
 | Timer | Back to plan and expand | all | Rise from the bottom strip. Cancel a short downward drag, then pull down to return to the same running or paused session. Scrolling a long timer takes priority. |
@@ -109,7 +109,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Today widget | Android | Empty, next task, focus, pause and break |
 | System | Lock Screen Live Activity | iPhone | Phase, title and countdown or frozen value |
 | System | Dynamic Island | iPhone | Expanded, compact and minimal states |
-| System | Idle menu bar or tray | desktop | Open plan and quit; Mac offers today's tasks |
+| System | Idle menu bar or tray | desktop | Open plan and quit; Mac offers today's open-task count and tasks |
 | System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
 | Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
