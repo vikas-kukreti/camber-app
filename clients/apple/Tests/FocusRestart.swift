@@ -52,6 +52,16 @@
         func activatePlan() async -> NSWindow {
             openPlan()
             NSApp.activate(ignoringOtherApps: true)
+            // AppKit can restore this test window miniaturized after the minimize check.
+            let deadline = Date().addingTimeInterval(5)
+            while Date() < deadline {
+                for window in NSApp.windows where window.isMiniaturized { window.deminiaturize(nil) }
+                if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeKey }) {
+                    window.makeKeyAndOrderFront(nil)
+                }
+                if NSApp.keyWindow?.occlusionState.contains(.visible) == true { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             await waitFor { NSApp.keyWindow?.occlusionState.contains(.visible) == true }
             return NSApp.keyWindow!
         }
