@@ -591,7 +591,7 @@ def break_picker():
     assert not any(f"pkg={package} " in line and "channel=phase" in line
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line), \
         "A duplicate notification can cover Back to plan while What's next is visible"
-    tap("Start Review design notes, 25 min")
+    tap("(Suggested\\. )?Start Review design notes, 25 min")
     find("Focusing")
     tap("End session")
     find("Start Review design notes")

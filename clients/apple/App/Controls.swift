@@ -1,5 +1,38 @@
 import SwiftUI
 
+#if os(iOS)
+    import UIKit
+#elseif os(macOS)
+    import AppKit
+#endif
+
+@MainActor
+enum Feedback {
+    static func tap() {
+        #if os(iOS)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #elseif os(macOS)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        #endif
+    }
+
+    static func phase() {
+        #if os(iOS)
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        #elseif os(macOS)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        #endif
+    }
+
+    static func success() {
+        #if os(iOS)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #elseif os(macOS)
+            NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+        #endif
+    }
+}
+
 extension Design {
     static let textSizes = DynamicTypeSize.small ... DynamicTypeSize.accessibility2
     #if os(macOS)
@@ -7,6 +40,10 @@ extension Design {
     #else
         static let controlTarget = mobileTarget
     #endif
+    static func durationText(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) min" }
+        return "\(minutes / 60) hr" + (minutes % 60 == 0 ? "" : " \(minutes % 60) min")
+    }
     static var pageHeading: Font { .custom("Manrope-ExtraBold", size: pageTitle, relativeTo: .largeTitle) }
     static var sectionHeading: Font { .custom("Manrope-SemiBold", size: sectionTitle, relativeTo: .headline) }
     static var taskHeading: Font { .custom("Manrope-SemiBold", size: taskTitle, relativeTo: .body) }
@@ -398,19 +435,28 @@ struct DayProgress: View {
     let count: Int
     let total: Int
     let remaining: Int
+    var focusedMinutes = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
-    private var duration: String {
-        if remaining < 60 { return "\(remaining) min" }
-        return "\(remaining / 60) hr" + (remaining % 60 == 0 ? "" : " \(remaining % 60) min")
+    private var allDone: Bool { total > 0 && count == total }
+    private var summary: String { allDone ? Design.allDone : "\(count) of \(total) done" }
+    private var detail: String {
+        if allDone { return focusedMinutes > 0 ? "\(Design.durationText(focusedMinutes)) focused" : "" }
+        return "\(Design.durationText(remaining)) left"
+    }
+    private var spoken: String {
+        if allDone {
+            return Design.allDone + (focusedMinutes > 0 ? ", \(Design.durationText(focusedMinutes)) focused" : "")
+        }
+        return "\(count) of \(total) done, \(detail)"
     }
 
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("\(count) of \(total) done").fontWeight(.semibold)
+                Text(summary).fontWeight(.semibold)
                 Spacer()
-                Text("\(duration) left")
+                if !detail.isEmpty { Text(detail) }
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
             ProgressView(value: Double(count), total: Double(total))
                 .animation(reduced ? nil : Design.phaseMotion, value: count)
@@ -420,7 +466,7 @@ struct DayProgress: View {
             // Expose the whole summary instead of a separate four-point bar.
             .accessibilityRepresentation {
                 ProgressView("Day progress", value: Double(count), total: Double(total))
-                    .accessibilityValue("\(count) of \(total) done, \(duration) left")
+                    .accessibilityValue(spoken)
             }
         #endif
     }
@@ -476,12 +522,13 @@ struct TimerCard: View {
     }
     private var finish: () -> Void {
         if session.resting || session.task.isEmpty {
-            return { store.stop(session) }
+            return { Feedback.tap(); store.stop(session) }
         }
         // Capture the displayed version when building the button. An update
         // between rendering and activation must not retarget the action.
         let task = store.plan.tasks.first { $0.id == session.task && !$0.done }
         return {
+            Feedback.tap()
             if let task { store.act("finish", task, session: session) }
         }
     }
@@ -490,6 +537,7 @@ struct TimerCard: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             Button {
+                Feedback.tap()
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
@@ -595,6 +643,7 @@ struct TimerCard: View {
             #else
                 let running = session.pause == nil
                 Button {
+                    Feedback.tap()
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
                     Image(systemName: running ? "pause.fill" : "play.fill")
@@ -638,7 +687,14 @@ struct TimerCard: View {
                             .lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
                             .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.88)
                         #endif
-                    if session.resting { Text(Design.breakHint).foregroundStyle(Design.muted(scheme)) }
+                    if session.resting {
+                        VStack(spacing: 4) {
+                            Text(Design.breakHint)
+                            if let next = store.plan.upcomingOpenTasks().first {
+                                Text("\(Design.nextUp) · \(next.title)").font(.subheadline).lineLimit(1)
+                            }
+                        }.foregroundStyle(Design.muted(scheme))
+                    }
                     if typeSize.isAccessibilitySize { phaseBadge }
                     ZStack {
                         progress
@@ -651,7 +707,10 @@ struct TimerCard: View {
                     if typeSize.isAccessibilitySize { phaseDetail }
                     controls
                     if !session.resting && !session.task.isEmpty {
-                        Button { store.stop(session) } label: {
+                        Button {
+                            Feedback.tap()
+                            store.stop(session)
+                        } label: {
                             Text(Design.endSession).frame(minHeight: Design.controlTarget)
                         }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
                     }

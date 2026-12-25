@@ -224,6 +224,41 @@ private struct FocusPull: ViewModifier {
     }
 }
 
+private struct NextTaskChoice: View {
+    let task: Item
+    let today: String
+    let suggested: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    private var accent: Color { scheme == .dark ? lime : forest }
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    if suggested {
+                        Text(Design.suggested).font(.caption.weight(.bold)).foregroundStyle(accent)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Design.selection(scheme), in: Capsule())
+                    }
+                    Text(task.title).font(Design.taskHeading)
+                    Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details)
+                        .foregroundStyle(Design.muted(scheme)).font(.subheadline)
+                }
+                Spacer()
+                Image(systemName: "play.fill").foregroundStyle(accent)
+            }.multilineTextAlignment(.leading).padding(16)
+                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                .overlay {
+                    if suggested {
+                        RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(accent, lineWidth: 1)
+                    }
+                }
+                .contentShape(Rectangle())
+        }.accessibilityHint(Design.startFocus)
+    }
+}
+
 struct Agenda: View {
     #if FOCUS_SMOKE_TEST
         @Environment(\.openWindow) private var openWindow
@@ -246,6 +281,7 @@ struct Agenda: View {
     @State private var settings = false
     @State private var expanded = false
     @State private var previewPlan = false
+    @State private var choicePrompt: String?
     @State private var timerAtTop = true
     @State private var folded = false
     @State private var hoveringCompleted = false
@@ -321,6 +357,7 @@ struct Agenda: View {
     #endif
 
     private func startFocus(_ task: Item, replacing previous: String? = nil) {
+        Feedback.tap()
         if let current = store.plan.session, previous == nil {
             #if os(macOS)
                 confirmSwitch(to: task, from: current)
@@ -344,6 +381,7 @@ struct Agenda: View {
     }
 
     private func toggle(_ task: Item) {
+        Feedback.tap()
         if task.done { store.notice = nil; reopening = task }
         else { store.act("done", task) }
     }
@@ -635,7 +673,8 @@ struct Agenda: View {
 
     private func nextTask(_ prompt: String) -> some View {
         let today = Date.now.day
-        let tasks = store.plan.tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+        let tasks = store.plan.upcomingOpenTasks(today: today)
+        let choicesOpen = choicePrompt == prompt
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Button {
@@ -652,20 +691,28 @@ struct Agenda: View {
                         .background(Design.selection(scheme), in: Capsule())
                 }
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
-                ForEach(tasks) { task in
-                    Button { startFocus(task) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(task.title).font(Design.taskHeading)
-                                Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details)
-                                    .foregroundStyle(muted).font(.subheadline)
+                if let suggested = tasks.first {
+                    NextTaskChoice(task: suggested, today: today, suggested: true) {
+                        startFocus(suggested)
+                    }
+                }
+                if tasks.count > 1 {
+                    Button {
+                        choicePrompt = choicesOpen ? nil : prompt
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(choicesOpen ? Design.hideOtherTasks : Design.chooseAnother)
+                            Image(systemName: "chevron.down").font(.footnote)
+                                .rotationEffect(.degrees(choicesOpen ? 180 : 0))
+                        }.frame(minHeight: Design.controlTarget)
+                    }.foregroundStyle(accent)
+                    if choicesOpen {
+                        ForEach(Array(tasks.dropFirst())) { task in
+                            NextTaskChoice(task: task, today: today, suggested: false) {
+                                startFocus(task)
                             }
-                            Spacer()
-                            Image(systemName: "play.fill").foregroundStyle(accent)
-                        }.multilineTextAlignment(.leading).padding(16)
-                            .background(surface, in: RoundedRectangle(cornerRadius: Design.cardRadius))
-                            .contentShape(Rectangle())
-                    }.accessibilityHint(Design.startFocus)
+                        }
+                    }
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
@@ -757,6 +804,7 @@ struct Agenda: View {
     }
 
     private func startPomodoro() {
+        Feedback.tap()
         store.send("free", ["minutes": Design.defaultMinutes]) {
             if store.plan.session?.task == "" && phase == .active { expanded = true }
         }
@@ -865,6 +913,10 @@ struct Agenda: View {
         let next = open.first { !previews.contains($0.id) }?.id
         let remaining = open.reduce(0) { $0 + $1.minutes }
         let count = items.count - open.count
+        let focusedMinutes = max(0, Int((log.total + 30_000) / 60_000))
+        let yesterday = today && !showingInbox
+            ? store.dayLog(Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now) : DayLog()
+        let yesterdayMinutes = max(0, Int((yesterday.total + 30_000) / 60_000))
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
@@ -884,8 +936,16 @@ struct Agenda: View {
                         if items.isEmpty && store.plan.session == nil && log.entries.isEmpty {
                             OpenDay()
                         }
-                        if !open.isEmpty {
-                            DayProgress(count: count, total: items.count, remaining: remaining)
+                        if !items.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                DayProgress(
+                                    count: count, total: items.count, remaining: remaining,
+                                    focusedMinutes: focusedMinutes)
+                                if today && !showingInbox && yesterdayMinutes > 0 {
+                                    Text("\(Design.yesterday) · \(Design.durationText(yesterdayMinutes)) focused")
+                                        .font(.subheadline).foregroundStyle(muted)
+                                }
+                            }
                         }
                         taskList(items, key: key, next: next, previews: previews, log: log)
                     }

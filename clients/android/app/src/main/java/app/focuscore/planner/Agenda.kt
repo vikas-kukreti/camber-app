@@ -46,8 +46,11 @@ class Agenda : Surfaces() {
     private var immersive = false
     private var folded = false
     private var inboxFolded = true
+    internal var nextChoices = false
+    private var lastPrompt: String? = null
     private var lastSession: String? = null
     private var lastPhase: String? = null
+    private val cueHaptic: (String) -> Unit = { kind -> window?.decorView?.phaseHaptic(kind) }
     private data class Header(
         val inbox: Boolean,
         val date: LocalDate,
@@ -309,6 +312,7 @@ class Agenda : Surfaces() {
             },
         )
         app.listener = observe
+        app.cue = cueHaptic
         app.reconcile()
         draw()
         Updates.check(this)
@@ -334,6 +338,7 @@ class Agenda : Surfaces() {
         unregisterReceiver(dayChanged)
         lastSession = null
         if (app.listener === observe) app.listener = null
+        if (app.cue === cueHaptic) app.cue = null
         app.reconcile()
         super.onStop()
     }
@@ -606,6 +611,10 @@ class Agenda : Surfaces() {
         lastPhase = s?.phase()
         lastSession = s?.getString("id")
         val prompt = if (state.isNull("breakPrompt")) null else state.getString("breakPrompt")
+        if (prompt != lastPrompt) {
+            lastPrompt = prompt
+            nextChoices = false
+        }
         if (s == null) immersive = prompt != null
         updateBack()
         val switching = immersive != (focusLayer.parent != null)
@@ -753,7 +762,10 @@ class Agenda : Surfaces() {
             content.list.removeAllViews()
             content.list.add(emptyState(), gap = 16)
         } else {
-            showList(content, inbox, value, items, s, animate, previews, log, surface.clock)
+            val yesterday =
+                if (!inbox && value == LocalDate.now()) dayLog(value.minusDays(1)).optLong("total")
+                else 0L
+            showList(content, inbox, value, items, s, animate, previews, log, surface.clock, yesterday)
         }
     }
 
@@ -793,6 +805,7 @@ class Agenda : Surfaces() {
     private fun startTimer(request: JSONObject, id: String) {
         if (startingTask != null) return
         startingTask = id
+        window?.decorView?.tap()
         app.send(request, failure = {
             startingTask = null
             if (app.listener === observe) {
@@ -853,6 +866,7 @@ class Agenda : Surfaces() {
         previews: Set<String>,
         log: JSONObject?,
         clock: SessionClock?,
+        yesterdayMs: Long,
     ) {
         val list = surface.list
         val rowCache = surface.rowCache
@@ -872,31 +886,47 @@ class Agenda : Surfaces() {
         }
         val open = tasks.filterNot { it.getBoolean("done") }
         val first = open.firstOrNull { it.getString("id") !in previews }
-        if (rebuild && !inbox && open.isNotEmpty()) {
+        if (rebuild && !inbox && tasks.isNotEmpty()) {
+            val allDone = open.isEmpty()
+            val focused = ((log?.optLong("total") ?: 0L) + 30_000L) / 60_000L
+            val yesterday = (yesterdayMs + 30_000L) / 60_000L
             list.add(
-                textRow().apply {
+                column().apply {
                     add(
-                        label("${tasks.size - open.size} of ${tasks.size} done", 14, muted, true),
-                        1f,
+                        textRow().apply {
+                            add(
+                                label(
+                                    if (allDone) Design.allDone
+                                    else "${tasks.size - open.size} of ${tasks.size} done",
+                                    14,
+                                    muted,
+                                    true,
+                                ),
+                                1f,
+                            )
+                            val right =
+                                if (allDone) {
+                                    if (focused > 0) "${durationText(focused.toInt())} focused" else ""
+                                } else "${durationText(open.sumOf { it.getInt("minutes") })} left"
+                            if (right.isNotEmpty()) add(label(right, 14, muted))
+                        }
                     )
                     add(
-                        label(
-                            "${durationText(open.sumOf { it.getInt("minutes") })} left",
-                            14,
-                            muted,
+                        ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
+                            max = tasks.size
+                            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(stroke)
+                            progress = tasks.size - open.size
+                        },
+                        gap = 4,
+                    )
+                    if (yesterday > 0)
+                        add(
+                            label("${Design.yesterday} · ${durationText(yesterday.toInt())} focused", 14, muted),
+                            gap = 4,
                         )
-                    )
                 },
                 gap = 14,
-            )
-            list.add(
-                ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = tasks.size
-                    progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                    progressBackgroundTintList = android.content.res.ColorStateList.valueOf(stroke)
-                    progress = tasks.size - open.size
-                },
-                gap = 3,
             )
         }
         val groups = tasks.groupBy {
@@ -1080,7 +1110,11 @@ class Agenda : Surfaces() {
                         )
                         accessibilityDelegate = buttonRole
                         setOnClickListener {
-                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            performHapticFeedback(
+                                if (done) HapticFeedbackConstants.VIRTUAL_KEY
+                                else if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+                                else HapticFeedbackConstants.LONG_PRESS
+                            )
                             if (done) confirmReopen(t) else complete(t)
                         }
                     }

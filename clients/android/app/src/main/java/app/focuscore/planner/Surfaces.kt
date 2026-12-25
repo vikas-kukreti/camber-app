@@ -174,6 +174,29 @@ abstract class Surfaces : Activity() {
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
+    // Keep press, arrival and completion feedback local to the view that changed.
+    internal fun View.tap() {
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
+    internal fun View.confirm() {
+        performHapticFeedback(
+            if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+            else HapticFeedbackConstants.LONG_PRESS
+        )
+    }
+
+    internal fun View.phaseHaptic(kind: String) {
+        performHapticFeedback(
+            when (kind) {
+                "complete" -> if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+                    else HapticFeedbackConstants.LONG_PRESS
+                "break" -> HapticFeedbackConstants.CONTEXT_CLICK
+                else -> HapticFeedbackConstants.VIRTUAL_KEY
+            }
+        )
+    }
+
     val buttonRole = object : View.AccessibilityDelegate() {
         override fun onInitializeAccessibilityNodeInfo(
             host: View, info: android.view.accessibility.AccessibilityNodeInfo,

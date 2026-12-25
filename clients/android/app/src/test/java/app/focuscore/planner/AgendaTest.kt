@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.TextView
 import java.time.Duration
 import java.time.LocalDate
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -502,5 +503,88 @@ class AgendaTest {
         copy.performClick()
         until { app.view!!.tasks().any { it.getString("title") == "Draft review" && it.getInt("minutes") == 45 } }
         assertEquals(30, review()!!.getInt("minutes"))
+    }
+
+    @Test
+    fun nextTaskSuggestsOneTaskAndRevealsTheRestOnRequest() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val today = LocalDate.now()
+        val tasks = JSONArray()
+            .put(JSONObject().put("id", "overdue").put("title", "Overdue task")
+                .put("day", today.minusDays(1).toString()).put("minutes", 15)
+                .put("repeat", "none").put("done", false))
+            .put(JSONObject().put("id", "timed").put("title", "Timed task")
+                .put("day", today.toString()).put("minute", 600).put("minutes", 25)
+                .put("repeat", "none").put("done", false))
+            .put(JSONObject().put("id", "inbox").put("title", "Inbox idea")
+                .put("day", "").put("minutes", 25)
+                .put("repeat", "none").put("done", false))
+        val state = JSONObject().put("tasks", tasks)
+        var started = ""
+        val view = activity.nextTask(state, { started = it.getString("title") }, {}, {})
+        fun View.tree(): Sequence<View> = sequence {
+            yield(this@tree)
+            if (this@tree is android.view.ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).tree())
+        }
+        val nodes = view.tree().toList()
+        val suggested = nodes.first { it.contentDescription?.startsWith("${Design.suggested}. Start Overdue task") == true }
+        assertTrue(nodes.filterIsInstance<TextView>().any { it.text == Design.suggested })
+        val timed = nodes.filterIsInstance<TextView>().first { it.text == "Timed task" }
+        fun visibleInTree(node: View): Boolean {
+            var current: View? = node
+            while (current != null) {
+                if (current.visibility != View.VISIBLE) return false
+                current = current.parent as? View
+            }
+            return true
+        }
+        assertTrue(!visibleInTree(timed))
+        val toggle = nodes.filterIsInstance<TextView>().first { it.text == Design.chooseAnother }
+        toggle.performClick()
+        assertTrue(visibleInTree(timed))
+        assertEquals(Design.hideOtherTasks, toggle.text.toString())
+        toggle.performClick()
+        assertTrue(!visibleInTree(timed))
+        assertEquals(Design.chooseAnother, toggle.text.toString())
+        suggested.performClick()
+        assertEquals("Overdue task", started)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun completedDayShowsAllDoneInsteadOfAnEmptyProgressRow() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val app = activity.application as DayApp
+        val root = activity.window.decorView
+        val today = LocalDate.now().toString()
+        fun text(value: String) =
+            root.tree().filterIsInstance<TextView>().firstOrNull { it.text.toString() == value }
+        fun openToday() = app.view!!.tasks().filter {
+            !it.getBoolean("done") && it.getString("day").let { day -> day.isNotEmpty() && day <= today }
+        }
+        until { app.view != null && root.tree().any { it.contentDescription == "Add task" } }
+        // Other cases share the native store in this process. Finish their open
+        // work first so this day can reach its all-done state deterministically.
+        for (task in openToday()) {
+            app.send(
+                command("done").put("target", task.getString("id"))
+                    .put("version", task.getString("version"))
+            )
+        }
+        until { openToday().isEmpty() }
+        app.send(
+            command("save").put(
+                "task",
+                JSONObject().put("title", "Only task").put("day", today)
+                    .put("minutes", 25).put("repeat", "none"),
+            )
+        )
+        until { root.tree().any { it.contentDescription == "Complete Only task" } }
+        root.tree().first { it.contentDescription == "Complete Only task" }.performClick()
+        until { root.tree().any { it.contentDescription == "Reopen Only task" } }
+        assertTrue(text(Design.allDone) != null)
+        controller.pause().stop().destroy()
     }
 }

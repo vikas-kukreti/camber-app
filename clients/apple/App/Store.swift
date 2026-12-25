@@ -132,6 +132,13 @@ struct Plan: Decodable {
     func clockEnd(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.clockEnd - offset) / 1000) }
 }
 
+extension Plan {
+    // Engine order already puts overdue work first, then today's timed tasks, then Anytime.
+    func upcomingOpenTasks(today: String = Date.now.day) -> [Item] {
+        tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+    }
+}
+
 struct DayLog: Decodable {
     struct Entry: Decodable {
         let task: String
@@ -159,6 +166,7 @@ extension Date {
 
 final class Store: ObservableObject {
     private var cue: AVAudioPlayer?
+    private var cuePlayers: [String: AVAudioPlayer] = [:]
     #if os(macOS)
         let menuClock = MenuClock()
         @MainActor private lazy var timerPopup = TimerPopup()
@@ -348,7 +356,6 @@ final class Store: ObservableObject {
     }
 
     @MainActor private func playCue(from old: Plan, expired: Session?) {
-        guard plan.sounds else { cue?.stop(); return }
         let sound: String
         if let s = plan.session, let previous = old.session, s.id == previous.id, previous.preparing,
             !s.preparing, s.pause == nil, old.clockEnd(previous).timeIntervalSinceNow > -3 {
@@ -356,14 +363,31 @@ final class Store: ObservableObject {
         } else if let expired, plan.session == nil, old.end(expired).timeIntervalSinceNow > -3 {
             sound = "cue_complete"
         } else { return }
-        guard let url = Bundle.main.url(forResource: sound, withExtension: "wav") else { return }
         #if os(iOS)
             // Background phase alerts use the same files through Notification Center.
             guard UIApplication.shared.applicationState == .active else { return }
+        #endif
+        switch sound {
+        case "cue_complete": Feedback.success()
+        case "cue_break": Feedback.phase()
+        default: Feedback.tap()
+        }
+        guard plan.sounds else { cue?.stop(); return }
+        #if os(iOS)
             try? AVAudioSession.sharedInstance().setCategory(.ambient)
         #endif
-        cue = try? AVAudioPlayer(contentsOf: url)
-        cue?.play()
+        let player: AVAudioPlayer
+        if let cached = cuePlayers[sound] {
+            player = cached
+            player.currentTime = 0
+        } else {
+            guard let url = Bundle.main.url(forResource: sound, withExtension: "wav"),
+                let created = try? AVAudioPlayer(contentsOf: url) else { return }
+            cuePlayers[sound] = created
+            player = created
+        }
+        cue = player
+        player.play()
     }
 
     @MainActor private func accept(_ result: Result<Plan, Error>) {

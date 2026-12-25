@@ -17,7 +17,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
 | Plan | Empty day | all | Illustration, hint and working entry action |
-| Plan | Today with open tasks | all | Date, week, progress, time left and first actionable task |
+| Plan | Today with open tasks | all | Date, week, progress, time left, yesterday's focused time when present and first actionable task |
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Android keeps the agenda still while the dates follow a swipe. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
 | Plan | Month heading | all | Click to expand or collapse in place without changing the day |
@@ -25,7 +25,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |
-| Plan | All tasks completed | all | Show completed items once with time spent |
+| Plan | All tasks completed | all | Show completed items once with time spent and an All done summary with focused time |
 | Plan | Completed expanded or folded | all | Count, disclosure state and reopen where permitted |
 | Plan | Future repeat preview | all | View task leads to actual occurrence; no phantom completion |
 | Inbox | Empty | all | Distinct from empty day; clear destination for new work |
@@ -65,7 +65,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Feedback | General error | all | Readable error with a way back to the task |
 | Timer | Pomodoro shortcut | all | Start 25 minutes with one tap and offer another interval after a break |
 | Timer | Five-second countdown | all | Before focus and each automatic break, show five seconds separately. Pause, restore or stop without counting preparation as work or reducing the interval. |
-| Timer | Timer sounds | all | Soft, distinct cues for focus, break and completion. Toggle in Settings on one device without muting the others. |
+| Timer | Timer sounds | all | Soft, distinct cues for focus, break and completion, paired with light phase haptics where supported. Toggle in Settings on one device without muting the others. |
 | Timer | Menu bar | Mac | Identify focus or break alongside the clock, including preparation and pause. The menu names the task. |
 | Timer | Expanded focus | all | Center the dial, task and controls. On Mac keep the window frame, Space and menu bar timer through expansion, Escape and Back to plan |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
@@ -80,10 +80,10 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | Switch from break | all | Explain break ends and selected task starts |
 | Timer | Finish task | all | Complete only the displayed session and version, even after restarting the same task; return to plan |
 | Timer | Natural focus expiry | all | Complete automatically; start break only if configured |
-| Timer | Break running | all | Blue badge, break hint, remaining time and Skip break |
+| Timer | Break running | all | Blue badge, break hint, non-actionable Up next preview, remaining time and Skip break |
 | Timer | Break paused | all | Amber pause, break context, Resume and Skip break |
 | Timer | Skip break | all | Return to plan without a stale next-task prompt |
-| Timer | What's next with tasks | all | Eligible tasks only, Add task and Back to plan |
+| Timer | What's next with tasks | all | One Suggested task, Choose another task reveals the rest, Add task and Back to plan |
 | Timer | What's next empty | all | Empty hint, Add task and Back to plan |
 | Timer | Restart or remote session change | all | Correct phase, guarded actions and restored time |
 | History | Time on each task | all | Daily total excludes pauses and breaks and survives Undo |

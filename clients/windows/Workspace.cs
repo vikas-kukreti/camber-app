@@ -23,7 +23,8 @@ sealed partial class Agenda
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
-    bool folded, completedVisible;
+    bool folded, completedVisible, moreChoices;
+    string? choicePrompt;
     Action? updateFocusTime;
     readonly Button pomodoro;
     readonly List<Button> taskButtons = new();
@@ -341,6 +342,14 @@ sealed partial class Agenda
         return panel;
     }
 
+    static JsonNode? SuggestedTask(JsonNode? plan)
+    {
+        var tasks = plan?["tasks"]?.AsArray();
+        if (tasks == null) return null;
+        return tasks.OfType<JsonNode>().FirstOrDefault(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
+            string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0);
+    }
+
     FrameworkElement NextTask(string target, IEnumerable<JsonNode> tasks)
     {
         var panel = new StackPanel { MaxWidth = 560 };
@@ -354,21 +363,52 @@ sealed partial class Agenda
         panel.Children.Add(Btn(Design.ContinueFocus, StartPomodoro));
         var open = tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
             string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0).ToList();
-        if (open.Count == 0) panel.Children.Add(Text(Design.EmptyDay, 16, Muted));
-        foreach (var t in open)
+        if (choicePrompt != target)
+        {
+            choicePrompt = target;
+            moreChoices = false;
+        }
+        Button Choice(JsonNode t, bool suggested)
         {
             var line = new DockPanel();
             Docked(line, Glyph("\uE768", Accent), Dock.Right);
             var body = new StackPanel();
+            if (suggested)
+            {
+                var badge = Text(Design.Suggested, 13, Accent, true);
+                badge.Margin = new Thickness(0, 0, 0, 3);
+                body.Children.Add(badge);
+            }
             body.Children.Add(Text(t["title"]!.ToString(), Design.TaskTitle, Ink, true));
             var details = TaskDetails(t, t["day"]!.ToString() != Today);
             body.Children.Add(Text(details, Design.Metadata, Muted));
             line.Children.Add(body);
-            var pick = Btn(line, () => Act("start", t), Surface);
+            var pick = Btn(line, () => Act("start", t), suggested ? Mint : Surface);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
-            AutomationProperties.SetName(pick, $"Start {t["title"]}, {details}");
-            panel.Children.Add(pick);
+            AutomationProperties.SetName(pick,
+                (suggested ? Design.Suggested + ": " : "") + $"Start {t["title"]}, {details}");
+            return pick;
+        }
+        if (open.Count == 0) panel.Children.Add(Text(Design.EmptyDay, 16, Muted));
+        if (open.Count > 0) panel.Children.Add(Choice(open[0], true));
+        if (open.Count > 1)
+        {
+            var others = new StackPanel { Visibility = moreChoices ? Visibility.Visible : Visibility.Collapsed };
+            Button? toggle = null;
+            toggle = Btn(moreChoices ? Design.HideOtherTasks : Design.ChooseAnother, () =>
+            {
+                moreChoices = !moreChoices;
+                others.Visibility = moreChoices ? Visibility.Visible : Visibility.Collapsed;
+                toggle!.Content = moreChoices ? Design.HideOtherTasks : Design.ChooseAnother;
+                AutomationProperties.SetName(toggle, toggle.Content.ToString()!);
+            }, Brushes.Transparent, Accent);
+            toggle.Margin = new Thickness(0, 8, 0, 0);
+            toggle.HorizontalAlignment = HorizontalAlignment.Left;
+            AutomationProperties.SetName(toggle, toggle.Content.ToString()!);
+            panel.Children.Add(toggle);
+            foreach (var t in open.Skip(1)) others.Children.Add(Choice(t, false));
+            panel.Children.Add(others);
         }
         var add = Btn(Design.AddTask, async () =>
         {
@@ -466,17 +506,30 @@ sealed partial class Agenda
         }
     }
 
-    FrameworkElement Progress(int total, int done, int minutes)
+    FrameworkElement Progress(int total, int done, int minutes, long focusedMs, long yesterdayMs)
     {
         var panel = new StackPanel();
         var copy = new DockPanel();
-        var time = minutes < 60 ? $"{minutes} min" :
-            $"{minutes / 60} hr" + (minutes % 60 > 0 ? $" {minutes % 60} min" : "");
-        Docked(copy, Text(time + " left", 14, Muted), Dock.Right);
-        copy.Children.Add(Text($"{done} of {total} done", 14, Muted, true));
+        bool allDone = total > 0 && done == total;
+        static string Duration(int value) => value < 60 ? $"{value} min" :
+            $"{value / 60} hr" + (value % 60 > 0 ? $" {value % 60} min" : "");
+        int focused = (int)Math.Round(focusedMs / 60000.0, MidpointRounding.AwayFromZero);
+        int yesterday = (int)Math.Round(yesterdayMs / 60000.0, MidpointRounding.AwayFromZero);
+        if (allDone)
+        {
+            if (focused > 0) Docked(copy, Text(Duration(focused) + " focused", 14, Muted), Dock.Right);
+        }
+        else Docked(copy, Text(Duration(minutes) + " left", 14, Muted), Dock.Right);
+        copy.Children.Add(Text(allDone ? Design.AllDone : $"{done} of {total} done", 14, Muted, true));
         panel.Children.Add(copy);
         panel.Children.Add(new ProgressBar { Maximum = total, Value = done, Height = 5,
             Background = Divider, Foreground = Accent, Margin = new Thickness(0, 7, 0, 0) });
+        if (yesterday > 0)
+        {
+            var note = Text($"{Design.Yesterday} · {Duration(yesterday)} focused", 14, Muted);
+            note.Margin = new Thickness(0, 6, 0, 0);
+            panel.Children.Add(note);
+        }
         return panel;
     }
 

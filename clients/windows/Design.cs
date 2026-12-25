@@ -90,6 +90,12 @@ static class Design
     public const string BreakHint = "Stretch or rest your eyes.";
     public const string BreakComplete = "Break complete";
     public const string WhatsNext = "What’s next?";
+    public const string Suggested = "Suggested";
+    public const string ChooseAnother = "Choose another task";
+    public const string HideOtherTasks = "Hide other tasks";
+    public const string NextUp = "Up next";
+    public const string AllDone = "All done";
+    public const string Yesterday = "Yesterday";
     public const string ViewTask = "View task";
     public const string Pomodoro = "Start a 25-minute Pomodoro";
     public const string ContinueFocus = "Another 25 minutes";

@@ -55,6 +55,8 @@ class DayApp : Application() {
     // System Back can finish the root activity even while the app stays alive.
     var selectedDate: LocalDate? = null
     var syncListener: ((JSONObject) -> Unit)? = null
+    // Natural starts, breaks and completions pair the chime with a haptic while a plan is visible.
+    var cue: ((String) -> Unit)? = null
     var live: Live? = null
     private var syncing = true
     private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
@@ -140,21 +142,13 @@ class DayApp : Application() {
 
     private fun chime(sound: Int) {
         if (getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-        val player = MediaPlayer()
-        try {
-            player.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            resources.openRawResourceFd(sound).use {
-                player.setDataSource(it.fileDescriptor, it.startOffset, it.length)
-            }
-            player.setOnPreparedListener { it.start() }
-            player.setOnCompletionListener { it.release() }
-            player.setOnErrorListener { p, _, _ -> p.release(); true }
-            player.prepareAsync()
-        } catch (_: Exception) {
-            player.release()
-        }
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        val player = MediaPlayer.create(this, sound, attributes, 0) ?: return
+        player.setOnCompletionListener { it.release() }
+        player.setOnErrorListener { p, _, _ -> p.release(); true }
+        player.start()
     }
 
     private fun publish(state: JSONObject) {
@@ -165,12 +159,24 @@ class DayApp : Application() {
         val hadPrompt = view?.isNull("breakPrompt") == false
         val now = System.currentTimeMillis() + state.getLong("offset")
         val finished = before != null && before.isNull("pause") && now - before.getLong("end") in 0..3000L
-        if (state.optBoolean("sounds") && before != null) {
-            if (current != null && before.optBoolean("preparing") && !current.optBoolean("preparing") &&
-                current.isNull("pause") && current.getString("id") == before.getString("id") &&
+        val cueKind =
+            if (before != null && current != null && before.optBoolean("preparing") &&
+                !current.optBoolean("preparing") && current.isNull("pause") &&
+                current.getString("id") == before.getString("id") &&
                 now - current.getLong("start") in 0..3000L
-            ) chime(if (current.getBoolean("resting")) R.raw.cue_break else R.raw.cue_focus)
-            else if (current == null && finished) chime(R.raw.cue_complete)
+            ) if (current.getBoolean("resting")) "break" else "focus"
+            else if (before != null && current == null && finished) "complete"
+            else null
+        if (cueKind != null) {
+            if (state.optBoolean("sounds"))
+                chime(
+                    when (cueKind) {
+                        "break" -> R.raw.cue_break
+                        "focus" -> R.raw.cue_focus
+                        else -> R.raw.cue_complete
+                    }
+                )
+            cue?.invoke(cueKind)
         }
         val issue = state.getString("issue")
         if (issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)

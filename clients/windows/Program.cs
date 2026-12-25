@@ -644,7 +644,12 @@ sealed partial class Agenda : Window
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         heading.MaxHeight = 132;
         Center(stack, heading);
-        if (rest) Center(stack, Text(Design.BreakHint, 16, Muted));
+        if (rest)
+        {
+            Center(stack, Text(Design.BreakHint, 16, Muted));
+            if (SuggestedTask(state) is { } upcoming)
+                Center(stack, Text($"{Design.NextUp} · {upcoming["title"]}", Design.Metadata, Muted));
+        }
         focusDial = new Dial(Design.DialSize, Design.DialStroke, signal, reveal);
         var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(34, 0, 34, 0) };
         var phase = new StackPanel { Orientation = Orientation.Horizontal };
@@ -729,6 +734,16 @@ sealed partial class Agenda : Window
                 .ThenBy(t => t["title"]!.ToString()).ToList();
         var log = Call(new { op = "dayLog", day, from = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds(),
             to = new DateTimeOffset(selected.Date.AddDays(1)).ToUnixTimeMilliseconds() });
+        long yesterdayMs = 0;
+        if (selected == DateTime.Today)
+        {
+            var previous = selected.Date.AddDays(-1);
+            var yesterday = Call(new { op = "dayLog",
+                day = previous.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                from = new DateTimeOffset(previous).ToUnixTimeMilliseconds(),
+                to = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds() });
+            yesterdayMs = (long)yesterday["total"]!;
+        }
         list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
         header.Children.Add(DateHeading());
         header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
@@ -736,7 +751,8 @@ sealed partial class Agenda : Window
         var first = open.FirstOrDefault(t => !Preview(t));
         player.Child = session != null ? TimerCard(session, false) : null;
         scene.Child = list.Count == 0 ? (session == null && log["entries"]!.AsArray().Count == 0 ? OpenDay() : null) :
-            open.Count == 0 ? null : Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!));
+            Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!),
+                (long)log["total"]!, yesterdayMs);
         string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day && !Preview(t) ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
         var times = log["entries"]!.AsArray().OfType<JsonNode>().ToDictionary(e => e["task"]!.ToString());

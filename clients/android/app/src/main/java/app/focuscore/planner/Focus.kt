@@ -70,6 +70,7 @@ private fun JSONObject.finishLabel() =
     }
 
 private fun Agenda.stopSession(s: JSONObject) {
+    window?.decorView?.tap()
     app.send(command("stop").put("target", s.getString("id"))) {
         if (!s.getBoolean("resting") && app.view?.isNull("session") == true)
             notice(if (s.getString("task").isEmpty()) Design.freeEnded else Design.sessionEnded)
@@ -78,7 +79,18 @@ private fun Agenda.stopSession(s: JSONObject) {
 
 private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
     if (s.getBoolean("resting") || s.getString("task").isEmpty()) stopSession(s)
-    else state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it, s.getString("id")) }
+    else {
+        window?.decorView?.confirm()
+        state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it, s.getString("id")) }
+    }
+}
+
+// Engine order already puts overdue work first, then today's timed tasks, then Anytime.
+internal fun nextOpen(state: JSONObject): List<JSONObject> {
+    val today = LocalDate.now().toString()
+    return state.tasks().filter {
+        !it.getBoolean("done") && it.getString("day").let { day -> day.isNotEmpty() && day <= today }
+    }
 }
 
 internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add }
@@ -94,7 +106,10 @@ private fun View.emphasizePhase() {
 private fun Agenda.controls(state: JSONObject, s: JSONObject) =
     row().apply {
         val running = s.isNull("pause")
-        fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
+        fun act(op: String) {
+            window?.decorView?.tap()
+            app.send(command(op).put("target", s.getString("id")))
+        }
         add(
             button(if (running) "Pause" else "Resume", signal(s), sessionField(s)) {
                     act(if (running) "pause" else "resume")
@@ -190,7 +205,10 @@ internal fun Agenda.timer(
         val ring = clock.ring
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
-        fun act(op: String) = app.send(command(op).put("target", s.getString("id")))
+        fun act(op: String) {
+            window?.decorView?.tap()
+            app.send(command(op).put("target", s.getString("id")))
+        }
         add(
             row().apply {
                 pad(10, 9)
@@ -286,14 +304,47 @@ fun Agenda.nextTask(
     start: (JSONObject) -> Unit,
     back: () -> Unit,
     create: () -> Unit,
-) =
-    ScrollView(this).apply {
-        val today = LocalDate.now().toString()
-        val tasks =
-            state.tasks().filter {
-                !it.getBoolean("done") &&
-                    it.getString("day").let { day -> day.isNotEmpty() && day <= today }
-            }
+): ScrollView {
+    val today = LocalDate.now().toString()
+    val tasks = nextOpen(state)
+    fun choice(task: JSONObject, suggested: Boolean): LinearLayout {
+        val title = task.getString("title")
+        val details = taskDetails(task, task.getString("day") != today)
+        return row().apply {
+            pad(16, 12)
+            feedback(card, Design.cardRadius, if (suggested) accent else 0)
+            isFocusable = true
+            accessibilityDelegate = buttonRole
+            contentDescription =
+                (if (suggested) "${Design.suggested}. " else "") + "Start $title, $details"
+            setOnClickListener { start(task) }
+            add(
+                column().apply {
+                    if (suggested) add(
+                        row().apply {
+                            add(
+                                label(Design.suggested, 13, accent, true).apply {
+                                    background = shape(mint, 10)
+                                    pad(8, 3)
+                                }
+                            )
+                        }
+                    )
+                    add(label(title, Design.taskTitle, ink, true), gap = if (suggested) 6 else 0)
+                    add(label(details, Design.metadata, muted), gap = 4)
+                },
+                1f,
+            )
+            square(
+                ImageView(this@nextTask).apply {
+                    setImageDrawable(icon(R.drawable.play, accent))
+                },
+                24,
+                10,
+            )
+        }
+    }
+    return ScrollView(this).apply {
         addView(
             column().apply {
                 pad(Design.mobileGutter, 24)
@@ -313,39 +364,30 @@ fun Agenda.nextTask(
                 add(label(Design.whatsNext, Design.pageTitle, ink, true), gap = 6)
                 add(button(Design.continueFocus) { startPomodoro() }, gap = 14)
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
-                tasks.forEach { task ->
-                    val title = task.getString("title")
-                    val details = taskDetails(task, task.getString("day") != today)
-                    add(
-                        row().apply {
-                            pad(16, 12)
-                            feedback(card, Design.cardRadius)
-                            isFocusable = true
-                            accessibilityDelegate = buttonRole
-                            contentDescription = "Start $title, $details"
-                            setOnClickListener { start(task) }
-                            add(
-                                column().apply {
-                                    add(label(title, Design.taskTitle, ink, true))
-                                    add(label(details, Design.metadata, muted), gap = 4)
-                                },
-                                1f,
-                            )
-                            square(
-                                ImageView(this@nextTask).apply {
-                                    setImageDrawable(icon(R.drawable.play, accent))
-                                },
-                                24,
-                                10,
-                            )
-                        },
-                        gap = 12,
-                    )
+                tasks.firstOrNull()?.let { add(choice(it, true), gap = 12) }
+                if (tasks.size > 1) {
+                    val others = column().apply {
+                        visibility = if (nextChoices) View.VISIBLE else View.GONE
+                    }
+                    lateinit var toggle: TextView
+                    toggle = button(
+                        if (nextChoices) Design.hideOtherTasks else Design.chooseAnother,
+                        Color.TRANSPARENT,
+                        accent,
+                    ) {
+                        nextChoices = !nextChoices
+                        others.visibility = if (nextChoices) View.VISIBLE else View.GONE
+                        toggle.text = if (nextChoices) Design.hideOtherTasks else Design.chooseAnother
+                    }
+                    add(toggle, gap = 10)
+                    tasks.drop(1).forEach { task -> others.add(choice(task, false), gap = 12) }
+                    add(others)
                 }
                 add(button(Design.addTask, forest, Color.WHITE, create), gap = 20)
             }
         )
     }
+}
 
 fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismiss: () -> Unit) =
     ScrollView(this).apply {
@@ -378,13 +420,24 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                             ellipsize = TextUtils.TruncateAt.END
                         }
                 )
-                if (s.getBoolean("resting"))
+                if (s.getBoolean("resting")) {
                     add(
                         label(Design.breakHint, 16, muted).apply {
                             gravity = Gravity.CENTER
                         },
                         gap = 8,
                     )
+                    nextOpen(state).firstOrNull()?.let { task ->
+                        add(
+                            label("${Design.nextUp} · ${task.getString("title")}", Design.metadata, muted).apply {
+                                gravity = Gravity.CENTER
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                            },
+                            gap = 4,
+                        )
+                    }
+                }
                 val color = signal(s)
                 val clock = SessionClock(this@focusScreen, state, s, expanded = true)
                 val ring = clock.ring

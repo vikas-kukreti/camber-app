@@ -42,6 +42,12 @@ has its own timer.
   records that time under **Other**. Pauses and breaks don't count.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
+- **Suggested next step.** After a break, Camber puts one open task first.
+  Choose **Choose another task** to see the rest. While a break runs, **Up next**
+  previews the task Camber will suggest when it ends.
+- **A finished day.** When every task is checked off, the day summary reads
+  **All done** with the time you focused. On today's plan, a quiet line shows
+  how long you focused yesterday.
 - **Native system integration.** Control a session from the macOS menu bar,
   Windows system tray, or Android notification. On a Mac, a small popup
   appears at the top of your screen when focus or a break starts or ends.
@@ -53,7 +59,8 @@ When the timer ends, Camber checks off the task or moves a recurring task to
 its next date. Choose **Finish task** to check it off early. **End session**
 stops the timer and leaves the task open. In Settings, choose a 5- or 10-minute
 break or turn breaks off. When your break ends, start another 25 minutes,
-pick a task, or go back to your plan.
+pick a task, or go back to your plan. Timer sounds pair with a distinct light
+haptic on phones and Mac trackpads where the system provides one.
 
 Press **Command-N** on Mac or **Ctrl-N** on Windows to open the task editor.
 
