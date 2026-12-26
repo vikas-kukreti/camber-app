@@ -21,21 +21,23 @@ After changing the artwork, install `brand/requirements.txt` and run `python3 br
 
 ## Appearance and layout
 
-Follow the system appearance across Android, iOS, macOS and Windows. Keep the agenda and timer white in light mode and true black in dark mode. Use gray for details and blue for the main action. Use light outline symbols (1.5 units on a 24-unit grid) inside full-sized targets.
+Follow system appearance across Android, iOS, macOS, Windows and the website. Use white in light mode and true black with soft white text in dark mode. Use muted gray for details, including logged time. Reserve blue for actions, selected states and active focus. Use rounded outline symbols with a 1.3–1.5 stroke on a 24-unit grid, or light native equivalents.
+
+Keep controls compact within full-sized targets (48 on phones and 44 on desktop). Use subtly translucent neutral fills and fine `edge` borders on secondary controls. Leave navigation icons unboxed. Use consistent insets for fields, dialogs, settings and overlays, with a distinct focus outline for keyboard navigation.
 
 On Mac and Windows, center one agenda up to 650 units wide with 32-unit side gutters. Keep the date on the left and Search, Inbox and Settings on the right. Open Inbox in place and return to the selected day with **Back to day** or Escape. Center **Focus 25 min** and **Add task** together at the bottom. On phones, use 18-unit side gutters and let the two actions sit at opposite ends.
 
-When there’s no active session, give the first actionable task a soft blue background (`focusField`) and a solid blue **Start focus** button. Use an outline play icon for the other tasks. On empty and finished days, **Add task** becomes the primary action. On a finished day on phones, show Pip at the top, followed by **All done**, any focused time total, then **Completed** with its count and rows already visible. Collapsing the rows leaves Pip and the heading in place. On desktop, the summary under **All done** opens the history.
+When there’s no active session, give the first actionable task a faint tint (`taskField`) and a solid blue **Start focus** button. Use an outline play icon for the other tasks. On empty and finished days, **Add task** becomes the primary action. On a finished day on phones, show Pip at the top, followed by **All done**, any focused time total, then **Completed** with its count and rows already visible. Collapsing the rows leaves Pip and the heading in place. On desktop, the summary under **All done** opens the history.
 
 Pip reads between a lamp and a potted plant. The desk spans the content width up to 480 units at a 10:3 aspect ratio. Use thin ink outlines, the canvas color and blue accents from the active theme. Keep the desk still while Pip looks across the pages and the lamp lights up. On completion the book closes, Pip nods and the check appears. Play once, then settle. Respect reduced motion by showing the final pose immediately. The compact desktop heading uses a still crop of Pip with the book. Keep the artwork out of the timer. Rebuild the transparent layers for both themes with `python3 brand/companions.py` after editing `companions.svg` or the palette.
 
 ## Typography
 
-Use Google Sans Regular for page titles (30), empty and finished day headings (28), summary headings (20), task titles (17) and countdowns. Use Medium for actions (15) and sections (16). Keep secondary text at 14, with 13 for short weekday labels. Use tabular figures for changing times.
+Use Google Sans Regular (400) or the platform’s regular sans serif throughout, including headings and buttons. Create hierarchy with size, spacing and contrast. Use normal letter spacing. Set page titles at 30, empty and finished day headings at 28, summary headings at 20, task titles at 17, sections at 16 and actions at 15. Keep secondary text at 14, with 13 for short weekday labels. Use tabular figures for changing times.
 
 Align mixed-size text on the first baseline. Center icons and disclosure arrows on their row, independently of the text.
 
-The two static faces in `clients/shared/font` come from [Google Sans](https://github.com/google/fonts/tree/main/ofl/googlesans) under the [SIL Open Font License](../clients/shared/raw/google_sans_ofl.txt). To reproduce them, use `fonttools varLib.instancer 'GoogleSans[GRAD,opsz,wght].ttf' opsz=18 GRAD=0 wght=400 --update-name-table -o clients/shared/font/google_sans_400.ttf` and repeat for 500. Source SHA-256: `d0a87d835a944b8b40d0e82a5651bb59ab97b936a2aeed5946eb57e7b2a3a90a`.
+The static face in `clients/shared/font` comes from [Google Sans](https://github.com/google/fonts/tree/main/ofl/googlesans) under the [SIL Open Font License](../clients/shared/raw/google_sans_ofl.txt). To reproduce it, use `fonttools varLib.instancer 'GoogleSans[GRAD,opsz,wght].ttf' opsz=18 GRAD=0 wght=400 --update-name-table -o clients/shared/font/google_sans_400.ttf`. Source SHA-256: `d0a87d835a944b8b40d0e82a5651bb59ab97b936a2aeed5946eb57e7b2a3a90a`.
 
 ## Interaction rules
 

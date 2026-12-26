@@ -554,7 +554,9 @@ struct Agenda: View {
             }.padding(.vertical, 8)
         }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
             .padding(.horizontal, 16).frame(maxWidth: 680, minHeight: 48, alignment: .leading)
-            .background(Design.selection(scheme), in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 16)
+            .background(Design.selection(scheme).opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
+            .padding(.horizontal, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -772,7 +774,7 @@ struct Agenda: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text(choicesOpen ? Design.hideOtherTasks : Design.chooseAnother)
-                            Image(systemName: "chevron.down").font(.footnote)
+                            Image(systemName: "chevron.down").font(.footnote).controlSymbol()
                                 .rotationEffect(.degrees(choicesOpen ? 180 : 0))
                         }.frame(minHeight: Design.controlTarget)
                     }.foregroundStyle(accent)
@@ -788,7 +790,7 @@ struct Agenda: View {
                     Label(Design.continueFocus, systemImage: "timer")
                         .foregroundStyle(tasks.isEmpty ? Color.white : accent)
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                        .background(tasks.isEmpty ? actionFill : Design.selection(scheme), in: Capsule())
+                        .controlCapsule(tasks.isEmpty ? actionFill : Design.selection(scheme), scheme: scheme, primary: tasks.isEmpty)
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
@@ -834,8 +836,9 @@ struct Agenda: View {
                 Image(systemName: "plus").controlSymbol()
                 if !compact { Text(label) }
             }.font(Design.actionLabel).foregroundStyle(primary ? Color.white : Design.ink(scheme)).padding(.horizontal, compact ? 0 : 13)
+                .frame(minWidth: compact ? 40 : Design.controlTarget, minHeight: desktop ? 38 : 42)
+                .controlCapsule(primary ? actionFill : Design.selection(scheme), scheme: scheme, primary: primary)
                 .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-                .background(primary ? actionFill : Design.selection(scheme), in: Capsule())
         }.buttonStyle(Press()).accessibilityLabel(label)
             .accessibilityFocused($addFocused)
             .help("Add a task with details")
@@ -852,10 +855,11 @@ struct Agenda: View {
 
     private var pomodoro: some View {
         Button(action: startPomodoro) {
-            Label(Design.quickFocus, systemImage: "timer").font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
-                .padding(.horizontal, desktop ? 16 : 8)
+            Label(Design.quickFocus, systemImage: "clock").font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
+                .padding(.horizontal, desktop ? 16 : 12)
+                .frame(minHeight: desktop ? 38 : 42)
+                .controlCapsule(Design.surface(scheme), scheme: scheme)
                 .frame(minHeight: Design.controlTarget)
-                .background(desktop ? Design.surface(scheme) : Color.clear, in: Capsule())
         }.buttonStyle(Press()).accessibilityLabel(Design.pomodoro)
             .help(Design.pomodoro).keyboardShortcut("p", modifiers: [.command, .shift])
     }
@@ -873,7 +877,7 @@ struct Agenda: View {
         Button { choose(.now) } label: {
             Text("Today").font(Design.actionLabel).foregroundStyle(accent)
                 .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
-                .background(Design.selection(scheme), in: Capsule())
+                .controlCapsule(Design.selection(scheme), scheme: scheme)
                 .frame(minHeight: Design.controlTarget)
         }.buttonStyle(Press())
     }

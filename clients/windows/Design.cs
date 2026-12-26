@@ -4,11 +4,13 @@ namespace Planner;
 static class Design
 {
     public static string Canvas(bool dark) => dark ? "#000000" : "#FFFFFF";
-    public static string Surface(bool dark) => dark ? "#1B1B1D" : "#F3F4F6";
+    public static string Surface(bool dark) => dark ? "#1D1D1E" : "#F6F6F7";
     public static string Ink(bool dark) => dark ? "#E3E3E3" : "#202124";
     public static string Muted(bool dark) => dark ? "#A0A0A5" : "#53565B";
     public static string Divider(bool dark) => dark ? "#303034" : "#DADCE0";
-    public static string Selection(bool dark) => dark ? "#242426" : "#E8EAED";
+    public static string Edge(bool dark) => dark ? "#353537" : "#E3E4E7";
+    public static string Selection(bool dark) => dark ? "#28282A" : "#EEEEF0";
+    public static string TaskField(bool dark) => dark ? "#161A21" : "#F3F6FB";
     public static string ActionFill(bool dark) => dark ? "#2368D7" : "#2368D7";
     public static string FocusField(bool dark) => dark ? "#101F3C" : "#ECF2FF";
     public static string FocusSignal(bool dark) => dark ? "#8AB4FF" : "#1956AF";

@@ -61,8 +61,8 @@ private fun Agenda.pick(title: String, options: List<String>, current: Int, sele
 
 private fun Agenda.option(symbol: Int, action: () -> Unit) =
     button("", paper, ink, action).apply {
-        controlSurface(paper, 14)
-        leading(symbol, accent)
+        controlSurface(paper, Design.fieldRadius, outlined = true)
+        leading(symbol, muted)
         textSize = 14f
         pad(10, 8)
     }
@@ -171,7 +171,7 @@ fun Agenda.taskSheet(
     val repetition = row()
     val details = column().apply {
         add(schedule)
-        add(label(Design.focusDuration, 14, muted, true), gap = 18)
+        add(label(Design.focusDuration, 14, muted), gap = 18)
         add(lengths, gap = 10)
         add(repetition, gap = 14)
         if (task == null && saved?.getBoolean("details") != true) visibility = View.GONE
@@ -290,6 +290,7 @@ fun Agenda.taskSheet(
                     }
                     .apply {
                         isSelected = active
+                        if (!active) controlSurface(paper, outlined = true)
                         textSize = 14f
                         minWidth = 0
                         pad(0, 6)
@@ -497,7 +498,7 @@ private fun Agenda.syncSettings(state: JSONObject) {
                 add(label(Design.disconnectHint, 14, muted), gap = 6)
             fun addInput(name: String, input: EditText) {
                 input.id = View.generateViewId()
-                add(label(name, Design.metadata, ink, true).apply { labelFor = input.id }, gap = 12)
+                add(label(name, Design.metadata).apply { labelFor = input.id }, gap = 12)
                 add(input, gap = 5)
             }
             addInput("Server URL", url)
@@ -561,6 +562,7 @@ private fun Agenda.breakOptions(initial: Int): LinearLayout {
                     }
                 }
             choice.isSelected = chosen
+            if (!chosen) choice.controlSurface(paper, outlined = true)
             choice.pad(3, 8)
             choices.add(choice, 1f, if (value == 0) 0 else 6)
         }
@@ -593,12 +595,12 @@ private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
 
 private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
-        controlSurface(card, 12)
+        controlSurface(Color.TRANSPARENT, 12)
         pad(2, 12)
         minimumHeight = dp(56)
         add(
             textRow().apply {
-                add(label(name, 16, ink, true), 1f)
+                add(label(name, 16), 1f)
                 add(value, gap = 8)
             },
             1f,
@@ -655,16 +657,17 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                             pad(0, 6)
                         }
                 )
-                add(label("Settings", Design.pageTitle, ink, true), gap = 14)
+                add(label("Settings", Design.pageTitle), gap = 14)
                 add(
                     column().apply {
-                        background = shape(card, Design.cardRadius)
+                        background = shape(card, Design.cardRadius, edge)
                         pad(16, 14)
-                        add(label(Design.breakAfter, Design.sectionTitle, ink, true))
+                        add(label(Design.breakAfter, Design.sectionTitle))
                         add(breakOptions(state.getInt("rest")), gap = 12)
                         add(Switch(this@settingsContent).apply {
                             controlSurface(Color.TRANSPARENT)
                             text = Design.timerSounds
+                            typeface = regular
                             textSize = 16f
                             setTextColor(ink)
                             minHeight = dp(Design.mobileTarget)
@@ -695,7 +698,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                 )
                 add(
                     column().apply {
-                        background = shape(card, Design.cardRadius)
+                        background = shape(card, Design.cardRadius, edge)
                         pad(16, 4)
                         add(settingRow(Design.syncDevices, status) { syncSettings(app.view ?: state) })
                     },
@@ -704,7 +707,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                 if (Updates.enabled(this@settingsContent))
                     add(
                         column().apply {
-                            background = shape(card, Design.cardRadius)
+                            background = shape(card, Design.cardRadius, edge)
                             pad(16, 12)
                             add(updatePanel(settings = true))
                         },

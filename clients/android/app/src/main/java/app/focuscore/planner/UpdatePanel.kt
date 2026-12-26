@@ -9,7 +9,7 @@ import android.widget.ProgressBar
 internal fun Surfaces.updatePanel(settings: Boolean = false): View {
     val panel = column()
     val message =
-        label("", 14, accent, true).apply {
+        label("", 14, accent).apply {
             gravity = Gravity.CENTER
             pad(4, 8)
         }

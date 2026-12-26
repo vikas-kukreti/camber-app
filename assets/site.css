@@ -1,72 +1,81 @@
 :root {
-  --forest: #125c4f;
-  --deep: #073b35;
-  --lime: #defaac;
-  --paper: #f6f6f0;
-  --line: #d6ded6;
-  color: #162f29;
+  color-scheme: light dark;
+  --accent: #1956af;
+  --paper: #fff;
+  --surface: #f6f6f7;
+  --muted: #53565b;
+  --line: #e3e4e7;
+  color: #202124;
   background: var(--paper);
-  font: 100%/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font: 400 100%/1.55 "Google Sans", Inter, Roboto, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #8ab4ff;
+    --paper: #000;
+    --surface: #1d1d1e;
+    --muted: #a0a0a5;
+    --line: #353537;
+    color: #e3e3e3;
+  }
 }
 * { box-sizing: border-box; }
 body { width: min(1080px, 90%); margin: auto; }
 a { color: inherit; text-decoration: none; }
-a:focus-visible { outline: 3px solid #448471; outline-offset: 5px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
 header, .wordmark, nav, .button { display: flex; align-items: center; }
 header {
   justify-content: space-between;
   padding-block: 24px;
   border-bottom: 1px solid var(--line);
 }
-.wordmark { gap: 10px; font-size: 1.5rem; font-weight: 720; letter-spacing: -.05em; }
-nav { gap: clamp(14px, 3vw, 38px); font-size: .95rem; font-weight: 550; }
+.wordmark { gap: 10px; font-size: 1.5rem; }
+nav { gap: clamp(14px, 3vw, 38px); font-size: .95rem; }
+nav a, .wordmark { display: inline-flex; align-items: center; min-height: 44px; }
+nav a { gap: 4px; }
 nav a:hover, .link:hover { text-decoration: underline; text-underline-offset: 5px; }
 .hero { text-align: center; padding-top: clamp(48px, 6vw, 86px); }
-h1, h2, h3 { line-height: 1.09; margin: 0; text-wrap: balance; }
-h1, h2 { letter-spacing: -.055em; font-weight: 650; }
-h1 { font-size: clamp(2.45rem, 5.1vw, 4.2rem); margin: auto; }
-em { font-style: normal; color: var(--forest); }
-p { color: #475f56; margin: 1em 0 0; font-size: 1.08rem; text-wrap: pretty; }
+h1, h2, h3 { line-height: 1.16; margin: 0; text-wrap: balance; font-weight: 400; }
+h1 { font-size: clamp(2.45rem, 4.8vw, 4rem); margin: auto; }
+em { font-style: normal; color: var(--accent); }
+p { color: var(--muted); margin: 1em 0 0; font-size: 1.08rem; text-wrap: pretty; }
 .hero p { margin: 24px auto 0; max-width: 62ch; font-size: clamp(1.05rem, 1.55vw, 1.25rem); }
 .button {
   display: inline-flex;
   justify-content: center;
   gap: 10px;
   margin-top: 30px;
-  background: var(--forest);
+  background: #2368d7;
   color: white;
-  padding: 15px 25px;
+  padding: 11px 21px;
+  min-height: 48px;
   border-radius: 100px;
-  font-weight: 620;
 }
-.button:hover { background: var(--deep); }
+.button:hover { background: #1956af; }
 .preview { display: block; width: 100%; height: auto; margin-top: clamp(38px, 4.5vw, 68px); }
 .split, .systems { display: grid; gap: 7%; grid-template-columns: 1fr 1fr; }
 .split, .platforms { padding-block: clamp(50px, 7vw, 94px); }
 #sync, .platforms { border-top: 1px solid var(--line); }
 h2 { font-size: clamp(2.1rem, 3.7vw, 3.2rem); }
-h3 { font-size: 1.35rem; letter-spacing: -.035em; }
+h3 { font-size: 1.35rem; }
 p + h3 { margin-top: 32px; }
 h3 + p { margin-top: 10px; }
 p:first-child { margin-top: 0; }
-.link { display: inline-block; margin-top: 22px; font-weight: 620; color: var(--forest); }
+.link { display: inline-block; padding-block: 10px; margin-top: 12px; color: var(--accent); }
 .systems { margin-top: 42px; grid-template-columns: repeat(3, 1fr); gap: 4%; }
 kbd { font: .93em ui-monospace, monospace; border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
 #download {
-  background: var(--deep);
-  color: var(--paper);
+  background: var(--surface);
+  border: 1px solid var(--line);
   padding: clamp(28px, 5vw, 64px);
   border-radius: 28px;
   margin-bottom: 5vw;
 }
-#download p { color: #e1f0e7; }
-#download .button { background: var(--lime); color: var(--deep); }
-#download .button:hover { background: var(--paper); }
-#download .link { color: var(--lime); }
 .downloads { margin: 0; padding: 0; list-style: none; }
-.downloads a { display: flex; justify-content: space-between; border-bottom: 1px solid #42716b; padding-block: 13px; }
-.downloads span, .downloads a:hover { color: var(--lime); }
+.downloads a { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-block: 13px; }
+.downloads span, .downloads a:hover { color: var(--accent); }
+.downloads span { white-space: nowrap; }
 @media (max-width: 760px) {
   header { padding-block: 18px; }
   .wordmark { font-size: 1.22rem; gap: 7px; }

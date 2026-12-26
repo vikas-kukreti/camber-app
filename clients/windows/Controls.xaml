@@ -25,16 +25,20 @@
                          cell responds, without growing the visible button. -->
                     <Border Background="Transparent" Padding="3">
                         <Grid>
-                            <Border CornerRadius="16" Background="{TemplateBinding Background}"/>
-                            <Border x:Name="Feedback" CornerRadius="16" Background="{TemplateBinding Foreground}" Opacity="0"/>
+                            <Border x:Name="Face" CornerRadius="19" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
+                            <Border x:Name="Feedback" CornerRadius="19" Background="{TemplateBinding Foreground}" Opacity="0"/>
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                            <Border x:Name="Focus" CornerRadius="16" BorderThickness="2"
+                            <Border x:Name="Focus" CornerRadius="19" BorderThickness="2"
                                 BorderBrush="{TemplateBinding Foreground}" Opacity="0"/>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="BorderThickness" Value="1">
+                            <Setter TargetName="Face" Property="Opacity" Value="0.92"/>
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Feedback" Property="Opacity" Value="0.09"/>
                         </Trigger>

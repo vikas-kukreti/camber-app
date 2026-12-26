@@ -100,7 +100,7 @@ def public_assets():
   </g>
   <g transform="translate(50 60) scale(.390625)">{artwork(foreground)}</g>
   <g font-family="system-ui, sans-serif">
-    <text x="266" y="169" font-weight="700" font-size="{min(88, 750 // len(name))}" letter-spacing="-3"
+    <text x="266" y="169" font-weight="400" font-size="{min(88, 750 // len(name))}"
           fill="{colors['paper']}">{name}</text>
     <text x="270" y="218" font-size="{tagline_size}" fill="{colors['highlight']}">{escape(config["tagline"])}</text>
   </g>

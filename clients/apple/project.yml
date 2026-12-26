@@ -14,8 +14,8 @@ settings:
   base:
     ARCHS: arm64
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 45
-    MARKETING_VERSION: "0.10.10"
+    CURRENT_PROJECT_VERSION: 46
+    MARKETING_VERSION: "0.10.11"
     GENERATE_INFOPLIST_FILE: YES
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 targetTemplates:
@@ -69,7 +69,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
-        UIAppFonts: [google_sans_400.ttf, google_sans_500.ttf]
+        UIAppFonts: [google_sans_400.ttf]
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

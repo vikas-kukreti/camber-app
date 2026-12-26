@@ -63,7 +63,7 @@ sealed partial class Agenda : Window
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
     bool inboxOpen, inboxFolded = true;
-    readonly TextBlock clock = Text("", 21, Ink, true);
+    readonly TextBlock clock = Text("", 21);
     readonly System.Windows.Documents.Run clockDigits = new();
     TextBlock? largeClock;
     readonly Border player = new();
@@ -93,7 +93,8 @@ sealed partial class Agenda : Window
     }
     static readonly SolidColorBrush Paper = Swatch(Design.Canvas), Ink = Swatch(Design.Ink),
         Muted = Swatch(Design.Muted), Surface = Swatch(Design.Surface),
-        Divider = Swatch(Design.Divider), Danger = Swatch(Design.Danger),
+        Divider = Swatch(Design.Divider), Edge = Swatch(Design.Edge), Danger = Swatch(Design.Danger),
+        TaskField = Swatch(Design.TaskField),
         Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
         White = Brushes.White, Accent = Swatch(Design.FocusSignal),
         Paused = Swatch(Design.PauseSignal), Resting = Swatch(Design.BreakSignal),
@@ -109,7 +110,7 @@ sealed partial class Agenda : Window
     void PreferencesChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args) =>
         Dispatcher.InvokeAsync(ApplyAppearance);
     static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
-    static TextBlock Text(string label, double size = 15, Brush? color = null, bool strong = false) => new()
+    static TextBlock Text(string label, double size = 15, Brush? color = null) => new()
     {
         Text = label,
         Foreground = color ?? Ink,
@@ -117,7 +118,7 @@ sealed partial class Agenda : Window
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center,
         FontFamily = Body,
-        FontWeight = strong && size <= Design.SectionTitle ? FontWeights.Medium : FontWeights.Normal
+        FontWeight = FontWeights.Normal
     };
 
     static Button Btn(object label, Action? action, Brush? fill = null, Brush? fg = null)
@@ -128,14 +129,15 @@ sealed partial class Agenda : Window
             Style = (Style)Application.Current.FindResource("Action"),
             Foreground = fg ?? Ink,
             Background = fill ?? Secondary,
-            BorderThickness = new Thickness(0),
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(fill == null || fill == Secondary || fill == Surface ? 1 : 0),
             Cursor = Cursors.Hand,
             MinHeight = Design.DesktopTarget,
             MinWidth = Design.DesktopTarget,
             Padding = new Thickness(14, 7, 14, 7),
             FontSize = 14,
             FontFamily = Body,
-            FontWeight = FontWeights.Medium
+            FontWeight = FontWeights.Normal
         };
         if (action != null) button.Click += (_, _) => action();
         return button;
@@ -318,7 +320,7 @@ sealed partial class Agenda : Window
             if (first["error"] is { } issue)
             {
                 opening.Children.Clear();
-                var title = Text(Design.OpenFailed, Design.SummaryTitle, Ink, true);
+                var title = Text(Design.OpenFailed, Design.SummaryTitle);
                 var detail = Text(issue.ToString(), 15, Muted);
                 title.TextAlignment = detail.TextAlignment = TextAlignment.Center;
                 detail.Margin = new Thickness(0, 8, 0, 0);
@@ -648,7 +650,7 @@ sealed partial class Agenda : Window
             text.TextAlignment = TextAlignment.Center;
             parent.Children.Add(text);
         }
-        var heading = Text(title, Design.TimerTitle, Ink, true);
+        var heading = Text(title, Design.TimerTitle);
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         heading.MaxHeight = 132;
         Center(stack, heading);
@@ -662,7 +664,7 @@ sealed partial class Agenda : Window
         var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(34, 0, 34, 0) };
         var phase = new StackPanel { Orientation = Orientation.Horizontal };
         phase.Children.Add(Glyph(!running ? Symbol.Pause : rest ? Symbol.Sun : Symbol.Clock, signal));
-        phase.Children.Add(Text("  " + Phase(s), Design.PhaseLabel, signal, true));
+        phase.Children.Add(Text("  " + Phase(s), Design.PhaseLabel, signal));
         var badge = new Border { Child = phase, Background = SessionField(s), CornerRadius = new CornerRadius(22),
             HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(14, 7, 14, 7) };
         if (reveal && SystemParameters.ClientAreaAnimation)
@@ -678,7 +680,7 @@ sealed partial class Agenda : Window
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, emphasis);
         }
         face.Children.Add(badge);
-        largeClock = Text("", Design.TimerDigits, Ink, true);
+        largeClock = Text("", Design.TimerDigits);
         System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         largeClock.TextWrapping = TextWrapping.NoWrap;
         face.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
@@ -807,7 +809,7 @@ sealed partial class Agenda : Window
                     var caption = open.Count == 0 ? $"{Design.AllDone} · {count} {(count == 1 ? "task" : "tasks")}" : $"Completed · {count}";
                     var focused = FocusDuration((long)log["total"]!);
                     if (focused != "") Docked(completedHeader, Text(focused, Design.Metadata, Muted), Dock.Right);
-                    completedHeader.Children.Add(Text(caption, Design.SectionTitle, Ink, true));
+                    completedHeader.Children.Add(Text(caption, Design.SectionTitle));
                     var toggle = Btn(completedHeader,
                         () => { folded = !folded; Draw(); }, Paper, Muted);
                     HighlightArrow(toggle, arrow);
@@ -830,9 +832,9 @@ sealed partial class Agenda : Window
             if (done && folded) continue;
             Button? trailing = null;
             var check = preview ? Btn(Glyph(Symbol.Repeat, Muted), ViewTask, Brushes.Transparent) : Btn(new Border {
-                BorderBrush = done ? ActionFill : Muted, Background = done ? ActionFill : Brushes.Transparent,
+                BorderBrush = done ? Accent : Muted,
                 BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(11), Height = 22, Width = 22,
-                Child = done ? Glyph(Symbol.Check, White, 18) : null
+                Child = done ? Glyph(Symbol.Check, Accent, 18) : null
             }, () => Toggle(t), Brushes.Transparent);
             check.Padding = new Thickness(4);
             check.ToolTip = preview ? Design.ViewTask : done ? "Reopen task" : "Complete task";
@@ -857,7 +859,7 @@ sealed partial class Agenda : Window
             }
             var meta = TaskDetails(t, group == "Overdue");
             var body = new StackPanel();
-            var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink, true);
+            var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
             title.Margin = new Thickness(0, 0, 0, 3);
             body.Children.Add(title);
@@ -877,12 +879,13 @@ sealed partial class Agenda : Window
             System.Windows.Automation.AutomationProperties.SetName(edit, (preview ? "View " : "Edit ") + title.Text);
             var row = ReadingRow(edit, check, edit, trailing);
             if (groupRows.Children.Count > 0 && !next &&
-                groupRows.Children[^1] is Border previous && previous.Background != FocusField)
+                groupRows.Children[^1] is Border previous && previous.Background != TaskField)
                 groupRows.Children.Add(new Border {
                 Background = Divider, Height = 1, Margin = new Thickness(52, 0, 8, 0) });
             groupRows.Children.Add(new Border { Padding = next ? new Thickness(2, 10, 9, 10) : new Thickness(2, 5, 2, 5),
                 CornerRadius = new CornerRadius(Design.CardRadius),
-                Background = next ? FocusField : !preview && !done && session != null && !(bool)session["resting"]! &&
+                BorderBrush = Edge, BorderThickness = new Thickness(next ? 1 : 0),
+                Background = next ? TaskField : !preview && !done && session != null && !(bool)session["resting"]! &&
                     session["task"]!.ToString() == t["id"]!.ToString() ? SessionField(session) : Brushes.Transparent, Child = row });
         }
         foreach (var task in list) times.Remove(task["id"]!.ToString());
@@ -890,7 +893,7 @@ sealed partial class Agenda : Window
         {
             var line = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             Docked(line, WorkedTime(entry, log), Dock.Right);
-            line.Children.Add(Text(entry["title"]!.ToString(), Design.TaskTitle, Ink, true));
+            line.Children.Add(Text(entry["title"]!.ToString(), Design.TaskTitle));
             rows.Children.Add(line);
         }
         completedVisible = !folded && counts.ContainsKey("Completed");
@@ -938,7 +941,7 @@ sealed partial class Agenda : Window
         string cancel = "Cancel", bool destructive = false)
     {
         var body = new StackPanel();
-        body.Children.Add(Text(question, Design.SummaryTitle, Ink, true));
+        body.Children.Add(Text(question, Design.SummaryTitle));
         if (detail.Length > 0)
         {
             var message = Text(detail, 15, Muted);
@@ -968,9 +971,9 @@ sealed partial class Agenda : Window
         var frame = new Border
         {
             Child = input, Background = Surface, CornerRadius = new CornerRadius(Design.FieldRadius),
-            BorderThickness = new Thickness(1.5), BorderBrush = Divider, MinHeight = 42
+            BorderThickness = new Thickness(1), BorderBrush = Edge, MinHeight = Design.DesktopTarget
         };
-        input.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = input.IsKeyboardFocusWithin ? Accent : Divider;
+        input.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = input.IsKeyboardFocusWithin ? Accent : Edge;
         return frame;
     }
     static void Field(StackPanel body, string title, FrameworkElement input)
@@ -1059,6 +1062,7 @@ sealed partial class Agenda : Window
             {
                 bool selected = duration.Text == n.ToString();
                 chip.Background = selected ? ActionFill : Surface;
+                chip.BorderThickness = new Thickness(selected ? 0 : 1);
                 chip.Foreground = selected ? White : Ink;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(chip, selected ? "Selected" : "");
             }
@@ -1195,7 +1199,7 @@ sealed partial class Agenda : Window
             e.Cancel = savingSync || (!saved && EditingSync() &&
                 !Confirm(dialog, Design.DiscardChanges, Design.SyncDevices, "Discard", Design.KeepEditing, true));
         };
-        var heading = Text("Settings", Design.PageTitle, Ink, true);
+        var heading = Text("Settings", Design.PageTitle);
         heading.Margin = new Thickness(0, 16, 0, 16);
         body.Children.Add(heading);
         var rest = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
@@ -1226,7 +1230,7 @@ sealed partial class Agenda : Window
         };
         body.Children.Add(sounds);
         var sync = new StackPanel();
-        var summary = Text("", 15, Ink, true);
+        var summary = Text("");
         var detail = Text("", 14, Muted);
         sync.Children.Add(detail);
         refreshSettings = () =>
@@ -1237,6 +1241,7 @@ sealed partial class Agenda : Window
             {
                 bool chosen = (int)choice.Tag == (int)state["rest"]!;
                 choice.Background = chosen ? ActionFill : Surface;
+                choice.BorderThickness = new Thickness(chosen ? 0 : 1);
                 choice.Foreground = chosen ? White : Ink;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(choice, chosen ? "Selected" : "");
             }

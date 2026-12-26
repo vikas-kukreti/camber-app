@@ -51,7 +51,7 @@
   </g>
 </svg></g>
   <g font-family="system-ui, sans-serif">
-    <text x="266" y="169" font-weight="700" font-size="88" letter-spacing="-3"
+    <text x="266" y="169" font-weight="400" font-size="88"
           fill="#F5FAFF">Camber</text>
     <text x="270" y="218" font-size="22" fill="#76FFB8">One schedule, one task list, one focus timer.</text>
   </g>

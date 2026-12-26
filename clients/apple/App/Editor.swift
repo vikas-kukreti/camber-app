@@ -242,7 +242,7 @@ struct Editor: View {
                 }
             } header: {
                 #if os(macOS)
-                    Text(title)
+                    Text(title).font(Design.sectionHeading)
                 #endif
             }.listRowBackground(Design.surface(scheme))
             if showDetails { schedule }
@@ -251,7 +251,7 @@ struct Editor: View {
             #else
                 deleteTask.listRowBackground(Design.surface(scheme))
             #endif
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
             .onAppear { if item.id.isEmpty { input = .title } }
             .disabled(saving)
@@ -294,9 +294,11 @@ struct Editor: View {
                     input = nil
                 } label: {
                     Text("\(length)m").font(Design.actionLabel)
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                        .frame(maxWidth: .infinity, minHeight: 38)
                         .foregroundStyle(minutes == length ? Color.white : Design.ink(scheme))
-                        .background(minutes == length ? actionFill : Design.canvas(scheme), in: Capsule())
+                        .controlCapsule(minutes == length ? actionFill : Design.canvas(scheme),
+                                        scheme: scheme, primary: minutes == length)
+                        .frame(minHeight: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel("\(length) minutes")
                     .accessibilityAddTraits(minutes == length ? .isSelected : [])
@@ -450,7 +452,7 @@ struct Preferences: View {
                         .keyboardShortcut(.defaultAction)
                 }.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
             }
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)

@@ -37,7 +37,7 @@ sealed partial class Agenda
         if (tasks.Count == 0)
         {
             var hint = new StackPanel { Margin = new Thickness(14) };
-            hint.Children.Add(Text(Design.EmptyInbox, 14, Ink, true));
+            hint.Children.Add(Text(Design.EmptyInbox, Design.SectionTitle));
             var subtitle = Text(Design.InboxHint, 13, Muted);
             subtitle.Margin = new Thickness(0, 5, 0, 0);
             hint.Children.Add(subtitle);
@@ -48,7 +48,7 @@ sealed partial class Agenda
         var heading = new DockPanel();
         var arrow = Chevron(!inboxFolded);
         Docked(heading, arrow, Dock.Right);
-        heading.Children.Add(Text($"Completed · {tasks.Count - count}", 14, Accent, true));
+        heading.Children.Add(Text($"Completed · {tasks.Count - count}", Design.SectionTitle));
         var toggle = Btn(heading,
             () => { inboxFolded = !inboxFolded; Draw(); }, Paper);
         HighlightArrow(toggle, arrow);
@@ -66,9 +66,9 @@ sealed partial class Agenda
         var line = new DockPanel();
         var check = Btn(new Border
         {
-            BorderBrush = done ? ActionFill : Muted, Background = done ? ActionFill : Brushes.Transparent,
+            BorderBrush = done ? Accent : Muted,
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
-            Child = done ? Glyph(Symbol.Check, White, 16) : null
+            Child = done ? Glyph(Symbol.Check, Accent, 16) : null
         }, () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);

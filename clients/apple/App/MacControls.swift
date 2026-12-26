@@ -76,9 +76,9 @@
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
                     }
                     Image(systemName: "chevron.down").font(.caption).controlSymbol()
-                }.font(.callout.weight(.medium)).foregroundStyle(Design.ink(scheme))
+                }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
                     .padding(.horizontal, 10).frame(minHeight: 32)
-                    .background(Design.selection(scheme), in: Capsule())
+                    .controlCapsule(Design.selection(scheme), scheme: scheme)
                     .frame(minHeight: Design.desktopTarget)
             }.buttonStyle(Press())
                 .accessibilityLabel("Day")
@@ -157,7 +157,7 @@
             let accent = Design.focusSignal(scheme)
             return Button { choose(date) } label: {
                 Text(date, format: .dateTime.day())
-                    .font(.body.weight(selected || today ? .medium : .regular).monospacedDigit())
+                    .font(.body.monospacedDigit())
                     .foregroundStyle(selected ? Color.white : local ? Design.ink(scheme) : Design.muted(scheme))
                     .frame(width: 34, height: 34)
                     .background(selected ? actionFill : .clear, in: Circle())
@@ -217,7 +217,7 @@
                         Button(action: clear) {
                             Text(Design.inbox).font(Design.actionLabel)
                                 .frame(maxWidth: .infinity, minHeight: 32)
-                                .background(Design.selection(scheme), in: Capsule())
+                                .controlCapsule(Design.selection(scheme), scheme: scheme)
                                 .frame(minHeight: Design.desktopTarget)
                         }.buttonStyle(Press()).help("Remove date, time and repeat")
                     }
@@ -227,7 +227,7 @@
                         } label: {
                             Text(offset == 0 ? "Today" : "Tomorrow").font(Design.actionLabel)
                                 .frame(maxWidth: .infinity, minHeight: 32)
-                                .background(Design.selection(scheme), in: Capsule())
+                                .controlCapsule(Design.selection(scheme), scheme: scheme)
                                 .frame(minHeight: Design.desktopTarget)
                         }.buttonStyle(Press())
                     }

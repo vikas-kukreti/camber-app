@@ -1,11 +1,13 @@
 {
   "palette": {
     "canvas": ["#FFFFFF", "#000000"],
-    "surface": ["#F3F4F6", "#1B1B1D"],
+    "surface": ["#F6F6F7", "#1D1D1E"],
     "ink": ["#202124", "#E3E3E3"],
     "muted": ["#53565B", "#A0A0A5"],
     "divider": ["#DADCE0", "#303034"],
-    "selection": ["#E8EAED", "#242426"],
+    "edge": ["#E3E4E7", "#353537"],
+    "selection": ["#EEEEF0", "#28282A"],
+    "taskField": ["#F3F6FB", "#161A21"],
     "actionFill": ["#2368D7", "#2368D7"],
     "focusField": ["#ECF2FF", "#101F3C"],
     "focusSignal": ["#1956AF", "#8AB4FF"],

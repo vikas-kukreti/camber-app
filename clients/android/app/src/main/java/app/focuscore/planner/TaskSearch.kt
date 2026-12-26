@@ -30,7 +30,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         override fun getView(position: Int, reused: View?, parent: ViewGroup): View = with(agenda) {
             val row = reused as? LinearLayout ?: column().apply {
                 pad(6, if (compact) 6 else 12)
-                add(label("", Design.taskTitle, ink, true))
+                add(label("", Design.taskTitle))
                 add(label("", Design.metadata, muted), gap = 4)
             }
             val item = getItem(position)
@@ -76,7 +76,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
                 background = sheetBackground()
                 pad(Design.mobileGutter, if (compact) 6 else 14)
                 if (!compact) add(row().apply {
-                    add(label(Design.searchTasks, Design.summaryTitle, ink, true), 1f)
+                    add(label(Design.searchTasks, Design.summaryTitle), 1f)
                     add(cancel)
                 })
                 add(row().apply {

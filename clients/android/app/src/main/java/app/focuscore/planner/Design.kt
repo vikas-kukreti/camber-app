@@ -3,11 +3,13 @@ package app.focuscore.planner
 
 object Design {
     fun canvas(dark: Boolean) = if (dark) 0xff000000.toInt() else 0xffFFFFFF.toInt()
-    fun surface(dark: Boolean) = if (dark) 0xff1B1B1D.toInt() else 0xffF3F4F6.toInt()
+    fun surface(dark: Boolean) = if (dark) 0xff1D1D1E.toInt() else 0xffF6F6F7.toInt()
     fun ink(dark: Boolean) = if (dark) 0xffE3E3E3.toInt() else 0xff202124.toInt()
     fun muted(dark: Boolean) = if (dark) 0xffA0A0A5.toInt() else 0xff53565B.toInt()
     fun divider(dark: Boolean) = if (dark) 0xff303034.toInt() else 0xffDADCE0.toInt()
-    fun selection(dark: Boolean) = if (dark) 0xff242426.toInt() else 0xffE8EAED.toInt()
+    fun edge(dark: Boolean) = if (dark) 0xff353537.toInt() else 0xffE3E4E7.toInt()
+    fun selection(dark: Boolean) = if (dark) 0xff28282A.toInt() else 0xffEEEEF0.toInt()
+    fun taskField(dark: Boolean) = if (dark) 0xff161A21.toInt() else 0xffF3F6FB.toInt()
     fun actionFill(dark: Boolean) = if (dark) 0xff2368D7.toInt() else 0xff2368D7.toInt()
     fun focusField(dark: Boolean) = if (dark) 0xff101F3C.toInt() else 0xffECF2FF.toInt()
     fun focusSignal(dark: Boolean) = if (dark) 0xff8AB4FF.toInt() else 0xff1956AF.toInt()

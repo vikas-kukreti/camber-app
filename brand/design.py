@@ -24,7 +24,7 @@ def validate(colors, palette, focus):
 
     for mode, accent in enumerate(palette["focusSignal"]):
         check("#FFFFFF", palette["actionFill"][mode])
-        for background in ("canvas", "surface"):
+        for background in ("canvas", "surface", "taskField"):
             for role in ("ink", "muted", "danger"):
                 check(palette[role][mode], palette[background][mode])
             check(accent, palette[background][mode])

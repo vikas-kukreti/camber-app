@@ -20,6 +20,7 @@ sealed partial class Agenda
     readonly ScrollViewer viewport = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Border scene = new();
     readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Secondary,
+        BorderBrush = Edge, BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -69,7 +70,7 @@ sealed partial class Agenda
             ? $"{ms / 3600000}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}"
             : $"{ms / 60000:00}:{ms / 1000 % 60:00}");
         long elapsed = (long)entry["displayMs"]!;
-        var label = Text(Duration(elapsed), Design.Metadata, Accent);
+        var label = Text(Duration(elapsed), Design.Metadata, Muted);
         if ((bool)entry["running"]!) updateFocusTime = () =>
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!;
@@ -112,7 +113,9 @@ sealed partial class Agenda
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(Glyph(icon, color));
-        panel.Children.Add(Text("  " + title, 15, color, true));
+        var label = Text(title, 15, color);
+        label.Margin = new Thickness(7, 0, 0, 0);
+        panel.Children.Add(label);
         return panel;
     }
 
@@ -191,7 +194,7 @@ sealed partial class Agenda
         var title = today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
         var label = new StackPanel { Orientation = Orientation.Horizontal };
         var caption = new StackPanel();
-        caption.Children.Add(Text(title, today ? Design.PageTitle : Design.EmptyTitle, Ink, true));
+        caption.Children.Add(Text(title, today ? Design.PageTitle : Design.EmptyTitle));
         if (today) caption.Children.Add(Text(selected.ToString("ddd, MMM d"), Design.Metadata, Muted));
         label.Children.Add(caption);
         var arrow = Chevron(calendarVisible);
@@ -292,7 +295,7 @@ sealed partial class Agenda
                             Fill = active ? ActionFill : Accent, Stroke = active ? null : Accent
                         });
                     var number = Text(d.Day.ToString(), Design.DayNumber,
-                        active ? White : today ? Paper : d.Month == date.Month ? Ink : Muted, true);
+                        active ? White : today ? Paper : d.Month == date.Month ? Ink : Muted);
                     number.TextAlignment = TextAlignment.Center;
                     face.Children.Add(number);
                     if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
@@ -414,10 +417,10 @@ sealed partial class Agenda
         var back = Btn(Design.BackToPlan, () => _ = Send(new { op = "dismissBreak", target }), Paper, Muted);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Children.Add(back);
-        var heading = Text(Design.BreakComplete, 15, Resting, true);
+        var heading = Text(Design.BreakComplete, 15, Resting);
         heading.Margin = new Thickness(0, 24, 0, 6);
         panel.Children.Add(heading);
-        panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle, Ink, true));
+        panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle));
         var open = tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
             string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0).ToList();
         if (choicePrompt != target)
@@ -432,12 +435,12 @@ sealed partial class Agenda
             var body = new StackPanel();
             if (suggested)
             {
-                var badge = Text(Design.StartFocus, 14, White, true);
+                var badge = Text(Design.StartFocus, 14, White);
                 badge.Margin = new Thickness(0, 0, 0, 3);
                 body.Children.Add(badge);
             }
             body.Children.Add(Text(t["title"]!.ToString(), suggested ? Design.SummaryTitle : Design.TaskTitle,
-                suggested ? White : Ink, true));
+                suggested ? White : Ink));
             var details = TaskDetails(t, t["day"]!.ToString() != Today);
             body.Children.Add(Text(details, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
@@ -543,7 +546,7 @@ sealed partial class Agenda
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 16, 0, 16) };
         body.Children.Add(Desk(completed > 0));
-        var title = Text(completed > 0 ? Design.AllDone : Design.EmptyDay, Design.EmptyTitle, Ink, true);
+        var title = Text(completed > 0 ? Design.AllDone : Design.EmptyDay, Design.EmptyTitle);
         title.TextAlignment = TextAlignment.Center;
         title.Margin = new Thickness(0, 14, 0, 6);
         body.Children.Add(title);
@@ -552,7 +555,7 @@ sealed partial class Agenda
             var summary = completed == 1 ? "1 task completed" : $"{completed} tasks completed";
             if (focused != "") summary += " · " + focused;
             var details = new StackPanel { Orientation = Orientation.Horizontal };
-            details.Children.Add(Text(summary, 15, Accent, true));
+            details.Children.Add(Text(summary, 15, Accent));
             details.Children.Add(Chevron(true));
             var show = Btn(details, () => { folded = false; Draw(); }, Paper, Accent);
             AutomationProperties.SetName(show, $"{summary}, Show completed tasks");
@@ -569,7 +572,7 @@ sealed partial class Agenda
 
     static TextBlock SectionLabel(string name, int count)
     {
-        var label = Text($"{name}   {count}", Design.SectionTitle, name == "Overdue" ? Danger : Ink, true);
+        var label = Text($"{name}   {count}", Design.SectionTitle, name == "Overdue" ? Danger : Ink);
         label.Margin = new Thickness(0, 19, 0, 9);
         return label;
     }

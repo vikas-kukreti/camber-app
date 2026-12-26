@@ -6,7 +6,7 @@ enum Design {
         scheme == .dark ? Color(red: 0/255, green: 0/255, blue: 0/255) : Color(red: 255/255, green: 255/255, blue: 255/255)
     }
     static func surface(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 27/255, green: 27/255, blue: 29/255) : Color(red: 243/255, green: 244/255, blue: 246/255)
+        scheme == .dark ? Color(red: 29/255, green: 29/255, blue: 30/255) : Color(red: 246/255, green: 246/255, blue: 247/255)
     }
     static func ink(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 227/255, green: 227/255, blue: 227/255) : Color(red: 32/255, green: 33/255, blue: 36/255)
@@ -17,8 +17,14 @@ enum Design {
     static func divider(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 48/255, green: 48/255, blue: 52/255) : Color(red: 218/255, green: 220/255, blue: 224/255)
     }
+    static func edge(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 53/255, green: 53/255, blue: 55/255) : Color(red: 227/255, green: 228/255, blue: 231/255)
+    }
     static func selection(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 36/255, green: 36/255, blue: 38/255) : Color(red: 232/255, green: 234/255, blue: 237/255)
+        scheme == .dark ? Color(red: 40/255, green: 40/255, blue: 42/255) : Color(red: 238/255, green: 238/255, blue: 240/255)
+    }
+    static func taskField(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 22/255, green: 26/255, blue: 33/255) : Color(red: 243/255, green: 246/255, blue: 251/255)
     }
     static func actionFill(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 35/255, green: 104/255, blue: 215/255) : Color(red: 35/255, green: 104/255, blue: 215/255)

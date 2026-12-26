@@ -75,7 +75,7 @@ struct TaskSearch: View {
                     .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
                     .overlay {
                         RoundedRectangle(cornerRadius: Design.fieldRadius)
-                            .strokeBorder(focused ? Design.focusSignal(scheme) : Design.divider(scheme))
+                            .strokeBorder(focused ? Design.focusSignal(scheme) : Design.edge(scheme))
                             .allowsHitTesting(false)
                     }
                 if compact && !largeText { cancel.fixedSize() }
@@ -198,7 +198,7 @@ struct InboxList: View {
                     Label(target, systemImage: "calendar.badge.plus")
                         .font(Design.actionLabel).padding(.horizontal, 10)
                         .frame(minHeight: Design.controlTarget)
-                        .background(Design.selection(scheme), in: Capsule())
+                        .controlCapsule(Design.selection(scheme), scheme: scheme)
                 }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
             }
         }.buttonStyle(Press()).padding(7)

@@ -68,6 +68,21 @@ class AgendaTest {
     }
 
     @Test
+    fun headingsActionsAndFieldsShareRegularTypeAndKeepTouchTargets() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val action = activity.button("Save") {}
+        val field = activity.field("Name")
+        for (view in listOf(activity.label("Today", Design.pageTitle), activity.label("Completed", Design.sectionTitle), action, field)) {
+            assertEquals(activity.regular, view.typeface)
+            assertEquals(0f, view.letterSpacing, .001f)
+        }
+        assertTrue(action.minHeight >= activity.dp(Design.mobileTarget))
+        assertTrue(field.minimumHeight >= activity.dp(Design.mobileTarget))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun windowAndWidgetFollowSystemAppearance() {
         val app = RuntimeEnvironment.getApplication()
         for (night in listOf(false, true)) {

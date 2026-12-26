@@ -37,17 +37,17 @@ struct LiveTimer: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         symbol(context.state)
-                        Text(context.state.phase(context.isStale)).font(.subheadline.weight(.medium))
+                        Text(context.state.phase(context.isStale)).font(.subheadline)
                     }.foregroundStyle(context.state.style.signal(.dark))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    remaining(context).font(.title2.monospacedDigit().weight(.medium))
+                    remaining(context).font(.title2.monospacedDigit())
                         .foregroundStyle(context.state.style.signal(.dark))
                         .multilineTextAlignment(.trailing).frame(width: 112)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(context.state.heading).font(.headline).lineLimit(2)
+                        Text(context.state.heading).font(.body).lineLimit(2)
                         Text(context.state.detail(context.isStale)).font(.subheadline).foregroundStyle(.secondary)
                         progress(context, .dark).padding(.top, 5)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
@@ -55,7 +55,7 @@ struct LiveTimer: Widget {
             } compactLeading: {
                 symbol(context.state)
             } compactTrailing: {
-                remaining(context).font(.subheadline.monospacedDigit().weight(.semibold))
+                remaining(context).font(.subheadline.monospacedDigit())
                     .foregroundStyle(context.state.style.signal(.dark))
                     .multilineTextAlignment(.trailing).frame(width: (context.state.duration ?? 0) >= 3600 ? 62 : 44)
             } minimal: {
@@ -74,12 +74,12 @@ struct LiveTimer: Widget {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Label(context.state.phase(context.isStale), systemImage: style.symbol)
-                        .font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                        .font(.subheadline).lineLimit(1).minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
-                    clock.font(.title.monospacedDigit().weight(.medium))
+                    clock.font(.title.monospacedDigit())
                         .multilineTextAlignment(.trailing).frame(width: 126)
                 }.foregroundStyle(style.signal(scheme))
-                Text(context.state.heading).font(.headline).lineLimit(2).foregroundStyle(Design.ink(scheme))
+                Text(context.state.heading).font(.body).lineLimit(2).foregroundStyle(Design.ink(scheme))
                 Text(context.state.detail(context.isStale)).font(.subheadline).foregroundStyle(Design.muted(scheme))
                 progress(context, scheme).padding(.top, 4)
             }.padding().activityBackgroundTint(Design.canvas(scheme))
@@ -88,8 +88,8 @@ struct LiveTimer: Widget {
     }
 
     @ViewBuilder private func symbol(_ state: Countdown.ContentState) -> some View {
-        Image(systemName: state.paused != nil ? "pause.circle.fill" : state.resting ? "sun.max.fill" : "scope")
-            .font(.body.weight(.medium)).foregroundStyle(state.style.signal(.dark))
+        Image(systemName: state.paused != nil ? "pause.circle" : state.style.symbol)
+            .font(.body.weight(.light)).foregroundStyle(state.style.signal(.dark))
             .accessibilityLabel(state.style.phase)
     }
 

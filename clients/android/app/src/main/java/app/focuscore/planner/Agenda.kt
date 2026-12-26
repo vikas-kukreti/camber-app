@@ -459,7 +459,7 @@ class Agenda : Surfaces() {
         addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, ink) { showInbox(true) }
             .apply { tooltipText = name })
         if (count > 0) {
-            val badge = label(if (count > 99) "99+" else "$count", 11, paper, true).apply {
+            val badge = label(if (count > 99) "99+" else "$count", 11, paper).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
@@ -482,7 +482,8 @@ class Agenda : Surfaces() {
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
         if (!inbox) {
-            actions.add(button(Design.quickFocus, Color.TRANSPARENT, ink, ::startPomodoro).apply {
+            actions.add(button(Design.quickFocus, card, ink, ::startPomodoro).apply {
+                controlSurface(card, outlined = true)
                 leading(R.drawable.clock, ink, 5)
                 pad(6, 8)
                 contentDescription = Design.pomodoro
@@ -540,7 +541,7 @@ class Agenda : Surfaces() {
                     square(searchButton(), 48)
                 }
             )
-            headingArea.add(label(Design.inbox, Design.pageTitle, ink, true), gap = 8)
+            headingArea.add(label(Design.inbox, Design.pageTitle), gap = 8)
             headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
             return
         }
@@ -553,7 +554,7 @@ class Agenda : Surfaces() {
             drawable = icon(R.drawable.chevron, muted)
             toDegrees = 180f
         }
-        val month = label(title, 24, ink, true).apply {
+        val month = label(title, 24).apply {
             isFocusable = true
             accessibilityDelegate = buttonRole
             buttonFocus(accent, 12)
@@ -811,7 +812,7 @@ class Agenda : Surfaces() {
             pad(0, if (finishedMinutes == null) 22 else 10)
             addView(Desk(this@Agenda, finishedMinutes != null), LinearLayout.LayoutParams(-2, -2))
             val title = if (finishedMinutes == null) Design.emptyDay else Design.allDone
-            add(label(title, Design.emptyTitle, ink, true).apply { gravity = Gravity.CENTER }, gap = 16)
+            add(label(title, Design.emptyTitle).apply { gravity = Gravity.CENTER }, gap = 16)
             if (finishedMinutes == null) {
                 add(label(Design.dayHint, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
             } else if (finishedMinutes > 0) {
@@ -924,7 +925,7 @@ class Agenda : Surfaces() {
                 column().apply {
                     add(
                         textRow().apply {
-                            add(label("${tasks.size - open.size} of ${tasks.size} done", 14, muted, true), 1f)
+                            add(label("${tasks.size - open.size} of ${tasks.size} done", 14, muted), 1f)
                             add(label("${durationText(open.sumOf { it.getInt("minutes") })} left", 14, muted))
                         }
                     )
@@ -955,7 +956,7 @@ class Agenda : Surfaces() {
                 column().apply {
                     background = shape(paper, Design.cardRadius)
                     pad(16)
-                    add(label(Design.emptyInbox, 16, ink, true))
+                    add(label(Design.emptyInbox, 16))
                     add(label(Design.inboxHint, 14, muted), gap = 6)
                 },
                 gap = 12,
@@ -984,7 +985,6 @@ class Agenda : Surfaces() {
                                         heading,
                                         Design.sectionTitle,
                                         if (heading == "Overdue") danger else ink,
-                                        true,
                                     )
                                 )
                                 add(label("${items.size}", 14, muted), gap = 8)
@@ -1071,8 +1071,8 @@ class Agenda : Surfaces() {
         extra.visibility = if (showExtra) View.VISIBLE else View.GONE
         if (showExtra && log != null) extra.addView(column().apply {
             for (entry in times.values) add(row().apply {
-                add(label(entry.getString("title"), Design.taskTitle, ink, true), 1f)
-                add(label("", Design.metadata, accent).apply { bindWork(entry, log, clock) })
+                add(label(entry.getString("title"), Design.taskTitle), 1f)
+                add(label("", Design.metadata, muted).apply { bindWork(entry, log, clock) })
             }, gap = 8)
         })
         rowCache.keys.retainAll(keys)
@@ -1093,14 +1093,14 @@ class Agenda : Surfaces() {
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
         val title = t.getString("title")
         var play: ImageButton? = null
-        val work = if (worked) label("", Design.metadata, accent) else null
+        val work = if (worked) label("", Design.metadata, muted) else null
         val view = row().apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
             val archived = t.getString("id").startsWith("history:")
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
             if (active) setBackgroundColor(sessionField(s!!))
-            else if (next) background = shape(Design.focusField(dark), Design.cardRadius)
+            else if (next) background = shape(Design.taskField(dark), Design.cardRadius, edge)
             pad(4, if (next) 10 else 8)
             val toggle =
                 if (preview)
@@ -1118,13 +1118,8 @@ class Agenda : Surfaces() {
                         contentDescription = if (done) "Reopen $title" else "Complete $title"
                         addView(
                             ImageView(this@Agenda).apply {
-                                background =
-                                    shape(
-                                        if (done) actionFill else Color.TRANSPARENT,
-                                        14,
-                                        if (done) 0 else muted,
-                                    )
-                                if (done) setImageDrawable(icon(R.drawable.check, Color.WHITE))
+                                background = shape(Color.TRANSPARENT, 14, if (done) accent else muted)
+                                if (done) setImageDrawable(icon(R.drawable.check, accent))
                             },
                             FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
                         )
@@ -1148,7 +1143,7 @@ class Agenda : Surfaces() {
                         else series(t)?.let { edit(it) } ?: notice("This series is no longer available.")
                     }
                     add(
-                        label(title, Design.taskTitle, if (done) muted else ink, true).apply {
+                        label(title, Design.taskTitle, if (done) muted else ink).apply {
                             setLineSpacing(dp(2).toFloat(), 1f)
                             maxLines = 3
                             ellipsize = TextUtils.TruncateAt.END
@@ -1172,14 +1167,6 @@ class Agenda : Surfaces() {
                                         .apply {
                                             leading(R.drawable.calendar, accent, 5)
                                             contentDescription = "Schedule $title for $target"
-                                            background =
-                                                android.graphics.drawable.InsetDrawable(
-                                                    background,
-                                                    0,
-                                                    dp(4),
-                                                    0,
-                                                    dp(4),
-                                                )
                                             pad(12, 4)
                                         }
                                 )
@@ -1206,9 +1193,9 @@ class Agenda : Surfaces() {
                                 android.graphics.drawable.InsetDrawable(
                                     background,
                                     0,
-                                    dp(4),
+                                    0,
                                     dp(6),
-                                    dp(4),
+                                    0,
                                 )
                             setPadding(dp(7), dp(6), dp(19), dp(6))
                         }
@@ -1339,7 +1326,7 @@ class Agenda : Surfaces() {
     ) {
         undo.removeCallbacks(dismissUndo)
         undo.removeAllViews()
-        undo.background = shape(secondary, 18)
+        undo.background = shape(secondary, 18, edge)
         val stacked = undoRepeat != null &&
             (resources.configuration.screenWidthDp < 360 || resources.configuration.fontScale > 1.15f)
         undo.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL

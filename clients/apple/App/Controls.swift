@@ -45,10 +45,10 @@ extension Design {
         return "\(minutes / 60) hr" + (minutes % 60 == 0 ? "" : " \(minutes % 60) min")
     }
     static var pageHeading: Font { .custom("GoogleSans-Regular", size: pageTitle, relativeTo: .largeTitle) }
-    static var sectionHeading: Font { .custom("GoogleSans-Medium", size: sectionTitle, relativeTo: .headline) }
+    static var sectionHeading: Font { .custom("GoogleSans-Regular", size: sectionTitle, relativeTo: .body) }
     static var taskHeading: Font { .custom("GoogleSans-Regular", size: taskTitle, relativeTo: .body) }
     static var summaryHeading: Font { .custom("GoogleSans-Regular", size: summaryTitle, relativeTo: .title3) }
-    static var actionLabel: Font { .custom("GoogleSans-Medium", size: 15, relativeTo: .callout) }
+    static var actionLabel: Font { .custom("GoogleSans-Regular", size: 15, relativeTo: .callout) }
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
     static var arrivalMotion: Animation { .snappy(duration: Double(arrivalMs) / 1000) }
     static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
@@ -71,6 +71,14 @@ struct Press: ButtonStyle {
 extension View {
     // Keep symbols inside their fixed touch surfaces as adjacent text grows.
     func controlSymbol() -> some View { fontWeight(.light).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+
+    func controlCapsule(_ fill: Color, scheme: ColorScheme, primary: Bool = false) -> some View {
+        background(fill.opacity(primary ? 1 : 0.92), in: Capsule())
+            .overlay {
+                Capsule().strokeBorder(primary ? Color.clear : Design.edge(scheme), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
 
     #if os(iOS)
         // Measure whole lines so a long name can scroll without moving the controls.
@@ -248,7 +256,7 @@ struct WeekStrip: View {
             if active { pull.toggle(reduced: reduced) } else { choose(value) }
         } label: {
             Text(value, format: .dateTime.day())
-                .font(.system(size: Design.dayNumber, weight: .medium).monospacedDigit())
+                .font(.system(size: Design.dayNumber).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
                 .foregroundStyle(active ? Color.white : today ? Design.canvas(scheme) : ink)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
@@ -505,7 +513,7 @@ struct DayProgress: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Text(summary).fontWeight(.medium)
+                Text(summary)
                 Spacer()
                 Text(detail)
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -592,12 +600,14 @@ struct TimerCard: View {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
-                    .foregroundStyle(field).padding(.horizontal, 16).frame(minHeight: Design.mobileTarget)
-                    .background(signal, in: Capsule())
+                    .foregroundStyle(field).padding(.horizontal, 16).frame(minHeight: 42)
+                    .controlCapsule(signal, scheme: scheme, primary: true)
+                    .frame(minHeight: Design.mobileTarget)
             }
             Button(action: finish) {
-                Text(finishLabel).padding(.horizontal, 18).frame(minHeight: Design.mobileTarget)
-                    .foregroundStyle(signal).background(field, in: Capsule())
+                Text(finishLabel).padding(.horizontal, 18).frame(minHeight: 42)
+                    .foregroundStyle(signal).controlCapsule(field, scheme: scheme)
+                    .frame(minHeight: Design.mobileTarget)
             }
         }.buttonStyle(Press()).font(Design.actionLabel)
     }
@@ -666,7 +676,7 @@ struct TimerCard: View {
                     inlineTime(time).fixedSize()
                     VStack(alignment: .leading, spacing: 1) {
                         time
-                        compactPhase.font(.caption.weight(.medium))
+                        compactPhase.font(.caption)
                     }
                 }
             }
@@ -770,6 +780,7 @@ struct TimerCard: View {
 }
 
 struct WorkedTime: View {
+    @Environment(\.colorScheme) private var scheme
     let entry: DayLog.Entry
     let log: DayLog
     let offset: Int64
@@ -798,7 +809,7 @@ struct WorkedTime: View {
         let delta = date.map { max(0, min(Int64($0.timeIntervalSince1970 * 1000) + offset, log.until) - log.asOf) } ?? 0
         let seconds = Int((entry.displayMs + delta) / 1000)
         return Text(Design.focused + " " + TimerStyle.clockText(seconds))
-            .font(.subheadline).monospacedDigit().foregroundStyle(.tint)
+            .font(.subheadline).monospacedDigit().foregroundStyle(Design.muted(scheme))
     }
 }
 
@@ -821,7 +832,7 @@ struct TaskRow: View {
         let active = !preview && session?.task == task.id && session?.resting == false
         let primary = next && session == nil
         let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
-                           : primary ? Design.focusField(scheme) : Design.selection(scheme)
+                           : primary ? Design.taskField(scheme) : Design.selection(scheme)
         HStack(spacing: 5) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
@@ -881,6 +892,12 @@ struct TaskRow: View {
                 field.opacity(active || primary ? 1 : hovered ? 0.5 : 0),
                 in: RoundedRectangle(cornerRadius: Design.cardRadius)
             )
+            .overlay {
+                if primary {
+                    RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(Design.edge(scheme))
+                        .allowsHitTesting(false)
+                }
+            }
             .animation(reduced ? nil : Design.phaseMotion, value: primary)
             .onHover { hovered = $0 }.animation(reduced ? nil : Design.pressMotion, value: hovered)
     }

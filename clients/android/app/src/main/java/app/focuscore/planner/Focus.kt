@@ -250,7 +250,7 @@ internal fun Agenda.timer(
                                         }
                                     )
                                     add(
-                                        label(s.phase(), 14, color, true).apply {
+                                        label(s.phase(), 14, color).apply {
                                             if (phaseChanged) emphasizePhase()
                                         },
                                         gap = if (orientation == LinearLayout.VERTICAL) 0 else 6,
@@ -322,9 +322,9 @@ fun Agenda.nextTask(
             setOnClickListener { start(task) }
             add(
                 column().apply {
-                    if (suggested) add(label(Design.startFocus, 14, Color.WHITE, true))
+                    if (suggested) add(label(Design.startFocus, 14, Color.WHITE))
                     add(label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
-                        if (suggested) Color.WHITE else ink, true), gap = if (suggested) 6 else 0)
+                        if (suggested) Color.WHITE else ink), gap = if (suggested) 6 else 0)
                     add(label(details, Design.metadata, if (suggested) Color.WHITE else muted), gap = 4)
                 },
                 1f,
@@ -350,12 +350,12 @@ fun Agenda.nextTask(
                     }
                 )
                 add(
-                    label(Design.breakComplete, 15, Design.breakSignal(dark), true).apply {
+                    label(Design.breakComplete, 15, Design.breakSignal(dark)).apply {
                         leading(R.drawable.sun, Design.breakSignal(dark))
                     },
                     gap = 26,
                 )
-                add(label(Design.whatsNext, Design.pageTitle, ink, true), gap = 6)
+                add(label(Design.whatsNext, Design.pageTitle), gap = 6)
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
                 tasks.firstOrNull()?.let { add(choice(it, true), gap = 12) }
                 if (tasks.size > 1) {
@@ -405,8 +405,6 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                             if (s.getBoolean("resting")) Design.breakTitle
                             else s.getString("title"),
                             Design.timerTitle,
-                            ink,
-                            true,
                         )
                         .apply {
                             gravity = Gravity.CENTER
@@ -442,7 +440,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
                 val outside = size < 270 || resources.configuration.fontScale > 1.3f
                 val badge = row().apply {
                     gravity = Gravity.CENTER
-                    add(label(s.phase(), Design.phaseLabel, color, true).apply {
+                    add(label(s.phase(), Design.phaseLabel, color).apply {
                         if (reveal) emphasizePhase()
                         background = shape(sessionField(s), 22)
                         pad(14, 7)

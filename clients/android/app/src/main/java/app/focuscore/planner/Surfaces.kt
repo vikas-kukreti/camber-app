@@ -35,7 +35,7 @@ abstract class Surfaces : Activity() {
             val issue = app.openError
             if (issue == null) add(label(Design.openingPlan, 16, muted).apply { gravity = Gravity.CENTER })
             else {
-                add(label(Design.openFailed, Design.summaryTitle, ink, true).apply { gravity = Gravity.CENTER })
+                add(label(Design.openFailed, Design.summaryTitle).apply { gravity = Gravity.CENTER })
                 add(label(issue, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
                 addView(button(Design.retry, actionFill, Color.WHITE, app::retryOpen),
                     LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
@@ -85,6 +85,7 @@ abstract class Surfaces : Activity() {
     val paper by lazy { Design.canvas(dark) }
     val card by lazy { Design.surface(dark) }
     val stroke by lazy { Design.divider(dark) }
+    val edge by lazy { Design.edge(dark) }
     val secondary by lazy { Design.selection(dark) }
     val accent by lazy { Design.focusSignal(dark) }
     val actionFill by lazy { Design.actionFill(dark) }
@@ -113,9 +114,13 @@ abstract class Surfaces : Activity() {
             if (border != 0) setStroke(dp(1), border)
         }
 
-    fun View.controlSurface(fill: Int, radius: Int = 24) {
+    fun View.controlSurface(fill: Int, radius: Int = 24, outlined: Boolean = fill == secondary) {
         isSoundEffectsEnabled = false
-        background = shape(fill, radius)
+        val face = shape(fill, radius, if (outlined) edge else 0)
+        if (outlined) face.alpha = 235
+        // Leave the full 48 dp hit area around the smaller capsule.
+        background = if (this is TextView && radius == 24 && fill != Color.TRANSPARENT)
+            InsetDrawable(face, 0, dp(3), 0, dp(3)) else face
     }
 
     fun View.arrive() {
@@ -153,15 +158,13 @@ abstract class Surfaces : Activity() {
     }
 
     val regular by lazy { resources.getFont(R.font.google_sans_400) }
-    val medium by lazy { resources.getFont(R.font.google_sans_500) }
-
-    fun label(value: String, size: Int = 15, color: Int = ink, bold: Boolean = false) =
+    fun label(value: String, size: Int = 15, color: Int = ink) =
         TextView(this).apply {
             text = value
             textSize = size.toFloat()
             setTextColor(color)
             includeFontPadding = false
-            typeface = if (bold && size <= Design.sectionTitle) medium else regular
+            typeface = regular
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
@@ -202,7 +205,7 @@ abstract class Surfaces : Activity() {
     }
 
     fun button(value: String, bg: Int = secondary, fg: Int = ink, action: () -> Unit) =
-        label(value, 15, fg, true).apply {
+        label(value, 15, fg).apply {
             accessibilityDelegate = buttonRole
             gravity = Gravity.CENTER
             minHeight = dp(Design.mobileTarget)
@@ -245,7 +248,7 @@ abstract class Surfaces : Activity() {
             setHintTextColor(muted)
             background = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_focused), shape(paper, Design.fieldRadius, accent))
-                addState(intArrayOf(), shape(paper, Design.fieldRadius))
+                addState(intArrayOf(), shape(paper, Design.fieldRadius, edge))
             }
             pad(12, 8)
             textSize = 16f
@@ -264,7 +267,7 @@ abstract class Surfaces : Activity() {
 
     /** Retain the system choice list, button stacking, accessibility and Back behavior. */
     fun prompt(title: String) = AlertDialog.Builder(this).setCustomTitle(
-        label(title, Design.summaryTitle, ink, true).apply {
+        label(title, Design.summaryTitle).apply {
             setPadding(dp(22), dp(20), dp(22), dp(8))
             maxLines = 3
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -277,7 +280,7 @@ abstract class Surfaces : Activity() {
         sheets.add(dialog)
         dialog.setOnDismissListener { sheets.remove(dialog) }
         dialog.window?.apply {
-            setBackgroundDrawable(InsetDrawable(shape(card, Design.bannerRadius), dp(12)))
+            setBackgroundDrawable(InsetDrawable(shape(card, Design.bannerRadius, edge), dp(12)))
             // These prompts never edit text. Keep choices centered while the
             // editor keyboard underneath is sliding away.
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
@@ -288,13 +291,15 @@ abstract class Surfaces : Activity() {
             selector = shape(secondary, 12)
         }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
+            typeface = regular
             setTextColor(muted)
             textSize = 15f
         }
         fun style(which: Int, color: Int) {
             dialog.getButton(which)?.apply {
                 isAllCaps = false
-                typeface = medium
+                typeface = regular
+                letterSpacing = 0f
                 setTextColor(color)
                 minHeight = dp(Design.mobileTarget)
                 controlSurface(Color.TRANSPARENT)
@@ -341,11 +346,11 @@ abstract class Surfaces : Activity() {
             column().apply {
                 pad(Design.mobileGutter, 14)
                 val stacked = save != null && resources.configuration.fontScale > 1.3f
-                if (stacked) add(label(name, Design.summaryTitle, ink, true))
+                if (stacked) add(label(name, Design.summaryTitle))
                 add(
                     row().apply {
                         if (save == null) {
-                            add(label(name, Design.summaryTitle, ink, true), 1f)
+                            add(label(name, Design.summaryTitle), 1f)
                             add(
                                 button("Done", card, accent) { dialog.dismiss() }
                                     .apply { pad(4, 5) }
@@ -356,7 +361,7 @@ abstract class Surfaces : Activity() {
                                     .apply { pad(3, 5) }
                             )
                             if (stacked) add(Space(this@Surfaces), 1f)
-                            else add(label(name, Design.taskTitle, ink, true).apply { gravity = Gravity.CENTER }, 1f)
+                            else add(label(name, Design.taskTitle).apply { gravity = Gravity.CENTER }, 1f)
                             val done = button(saveLabel, actionFill, Color.WHITE) {}
                             done.tag = "save"
                             // A rejected submission must leave the field ready for correction.
