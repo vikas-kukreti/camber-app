@@ -355,11 +355,7 @@ struct Agenda: View {
     @State private var previewPlan = false
     @State private var choicePrompt: String?
     @State private var timerAtTop = true
-    #if os(macOS)
-        @State private var folded = true
-    #else
-        @State private var folded = false
-    #endif
+    @State private var folded = true
     @State private var hoveringCompleted = false
     @State private var highlighted: String?
     @FocusState private var navigating: Bool
@@ -393,7 +389,7 @@ struct Agenda: View {
 
     private func choose(_ value: Date) {
         highlighted = nil
-        if desktop && !Calendar.current.isDate(value, inSameDayAs: selected) { folded = true }
+        if !Calendar.current.isDate(value, inSameDayAs: selected) { folded = true }
         // A selected day stays on that calendar date across a time-zone change.
         let calendar = Calendar.current
         var selection = Transaction()
@@ -883,7 +879,7 @@ struct Agenda: View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                              : AnyLayout(HStackLayout(spacing: desktop ? 12 : 5))
         return layout {
-            if showCompanions { Companions(width: 84) }
+            if showCompanions { Companions(compact: true) }
             Button {
                 calendarVisible.toggle()
                 if !calendarVisible { calendarPull = CalendarPull() }
@@ -949,7 +945,9 @@ struct Agenda: View {
                 agendaContent(width: available.size.width, height: available.size.height)
             }
         #else
-            agendaContent(width: nil, height: 0)
+            GeometryReader { available in
+                agendaContent(width: nil, height: available.size.height)
+            }
         #endif
     }
 
@@ -970,10 +968,10 @@ struct Agenda: View {
         let remaining = open.reduce(0) { $0 + $1.minutes }
         let count = items.count - open.count
         let focusedMinutes = max(0, Int((log.total + 30_000) / 60_000))
-        let yesterday = today && !inboxOpen && open.isEmpty && count > 0 && (!desktop || !folded)
+        let yesterday = desktop && today && !inboxOpen && open.isEmpty && count > 0 && !folded
             ? store.dayLog(Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now) : DayLog()
         let yesterdayMinutes = max(0, Int((yesterday.total + 30_000) / 60_000))
-        let celebrate = desktop && count > 0 && open.isEmpty && folded && store.plan.session == nil && !calendarVisible
+        let celebrate = count > 0 && open.isEmpty && folded && store.plan.session == nil && !calendarVisible
         let welcome = items.isEmpty && store.plan.session == nil && log.entries.isEmpty
         return ScrollViewReader { proxy in
             ScrollView {
@@ -1003,22 +1001,11 @@ struct Agenda: View {
                         }
                         if welcome || celebrate {
                             OpenDay(completed: count, focused: focusedMinutes, showTasks: celebrate ? { folded = false } : nil)
-                                .frame(minHeight: calendarVisible ? 0 : max(0, height - 145))
+                                .frame(minHeight: calendarVisible ? 0 : max(0, height - (desktop ? 145 : 110)))
                                 .transition(.opacity)
                         }
-                        if !desktop && (items.count > 1 || count > 0) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                if open.isEmpty && store.plan.session == nil {
-                                    Companions(finished: true, width: 132).frame(maxWidth: .infinity)
-                                }
-                                DayProgress(
-                                    count: count, total: items.count, remaining: remaining,
-                                    focusedMinutes: focusedMinutes)
-                                if open.isEmpty && yesterdayMinutes > 0 {
-                                    Text("\(Design.yesterday) · \(Design.durationText(yesterdayMinutes)) focused")
-                                        .font(.subheadline).foregroundStyle(muted)
-                                }
-                            }
+                        if !desktop && items.count > 1 && !open.isEmpty {
+                            DayProgress(count: count, total: items.count, remaining: remaining)
                         }
                         if !welcome && !celebrate {
                             taskList(items, key: key, next: next, previews: previews, log: log,
@@ -1046,6 +1033,9 @@ struct Agenda: View {
                     proxy.scrollTo(id, anchor: .center)
                 }
                 .onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: open.isEmpty) { _, empty in
+                    if !desktop && empty && !inboxOpen && count > 0 { folded = true }
+                }
                 .onChange(of: inboxOpen) { _, _ in
                     highlighted = nil
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
@@ -1092,7 +1082,7 @@ struct Agenda: View {
         let visible = Set(items.map(\.id))
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(["Overdue", "Schedule", "Anytime", "Completed"], id: \.self) { name in
-                if name == "Completed" {
+                if name == "Completed" && (desktop || groups[name] == nil || !folded || store.plan.session != nil) {
                     ForEach(log.entries.filter { !visible.contains($0.task) }, id: \.task) { entry in
                         HStack {
                             Text(entry.title).font(Design.taskHeading)
@@ -1143,6 +1133,7 @@ struct Agenda: View {
                                 task: task, preview: previews.contains(task.id), overdue: name == "Overdue",
                                 next: task.id == next, session: store.plan.session,
                                 worked: times[task.id].map { WorkedTime(entry: $0, log: log, offset: store.plan.offset) },
+                                showCompletedDetails: desktop,
                                 edit: {
                                     if previews.contains(task.id) {
                                         if let date = Date.localDay.date(from: task.day) { choose(date) }

@@ -305,15 +305,18 @@ class AgendaTest {
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
-        until { control("Reopen Review") != null }
+        until { text(Design.allDone) != null }
+        assertTrue(control("Reopen Review") == null)
         assertTrue(text("All caught up") == null)
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         control("Complete Review")!!.performClick()
+        until { text(Design.allDone) != null }
+        root.tree().first { it.contentDescription?.startsWith("Show completed tasks") == true }.performClick()
         until { control("Reopen Review") != null }
         control("Hide completed tasks")!!.performClick()
         assertTrue(control("Reopen Review") == null)
-        control("Show completed tasks")!!.performClick()
+        root.tree().first { it.contentDescription?.startsWith("Show completed tasks") == true }.performClick()
         control("Reopen Review")!!.performClick()
         val confirm = ShadowDialog.getLatestDialog() as android.app.AlertDialog
         assertTrue(control("Start Review") == null)
@@ -322,7 +325,7 @@ class AgendaTest {
         control("Start Review")!!.performClick()
         until { text("Back to plan") != null }
         text("Finish task")!!.performClick()
-        until { control("Reopen Review") != null && text("Pause") == null }
+        until { text(Design.allDone) != null && text("Pause") == null }
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         verifyRecurringDraft(controller)
@@ -617,6 +620,41 @@ class AgendaTest {
     }
 
     @Test
+    fun deskFitsNarrowScreensAndSettlesWithOrWithoutMotion() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val main = shadowOf(Looper.getMainLooper())
+        ShadowChoreographer.setPaused(true)
+        try {
+            for (enabled in listOf(true, false)) {
+                ShadowUiAutomation.setAnimationScaleCompat(if (enabled) 1f else 0f)
+                for (finished in listOf(false, true)) {
+                    val desk = Desk(activity, finished)
+                    val width = activity.dp(280)
+                    desk.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST), 0)
+                    assertEquals(width, desk.measuredWidth)
+                    assertEquals(width * 3 / 10, desk.measuredHeight)
+                    desk.layout(0, 0, width, desk.measuredHeight)
+                    assertEquals(4, desk.childCount)
+                    val head = desk.getChildAt(1)
+                    val accent = desk.getChildAt(3)
+                    if (enabled) {
+                        assertTrue(head.rotation != 0f)
+                        assertEquals(0f, accent.scaleX, 0f)
+                        repeat(180) { main.idleFor(Duration.ofMillis(16)) }
+                    }
+                    assertEquals("finished=$finished, enabled=$enabled", 0f, head.rotation, .01f)
+                    assertEquals(1f, accent.scaleX, .01f)
+                    assertEquals(1f, desk.getChildAt(2).scaleY, .01f)
+                }
+            }
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun completedDayShowsAllDoneInsteadOfAnEmptyProgressRow() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
@@ -631,6 +669,10 @@ class AgendaTest {
         until { app.view != null && root.tree().any { it.contentDescription == "Add task" } }
         // Other cases share the native store in this process. Finish their open
         // work first so this day can reach its all-done state deterministically.
+        app.view?.optJSONObject("session")?.let {
+            app.send(command("stop").put("target", it.getString("id")))
+            until { app.view?.optJSONObject("session") == null }
+        }
         for (task in openToday()) {
             app.send(
                 command("done").put("target", task.getString("id"))
@@ -647,8 +689,14 @@ class AgendaTest {
         )
         until { root.tree().any { it.contentDescription == "Complete Only task" } }
         root.tree().first { it.contentDescription == "Complete Only task" }.performClick()
-        until { root.tree().any { it.contentDescription == "Reopen Only task" } }
-        assertTrue(text(Design.allDone) != null)
+        until { text(Design.allDone) != null }
+        assertTrue(text("Only task") == null && text("Completed") == null)
+        val summary = root.tree().first { it.contentDescription?.startsWith("Show completed tasks, ") == true }
+        summary.performClick()
+        assertTrue(text(Design.allDone) == null)
+        assertTrue(root.tree().any { it.contentDescription == "Reopen Only task" })
+        root.tree().first { it.contentDescription == "Hide completed tasks" }.performClick()
+        assertTrue(text(Design.allDone) != null && text("Only task") == null)
         controller.pause().stop().destroy()
     }
 }

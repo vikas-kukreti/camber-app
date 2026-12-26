@@ -48,6 +48,12 @@
         for name in ["cue_focus", "cue_break", "cue_complete"] {
             precondition(Bundle.main.url(forResource: name, withExtension: "wav") != nil, "Missing timer sound")
         }
+        for layer in ["desk", "plan", "done", "open", "closed", "check", "rays", "header"] {
+            for suffix in ["", "_dark"] {
+                let file = "companion_" + layer + suffix
+                precondition(Bundle.main.url(forResource: file, withExtension: "png") != nil, "Missing \(file)")
+            }
+        }
         // Reopen through the same SwiftUI scene as the menu bar's Open plan action.
         func activatePlan() async -> NSWindow {
             openPlan()
@@ -83,24 +89,28 @@
             capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
             try! capture.run()
             capture.waitUntilExit()
-            // Verify the gold star is actually rendered. Checking the packaged
-            // files alone misses image lookup failures in SwiftUI.
+            // Check the visor's pale blue or midnight fill in the rendered plan.
             guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url)) else {
                 preconditionFailure("Missing plan screenshot")
             }
-            var gold = false
-            for y in stride(from: 0, to: image.pixelsHigh, by: 3) {
-                for x in stride(from: image.pixelsWide / 10, to: image.pixelsWide, by: 3) {
+            let dark = appearance == .darkAqua
+            let target = dark ? (16, 31, 60) : (236, 242, 255)
+            var visor = 0
+            let top = name == "today" ? 0 : image.pixelsHigh / 5
+            let bottom = name == "today" ? image.pixelsHigh / 4 : image.pixelsHigh * 2 / 3
+            for y in stride(from: top, to: bottom, by: 2) {
+                for x in stride(from: image.pixelsWide / 20, to: image.pixelsWide * 3 / 4, by: 2) {
                     if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                       color.redComponent > 0.93, color.greenComponent > 0.79, color.blueComponent < 0.58 {
-                        gold = true
-                        break
+                       abs(Int(color.redComponent * 255) - target.0) < 8,
+                       abs(Int(color.greenComponent * 255) - target.1) < 8,
+                       abs(Int(color.blueComponent * 255) - target.2) < 8 {
+                        visor += 1
                     }
                 }
-                if gold { break }
+                if visor > 30 { break }
             }
-            print("Companion visible in \(name): \(gold)")
-            precondition(gold)
+            print("Pip visor samples in \(name): \(visor)")
+            precondition(visor > 30)
         }
         if !restarting {
             await capturePlan("empty", .aqua)

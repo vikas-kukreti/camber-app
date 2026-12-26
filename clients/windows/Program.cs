@@ -98,12 +98,13 @@ sealed partial class Agenda : Window
         White = Brushes.White, Accent = Swatch(Design.FocusSignal),
         Paused = Swatch(Design.PauseSignal), Resting = Swatch(Design.BreakSignal),
         FocusField = Swatch(Design.FocusField), PauseField = Swatch(Design.PauseField), BreakField = Swatch(Design.BreakField);
-    static void ApplyAppearance()
+    void ApplyAppearance()
     {
         var next = SystemDark();
         if (dark == next) return;
         dark = next;
         foreach (var (brush, role) in palette) brush.Color = (Color)ColorConverter.ConvertFromString(role(dark));
+        LoadDesk();
     }
     void PreferencesChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args) =>
         Dispatcher.InvokeAsync(ApplyAppearance);
@@ -179,6 +180,7 @@ sealed partial class Agenda : Window
 
     public Agenda()
     {
+        LoadDesk();
         Title = Brand.Name; MinWidth = 580; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Width = Math.Min(740, SystemParameters.WorkArea.Width);

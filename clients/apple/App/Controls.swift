@@ -350,13 +350,13 @@ struct WeekStrip: View {
     }
 }
 
-// The star moves independently; no repeating animation runs on a quiet plan.
+// The book, head and accent settle independently over a stationary desk.
 struct Companions: View {
     var finished = false
-    var width: CGFloat = 248
+    var compact = false
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appeared = false
-    @State private var hover = false
 
     // These shared PNGs are loose bundle resources, outside the asset catalog.
     private static func layer(_ name: String) -> Image {
@@ -367,29 +367,45 @@ struct Companions: View {
                 if let image = UIImage(contentsOfFile: url.path) { return Image(uiImage: image) }
             #endif
         }
-        return Image(systemName: name == "star" ? "star" : "cat")
+        return Image(systemName: "book")
     }
-    private static let plan = layer("plan"), done = layer("done"), star = layer("star")
+    private static let artwork = Dictionary(uniqueKeysWithValues:
+        ["desk", "plan", "done", "open", "closed", "check", "rays", "header"].flatMap { name in
+            [name, name + "_dark"].map { ($0, layer($0)) }
+        })
+    private func image(_ name: String) -> some View {
+        Self.artwork[name + (scheme == .dark ? "_dark" : "")]!
+            .renderingMode(.original).resizable().scaledToFit()
+    }
 
     var body: some View {
-        let lifted = appeared || reduced
-        ZStack {
-            (finished ? Self.done : Self.plan)
-                .renderingMode(.original).resizable().scaledToFit()
-                .scaleEffect(lifted ? 1 : 0.86, anchor: .bottom)
-                .rotationEffect(.degrees(hover && !reduced ? -3 : 0), anchor: .bottom)
-                .animation(reduced ? nil : .spring(duration: 0.55, bounce: 0.36), value: appeared)
-            Self.star.renderingMode(.original).resizable().scaledToFit()
-                .scaleEffect(lifted ? 1 : 0.25, anchor: UnitPoint(x: 0.81, y: 0.3))
-                .rotationEffect(.degrees(lifted ? 0 : 12))
-                .offset(y: hover && !reduced ? -width * 0.05 : 0)
-                .animation(reduced ? nil : .spring(duration: 0.62, bounce: 0.42).delay(0.13), value: appeared)
-        }
-        .frame(width: width, height: width * 0.625)
-        .accessibilityHidden(true)
-        .onAppear { appeared = true }
-        .onHover { over in
-            withAnimation(reduced ? nil : .spring(duration: 0.4, bounce: 0.32)) { hover = over }
+        if compact {
+            image("header").frame(width: 62, height: 53).accessibilityHidden(true)
+        } else {
+            let settled = appeared || reduced
+            let origin = finished ? UnitPoint(x: 323.0 / 480, y: 45.0 / 144) : UnitPoint(x: 150.0 / 480, y: 65.0 / 144)
+            ZStack {
+                image("desk")
+                image(finished ? "done" : "plan")
+                    .keyframeAnimator(initialValue: 0.0, trigger: appeared) { head, angle in
+                        head.rotationEffect(.degrees(reduced ? 0 : angle), anchor: UnitPoint(x: 0.5, y: 0.63))
+                    } keyframes: { _ in
+                        MoveKeyframe(finished ? 6.0 : -10.0)
+                        CubicKeyframe(finished ? -3.0 : 0.0, duration: finished ? 0.32 : 0.7)
+                        CubicKeyframe(finished ? 1.0 : -8.0, duration: finished ? 0.32 : 1.1)
+                        CubicKeyframe(0.0, duration: finished ? 0.3 : 0.8)
+                    }
+                image(finished ? "closed" : "open")
+                    .scaleEffect(x: 1, y: settled ? 1 : (finished ? 1.42 : 0.8), anchor: UnitPoint(x: 0.5, y: 0.86))
+                    .animation(reduced ? nil : .easeInOut(duration: 0.43), value: appeared)
+                image(finished ? "check" : "rays")
+                    .scaleEffect(settled ? 1 : 0, anchor: origin)
+                    .animation(reduced ? nil : .spring(duration: 0.48, bounce: 0.22).delay(finished ? 0.35 : 0.15), value: appeared)
+            }
+            .aspectRatio(10.0 / 3.0, contentMode: .fit)
+            .frame(maxWidth: 480)
+            .accessibilityHidden(true)
+            .onAppear { if !reduced { appeared = true } }
         }
     }
 }
@@ -400,12 +416,16 @@ struct OpenDay: View {
     var showTasks: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     private var summary: String {
-        let count = completed == 1 ? "1 task completed" : "\(completed) tasks completed"
+        let count = completed == 1 ? "1 task" : "\(completed) tasks"
+        #if os(macOS)
+        return count + " completed" + (focused > 0 ? " · \(Design.durationText(focused)) focused" : "")
+        #else
         return count + (focused > 0 ? " · \(Design.durationText(focused)) focused" : "")
+        #endif
     }
     var body: some View {
         VStack(spacing: 6) {
-            Companions(finished: completed > 0).padding(.bottom, 8)
+            Companions(finished: completed > 0).id(completed > 0).padding(.bottom, 8)
             Text(completed > 0 ? Design.allDone : Design.emptyDay)
                 .font(.custom("GoogleSans-Regular", size: Design.emptyTitle, relativeTo: .title2))
             if let showTasks {
@@ -474,30 +494,19 @@ struct DayProgress: View {
     let count: Int
     let total: Int
     let remaining: Int
-    var focusedMinutes = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
-    private var allDone: Bool { total > 0 && count == total }
-    private var summary: String { allDone ? Design.allDone : "\(count) of \(total) done" }
-    private var detail: String {
-        if allDone { return focusedMinutes > 0 ? "\(Design.durationText(focusedMinutes)) focused" : "" }
-        return "\(Design.durationText(remaining)) left"
-    }
-    private var spoken: String {
-        if allDone {
-            return Design.allDone + (focusedMinutes > 0 ? ", \(Design.durationText(focusedMinutes)) focused" : "")
-        }
-        return "\(count) of \(total) done, \(detail)"
-    }
+    private var summary: String { "\(count) of \(total) done" }
+    private var detail: String { "\(Design.durationText(remaining)) left" }
 
     var body: some View {
         VStack(spacing: 6) {
             HStack {
                 Text(summary).fontWeight(.medium)
                 Spacer()
-                if !detail.isEmpty { Text(detail) }
+                Text(detail)
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
-            if count > 0 && !allDone {
+            if count > 0 {
                 ProgressView(value: Double(count), total: Double(total))
                     .animation(reduced ? nil : Design.phaseMotion, value: count)
                     .accessibilityLabel("Day progress")
@@ -507,7 +516,7 @@ struct DayProgress: View {
             // Expose the whole summary instead of a separate four-point bar.
             .accessibilityRepresentation {
                 ProgressView("Day progress", value: Double(count), total: Double(total))
-                    .accessibilityValue(spoken)
+                    .accessibilityValue("\(summary), \(detail)")
             }
         #endif
     }
@@ -797,6 +806,7 @@ struct TaskRow: View {
     let next: Bool
     let session: Session?
     let worked: WorkedTime?
+    let showCompletedDetails: Bool
     let edit: () -> Void
     let act: (String) -> Void
     @State private var hovered = false
@@ -826,8 +836,10 @@ struct TaskRow: View {
                     Text(task.title).font(Design.taskHeading).lineSpacing(2)
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                    Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
-                        .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                    if !task.done || showCompletedDetails {
+                        Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
+                            .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                    }
                     worked
                 }.multilineTextAlignment(.leading).frame(
                     maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading

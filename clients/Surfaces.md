@@ -16,7 +16,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
-| Plan | Empty day | all | Illustration, hint and working entry action |
+| Plan | Empty day | all | Pip looks across the book as the lamp lights up. Verify light and dark themes, still pose with reduced motion, hint and working entry action |
 | Plan | Today with open tasks | all | Date, primary Start focus on the first actionable task, counts and time left for multiple tasks, progress bar after first completion |
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Android keeps the agenda still while the dates follow a swipe. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
@@ -25,7 +25,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |
-| Plan | All tasks completed | all | Show completed items once with time spent and an All done summary with focused time, plus yesterday's time on Today when available |
+| Plan | All tasks completed | all | Pip nods over the closed book. Show All done with one task count and focus total. Expand for individual tasks and other focus time, including yesterday's comparison on desktop only |
 | Plan | Completed expanded or folded | all | Count, disclosure state and reopen where permitted |
 | Plan | Future repeat preview | all | View task leads to actual occurrence; no phantom completion |
 | Inbox | Empty | all | Distinct from empty day; clear destination for new work |

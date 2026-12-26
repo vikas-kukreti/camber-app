@@ -15,8 +15,8 @@ tasks and running timers in real time.
 Open **Today**, select **Add task**, type a name and press **Save**. Choose
 **Start focus** beside the task to start its timer. To work without naming a
 task, choose **Focus 25 min**. Camber follows your device's light or dark
-appearance. The kitten and star greet you on an empty day and celebrate when
-you finish. They stay still when Reduce Motion is enabled.
+appearance. Pip reads at a desk on an empty day and closes the book when
+you finish. The illustration stays still with Reduce Motion enabled.
 
 - **Plan ahead.** Tap the date heading to show or hide the calendar. Choose
   **Show month** to see more dates. Pick a day and press **Add task**.
@@ -49,9 +49,9 @@ you finish. They stay still when Reduce Motion is enabled.
 - **Suggested next step.** After a break, Camber puts one open task first.
   Choose **Choose another task** to see the rest. While a break runs, **Up next**
   previews the task Camber will suggest when it ends.
-- **A finished day.** When every task is checked off, the day summary reads
-  **All done** with the time you focused. On desktop, select the count below
-  **All done** to see the tasks and yesterday's focus time.
+- **A finished day.** Select the count below **All done** to see completed
+  tasks and the time you spent on each, including separate focus sessions.
+  On desktop, this also shows yesterday's focus time when available.
 - **Native system integration.** Control a session from the macOS menu bar,
   Windows system tray, or Android notification. The macOS menu bar item shows
   a progress ring, the task name and the countdown, with pause bars while

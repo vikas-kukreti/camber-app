@@ -208,7 +208,7 @@ sealed partial class Agenda
         AutomationProperties.SetName(heading, title);
         heading.ToolTip = calendarVisible ? Design.HideCalendar : Design.ShowCalendar;
         AutomationProperties.SetHelpText(heading, heading.ToolTip.ToString());
-        var bar = ReadingRow(heading, showCompanions ? Companions(false, 84) : null, heading, Tools(inboxCount));
+        var bar = ReadingRow(heading, showCompanions ? DeskLayer("header", 62, 53) : null, heading, Tools(inboxCount));
         arrangeHeading = () => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16);
         arrangeHeading();
         return bar;
@@ -482,53 +482,59 @@ sealed partial class Agenda
         return panel;
     }
 
-    static BitmapImage Artwork(string layer) =>
-        new(new Uri($"pack://application:,,,/companion_{layer}.png"));
-    static readonly BitmapImage planning = Artwork("plan"), celebrating = Artwork("done"), star = Artwork("star");
-    string? lastPose;
-    Grid Companions(bool finished, double width)
+    void LoadDesk()
     {
-        var group = new Grid { Width = width, Height = width * .625, HorizontalAlignment = HorizontalAlignment.Center };
-        var pose = $"{day}:{finished}:{width}";
+        var suffix = dark ? "_dark" : "";
+        foreach (var layer in new[] { "header", "desk", "plan", "done", "open", "closed", "rays", "check" })
+            Resources["pip_" + layer] = new BitmapImage(new Uri($"pack://application:,,,/companion_{layer}{suffix}.png"));
+    }
+
+    static Image DeskLayer(string name, double width = 480, double height = 144)
+    {
+        var image = new Image { Width = width, Height = height, IsHitTestVisible = false };
+        image.SetResourceReference(Image.SourceProperty, "pip_" + name);
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        return image;
+    }
+
+    string? lastPose;
+    Grid Desk(bool finished)
+    {
+        var group = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        var head = DeskLayer(finished ? "done" : "plan");
+        var book = DeskLayer(finished ? "closed" : "open");
+        var accent = DeskLayer(finished ? "check" : "rays");
+        group.Children.Add(DeskLayer("desk"));
+        group.Children.Add(head);
+        group.Children.Add(book);
+        group.Children.Add(accent);
+        var pose = $"{day}:{finished}";
         var animate = SystemParameters.ClientAreaAnimation && pose != lastPose;
         lastPose = pose;
-        void Layer(BitmapImage source, bool buddy)
-        {
-            var scale = new ScaleTransform();
-            var tilt = new RotateTransform();
-            var shift = new TranslateTransform();
-            var transforms = new TransformGroup();
-            transforms.Children.Add(scale);
-            transforms.Children.Add(tilt);
-            transforms.Children.Add(shift);
-            group.Children.Add(new Image { Source = source, RenderTransform = transforms,
-                RenderTransformOrigin = buddy ? new Point(.81, .3) : new Point(.5, 1) });
-            if (!SystemParameters.ClientAreaAnimation) return;
-            if (animate)
-            {
-                var pop = new DoubleAnimation(buddy ? .25 : .86, 1, TimeSpan.FromMilliseconds(buddy ? 600 : 500))
-                {
-                    BeginTime = TimeSpan.FromMilliseconds(buddy ? 130 : 0),
-                    EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .7 },
-                    FillBehavior = FillBehavior.Stop
-                };
-                scale.ScaleX = scale.ScaleY = buddy ? .25 : .86;
-                pop.Completed += (_, _) => scale.ScaleX = scale.ScaleY = 1;
-                scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
-                scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
-            }
-            void Hover(bool over)
-            {
-                var motion = new DoubleAnimation(over ? (buddy ? -width * .05 : -3) : 0, TimeSpan.FromMilliseconds(240))
-                    { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
-                if (buddy) shift.BeginAnimation(TranslateTransform.YProperty, motion);
-                else tilt.BeginAnimation(RotateTransform.AngleProperty, motion);
-            }
-            group.MouseEnter += (_, _) => Hover(true);
-            group.MouseLeave += (_, _) => Hover(false);
-        }
-        Layer(finished ? celebrating : planning, false);
-        Layer(star, true);
+        if (!animate) return group;
+
+        var tilt = new RotateTransform(0, 240, 91);
+        head.RenderTransform = tilt;
+        var turn = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        var angles = finished ? new[] { 6, -3, 1, 0 } : new[] { -10, 0, 0, -8, 0 };
+        for (int i = 0; i < angles.Length; i++)
+            turn.KeyFrames.Add(new EasingDoubleKeyFrame(angles[i], TimeSpan.FromMilliseconds(i * (finished ? 315 : 650)),
+                new SineEase { EasingMode = EasingMode.EaseInOut }));
+        tilt.BeginAnimation(RotateTransform.AngleProperty, turn);
+        var pages = new ScaleTransform(1, 1, 240, 124);
+        book.RenderTransform = pages;
+        pages.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(finished ? 1.42 : .8, 1, TimeSpan.FromMilliseconds(430)) { FillBehavior = FillBehavior.Stop });
+        var scale = new ScaleTransform(1, 1, finished ? 323 : 150, finished ? 45 : 65);
+        accent.RenderTransform = scale;
+        var delay = finished ? 350 : 150;
+        var appear = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop };
+        appear.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, TimeSpan.Zero));
+        appear.KeyFrames.Add(new DiscreteDoubleKeyFrame(0, TimeSpan.FromMilliseconds(delay)));
+        appear.KeyFrames.Add(new EasingDoubleKeyFrame(1, TimeSpan.FromMilliseconds(delay + 480),
+            new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .7 }));
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, appear);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, appear);
         return group;
     }
 
@@ -536,7 +542,7 @@ sealed partial class Agenda
     {
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 16, 0, 16) };
-        body.Children.Add(Companions(completed > 0, 248));
+        body.Children.Add(Desk(completed > 0));
         var title = Text(completed > 0 ? Design.AllDone : Design.EmptyDay, Design.EmptyTitle, Ink, true);
         title.TextAlignment = TextAlignment.Center;
         title.Margin = new Thickness(0, 14, 0, 6);

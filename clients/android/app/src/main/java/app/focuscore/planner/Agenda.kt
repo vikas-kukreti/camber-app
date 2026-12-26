@@ -48,7 +48,7 @@ class Agenda : Surfaces() {
 
     private var immersive = false
     private var requestedTimer: String? = null
-    private var folded = false
+    private var folded = true
     private var inboxFolded = true
     internal var nextChoices = false
     private var lastPrompt: String? = null
@@ -69,7 +69,8 @@ class Agenda : Surfaces() {
         val selected: LocalDate,
         val today: LocalDate,
         val collapsed: Boolean,
-        val celebrating: Boolean,
+        val allDone: Boolean,
+        val summary: String?,
         val previews: Set<String>,
         val tasks: List<Pair<String, String>>,
     )
@@ -135,7 +136,7 @@ class Agenda : Surfaces() {
         monthOpen = calendarVisible && saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
         if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
-        folded = saved?.getBoolean("folded") ?: false
+        folded = saved?.getBoolean("folded") ?: true
         pending = saved?.getBundle("draft")
         pages.addView(plan.root)
         setContentView(pages)
@@ -398,6 +399,7 @@ class Agenda : Surfaces() {
     }
 
     private fun select(value: LocalDate) {
+        if (value != selected) folded = true
         app.selectedDate = value.takeUnless { it == LocalDate.now() }
         val state = app.view
         if (state != null && !immersive && !inbox && plan.header?.inbox == false) {
@@ -784,68 +786,39 @@ class Agenda : Surfaces() {
             actionBar(surface.actions, inbox, primary)
         }
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
-        content.list.gravity = if (empty) Gravity.CENTER_VERTICAL else Gravity.TOP
         if (empty) {
+            content.list.gravity = Gravity.CENTER_VERTICAL
             if (content.layout == null && content.list.childCount > 0) return
             content.layout = null
             content.sections.clear()
             content.rowCache.clear()
             content.list.removeAllViews()
-            content.list.add(emptyState(), gap = 16)
+            content.list.add(dayState(), gap = 16)
         } else {
-            val yesterday =
-                if (!inbox && value == LocalDate.now()) dayLog(value.minusDays(1)).optLong("total")
-                else 0L
-            showList(content, inbox, value, items, s, animate, previews, log, surface.clock, yesterday)
+            showList(content, inbox, value, items, s, animate, previews, log, surface.clock)
         }
     }
 
-    private fun companions(finished: Boolean) = FrameLayout(this).apply {
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val width = dp(if (finished) 132 else 224)
-        val height = width * 5 / 8
-        fun layer(image: Int, star: Boolean) {
-            val art = ImageView(this@Agenda).apply {
-                setImageResource(image)
-                pivotX = width * if (star) .81f else .5f
-                pivotY = height * if (star) .3f else 1f
-            }
-            addView(art, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
-            if (ValueAnimator.areAnimatorsEnabled()) {
-                art.scaleX = if (star) .25f else .86f
-                art.scaleY = art.scaleX
-                art.animate().scaleX(1f).scaleY(1f)
-                    .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
-                    .setStartDelay(if (star) 130L else 0L).setDuration(if (star) 600L else 500L)
-            }
-        }
-        layer(if (finished) R.drawable.companion_done else R.drawable.companion_plan, false)
-        layer(R.drawable.companion_star, true)
-    }
-
-    private fun emptyState() =
+    private fun dayState(summary: String? = null) =
         column().apply {
             gravity = Gravity.CENTER
             pad(0, 22)
-            add(companions(false))
-            add(
-                label(
-                        Design.emptyDay,
-                        Design.emptyTitle,
-                        ink,
-                        true,
-                    )
-                    .apply {
-                        gravity = Gravity.CENTER
-                    },
-                gap = 18,
-            )
-            add(
-                label(Design.dayHint, 15, muted).apply {
-                    gravity = Gravity.CENTER
-                },
-                gap = 8,
-            )
+            addView(Desk(this@Agenda, summary != null), LinearLayout.LayoutParams(-2, -2))
+            val title = if (summary == null) Design.emptyDay else Design.allDone
+            add(label(title, Design.emptyTitle, ink, true).apply { gravity = Gravity.CENTER }, gap = 16)
+            if (summary == null) {
+                add(label(Design.dayHint, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
+            } else {
+                val show = button(summary, Color.TRANSPARENT, accent) {
+                    folded = false
+                    draw()
+                }.apply {
+                    contentDescription = "Show completed tasks, $summary"
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, icon(R.drawable.chevron, accent), null)
+                    compoundDrawablePadding = dp(5)
+                }
+                addView(show, LinearLayout.LayoutParams(-2, -2))
+            }
         }
 
     private fun expandTimer() {
@@ -909,17 +882,26 @@ class Agenda : Surfaces() {
         previews: Set<String>,
         log: JSONObject?,
         clock: SessionClock?,
-        yesterdayMs: Long,
     ) {
         val list = surface.list
         val rowCache = surface.rowCache
         val keys = hashSetOf<String>()
         val day = if (inbox) "" else selected.toString()
+        val open = tasks.filterNot { it.getBoolean("done") }
+        val allDone = !inbox && tasks.isNotEmpty() && open.isEmpty()
+        // Finishing the last task returns to the summary even if history was open.
+        val previous = surface.layout
+        if (surface === plan.day && allDone && previous?.day == day && !previous.allDone) folded = true
         val collapsed = if (inbox) inboxFolded else folded
+        val summary = if (allDone && collapsed && session == null) {
+            val count = if (tasks.size == 1) "1 task" else "${tasks.size} tasks"
+            val focused = (((log?.optLong("total") ?: 0L) + 30_000L) / 60_000L).toInt()
+            if (focused > 0) "$count · ${durationText(focused)} focused" else count
+        } else null
+        list.gravity = if (summary != null) Gravity.CENTER_VERTICAL else Gravity.TOP
         // Task versions change with every edit. A timer-only update needs
         // neither new section headers nor a detach/attach of every other row.
-        val celebrating = !inbox && session == null && tasks.isNotEmpty() && tasks.all { it.getBoolean("done") }
-        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, celebrating, previews,
+        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, allDone, summary, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
         if (rebuild) {
@@ -928,35 +910,25 @@ class Agenda : Surfaces() {
             if (surface.layout?.today != layout.today) rowCache.clear()
             surface.layout = layout
         }
-        val open = tasks.filterNot { it.getBoolean("done") }
+        if (summary != null) {
+            if (rebuild) {
+                rowCache.clear()
+                surface.summary.removeAllViews()
+                list.add(dayState(summary), gap = 16)
+            }
+            return
+        }
         val first = open.firstOrNull { it.getString("id") !in previews }
-        if (rebuild && !inbox && (tasks.size > 1 || tasks.isNotEmpty() && open.isEmpty())) {
-            val allDone = open.isEmpty()
-            if (celebrating) list.add(companions(true), gap = 10)
-            val focused = ((log?.optLong("total") ?: 0L) + 30_000L) / 60_000L
-            val yesterday = (yesterdayMs + 30_000L) / 60_000L
+        if (rebuild && !inbox && tasks.size > 1 && !allDone) {
             list.add(
                 column().apply {
                     add(
                         textRow().apply {
-                            add(
-                                label(
-                                    if (allDone) Design.allDone
-                                    else "${tasks.size - open.size} of ${tasks.size} done",
-                                    14,
-                                    muted,
-                                    true,
-                                ),
-                                1f,
-                            )
-                            val right =
-                                if (allDone) {
-                                    if (focused > 0) "${durationText(focused.toInt())} focused" else ""
-                                } else "${durationText(open.sumOf { it.getInt("minutes") })} left"
-                            if (right.isNotEmpty()) add(label(right, 14, muted))
+                            add(label("${tasks.size - open.size} of ${tasks.size} done", 14, muted, true), 1f)
+                            add(label("${durationText(open.sumOf { it.getInt("minutes") })} left", 14, muted))
                         }
                     )
-                    if (!allDone && tasks.size > open.size) add(
+                    if (tasks.size > open.size) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
                             progressTintList = android.content.res.ColorStateList.valueOf(accent)
@@ -965,11 +937,6 @@ class Agenda : Surfaces() {
                         },
                         gap = 4,
                     )
-                    if (allDone && yesterday > 0)
-                        add(
-                            label("${Design.yesterday} · ${durationText(yesterday.toInt())} focused", 14, muted),
-                            gap = 4,
-                        )
                 },
                 gap = 14,
             )
@@ -1030,7 +997,7 @@ class Agenda : Surfaces() {
                             square(
                                 ImageView(this@Agenda).apply {
                                     setImageDrawable(icon(R.drawable.chevron, muted))
-                                    rotation = if (collapsed) -90f else 0f
+                                    rotation = if (collapsed) -90f else if (allDone && session == null) 180f else 0f
                                 },
                                 24,
                             )
@@ -1096,8 +1063,9 @@ class Agenda : Surfaces() {
         val extra = surface.summary
         if (rebuild) list.add(extra, gap = 12)
         extra.removeAllViews()
-        extra.visibility = if (times.isEmpty()) View.GONE else View.VISIBLE
-        if (!times.isEmpty() && log != null) extra.addView(column().apply {
+        val showExtra = times.isNotEmpty() && (!collapsed || tasks.size == open.size || session != null)
+        extra.visibility = if (showExtra) View.VISIBLE else View.GONE
+        if (showExtra && log != null) extra.addView(column().apply {
             for (entry in times.values) add(row().apply {
                 add(label(entry.getString("title"), Design.taskTitle, ink, true), 1f)
                 add(label("", Design.metadata, accent).apply { bindWork(entry, log, clock) })
@@ -1214,7 +1182,7 @@ class Agenda : Surfaces() {
                             },
                             gap = 4,
                         )
-                    } else add(details, gap = 5)
+                    } else if (!done) add(details, gap = 5)
                     if (work != null) add(work, gap = 4)
                 },
                 1f,
