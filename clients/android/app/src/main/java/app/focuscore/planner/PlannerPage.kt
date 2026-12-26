@@ -11,7 +11,8 @@ import android.widget.FrameLayout
 
 /** A destination in the agenda's activity. Only the top page owns focus and Back. */
 internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
-    val slide = Slide(this)
+    var previewParent: (Boolean) -> Unit = {}
+    val slide = Slide(this) { visible -> previewParent(visible < 1f) }
     var onClosed: () -> Unit = {}
     val isShowing get() = parent != null
     private val currentFocus get() = findFocus()
@@ -122,6 +123,7 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
     }
 
     override fun onDetachedFromWindow() {
+        previewParent = {}
         slide.reset()
         panel.removeCallbacks(dimWhileSaving)
         cancelPendingBlur()

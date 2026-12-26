@@ -106,8 +106,11 @@ class Agenda : Surfaces() {
         val focusability = previous.descendantFocusability
         previous.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         previous.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        // Only expose the previous screen while the top page is moving.
+        page.previewParent = { visible -> previous.visibility = if (visible) View.VISIBLE else View.INVISIBLE }
         val closed = page.onClosed
         page.onClosed = {
+            previous.visibility = View.VISIBLE
             previous.importantForAccessibility = accessibility
             previous.descendantFocusability = focusability
             if (!previous.isInTouchMode && focus?.isShown == true) focus.requestFocus()
@@ -996,8 +999,7 @@ class Agenda : Surfaces() {
         if (rebuild && inbox && groups.isEmpty()) {
             list.add(
                 column().apply {
-                    background = shape(paper, Design.cardRadius)
-                    pad(16)
+                    pad(0, 16)
                     add(label(Design.emptyInbox, 16))
                     add(label(Design.inboxHint, 14, muted), gap = 6)
                 },

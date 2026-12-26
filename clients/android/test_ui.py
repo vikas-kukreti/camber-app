@@ -795,7 +795,8 @@ def scenario():
         tap("Timer notifications")
         find("Text countdown")
         capture("notification-options")
-        cancel_back("Back", 0, "back-notifications")
+        # Both pages have a Back arrow during the interactive preview.
+        cancel_back("Text countdown", 0, "back-notifications")
         tap("Text countdown")
         tap("Back")
         find("Break after focus")
