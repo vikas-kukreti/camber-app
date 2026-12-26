@@ -13,7 +13,7 @@ tasks and running timers in real time.
 ## Plan your day
 
 Open **Today**, select **Add task**, type a name and press **Save**. Choose
-**Start focus** beside the task to start its timer. To work without naming a
+the play icon or **Start focus** beside the task to start its timer. To work without naming a
 task, choose **Focus 25 min**. Camber follows your device's light or dark
 appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.

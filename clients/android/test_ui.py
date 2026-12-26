@@ -703,6 +703,25 @@ def check_add_alignment(name, inbox=False):
         assert min(left, right) >= w * .06 and abs(left - right) < w * .04, (name, left, right, w)
 
 
+def check_agenda(name):
+    title = find("Today.*, Show month", ("content-desc",))
+    settings = find("Settings.*", ("content-desc",), role="android.widget.ImageButton")
+    with Image.open(out / f"{name}.png") as image:
+        canvas = image.getpixel((0, image.height // 2))
+        # Compare the visible sliders to the title, excluding touch padding.
+        icon = image.crop(settings).convert("L")
+        ink = icon.point(lambda v: 255 if abs(v - canvas[0]) > 100 else 0).getbbox()
+        assert ink, name
+        right = image.width - settings[0] - ink[2]
+        assert abs(title[0] - right) <= 3, (name, title[0], right)
+        for task in ("Review design notes", "Water the plants", "Write project brief"):
+            bounds = find("Start " + task, role="android.widget.ImageButton")
+            play = image.crop(bounds)
+            # No highlighted card or filled play button on the first task.
+            background = sum(count for count, color in play.getcolors(play.width * play.height) if color == canvas)
+            assert background > play.width * play.height * .8, (name, task)
+
+
 def scenario():
     shell("cmd", "uimode", "night", "no")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
@@ -794,6 +813,7 @@ def scenario():
     find("1 hr 35 min left")
     capture("04-plan")
     check_add_alignment("04-plan")
+    check_agenda("04-plan")
     calendar_pull()
     tap("Start Write project brief")
     find("Focusing")
@@ -930,8 +950,13 @@ def scenario():
     find("Today")
     if not device(descriptionMatches=weekday, selected=True).exists:
         tap(weekday)
-    find("View next open Plan summer trip")
+    repeat = find("View next open Plan summer trip")
+    title = find("Plan summer trip", ("text",))
+    assert title[0] - repeat[2] >= 6, (repeat, title)
     capture("09-repeat-preview")
+    with Image.open(out / "09-repeat-preview.png") as image:
+        icon = image.crop(repeat)
+        assert icon.getpixel((icon.width // 8, icon.height // 2)) == image.getpixel((0, image.height // 2))
     tap("View task")
     find("Complete Plan summer trip")
     tap("Plan summer trip")
@@ -962,11 +987,12 @@ def scenario():
     capture("10-night")
     check_canvas("10-night", 0)
     check_add_alignment("10-night")
+    check_agenda("10-night")
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
-    find("Start Review design notes", role="android.widget.ImageButton")
+    find("Today", ("text",), role="android.widget.Button")
     # The API 34 emulator can apply the 48dp navigation inset a frame later.
     find("Add task", role="android.widget.Button", max_bottom=1728 - round(48 * 420 / 160))
     capture("11-small")

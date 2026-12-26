@@ -369,10 +369,11 @@ class Agenda : Surfaces() {
             plan.scroll.isFillViewport = true
             plan.scroll.addView(
                 column().apply {
-                    pad(Design.mobileGutter)
+                    val gutter = dp(Design.mobileGutter)
+                    setPaddingRelative(gutter, gutter, 0, gutter)
                     add(plan.headingArea)
-                    if (Updates.enabled(this@Agenda)) add(updatePanel(), gap = 10)
-                    add(plan.day.list, 1f)
+                    if (Updates.enabled(this@Agenda)) add(updatePanel(), gap = 10, endGap = Design.mobileGutter)
+                    add(plan.day.list, 1f, endGap = Design.mobileGutter)
                 }
             )
             addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -532,6 +533,10 @@ class Agenda : Surfaces() {
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         headingArea.removeAllViews()
+        // Align the visible 18dp settings/search glyph with the date's outer
+        // margin while keeping the entire 48dp button inside the screen.
+        val toolInset = (Design.mobileTarget - 18) / 2
+        val toolMargin = Design.mobileGutter - toolInset
         if (inbox) {
             surface.scroll.strip = null
             headingArea.add(
@@ -545,7 +550,8 @@ class Agenda : Surfaces() {
                         1f,
                     )
                     square(searchButton(), 48)
-                }
+                },
+                endGap = toolMargin,
             )
             headingArea.add(label(Design.inbox, Design.pageTitle), gap = 8)
             headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
@@ -602,7 +608,8 @@ class Agenda : Surfaces() {
                     ),
                     Design.mobileTarget,
                 )
-            }
+            },
+            endGap = toolMargin,
         )
         val calendar = WeekStrip(this, value, busy, monthOpen, {
             monthOpen = it
@@ -611,7 +618,7 @@ class Agenda : Surfaces() {
         }, ::select)
         month.setOnClickListener { calendar.settle(!calendar.expanded) }
         surface.scroll.strip = calendar
-        headingArea.add(calendar, gap = 6)
+        headingArea.add(calendar, gap = 6, endGap = Design.mobileGutter)
         if (restoreDayFocus) calendar.focusSelection()
     }
 
@@ -908,7 +915,6 @@ class Agenda : Surfaces() {
             if (surface.layout?.today != layout.today) rowCache.clear()
             surface.layout = layout
         }
-        val first = open.firstOrNull { it.getString("id") !in previews }
         if (rebuild && !inbox && tasks.size > 1 && !allDone) {
             list.add(
                 column().apply {
@@ -1015,9 +1021,8 @@ class Agenda : Surfaces() {
             }
             for ((index, task) in items.withIndex()) {
                 if (remaining-- <= 0) break
-                if (rebuild && index > 0) group.divider(52)
+                if (rebuild && index > 0) group.divider(56)
                 val id = task.getString("id")
-                val next = !inbox && session == null && task === first
                 val preview = id in previews
                 // Only the active row displays the phase. Secondary play buttons
                 // can switch mode without rebuilding the entire row.
@@ -1026,21 +1031,17 @@ class Agenda : Surfaces() {
                 val action = if (active) session!!.phase() else ""
                 val entry = times[id]
                 val key =
-                    "${entry != null}:$id:${task.getString("version")}:$heading:$action:$selected:$next:$preview"
+                    "${entry != null}:$id:${task.getString("version")}:$heading:$action:$selected:$preview"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, session, active, next, preview, inbox, selected, entry != null).also {
+                        taskRow(task, session, active, preview, inbox, selected, entry != null).also {
                             if (animate && !active) it.view.arrive()
                         }
                     }
                 item.updatePlay(session != null)
                 if (entry != null && log != null) item.work?.bindWork(entry, log, clock)
                 val position = index * 2 // Rows alternate with dividers.
-                if (index > 0) {
-                    val besideCard = next || (!inbox && session == null && items[index - 1] === first)
-                    group.getChildAt(position - 1).visibility = if (besideCard) View.INVISIBLE else View.VISIBLE
-                }
                 if (group.getChildAt(position) === item.view) continue
                 (item.view.parent as? ViewGroup)?.removeView(item.view)
                 if (rebuild) group.add(item.view)
@@ -1067,18 +1068,18 @@ class Agenda : Surfaces() {
         rowCache.keys.retainAll(keys)
     }
 
-    private inner class TaskRow(val view: View, val title: String, val play: ImageButton?, val work: TextView?, val next: Boolean) {
+    private inner class TaskRow(val view: View, val title: String, val play: ImageButton?, val work: TextView?) {
         private var switching: Boolean? = null
 
         fun updatePlay(switch: Boolean) {
             if (play == null || switch == switching) return
             switching = switch
             play.contentDescription = if (switch) "Switch focus to $title" else "Start $title"
-            play.setColorFilter(if (switch) muted else if (next) Color.WHITE else ink)
+            play.setColorFilter(if (switch) muted else ink)
         }
     }
 
-    private fun taskRow(t: JSONObject, s: JSONObject?, active: Boolean, next: Boolean, preview: Boolean,
+    private fun taskRow(t: JSONObject, s: JSONObject?, active: Boolean, preview: Boolean,
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
         val title = t.getString("title")
         var play: ImageButton? = null
@@ -1089,14 +1090,13 @@ class Agenda : Surfaces() {
             val archived = t.getString("id").startsWith("history:")
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
             if (active) setBackgroundColor(sessionField(s!!))
-            else if (next) background = shape(Design.taskField(dark), Design.cardRadius, edge)
-            pad(4, if (next) 10 else 8)
+            pad(4, 8)
             val toggle =
                 if (preview)
                     iconButton(
                         R.drawable.repeat,
                         "View next open $title",
-                        card,
+                        Color.TRANSPARENT,
                         muted,
                         ::viewSeries,
                     )
@@ -1166,38 +1166,14 @@ class Agenda : Surfaces() {
                     if (work != null) add(work, gap = 4)
                 },
                 1f,
+                gap = 4,
             )
-            if (
-                next &&
-                    resources.configuration.screenWidthDp >= 360 &&
-                    resources.configuration.fontScale <= 1.2f
-            )
-                add(
-                    button(Design.startFocus, actionFill, Color.WHITE) { startFocus(t) }
-                        .apply {
-                            contentDescription = "Start $title"
-                            textSize = 14f
-                            leading(R.drawable.play, Color.WHITE, 4)
-                            background =
-                                android.graphics.drawable.InsetDrawable(
-                                    background,
-                                    0,
-                                    0,
-                                    dp(6),
-                                    0,
-                                )
-                            setPadding(dp(7), dp(6), dp(19), dp(6))
-                        }
-                )
-            else if (preview)
-                add(button(Design.viewTask, card, accent, ::viewSeries).apply { pad(8, 6) })
+            if (preview)
+                add(button(Design.viewTask, Color.TRANSPARENT, accent, ::viewSeries).apply { pad(8, 6) })
             else if (!done && !inbox && !active)
                 square(
-                    iconButton(R.drawable.play, "", if (next) actionFill else Color.TRANSPARENT, if (next) Color.WHITE else ink) { startFocus(t) }
-                        .apply {
-                            play = this
-                            background = android.graphics.drawable.InsetDrawable(background, dp(5))
-                        },
+                    iconButton(R.drawable.play, "", Color.TRANSPARENT, ink) { startFocus(t) }
+                        .apply { play = this },
                     48,
                     4,
                 )
@@ -1215,7 +1191,7 @@ class Agenda : Surfaces() {
                     4,
                 )
         }
-        return TaskRow(view, title, play, work, next)
+        return TaskRow(view, title, play, work)
     }
 
     private fun requestAlerts() {

@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
 import java.time.Duration
@@ -261,15 +262,21 @@ class AgendaTest {
         val start = action("Start Outline")!!
         val search = action(Design.searchTasks)!!
         val idle = listOf("Draft", "Research").associateWith { action("Start $it")!! }
+        for (play in idle.values + start) {
+            assertTrue(play is ImageButton)
+            val row = play.parent as ViewGroup
+            assertTrue(row.background == null)
+            assertEquals(activity.dp(8), row.paddingTop)
+            assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
+        }
         start.performClick()
         until { root.tree().any { it is TextView && it.text == Design.backToPlan } }
         // Entering focus shouldn't replace all controls in the hidden agenda.
         assertTrue(start === action("Start Outline"))
         button(Design.backToPlan).navigateBack()
         assertTrue(search === action(Design.searchTasks))
-        // The first task may lose its wide Start focus button. Secondary
-        // actions should change tint and accessible name in place.
-        assertTrue(idle.any { (title, view) -> action("Switch focus to $title") === view })
+        // All other actions change tint and accessible name in place.
+        assertTrue(idle.all { (title, view) -> action("Switch focus to $title") === view })
         val switch = action("Switch focus to Draft")!!
         val section = (switch.parent as View).parent
         val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" left") }

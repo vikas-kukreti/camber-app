@@ -129,13 +129,14 @@ abstract class Surfaces : Activity() {
         animate().alpha(1f).setDuration(Design.arrivalMs.toLong()).start()
     }
 
-    fun LinearLayout.add(v: View, weight: Float = 0f, gap: Int = 0) {
+    fun LinearLayout.add(v: View, weight: Float = 0f, gap: Int = 0, endGap: Int = 0) {
         val w = if (orientation == LinearLayout.VERTICAL) -1 else if (weight > 0f) 0 else -2
         addView(
             v,
             LinearLayout.LayoutParams(w, -2, weight).apply {
                 if (orientation == LinearLayout.VERTICAL) topMargin = dp(gap)
                 else marginStart = dp(gap)
+                if (endGap > 0) marginEnd = dp(endGap)
             },
         )
     }
