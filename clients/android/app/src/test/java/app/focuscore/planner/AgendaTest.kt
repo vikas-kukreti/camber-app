@@ -53,13 +53,18 @@ class AgendaTest {
         val radius = art.width * 33.0 / 108
         assertTrue(art.colorModel.hasAlpha())
         assertTrue(art.getRGB(art.width / 4, art.height / 2) ushr 24 > 200)
+        val bounds = android.graphics.Rect()
         for (y in 0 until art.height) for (x in 0 until art.width) {
-            if (art.getRGB(x, y) ushr 24 > 0) {
+            val alpha = art.getRGB(x, y) ushr 24
+            if (alpha >= 128) bounds.union(x, y, x + 1, y + 1)
+            if (alpha > 0) {
                 val dx = x + .5 - center
                 val dy = y + .5 - center
                 assertTrue("Icon outside adaptive safe zone at $x,$y", dx * dx + dy * dy <= radius * radius)
             }
         }
+        assertEquals(art.width, bounds.left + bounds.right)
+        assertEquals(art.height, bounds.top + bounds.bottom)
     }
 
     @Test
@@ -306,17 +311,16 @@ class AgendaTest {
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
-        assertTrue(control("Reopen Review") == null)
+        assertTrue(control("Reopen Review") != null)
         assertTrue(text("All caught up") == null)
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
-        root.tree().first { it.contentDescription?.startsWith("Show completed tasks") == true }.performClick()
         until { control("Reopen Review") != null }
         control("Hide completed tasks")!!.performClick()
         assertTrue(control("Reopen Review") == null)
-        root.tree().first { it.contentDescription?.startsWith("Show completed tasks") == true }.performClick()
+        control("Show completed tasks")!!.performClick()
         control("Reopen Review")!!.performClick()
         val confirm = ShadowDialog.getLatestDialog() as android.app.AlertDialog
         assertTrue(control("Start Review") == null)
@@ -655,7 +659,7 @@ class AgendaTest {
     }
 
     @Test
-    fun completedDayShowsAllDoneInsteadOfAnEmptyProgressRow() {
+    fun completedDayKeepsArtworkAboveExpandedHistory() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
         val app = activity.application as DayApp
@@ -690,13 +694,15 @@ class AgendaTest {
         until { root.tree().any { it.contentDescription == "Complete Only task" } }
         root.tree().first { it.contentDescription == "Complete Only task" }.performClick()
         until { text(Design.allDone) != null }
-        assertTrue(text("Only task") == null && text("Completed") == null)
-        val summary = root.tree().first { it.contentDescription?.startsWith("Show completed tasks, ") == true }
-        summary.performClick()
-        assertTrue(text(Design.allDone) == null)
+        val desk = root.tree().filterIsInstance<Desk>().single()
+        val views = root.tree().toList()
+        val order = listOf(desk, text(Design.allDone)!!, text("Completed")!!, text("Only task")!!).map(views::indexOf)
+        assertTrue(order.zipWithNext().all { (a, b) -> a < b })
         assertTrue(root.tree().any { it.contentDescription == "Reopen Only task" })
         root.tree().first { it.contentDescription == "Hide completed tasks" }.performClick()
         assertTrue(text(Design.allDone) != null && text("Only task") == null)
+        root.tree().first { it.contentDescription == "Show completed tasks" }.performClick()
+        assertTrue(text("Only task") != null && root.tree().filterIsInstance<Desk>().single() === desk)
         controller.pause().stop().destroy()
     }
 }

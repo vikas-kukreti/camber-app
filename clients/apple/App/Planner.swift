@@ -356,6 +356,7 @@ struct Agenda: View {
     @State private var choicePrompt: String?
     @State private var timerAtTop = true
     @State private var folded = true
+    @State private var finishedFolded = false
     @State private var hoveringCompleted = false
     @State private var highlighted: String?
     @FocusState private var navigating: Bool
@@ -389,7 +390,10 @@ struct Agenda: View {
 
     private func choose(_ value: Date) {
         highlighted = nil
-        if !Calendar.current.isDate(value, inSameDayAs: selected) { folded = true }
+        if !Calendar.current.isDate(value, inSameDayAs: selected) {
+            folded = true
+            finishedFolded = false
+        }
         // A selected day stays on that calendar date across a time-zone change.
         let calendar = Calendar.current
         var selection = Transaction()
@@ -971,7 +975,10 @@ struct Agenda: View {
         let yesterday = desktop && today && !inboxOpen && open.isEmpty && count > 0 && !folded
             ? store.dayLog(Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now) : DayLog()
         let yesterdayMinutes = max(0, Int((yesterday.total + 30_000) / 60_000))
-        let celebrate = count > 0 && open.isEmpty && folded && store.plan.session == nil && !calendarVisible
+        let finished = count > 0 && open.isEmpty
+        let history = !desktop && finished ? $finishedFolded : $folded
+        let celebrate = finished && store.plan.session == nil && (!desktop || (folded && !calendarVisible))
+        let summaryOnly = desktop && celebrate
         let welcome = items.isEmpty && store.plan.session == nil && log.entries.isEmpty
         return ScrollViewReader { proxy in
             ScrollView {
@@ -1000,16 +1007,16 @@ struct Agenda: View {
                             }
                         }
                         if welcome || celebrate {
-                            OpenDay(completed: count, focused: focusedMinutes, showTasks: celebrate ? { folded = false } : nil)
-                                .frame(minHeight: calendarVisible ? 0 : max(0, height - (desktop ? 145 : 110)))
+                            OpenDay(completed: count, focused: focusedMinutes, showTasks: summaryOnly ? { folded = false } : nil)
+                                .frame(minHeight: calendarVisible || (!desktop && finished) ? 0 : max(0, height - (desktop ? 145 : 110)))
                                 .transition(.opacity)
                         }
                         if !desktop && items.count > 1 && !open.isEmpty {
                             DayProgress(count: count, total: items.count, remaining: remaining)
                         }
-                        if !welcome && !celebrate {
+                        if !welcome && !summaryOnly {
                             taskList(items, key: key, next: next, previews: previews, log: log,
-                                     focused: focusedMinutes, yesterday: yesterdayMinutes)
+                                     focused: focusedMinutes, yesterday: yesterdayMinutes, history: history)
                         }
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
@@ -1026,15 +1033,18 @@ struct Agenda: View {
                 .focusEffectDisabled()
                 .onAppear { if desktop { navigating = true } }
                 .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
-                    navigate(key, items: items, previews: previews)
+                    navigate(key, items: items, previews: previews, folded: history.wrappedValue)
                 }
                 .onChange(of: highlighted) { _, id in
                     guard let id else { return }
                     proxy.scrollTo(id, anchor: .center)
                 }
                 .onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
-                .onChange(of: open.isEmpty) { _, empty in
-                    if !desktop && empty && !inboxOpen && count > 0 { folded = true }
+                .onChange(of: finished) { _, done in
+                    if !desktop && done && !inboxOpen {
+                        finishedFolded = false
+                        proxy.scrollTo("top", anchor: .top)
+                    }
                 }
                 .onChange(of: inboxOpen) { _, _ in
                     highlighted = nil
@@ -1047,7 +1057,7 @@ struct Agenda: View {
         }
     }
 
-    private func navigate(_ key: KeyPress, items: [Item], previews: Set<String>) -> KeyPress.Result {
+    private func navigate(_ key: KeyPress, items: [Item], previews: Set<String>, folded: Bool) -> KeyPress.Result {
         if !inboxOpen && (key.key == .leftArrow || key.key == .rightArrow) {
             if let date = Calendar.current.date(byAdding: .day, value: key.key == .leftArrow ? -1 : 1, to: selected) {
                 choose(date)
@@ -1072,7 +1082,8 @@ struct Agenda: View {
     }
 
     private func taskList(_ items: [Item], key: String, next: String?, previews: Set<String>, log: DayLog,
-                          focused: Int, yesterday: Int) -> some View {
+                          focused: Int, yesterday: Int, history: Binding<Bool>) -> some View {
+        let folded = history.wrappedValue
         let groups = Dictionary(grouping: items) { t in
             if t.done { return "Completed" }
             if t.day < key && !previews.contains(t.id) { return "Overdue" }
@@ -1080,17 +1091,16 @@ struct Agenda: View {
         }
         let times = Dictionary(uniqueKeysWithValues: log.entries.map { ($0.task, $0) })
         let visible = Set(items.map(\.id))
+        let extra = ForEach(log.entries.filter { !visible.contains($0.task) }, id: \.task) { entry in
+            HStack {
+                Text(entry.title).font(Design.taskHeading)
+                Spacer()
+                WorkedTime(entry: entry, log: log, offset: store.plan.offset)
+            }.padding(.vertical, 10)
+        }
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(["Overdue", "Schedule", "Anytime", "Completed"], id: \.self) { name in
-                if name == "Completed" && (desktop || groups[name] == nil || !folded || store.plan.session != nil) {
-                    ForEach(log.entries.filter { !visible.contains($0.task) }, id: \.task) { entry in
-                        HStack {
-                            Text(entry.title).font(Design.taskHeading)
-                            Spacer()
-                            WorkedTime(entry: entry, log: log, offset: store.plan.offset)
-                        }.padding(.vertical, 10)
-                    }
-                }
+                if desktop && name == "Completed" { extra }
                 if let tasks = groups[name] {
                     let collapsible = name == "Completed"
                     let allDone = desktop && collapsible && tasks.count == items.count
@@ -1114,7 +1124,7 @@ struct Agenda: View {
                     }.padding(.vertical, 10).contentShape(Rectangle())
                     if collapsible {
                         Button {
-                            folded.toggle()
+                            history.wrappedValue.toggle()
                         } label: {
                             header.frame(minHeight: Design.controlTarget)
                         }.buttonStyle(.plain).onHover { hoveringCompleted = $0 }.accessibilityValue(folded ? "Collapsed" : "Expanded")
@@ -1170,6 +1180,7 @@ struct Agenda: View {
                     }
                 }
             }
+            if !desktop && (groups["Completed"] == nil || !folded || store.plan.session != nil) { extra }
         }.animation(motion, value: folded).animation(motion, value: groups["Completed"]?.count)
     }
 }

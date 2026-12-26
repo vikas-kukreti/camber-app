@@ -436,10 +436,13 @@ struct OpenDay: View {
                     }.foregroundStyle(Design.focusSignal(scheme))
                         .padding(.horizontal, 12).frame(minHeight: Design.controlTarget)
                 }.buttonStyle(Press()).help("Show completed tasks").accessibilityHint("Show completed tasks")
-            } else {
+            } else if completed == 0 {
                 Text(Design.dayHint).font(.body).foregroundStyle(Design.muted(scheme))
+            } else if focused > 0 {
+                Text("\(Design.durationText(focused)) focused").font(.subheadline).foregroundStyle(Design.muted(scheme))
             }
-        }.multilineTextAlignment(.center).padding(.vertical, 16).frame(maxWidth: .infinity)
+        }.multilineTextAlignment(.center).padding(.vertical, completed > 0 && showTasks == nil ? 8 : 16)
+            .frame(maxWidth: .infinity)
     }
 }
 

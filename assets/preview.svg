@@ -83,13 +83,13 @@
     <text x="902" y="228" text-anchor="middle" style="font-size:64px;font-weight:500;letter-spacing:-3px">10:07</text>
     <rect x="785" y="259" width="234" height="148" rx="23" fill="#f6faf1"/>
     <g transform="translate(798 273) scale(.053)">
-      <!-- mark --><g stroke="#162639" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M361.84 142.16 A161 161 0 1 0 361.84 369.84" stroke-width="57" opacity="1"/>
-<path d="M411.51 196.49 L387.07 205.38" stroke-width="16" opacity=".4"/>
-<path d="M419.36 225.79 L393.75 230.30" stroke-width="16" opacity=".62"/>
-<path d="M422 256 L396 256" stroke-width="16" opacity="1"/>
-<path d="M419.36 286.21 L393.75 281.70" stroke-width="16" opacity=".62"/>
-<path d="M411.51 315.51 L387.07 306.62" stroke-width="16" opacity=".4"/>
-<path d="M171 250 L231 309 L323 209" stroke-width="43" opacity="1"/></g><!-- /mark -->
+      <!-- mark --><g stroke="#162639" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M371.84 142.16 A161 161 0 1 0 371.84 369.84" stroke-width="57" opacity="1"/>
+<path d="M423.86 195.63 L396.14 205.72" stroke-width="18" opacity=".4"/>
+<path d="M431.82 225.35 L402.77 230.47" stroke-width="18" opacity=".62"/>
+<path d="M434.5 256 L405 256" stroke-width="18" opacity="1"/>
+<path d="M431.82 286.65 L402.77 281.53" stroke-width="18" opacity=".62"/>
+<path d="M423.86 316.37 L396.14 306.28" stroke-width="18" opacity=".4"/>
+<path d="M186 250 L246 309 L338 209" stroke-width="43" opacity="1"/></g><!-- /mark -->
     </g>
     <text x="832" y="292" class="caption">Camber</text>
     <text x="1002" y="292" text-anchor="end">17:42</text>
