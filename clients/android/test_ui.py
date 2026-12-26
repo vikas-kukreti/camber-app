@@ -534,6 +534,7 @@ def daily_history():
     tap("Complete DSA")
     find("Reopen DSA")
     find(r"Focused \d\d:\d\d")
+    capture("14-finished")
     tap("DSA")
     find("Repeat: Daily")
     tap("Cancel")

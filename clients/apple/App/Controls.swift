@@ -491,7 +491,7 @@ struct DayProgress: View {
                 Spacer()
                 if !detail.isEmpty { Text(detail) }
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
-            if count > 0 {
+            if count > 0 && !allDone {
                 ProgressView(value: Double(count), total: Double(total))
                     .animation(reduced ? nil : Design.phaseMotion, value: count)
                     .accessibilityLabel("Day progress")
@@ -804,6 +804,9 @@ struct TaskRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
+        let primary = next && session == nil
+        let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
+                           : primary ? Design.focusField(scheme) : Design.selection(scheme)
         HStack(spacing: 5) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
@@ -835,7 +838,6 @@ struct TaskRow: View {
                         .frame(minHeight: Design.controlTarget)
                 }
             } else if !task.done && !active {
-                let primary = next && session == nil
                 Button {
                     act("start")
                 } label: {
@@ -857,12 +859,12 @@ struct TaskRow: View {
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }
-        }.buttonStyle(Press()).padding(10)
+        }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, primary ? 14 : 10)
             .background(
-                (active ? session?.style.field(scheme) ?? Design.selection(scheme) : Design.selection(scheme))
-                    .opacity(active ? 1 : hovered ? 0.5 : 0),
+                field.opacity(active || primary ? 1 : hovered ? 0.5 : 0),
                 in: RoundedRectangle(cornerRadius: Design.cardRadius)
             )
+            .animation(reduced ? nil : Design.phaseMotion, value: primary)
             .onHover { hovered = $0 }.animation(reduced ? nil : Design.pressMotion, value: hovered)
     }
 }

@@ -177,32 +177,29 @@ struct InboxList: View {
 
     private func row(_ task: Item) -> some View {
         let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
-        return VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Button { toggle(task) } label: {
-                    Image(systemName: task.done ? "checkmark.circle" : "circle")
-                        .font(.title3).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
-                Button { edit(task) } label: {
+        return HStack(spacing: 4) {
+            Button { toggle(task) } label: {
+                Image(systemName: task.done ? "checkmark.circle" : "circle")
+                    .font(.title3).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
+                    .frame(width: Design.controlTarget, height: Design.controlTarget)
+            }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+            Button { edit(task) } label: {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(task.title).font(Design.taskHeading).strikethrough(task.done)
                         .lineLimit(4).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
-                }.help(task.title)
-            }
+                    if !task.done {
+                        Text("\(task.minutes) min").font(.subheadline).foregroundStyle(Design.muted(scheme))
+                    }
+                }.frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+            }.help(task.title)
             if !task.done {
-                HStack {
-                    Text("\(task.minutes) min").font(.subheadline).foregroundStyle(Design.muted(scheme))
-                    Spacer(minLength: 2)
-                    Button { schedule(task) } label: {
-                        Label(target, systemImage: "calendar.badge.plus")
-                            .font(Design.actionLabel).padding(.horizontal, 10)
-                            .frame(minHeight: Design.controlTarget)
-                            .background(Design.selection(scheme), in: Capsule())
-                            .frame(minHeight: Design.controlTarget)
-                    }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
-                }.padding(.horizontal, 6)
+                Button { schedule(task) } label: {
+                    Label(target, systemImage: "calendar.badge.plus")
+                        .font(Design.actionLabel).padding(.horizontal, 10)
+                        .frame(minHeight: Design.controlTarget)
+                        .background(Design.selection(scheme), in: Capsule())
+                }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
             }
         }.buttonStyle(Press()).padding(7)
             .background(active ? store.plan.session?.style.field(scheme) ?? Design.selection(scheme) : background,

@@ -787,6 +787,7 @@ sealed partial class Agenda : Window
         foreach (var t in list)
         {
             bool done = (bool)t["done"]!;
+            bool next = session == null && t == first;
             bool archived = t["id"]!.ToString().StartsWith("history:", StringComparison.Ordinal);
             bool preview = Preview(t);
             var d = t["day"]!.ToString();
@@ -845,8 +846,7 @@ sealed partial class Agenda : Window
             }
             else if (!done)
             {
-                var next = session == null && t == first;
-                var play = Btn(next ? Design.StartFocus : Glyph(Symbol.Play, session == null ? Ink : Muted), () => Act("start", t),
+                var play = Btn(next ? IconLabel(Symbol.Play, Design.StartFocus, White) : Glyph(Symbol.Play, session == null ? Ink : Muted), () => Act("start", t),
                     next ? ActionFill : Brushes.Transparent, next ? White : Ink);
                 play.Padding = new Thickness(8);
                 play.ToolTip = (session == null ? "Start " : "Switch focus to ") + t["title"];
@@ -874,10 +874,13 @@ sealed partial class Agenda : Window
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             System.Windows.Automation.AutomationProperties.SetName(edit, (preview ? "View " : "Edit ") + title.Text);
             var row = ReadingRow(edit, check, edit, trailing);
-            if (groupRows.Children.Count > 0) groupRows.Children.Add(new Border {
+            if (groupRows.Children.Count > 0 && !next &&
+                groupRows.Children[^1] is Border previous && previous.Background != FocusField)
+                groupRows.Children.Add(new Border {
                 Background = Divider, Height = 1, Margin = new Thickness(52, 0, 8, 0) });
-            groupRows.Children.Add(new Border { Padding = new Thickness(2, 5, 2, 5), CornerRadius = new CornerRadius(13),
-                Background = !preview && !done && session != null && !(bool)session["resting"]! &&
+            groupRows.Children.Add(new Border { Padding = next ? new Thickness(2, 10, 9, 10) : new Thickness(2, 5, 2, 5),
+                CornerRadius = new CornerRadius(Design.CardRadius),
+                Background = next ? FocusField : !preview && !done && session != null && !(bool)session["resting"]! &&
                     session["task"]!.ToString() == t["id"]!.ToString() ? SessionField(session) : Brushes.Transparent, Child = row });
         }
         foreach (var task in list) times.Remove(task["id"]!.ToString());

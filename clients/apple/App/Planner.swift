@@ -1011,6 +1011,9 @@ struct Agenda: View {
                         }
                         if !desktop && (items.count > 1 || count > 0) {
                             VStack(alignment: .leading, spacing: 4) {
+                                if open.isEmpty && store.plan.session == nil {
+                                    Companions(finished: true, width: 132).frame(maxWidth: .infinity)
+                                }
                                 DayProgress(
                                     count: count, total: items.count, remaining: remaining,
                                     focusedMinutes: focusedMinutes)
@@ -1162,7 +1165,7 @@ struct Agenda: View {
                                     topTrailingRadius: first ? Design.cardRadius : 0)
                             )
                             .overlay(alignment: .bottom) {
-                                if !last {
+                                if !last && (task.id != next || store.plan.session != nil) {
                                     Design.divider(scheme).frame(height: 1).padding(.leading, Design.controlTarget + 15)
                                 }
                             }

@@ -73,34 +73,32 @@ sealed partial class Agenda
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);
-        var label = Text(title, Design.SectionTitle, done ? Muted : Ink, true);
+        var label = Text(title, Design.TaskTitle, done ? Muted : Ink);
         label.MaxHeight = 92;
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
-        var edit = Btn(label, () => Editor(task), Brushes.Transparent);
+        var body = new StackPanel();
+        body.Children.Add(label);
+        if (!done) body.Children.Add(Text($"{task["minutes"]} min", Design.Metadata, Muted));
+        var edit = Btn(body, () => Editor(task), Brushes.Transparent);
         TrackTask(edit, task);
         if (foundId == task["id"]!.ToString()) foundRow = edit;
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         edit.Padding = new Thickness(0);
         edit.ToolTip = title;
         AutomationProperties.SetName(edit, "Edit " + title);
-        line.Children.Add(edit);
-        var body = new StackPanel();
-        body.Children.Add(line);
         if (!done)
         {
             string target = selected == DateTime.Today ? "Today" : selected.ToString("MMM d");
-            var details = new DockPanel { Margin = new Thickness(12, 0, 7, 5) };
-            var schedule = Btn("+ " + target, () => Schedule(task, target));
+            var schedule = Btn(IconLabel(Symbol.Add, target, Accent), () => Schedule(task, target));
             schedule.Padding = new Thickness(10, 4, 10, 4);
             schedule.ToolTip = "Add to " + target;
             AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
-            Docked(details, schedule, Dock.Right);
-            details.Children.Add(Text($"{task["minutes"]} min", Design.Metadata, Muted));
-            body.Children.Add(details);
+            Docked(line, schedule, Dock.Right);
         }
+        line.Children.Add(edit);
         rows.Children.Add(new Border {
-            Child = body, CornerRadius = new CornerRadius(Design.DayRadius), Margin = new Thickness(0, 0, 0, 8),
+            Child = line, CornerRadius = new CornerRadius(Design.DayRadius), Margin = new Thickness(0, 8, 0, 0),
             Background = session != null && !(bool)session["resting"]! &&
                 session["task"]!.ToString() == task["id"]!.ToString() ? SessionField(session) : Paper
         });

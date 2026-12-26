@@ -71,16 +71,18 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name) async {
-            guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"],
-                  let content = window.contentView else { return }
+            guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             window.appearance = NSAppearance(named: appearance)
             // Let the appearance change and finite entrance animations settle.
             try! await Task.sleep(for: .milliseconds(950))
-            content.layoutSubtreeIfNeeded()
-            let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
-            content.cacheDisplay(in: content.bounds, to: image)
+            // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
+            // Capture only this smoke-test window, including its composited layers.
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
-            try! image.representation(using: .png, properties: [:])!.write(to: url)
+            let capture = Process()
+            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
+            try! capture.run()
+            capture.waitUntilExit()
         }
         if !restarting {
             await capturePlan("empty", .aqua)

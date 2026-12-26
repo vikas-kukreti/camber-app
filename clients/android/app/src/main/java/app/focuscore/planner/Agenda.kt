@@ -1077,6 +1077,10 @@ class Agenda : Surfaces() {
                 item.updatePlay(session != null)
                 if (entry != null && log != null) item.work?.bindWork(entry, log, clock)
                 val position = index * 2 // Rows alternate with dividers.
+                if (index > 0) {
+                    val besideCard = next || (!inbox && session == null && items[index - 1] === first)
+                    group.getChildAt(position - 1).visibility = if (besideCard) View.INVISIBLE else View.VISIBLE
+                }
                 if (group.getChildAt(position) === item.view) continue
                 (item.view.parent as? ViewGroup)?.removeView(item.view)
                 if (rebuild) group.add(item.view)
@@ -1124,7 +1128,8 @@ class Agenda : Surfaces() {
             val archived = t.getString("id").startsWith("history:")
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
             if (active) setBackgroundColor(sessionField(s!!))
-            pad(4, 8)
+            else if (next) background = shape(Design.focusField(dark), Design.cardRadius)
+            pad(4, if (next) 10 else 8)
             val toggle =
                 if (preview)
                     iconButton(
