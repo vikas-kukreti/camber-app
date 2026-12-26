@@ -96,6 +96,8 @@ abstract class Surfaces : Activity() {
     val accent by lazy { Design.focusSignal(dark) }
     val actionFill by lazy { Design.actionFill(dark) }
     val danger by lazy { Design.danger(dark) }
+    val compactHeight get() = resources.configuration.screenHeightDp < 480
+    val headerInset get() = if (compactHeight) 6 else Design.mobileGutter
 
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
 
@@ -385,9 +387,12 @@ internal fun Agenda.formPage(
         }
     }
     val content = column().apply {
-        pad(0, if (modal) 14 else Design.mobileGutter)
+        // Leave room for a full input row above a landscape keyboard.
+        pad(0, if (!modal) headerInset else if (compactHeight) 4 else 14)
         if (modal) {
-            val stacked = resources.configuration.run { fontScale > 1.3f || (screenWidthDp < 350 && name == Design.focusDuration) }
+            val stacked = resources.configuration.run {
+                (screenWidthDp < 500 && fontScale > 1.3f) || (screenWidthDp < 350 && name == Design.focusDuration)
+            }
             if (stacked) add(label(name, Design.summaryTitle).apply { pad(Design.mobileGutter, 0) })
             add(row().apply {
                 pad(Design.mobileGutter, 0)
@@ -405,7 +410,9 @@ internal fun Agenda.formPage(
                 pad(Design.mobileGutter, 0)
                 addView(body)
             },
-            LinearLayout.LayoutParams(-1, if (modal) -2 else 0, 1f).apply { topMargin = dp(14) },
+            LinearLayout.LayoutParams(-1, if (modal) -2 else 0, 1f).apply {
+                topMargin = dp(if (compactHeight) 4 else 14)
+            },
         )
     }
     page.install(content, focus)

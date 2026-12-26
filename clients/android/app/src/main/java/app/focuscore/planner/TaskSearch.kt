@@ -14,7 +14,7 @@ internal class TaskSearch(
     addLabel: String,
     private val open: (JSONObject) -> Unit,
 ) : PlannerPage(agenda) {
-    private val compact = agenda.resources.configuration.screenHeightDp < 480
+    private val compact = agenda.compactHeight
     private val field = agenda.field(Design.searchHint)
     private val query get() = this.field.text.toString()
     private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, android.graphics.Color.TRANSPARENT, agenda.muted) {
@@ -85,7 +85,7 @@ internal class TaskSearch(
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
             val content = column().apply {
-                pad(0, if (compact) 6 else Design.mobileGutter)
+                pad(0, headerInset)
                 if (!compact) add(pageHeader(Design.searchTasks, back = ::dismiss))
                 add(row().apply {
                     pad(Design.mobileGutter, 0)

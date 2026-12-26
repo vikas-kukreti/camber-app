@@ -682,7 +682,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
 
     private fun Agenda.settingsContent(state: JSONObject): ViewGroup {
         return column().apply {
-            pad(0, Design.mobileGutter)
+            pad(0, headerInset)
             add(pageHeader("Settings", back = ::dismiss))
             add(ScrollView(this@settingsContent).apply {
                 isVerticalScrollBarEnabled = false

@@ -411,15 +411,25 @@ class Agenda : Surfaces() {
         super.onStop()
     }
 
-    internal fun View.plannerInsets() {
+    internal fun pageGutter(width: Int, left: Int, right: Int, modal: Boolean = false) =
+        maxOf(0, (width - left - right - dp(if (modal) 580 else 680)) / 2)
+
+    private fun View.plannerInsets() {
         setBackgroundColor(paper)
+        // Insets can arrive before the first measure, especially in multi-window mode.
+        addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
+            if (r - l != oldR - oldL && maxOf(r - l, oldR - oldL) > dp(680)) view.requestApplyInsets()
+        }
         setOnApplyWindowInsetsListener { v, i ->
-            val gutter = maxOf(0, (v.width - dp(680)) / 2)
+            val width = v.width.takeIf { it > 0 } ?: dp(resources.configuration.screenWidthDp)
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val gutter = pageGutter(width, safe.left, safe.right)
                 v.setPadding(gutter + safe.left, safe.top, gutter + safe.right, safe.bottom)
                 return@setOnApplyWindowInsetsListener i
             }
+            @Suppress("DEPRECATION")
+            val gutter = pageGutter(width, i.systemWindowInsetLeft, i.systemWindowInsetRight)
             @Suppress("DEPRECATION")
             v.setPadding(
                 gutter + i.systemWindowInsetLeft,
@@ -615,7 +625,7 @@ class Agenda : Surfaces() {
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         val toolbar = surface.toolbar
         toolbar.removeAllViews()
-        toolbar.setPaddingRelative(if (inbox) 0 else dp(Design.mobileGutter), dp(Design.mobileGutter), 0, 0)
+        toolbar.setPaddingRelative(if (inbox) 0 else dp(Design.mobileGutter), dp(headerInset), 0, 0)
         headingArea.removeAllViews()
         headingArea.setPaddingRelative(if (inbox) 0 else dp(Design.mobileGutter), 0, 0, 0)
         // Align the visible 18dp settings/search glyph with the date's outer

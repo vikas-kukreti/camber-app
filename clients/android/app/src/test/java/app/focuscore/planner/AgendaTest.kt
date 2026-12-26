@@ -211,6 +211,31 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun landscapeKeyboardLeavesRoomForTheTaskNameAndSave() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        until { root.tree().any { it.contentDescription == Design.addTask } }
+        root.tree().first { it.contentDescription == Design.addTask }.performClick()
+        val sheet = host.currentPage!!
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        sheet.dispatchApplyWindowInsets(WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 24, 0, 0))
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 170))
+            .setVisible(WindowInsets.Type.ime(), true).build())
+        sheet.measure(View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY))
+        sheet.layout(0, 0, 640, 320)
+        val input = sheet.tree().filterIsInstance<EditText>().single()
+        val viewport = sheet.tree().filterIsInstance<android.widget.ScrollView>().single()
+        assertTrue(viewport.height >= input.height && input.height >= Design.mobileTarget)
+        assertTrue(sheet.fieldAction!!.height >= Design.mobileTarget)
+        assertEquals(150, sheet.getChildAt(0).bottom)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun rotationPreservesNestedInputsAndBackReturnsOneLevel() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView

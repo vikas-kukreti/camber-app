@@ -100,8 +100,8 @@ internal open class PlannerPage(private val host: Agenda, private val modal: Boo
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val gutter = maxOf(0, (MeasureSpec.getSize(widthMeasureSpec) - host.dp(if (modal) 580 else 680)) / 2)
-        val top = safe.top + if (modal) host.dp(20) else 0
+        val gutter = host.pageGutter(MeasureSpec.getSize(widthMeasureSpec), safe.left, safe.right, modal)
+        val top = safe.top + if (modal) host.dp(if (host.compactHeight) 6 else 20) else 0
         setPadding(gutter + safe.left, top, gutter + safe.right, safe.bottom - bottomInset)
         if (modal) panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, panelPadding + bottomInset)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
