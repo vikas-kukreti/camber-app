@@ -90,27 +90,36 @@
             try! capture.run()
             capture.waitUntilExit()
             // Check the visor's pale blue or midnight fill in the rendered plan.
-            guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url)) else {
+            guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
                 preconditionFailure("Missing plan screenshot")
             }
+            // Normalize the capture to top-down RGBA bytes. AppKit's colorAt
+            // coordinates can put the small header crop over the bottom toolbar.
+            let width = image.width, height = image.height
+            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
             let target = dark ? (16, 31, 60) : (236, 242, 255)
-            var visor = 0
-            let top = name == "today" ? 0 : image.pixelsHigh / 5
-            let bottom = name == "today" ? image.pixelsHigh / 4 : image.pixelsHigh * 2 / 3
-            for y in stride(from: top, to: bottom, by: 2) {
-                for x in stride(from: image.pixelsWide / 20, to: image.pixelsWide * 3 / 4, by: 2) {
-                    if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                       abs(Int(color.redComponent * 255) - target.0) < 8,
-                       abs(Int(color.greenComponent * 255) - target.1) < 8,
-                       abs(Int(color.blueComponent * 255) - target.2) < 8 {
-                        visor += 1
+            let header = name == "today"
+            let xs = header ? (width / 20 ..< width / 6) : (width * 2 / 5 ..< width * 3 / 5)
+            let ys = header ? (height / 14 ..< height / 6) : (height / 4 ..< height * 2 / 3)
+            let visor = withExtendedLifetime(context) {
+                var matches = 0
+                for y in ys {
+                    for x in xs {
+                        let i = (y * width + x) * 4
+                        if abs(Int(pixels[i]) - target.0) < 8,
+                           abs(Int(pixels[i + 1]) - target.1) < 8,
+                           abs(Int(pixels[i + 2]) - target.2) < 8 { matches += 1 }
                     }
                 }
-                if visor > 30 { break }
+                return matches
             }
             print("Pip visor samples in \(name): \(visor)")
-            precondition(visor > 30)
+            precondition(visor > (header ? 100 : 1000))
         }
         if !restarting {
             await capturePlan("empty", .aqua)
