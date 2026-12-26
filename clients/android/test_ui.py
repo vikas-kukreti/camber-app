@@ -68,7 +68,7 @@ def tap(label, owner=package):
 
 def wait_for_keyboard():
     # UiAutomator's set_text taps the field first. A tap at the pre-IME
-    # coordinates can land on the sheet background and clear focus.
+    # coordinates can land on the page background and clear focus.
     deadline = time.monotonic() + 18
     previous = None
     while time.monotonic() < deadline:
@@ -132,11 +132,11 @@ def check_editor_choices():
     capture("invalid-minutes")
     field = find("0", focused=True)
     hint = find(re.escape(warning), ("text",))
-    assert field[3] <= hint[1] < hint[3] <= before[3] + 1, "Error must fit between input and keyboard"
+    assert field[3] <= hint[1] < hint[3] and field == before, "Error must appear below the stationary input"
     shell("input", "keyevent", "KEYCODE_DEL", "KEYCODE_4", "KEYCODE_2")
     find("42", focused=True)
     assert not device(text=warning).exists, "Corrected value kept the old error"
-    tap("Cancel")
+    tap("Back")
     find("Custom duration, 45 minutes")
     assert device(text="45m", selected=True).exists
     capture("minutes-restored")
@@ -224,17 +224,16 @@ def keyboard_and_back():
     expect_field(False)
     find("Temporary draft")
     lowered = find("Save")[1]
-    assert lowered > raised + 100, "Sheet did not follow the keyboard down"
+    assert lowered == raised, "Keyboard moved the page header"
     capture("keyboard-closed")
-    cancel_back("Save", 1, "back-sheet")
+    cancel_back("Back", 0, "back-editor")
     edge_back()
     find("Keep editing")
     capture("discard-draft")
     tap("Keep editing")
     tap("Temporary draft")
     expect_field(True)
-    # Focus precedes Gboard. Wait for the sheet to return to its measured position
-    # before looking up the preset, or a slow IME can slide it out from under the tap.
+    wait_for_keyboard()
     find("Save", top=raised)
     tap("Today · 25 min")
     expect_field(False)
@@ -259,13 +258,13 @@ def keyboard_and_back():
     find("project", ("text",), focused=False, role="android.widget.EditText")
     find("Write project brief")
     capture("search-keyboard-closed")
-    cancel_back("Cancel", 1, "back-search")
+    cancel_back("Back", 0, "back-search")
     find("project", ("text",), focused=False, role="android.widget.EditText")
     edge_back()
     find("Start Write project brief")
     tap("Inbox")
     find("Your inbox is clear")
-    cancel_back("Back to day", 0, "back-inbox")
+    cancel_back("Back", 0, "back-inbox")
     edge_back()
     find("Start Write project brief")
 
@@ -280,26 +279,17 @@ def sync_keyboard():
     lowered = password(focused=False)[1]
     tap(r"https://sync\.example\.com")
     find(r"https://sync\.example\.com", ("hint",), focused=True)
-    deadline = time.monotonic() + 15
-    previous = None
-    while time.monotonic() < deadline:
-        top = password()[1]
-        if top < lowered - 100 and top == previous:
-            break
-        previous = top
-        time.sleep(.25)
-    else:
-        raise AssertionError("Sync editor did not settle above the keyboard")
+    wait_for_keyboard()
     capture("sync-url")
     left, top, right, bottom = password()
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
-    assert password(focused=True)[1] < lowered - 100
+    assert password(focused=True)[1] == lowered
     find("Server URL", role="android.widget.TextView")
     find("Pairing token", role="android.widget.TextView")
     capture("sync-token")
     # The one-second capture delay spans the IME restart and deferred blur.
     # Recheck before Back: a visible keyboard alone can hide a lost focus.
-    assert password(focused=True)[1] < lowered - 100
+    assert password(focused=True)[1] == lowered
     edge_back()
     password(top=lowered, focused=False)
     find(r"https://sync\.example\.com", ("hint",), focused=False)
@@ -313,12 +303,12 @@ def sync_keyboard():
     find(r"https://sync\.example\.org")
     assert device(text="Save", enabled=True).exists
     capture("sync-error")
-    tap("Cancel")
+    tap("Back")
     find("Keep editing")
     capture("discard-sync")
     tap("Keep editing")
     find(r"https://sync\.example\.org")
-    tap("Cancel")
+    tap("Back")
     find("Keep editing")
     # The confirmation is present in the accessibility tree before the
     # system finishes its entrance and starts accepting taps.
@@ -547,7 +537,7 @@ def daily_history():
     capture("14-finished")
     tap("DSA")
     find("Repeat: Daily")
-    tap("Cancel")
+    tap("Back")
     tap("Reopen DSA")
     find(r"Undo completion\?")
     tap("Cancel")
@@ -685,6 +675,16 @@ def check_canvas(name, channel):
         assert gutter.getextrema() == ((channel, channel),) * 3, (name, gutter.getextrema())
 
 
+def check_page(name, channel, header):
+    # No rounded sheet or scrim between the status bar and the page header.
+    back = find("Back", role="android.widget.ImageButton")
+    assert back == header, (name, back, header)
+    with Image.open(out / f"{name}.png") as image:
+        for x in (0, image.width - 8):
+            edge = image.crop((x, back[1] // 2, x + 8, image.height // 3)).convert("RGB")
+            assert edge.getextrema() == ((channel, channel),) * 3, (name, edge.getextrema())
+
+
 def check_add_alignment(name, inbox=False):
     bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.Button")
     if not inbox:
@@ -740,7 +740,9 @@ def scenario():
         tap("Search open tasks")
         find("No open tasks.*")
         capture("search-empty")
-        tap("Cancel")
+        page_back = find("Back", role="android.widget.ImageButton")
+        check_page("search-empty", 255, page_back)
+        tap("Back")
         find("Add task")
         time.sleep(.7)
     tap("Add task")
@@ -748,6 +750,8 @@ def scenario():
     find("Today · 25 min")
     assert not device(text="45m").exists
     capture("02-editor")
+    if int(shell("getprop", "ro.build.version.sdk")) == 34:
+        check_page("02-editor", 255, page_back)
     type_title("Write project brief")
     capture("03-keyboard")
     tap("Today · 25 min")
@@ -763,16 +767,14 @@ def scenario():
         keyboard_and_back()
         tap("Start Write project brief")
         find("Focusing")
-        timer_back = find("Back to plan")
+        find("Back to plan")
         cancel_back("Back to plan", 1, "back-focus")
         edge_back()
         find("Expand timer")
         tap("Settings.*")
         find("Break after focus")
         capture("settings-during-focus")
-        assert find("Back to plan") == timer_back
-        width, height = map(int, shell("wm", "size").split()[-1].split("x"))
-        shell("input", "swipe", width // 2, height // 3, width // 2, height * 3 // 4, 420)
+        tap("Back")
         find("Expand timer")
         timer_notification("back-preserved")
         tap("Expand timer")
@@ -785,7 +787,7 @@ def scenario():
         tap("Reopen Write project brief")
         tap("Undo")
         tap("Settings.*")
-        find("Back to plan")
+        find("Back")
         capture("settings")
         check_canvas("settings", 255)
         tap("Sync devices")
@@ -793,11 +795,11 @@ def scenario():
         tap("Timer notifications")
         find("Text countdown")
         capture("notification-options")
-        cancel_back("Done", 1, "back-notifications")
+        cancel_back("Back", 0, "back-notifications")
         tap("Text countdown")
-        tap("Done")
+        tap("Back")
         find("Break after focus")
-        cancel_back("Back to plan", 1, "back-settings")
+        cancel_back("Back", 0, "back-settings")
         edge_back()
         find("Start Write project brief")
         live_update("text-", text=True)
@@ -886,6 +888,7 @@ def scenario():
     tap("Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
+    check_page("09-inbox", 255, page_back)
     check_add_alignment("09-inbox", inbox=True)
     tap("Add to Inbox")
     find("Inbox · 25 min")
@@ -894,7 +897,7 @@ def scenario():
     tap("Save")
     find("Complete Plan summer trip")
     capture("09-inbox-task")
-    tap("Back to day")
+    tap("Back")
     find("Inbox · 1")
     capture("09-inbox-count")
     tap("Search open tasks")
@@ -906,11 +909,12 @@ def scenario():
     expect_field(True)
     find("All dates and Inbox.*")
     capture("09-search-all")
+    check_page("09-search-all", 255, page_back)
     type_title("TRIP")
     find("Inbox · 25 min")
     capture("09-search")
     tap("Plan summer trip")
-    find("Back to day")
+    find("Complete Plan summer trip")
     capture("09-search-result")
     tap("Schedule Plan summer trip for Today")
     find("Added to Today")
@@ -968,7 +972,7 @@ def scenario():
     tap("Cancel")
     find("Save")
     time.sleep(.5)
-    tap("Cancel")
+    tap("Back")
     find("Complete Plan summer trip")
     tap("Complete Plan summer trip")
     find("Next: .*")
@@ -988,6 +992,18 @@ def scenario():
     check_canvas("10-night", 0)
     check_add_alignment("10-night")
     check_agenda("10-night")
+    tap("Inbox")
+    find("Your inbox is clear")
+    capture("inbox-night")
+    check_page("inbox-night", 0, page_back)
+    tap("Search open tasks")
+    wait_for_keyboard()
+    capture("search-night")
+    check_page("search-night", 0, page_back)
+    tap("Back")
+    find("Your inbox is clear")
+    tap("Back")
+    find("Start Review design notes")
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
@@ -1015,7 +1031,7 @@ def scenario():
     tap("End session")
     find("Add task")
     tap("Settings.*")
-    find("Back to plan")
+    find("Back")
     capture("12-settings")
     check_canvas("12-settings", 0)
     tap("Timer sounds")
@@ -1023,9 +1039,9 @@ def scenario():
     tap("Sync devices")
     find("Listen for sessions in the background")
     capture("13-sync")
-    tap("Cancel")
+    tap("Back")
     find("Break after focus")
-    tap("Back to plan")
+    tap("Back")
     find("Add task")
     time.sleep(.6)
     tap("Settings.*")

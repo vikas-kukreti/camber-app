@@ -49,6 +49,9 @@ class AgendaTest {
         val foreground = (icon.foreground as BitmapDrawable).bitmap
         assertEquals(background.width, foreground.width)
         assertEquals(foreground.width, foreground.height)
+        val navy = app.resources.openRawResource(R.drawable.launcher_background).use { ImageIO.read(it) }
+        for (y in 0 until navy.height) for (x in 0 until navy.width)
+            assertEquals(0xff061220.toInt(), navy.getRGB(x, y))
         // Robolectric's legacy Bitmap shadow doesn't preserve hasAlpha.
         val art = app.resources.openRawResource(R.drawable.launcher_mark).use { ImageIO.read(it) }
         val center = art.width / 2.0
@@ -175,7 +178,7 @@ class AgendaTest {
     }
 
     @Test
-    fun bottomSheetTravelsBothWaysBeforeDismissal() {
+    fun pagesSlideHorizontallyAndRestoreTheirParent() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
         val main = shadowOf(Looper.getMainLooper())
@@ -184,17 +187,25 @@ class AgendaTest {
         fun frames(count: Int) = repeat(count) { main.idleFor(Duration.ofMillis(16)) }
         val body = host.column()
         var dismissals = 0
-        val sheet = host.sheet("Options", body, dismissed = { dismissals++ })
-        val panel = body.parent.parent as View
+        val panel = host.formPage("Options", body, dismissed = { dismissals++ })
         frames(5)
-        assertTrue("Entry ${panel.translationY} / ${panel.height}", panel.translationY > 0 && panel.translationY < panel.height)
+        assertTrue("Entry ${panel.translationX} / ${panel.width}", panel.translationX > 0 && panel.translationX < panel.width)
         frames(16)
-        assertEquals(0f, panel.translationY, 0f)
-        sheet.cancel()
+        assertEquals(0f, panel.translationX, 0f)
+        assertTrue(panel.rootView === host.window.decorView)
+        val child = host.formPage("Details", host.column())
+        frames(21)
+        assertTrue(host.currentPage === child)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, panel.importantForAccessibility)
+        child.cancel()
+        frames(21)
+        assertTrue(host.currentPage === panel)
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, panel.importantForAccessibility)
+        panel.cancel()
         frames(5)
-        assertTrue(sheet.isShowing && panel.translationY > 0 && panel.translationY < panel.height)
+        assertTrue(panel.isShowing && panel.translationX > 0 && panel.translationX < panel.width)
         frames(16)
-        assertTrue(!sheet.isShowing)
+        assertTrue(!panel.isShowing && host.currentPage == null)
         assertEquals(1, dismissals)
         controller.pause().stop().destroy()
     }
@@ -251,13 +262,13 @@ class AgendaTest {
         val root = activity.window.decorView
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
         fun button(name: String) = root.tree().filterIsInstance<TextView>().first { it.text.toString() == name }
-        until { action("Add task") != null }
+        until { activity.currentPage == null && action("Add task") != null }
         for (name in listOf("Outline", "Draft", "Research")) {
             action("Add task")!!.performClick()
-            val form = ShadowDialog.getLatestDialog().window!!.decorView
+            val form = activity.currentPage!!
             form.tree().filterIsInstance<EditText>().first().setText(name)
             form.tree().filterIsInstance<TextView>().first { it.text == "Save" }.performClick()
-            until { action("Start $name") != null }
+            until { activity.currentPage == null && action("Start $name") != null }
         }
         val start = action("Start Outline")!!
         val search = action(Design.searchTasks)!!
@@ -276,7 +287,9 @@ class AgendaTest {
         button(Design.backToPlan).navigateBack()
         assertTrue(search === action(Design.searchTasks))
         // All other actions change tint and accessible name in place.
-        assertTrue(idle.all { (title, view) -> action("Switch focus to $title") === view })
+        for ((title, view) in idle) {
+            assertTrue("Reused $title play control, now ${view.contentDescription}", action("Switch focus to $title") === view)
+        }
         val switch = action("Switch focus to Draft")!!
         val section = (switch.parent as View).parent
         val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" left") }
@@ -312,7 +325,7 @@ class AgendaTest {
         }
         quiet(control("Add task")!!)
         control("Add task")!!.performClick()
-        val form = ShadowDialog.getLatestDialog().window!!.decorView
+        val form = activity.currentPage!!
         verifyKeyboardMotion(form)
         form.tree().filterIsInstance<EditText>().first().setText("Review")
         val preset = form.tree().filterIsInstance<TextView>().first { it.text == "45m" }
@@ -330,7 +343,7 @@ class AgendaTest {
             .filterIsInstance<TextView>()
             .first { it.text.toString() == "Save" }
             .performClick()
-        until { text("45 min") != null }
+        until { activity.currentPage == null && text("45 min") != null }
         assertTrue(text("0 of 1 done") == null)
         quiet(control("Start Review")!!)
         control("Start Review")!!.performClick()
@@ -353,15 +366,15 @@ class AgendaTest {
         assertTrue(text("Review") != null)
         control("Inbox")!!.performClick()
         control("Add to Inbox")!!.performClick()
-        val inbox = ShadowDialog.getLatestDialog().window!!.decorView
+        val inbox = activity.currentPage!!
         assertTrue(inbox.tree().any { it is TextView && it.text == "Inbox · 25 min" && it.isShown })
         val draft = inbox.tree().filterIsInstance<EditText>().first()
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
-        until { control("Complete Inbox idea") != null }
+        until { activity.currentPage == null && control("Complete Inbox idea") != null }
         assertTrue(control("Start Inbox idea") == null)
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
-        text("Back to day")!!.navigateBack()
+        control("Back")!!.navigateBack()
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
@@ -385,7 +398,7 @@ class AgendaTest {
         assertTrue(text("25 min") != null && text("Review") == null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
-        text("Back to day")!!.navigateBack()
+        control("Back")!!.navigateBack()
         assertTrue(text("Your day is open") != null)
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
@@ -418,24 +431,22 @@ class AgendaTest {
         controller.pause().stop().destroy()
     }
 
-    private fun verifyKeyboardMotion(form: View) {
-        // Robolectric doesn't transfer window focus to the dialog. Drive the
-        // same window callback that allows an IME dismissal to blur its field.
+    private fun verifyKeyboardMotion(form: PlannerPage) {
         val main = shadowOf(Looper.getMainLooper())
         main.idle()
         Shadow.extract<ShadowViewRootImpl>(form.rootView.parent).callWindowFocusChanged(true)
         main.idle()
         assertTrue(form.hasWindowFocus())
-        val content = form.findViewById<ViewGroup>(android.R.id.content)
+        val content = form
         val field = content.tree().filterIsInstance<EditText>().single()
-        val save = content.findViewWithTag<View>("save")
-        fun saveY(): Int {
+        val save = content.fieldAction!!
+        fun viewportBottom(): Int {
             content.measure(
                 View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY),
             )
             content.layout(0, 0, 800, 2000)
-            return IntArray(2).also(save::getLocationInWindow)[1]
+            return content.getChildAt(0).bottom
         }
         val ime = WindowInsets.Type.ime()
         fun keyboard(height: Int) = WindowInsets.Builder()
@@ -449,9 +460,11 @@ class AgendaTest {
         field.setText("Review draft")
         field.setSelection(3)
         content.dispatchApplyWindowInsets(keyboard(0))
-        val lowered = saveY()
+        val lowered = viewportBottom()
+        val headerY = IntArray(2).also(save::getLocationInWindow)[1]
         content.dispatchApplyWindowInsets(keyboard(400))
-        val raised = saveY()
+        val raised = viewportBottom()
+        assertEquals(headerY, IntArray(2).also(save::getLocationInWindow)[1])
         assertEquals(400 - 48, lowered - raised)
         assertTrue(field.isFocused)
         // Transient hidden insets during IME restart must not move focus to
@@ -461,17 +474,17 @@ class AgendaTest {
         content.dispatchApplyWindowInsets(keyboard(400))
         assertTrue(field.isFocused)
         assertEquals(3, field.selectionStart)
-        // Android sends the target insets before the first animation frame. The sheet
-        // must stay raised until the keyboard actually moves, even if Back is reversed.
+        // Android sends target insets before the first animation frame. Resize
+        // with the actual keyboard position, even when Back is reversed.
         content.dispatchWindowInsetsAnimationPrepare(motion)
         content.dispatchApplyWindowInsets(keyboard(0))
         // Drive progress directly. Advancing Robolectric's looper here would
         // also replace our synthetic 800x2000 window with its real root layout.
-        assertEquals(raised, saveY())
+        assertEquals(raised, viewportBottom())
         content.dispatchWindowInsetsAnimationProgress(keyboard(240), listOf(motion))
-        assertEquals(raised + 160, saveY())
+        assertEquals(raised + 160, viewportBottom())
         content.dispatchWindowInsetsAnimationProgress(keyboard(400), listOf(motion))
-        assertEquals(raised, saveY())
+        assertEquals(raised, viewportBottom())
         assertTrue(field.isFocused)
         assertEquals(3, field.selectionStart)
         content.dispatchWindowInsetsAnimationEnd(motion)
@@ -534,7 +547,7 @@ class AgendaTest {
         controller: org.robolectric.android.controller.ActivityController<Agenda>
     ) {
         fun root() = controller.get().window.decorView
-        fun form() = ShadowDialog.getLatestDialog().window!!.decorView
+        fun form() = controller.get().currentPage!!
         fun View.button(name: String) =
             tree().first {
                 it.contentDescription == name || (it is TextView && it.text.toString() == name)
@@ -563,9 +576,9 @@ class AgendaTest {
         sheet.button("Repeat: Doesn’t repeat").performClick()
         choose(3) // Weekly
         sheet.button("Save").performClick()
-        assertTrue(!sheet.button("Save").isEnabled && !sheet.button("Cancel").isEnabled)
+        assertTrue(!sheet.button("Save").isEnabled && !sheet.button("Back").isEnabled)
         assertTrue(!sheet.tree().filterIsInstance<EditText>().single().isEnabled)
-        until { review() != null }
+        until { controller.get().currentPage == null && review() != null }
         assertEquals(45, review()!!.getInt("minutes"))
         assertEquals(today.plusDays(1).toString(), review()!!.getString("day"))
         root().button("View").performClick()
@@ -583,7 +596,7 @@ class AgendaTest {
         val session = app.view!!.getJSONObject("session").getString("id")
         root().button("Inbox · 1").performClick()
         root().button("Schedule Inbox idea for Today")
-        root().button("Back to day").navigateBack()
+        root().button("Back").navigateBack()
         val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
         assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
@@ -624,12 +637,12 @@ class AgendaTest {
         assertTrue(!restored.isFocused)
         restored.requestFocus()
         restored.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH)
-        until { root().tree().any { it.contentDescription == "Complete Weekly review" } }
+        until { controller.get().currentPage == null && root().tree().any { it.contentDescription == "Complete Weekly review" } }
         (root().button("Weekly review").parent as View).performClick()
         val editor = form()
         val name = editor.tree().filterIsInstance<EditText>().single()
         name.setText("Draft review")
-        editor.button("Cancel").performClick()
+        editor.button("Back").performClick()
         ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Draft review", name.text.toString())

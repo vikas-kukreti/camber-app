@@ -164,17 +164,17 @@ def apple_assets():
         groups.append({
             "name": key.title(),
             "layers": [{"image-name": f"{key}.png", "name": key, "glass": False}],
-            "shadow": {"kind": "neutral", "opacity": 0.15},
+            "shadow": {"kind": "neutral", "opacity": 0},
             "translucency": {"enabled": False, "value": 0.5},
         })
 
-    def srgb(key):
-        return "srgb:" + ",".join(f"{value / 255:.5f}" for value in bytes.fromhex(colors[key][1:])) + ",1.0"
+    background = layers["background"].find("rect").attrib["fill"]
+    solid = "srgb:" + ",".join(f"{v / 255:.5f}" for v in bytes.fromhex(background[1:])) + ",1.0"
 
     write(package / "icon.json", json.dumps({
         "fill-specializations": [
-            {"value": {"automatic-gradient": srgb("primary")}},
-            {"appearance": "dark", "value": {"automatic-gradient": srgb("deep")}},
+            {"value": {"solid": solid}},
+            {"appearance": "dark", "value": {"solid": solid}},
             {"appearance": "tinted", "value": "automatic"},
         ],
         "groups": groups,

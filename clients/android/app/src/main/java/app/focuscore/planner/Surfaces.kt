@@ -14,7 +14,7 @@ import android.view.*
 import android.widget.*
 import java.time.LocalDate
 
-/** Shared native controls for the planner and its sheets. */
+/** Shared native controls for the planner. */
 abstract class Surfaces : Activity() {
     override fun attachBaseContext(base: android.content.Context) {
         super.attachBaseContext(base)
@@ -26,7 +26,7 @@ abstract class Surfaces : Activity() {
     val app
         get() = application as DayApp
 
-    private val sheets = mutableSetOf<Dialog>()
+    private val prompts = mutableSetOf<Dialog>()
     private var opening: LinearLayout? = null
     private val showOpening: () -> Unit = {
         if (app.view != null) clearOpening()
@@ -69,10 +69,8 @@ abstract class Surfaces : Activity() {
     }
 
     override fun onDestroy() {
-        sheets.toList().asReversed().forEach {
-            if (it is PlannerDialog) it.dismissNow() else it.dismiss()
-        }
-        sheets.clear()
+        prompts.toList().forEach { it.dismiss() }
+        prompts.clear()
         super.onDestroy()
     }
 
@@ -278,8 +276,8 @@ abstract class Surfaces : Activity() {
 
     fun AlertDialog.Builder.present(destructive: Boolean = false) {
         val dialog = create()
-        sheets.add(dialog)
-        dialog.setOnDismissListener { sheets.remove(dialog) }
+        prompts.add(dialog)
+        dialog.setOnDismissListener { prompts.remove(dialog) }
         dialog.window?.apply {
             setBackgroundDrawable(InsetDrawable(shape(card, Design.bannerRadius, edge), dp(12)))
             // These prompts never edit text. Keep choices centered while the
@@ -312,80 +310,64 @@ abstract class Surfaces : Activity() {
         style(AlertDialog.BUTTON_POSITIVE, if (destructive) danger else accent)
     }
 
-    fun sheetBackground() = shape(card, Design.bannerRadius).apply {
-        val r = dp(Design.bannerRadius).toFloat()
-        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-    }
+    fun pageBack(back: () -> Unit) = iconButton(R.drawable.back, "Back", Color.TRANSPARENT, ink, back)
 
-    /** Keep actions outside the scrollable form, including with a short screen and the IME open. */
-    fun sheet(
-        name: String,
-        body: LinearLayout,
-        dismissed: () -> Unit = {},
-        confirmDiscard: (() -> Boolean)? = null,
-        focus: EditText? = null,
-        saveLabel: String = "Save",
-        error: TextView? = null,
-        save: ((PlannerDialog, View) -> Unit)? = null,
-    ): PlannerDialog {
-        val dialog = object : PlannerDialog(this) {
-            override fun cancel() {
-                if (fieldAction?.isEnabled == false) return
-                if (confirmDiscard?.invoke() != true) return super.cancel()
-                prompt(Design.discardChanges)
-                    .setNegativeButton(Design.keepEditing, null)
-                    .setPositiveButton("Discard") { _, _ -> dismiss() }
-                    .present(destructive = true)
-            }
+    fun pageHeader(title: String, action: View? = null, back: () -> Unit) = row().apply {
+        square(pageBack(back), Design.mobileTarget)
+        add(label(title, 24).apply {
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            maxLines = 2
+            setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
+        }, 1f)
+        if (action is ImageButton) {
+            square(action, Design.mobileTarget)
+            setPaddingRelative(0, 0, dp(Design.mobileGutter - 15), 0)
+        } else {
+            if (action != null) add(action, gap = 6)
+            setPaddingRelative(0, 0, dp(Design.mobileGutter), 0)
         }
-        sheets.add(dialog)
-        dialog.setOnDismissListener {
-            if (sheets.remove(dialog)) dismissed()
-        }
-        dialog.setTitle(name)
-        val content =
-            column().apply {
-                pad(Design.mobileGutter, 14)
-                val stacked = save != null && resources.configuration.fontScale > 1.3f
-                if (stacked) add(label(name, Design.summaryTitle))
-                add(
-                    row().apply {
-                        if (save == null) {
-                            add(label(name, Design.summaryTitle), 1f)
-                            add(
-                                button("Done", card, accent) { dialog.dismiss() }
-                                    .apply { pad(4, 5) }
-                            )
-                        } else {
-                            add(
-                                button("Cancel", card, muted) { dialog.cancel() }
-                                    .apply { pad(3, 5) }
-                            )
-                            if (stacked) add(Space(this@Surfaces), 1f)
-                            else add(label(name, Design.taskTitle).apply { gravity = Gravity.CENTER }, 1f)
-                            val done = button(saveLabel, actionFill, Color.WHITE) {}
-                            done.tag = "save"
-                            // A rejected submission must leave the field ready for correction.
-                            dialog.fieldAction = done
-                            done.setOnClickListener { save(dialog, done) }
-                            add(done)
-                        }
-                    }
-                )
-                // Keep submission errors beside Save even when the keyboard
-                // leaves only a small part of the scrolling form visible.
-                if (error != null) add(error, gap = 6)
-                addView(
-                    ScrollView(this@Surfaces).apply {
-                        isVerticalScrollBarEnabled = false
-                        addView(body)
-                    },
-                    LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = dp(14) },
-                )
-            }
-        content.background = sheetBackground()
-        dialog.install(content, focus = focus)
-        dialog.show()
-        return dialog
     }
+}
+
+/** Save stays in the header while the form scrolls above the keyboard. */
+internal fun Agenda.formPage(
+    name: String,
+    body: LinearLayout,
+    dismissed: () -> Unit = {},
+    confirmDiscard: (() -> Boolean)? = null,
+    focus: EditText? = null,
+    saveLabel: String = "Save",
+    error: TextView? = null,
+    save: ((PlannerPage) -> Unit)? = null,
+): PlannerPage {
+    val page = object : PlannerPage(this) {
+        override fun cancel() {
+            if (fieldAction?.isEnabled == false) return
+            if (confirmDiscard?.invoke() != true) return super.cancel()
+            prompt(Design.discardChanges)
+                .setNegativeButton(Design.keepEditing, null)
+                .setPositiveButton("Discard") { _, _ -> dismiss() }
+                .present(destructive = true)
+        }
+    }
+    page.onClosed = dismissed
+    val done = save?.let { submit -> button(saveLabel, actionFill, Color.WHITE) { submit(page) } }
+    page.fieldAction = done
+    val content = column().apply {
+        pad(0, Design.mobileGutter)
+        add(pageHeader(name, done, page::cancel))
+        // Leave submission errors visible with the keyboard open.
+        if (error != null) add(error.apply { pad(Design.mobileGutter, 0) }, gap = 6)
+        addView(
+            ScrollView(this@formPage).apply {
+                isVerticalScrollBarEnabled = false
+                pad(Design.mobileGutter, 0)
+                addView(body)
+            },
+            LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(14) },
+        )
+    }
+    page.install(content, focus)
+    page.show()
+    return page
 }

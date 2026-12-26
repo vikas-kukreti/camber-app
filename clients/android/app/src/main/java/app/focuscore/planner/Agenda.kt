@@ -95,6 +95,36 @@ class Agenda : Surfaces() {
     private val plan by lazy { Plan() }
     private val undo get() = plan.undo
     private val pages by lazy { FrameLayout(this) }
+    private val navigation by lazy { FrameLayout(this) }
+    private val top get() = navigation.getChildAt(navigation.childCount - 1)
+    internal val currentPage get() = top as? PlannerPage
+
+    internal fun pushPage(page: PlannerPage) {
+        val previous = top as ViewGroup
+        val focus = previous.findFocus()
+        val accessibility = previous.importantForAccessibility
+        val focusability = previous.descendantFocusability
+        previous.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        previous.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        val closed = page.onClosed
+        page.onClosed = {
+            previous.importantForAccessibility = accessibility
+            previous.descendantFocusability = focusability
+            if (!previous.isInTouchMode && focus?.isShown == true) focus.requestFocus()
+            previous.requestApplyInsets()
+            closed()
+        }
+        navigation.addView(page)
+        updateBack()
+    }
+
+    internal fun popPage(page: PlannerPage) {
+        if (page !== currentPage) return
+        navigation.removeView(page)
+        page.onClosed()
+        updateBack()
+    }
+
     private val inboxSlide by lazy { Slide(plan.root) }
     private val focusLayer by lazy {
         PullFrame(this).apply {
@@ -134,7 +164,13 @@ class Agenda : Surfaces() {
         finishedFolded = saved?.getBoolean("finishedFolded") ?: false
         pending = saved?.getBundle("draft")
         pages.addView(plan.root)
-        setContentView(pages)
+        navigation.addView(pages)
+        setContentView(navigation)
+        if (Build.VERSION.SDK_INT >= 30) {
+            @Suppress("DEPRECATION")
+            window.setDecorFitsSystemWindows(false)
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        }
         systemBars()
         pendingQuery = saved?.getBundle("query")
         restoreSettings = saved?.getBoolean("settings") == true
@@ -147,8 +183,6 @@ class Agenda : Surfaces() {
     }
 
     override fun onDestroy() {
-        search?.dismissNow()
-        settings?.dismissNow()
         pageSlide.reset()
         super.onDestroy()
     }
@@ -163,10 +197,10 @@ class Agenda : Surfaces() {
     @android.annotation.TargetApi(34)
     private fun animatedBack(): android.window.OnBackInvokedCallback =
         BackMotion(
-            { pageSlide },
-            preview = ::previewPlan,
-            openMonth = { if (!immersive && !inbox && monthOpen) plan.scroll.strip else null },
-            clearPreview = ::clearPreview,
+            { currentPage?.slide ?: pageSlide },
+            preview = { if (currentPage == null) previewPlan() },
+            openMonth = { if (currentPage == null && !immersive && !inbox && monthOpen) plan.scroll.strip else null },
+            clearPreview = { if (currentPage == null) clearPreview() },
             commit = ::back,
         )
 
@@ -203,7 +237,7 @@ class Agenda : Surfaces() {
 
     private fun updateBack() {
         if (Build.VERSION.SDK_INT < 33) return
-        val intercept = immersive || inbox || monthOpen
+        val intercept = currentPage != null || immersive || inbox || monthOpen
         if (intercept == registeredBack) return
         registeredBack = intercept
         if (intercept) onBackInvokedDispatcher.registerOnBackInvokedCallback(0, backHandler)
@@ -245,11 +279,18 @@ class Agenda : Surfaces() {
         out.putBoolean("settings", restoreSettings || settings?.closing == false)
     }
 
-    override fun dispatchTouchEvent(event: MotionEvent) =
-        pageSlide.closing || (immersive && event.actionMasked == MotionEvent.ACTION_DOWN &&
-            event.y < focusLayer.y) || super.dispatchTouchEvent(event)
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val page = currentPage
+        if (page != null) {
+            if (page.closing || (event.actionMasked == MotionEvent.ACTION_DOWN &&
+                    (event.x < page.x || event.x >= page.x + page.width))) return true
+        } else if (pageSlide.closing || (immersive && event.actionMasked == MotionEvent.ACTION_DOWN &&
+                event.y < focusLayer.y)) return true
+        return super.dispatchTouchEvent(event)
+    }
 
     private fun back() {
+        currentPage?.let { it.back(); return }
         if (immersive || inbox) {
             leavePage()
         } else if (monthOpen) {
@@ -290,7 +331,17 @@ class Agenda : Surfaces() {
     @Deprecated("Back navigation on Android 12 and earlier")
     override fun onBackPressed() = back()
 
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE && !event.isCanceled &&
+            (currentPage != null || immersive || inbox || monthOpen)) {
+            back()
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        if (currentPage != null) return super.onKeyShortcut(keyCode, event)
         if (!immersive && app.view != null && event.isCtrlPressed && !event.isAltPressed) {
             when {
                 keyCode == KeyEvent.KEYCODE_F -> findTask()
@@ -331,6 +382,7 @@ class Agenda : Surfaces() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (app.listener === observe) app.agendaFocused = hasFocus
+        if (hasFocus) settings?.refreshNotifications()
     }
 
     override fun onPause() {
@@ -351,6 +403,11 @@ class Agenda : Surfaces() {
         setBackgroundColor(paper)
         setOnApplyWindowInsetsListener { v, i ->
             val gutter = maxOf(0, (v.width - dp(680)) / 2)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(gutter + safe.left, safe.top, gutter + safe.right, safe.bottom)
+                return@setOnApplyWindowInsetsListener i
+            }
             @Suppress("DEPRECATION")
             v.setPadding(
                 gutter + i.systemWindowInsetLeft,
@@ -370,10 +427,10 @@ class Agenda : Surfaces() {
             plan.scroll.addView(
                 column().apply {
                     val gutter = dp(Design.mobileGutter)
-                    setPaddingRelative(gutter, gutter, 0, gutter)
+                    setPadding(0, gutter, 0, gutter)
                     add(plan.headingArea)
-                    if (Updates.enabled(this@Agenda)) add(updatePanel(), gap = 10, endGap = Design.mobileGutter)
-                    add(plan.day.list, 1f, endGap = Design.mobileGutter)
+                    if (Updates.enabled(this@Agenda)) add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
+                    add(plan.day.list.apply { pad(Design.mobileGutter, 0) }, 1f)
                 }
             )
             addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -391,7 +448,10 @@ class Agenda : Surfaces() {
         inbox = open
         draw()
         plan.scroll.scrollTo(0, 0)
-        if (!pageSlide.closing) plan.scroll.arrive()
+        if (open && !immersive && !pageSlide.closing && currentPage == null && plan.root.isLaidOut) {
+            previewPlan()
+            inboxSlide.enter(::clearPreview)
+        }
     }
 
     private fun select(value: LocalDate) {
@@ -411,11 +471,11 @@ class Agenda : Surfaces() {
     }
 
     private fun edit(task: JSONObject? = null, restore: Bundle? = null) {
-        draft = taskSheet(task, selectedDay(), restore) { draft = null }
+        draft = taskEditor(task, selectedDay(), restore) { draft = null }
     }
 
     private fun findTask(saved: Bundle? = null) {
-        val dialog = TaskSearch(this, saved) { task ->
+        val page = TaskSearch(this, saved) { task ->
             val day = task.getString("day")
             inbox = day.isEmpty()
             if (inbox) showInbox(true) else {
@@ -431,9 +491,9 @@ class Agenda : Surfaces() {
                 row.postDelayed({ if (row.foreground === outline) row.foreground = null }, 2500)
             }
         }
-        search = dialog
-        dialog.setOnDismissListener { if (search === dialog) search = null }
-        dialog.show()
+        search = page
+        page.onClosed = { if (search === page) search = null }
+        page.show()
     }
 
     private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, ink) {
@@ -441,10 +501,10 @@ class Agenda : Surfaces() {
     }.apply { tooltipText = Design.searchTasks }
 
     private fun openSettings() {
-        val dialog = SettingsPage(this, app.view ?: return)
-        settings = dialog
-        dialog.setOnDismissListener { if (settings === dialog) settings = null }
-        dialog.show()
+        val page = SettingsPage(this, app.view ?: return)
+        settings = page
+        page.onClosed = { if (settings === page) settings = null }
+        page.show()
     }
 
     private fun inboxButton(count: Int) = FrameLayout(this).apply {
@@ -533,28 +593,15 @@ class Agenda : Surfaces() {
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         headingArea.removeAllViews()
+        headingArea.setPaddingRelative(if (inbox) 0 else dp(Design.mobileGutter), 0, 0, 0)
         // Align the visible 18dp settings/search glyph with the date's outer
         // margin while keeping the entire 48dp button inside the screen.
         val toolInset = (Design.mobileTarget - 18) / 2
         val toolMargin = Design.mobileGutter - toolInset
         if (inbox) {
             surface.scroll.strip = null
-            headingArea.add(
-                row().apply {
-                    add(
-                        button(Design.backToDay, paper, accent, ::back).apply {
-                            leading(R.drawable.back, accent)
-                            gravity = Gravity.CENTER_VERTICAL
-                            pad(0, 6)
-                        },
-                        1f,
-                    )
-                    square(searchButton(), 48)
-                },
-                endGap = toolMargin,
-            )
-            headingArea.add(label(Design.inbox, Design.pageTitle), gap = 8)
-            headingArea.add(label("Unscheduled · $count open", 15, muted), gap = 4)
+            headingArea.add(pageHeader(Design.inbox, searchButton(), ::back))
+            headingArea.add(label("Unscheduled · $count open", 15, muted).apply { pad(Design.mobileGutter, 0) }, gap = 12)
             return
         }
         val otherYear = value.year != today.year

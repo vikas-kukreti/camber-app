@@ -24,8 +24,8 @@ you finish. The illustration stays still with Reduce Motion enabled.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
 - **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the
-  top of the plan and choose the date on a task to schedule it. **Back to day**
-  or Escape on desktop returns to your plan.
+  top of the plan and choose the date on a task to schedule it. Use the back
+  arrow on Android or **Back to day** on desktop to return to your plan.
 - **Search.** Tap the magnifying glass or press **Command-F** on Mac or
   **Ctrl-F** on Windows. Type part of a task name to search all dates and
   Inbox. Use the arrow keys to choose a result and press Enter to see it in

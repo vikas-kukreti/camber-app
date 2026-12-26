@@ -67,13 +67,13 @@ private fun Agenda.option(symbol: Int, action: () -> Unit) =
         pad(10, 8)
     }
 
-private fun EditText.submitWithKeyboard(dialog: android.app.Dialog) {
+private fun EditText.submitWithKeyboard(page: PlannerPage) {
     imeOptions = EditorInfo.IME_ACTION_DONE
     setOnEditorActionListener { _, action, event ->
         if (action != EditorInfo.IME_ACTION_DONE && event?.keyCode != KeyEvent.KEYCODE_ENTER)
             return@setOnEditorActionListener false
         if (event == null || event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            val save = dialog.window?.decorView?.findViewWithTag<View>("save")
+            val save = page.fieldAction
             if (save?.isEnabled == true) save.performClick()
         }
         true
@@ -113,8 +113,8 @@ private fun TextView.clearWhenEditing(vararg fields: EditText) {
     fields.forEach { it.addTextChangedListener(changes) }
 }
 
-private fun TextView.rejected(dialog: PlannerDialog, reason: String) {
-    dialog.restoreControls()
+private fun TextView.rejected(page: PlannerPage, reason: String) {
+    page.restoreControls()
     text = reason
     visibility = View.VISIBLE
 }
@@ -129,7 +129,7 @@ private fun Agenda.customDuration(duration: Int, change: (Int) -> Unit) {
         add(minutes)
         add(validation, gap = 6)
     }
-    val dialog = sheet(Design.focusDuration, body, focus = minutes, saveLabel = "Set") { form, _ ->
+    val page = formPage(Design.focusDuration, body, focus = minutes, saveLabel = "Set") { form ->
         val number = minutes.text.toString().toIntOrNull() ?: 0
         if (number !in 1..1440) {
             validation.text = Design.durationRange
@@ -140,11 +140,11 @@ private fun Agenda.customDuration(duration: Int, change: (Int) -> Unit) {
             form.dismiss()
         }
     }
-    minutes.submitWithKeyboard(dialog)
+    minutes.submitWithKeyboard(page)
 }
 
 /** A single entry path for quick capture, dated work and routines. */
-fun Agenda.taskSheet(
+fun Agenda.taskEditor(
     task: JSONObject?,
     selected: String,
     saved: Bundle?,
@@ -345,9 +345,9 @@ fun Agenda.taskSheet(
             task.getString("version")
     val focus = title.takeIf { saved?.getBoolean("focused") ?: (task == null) }
     val error = submissionError()
-    val dialog =
-        sheet(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus,
-            error = error) { sheet, _ ->
+    val page =
+        formPage(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus,
+            error = error) { form ->
             val name = title.text.toString().trim()
             val problem = when {
                 name.isEmpty() -> "Enter a task name."
@@ -358,7 +358,7 @@ fun Agenda.taskSheet(
                 validation.text = problem
                 validation.visibility = View.VISIBLE
                 title.beginEditing()
-                return@sheet
+                return@formPage
             }
             fun submit(copy: Boolean) {
                 val item = (if (copy || task == null) JSONObject() else JSONObject(task.toString()))
@@ -367,9 +367,9 @@ fun Agenda.taskSheet(
                     .put("minute", if (minute < 0) JSONObject.NULL else minute)
                     .put("minutes", duration)
                     .put("repeat", rules[repeat])
-                if (!sheet.beginWrite()) return
-                app.send(command("save").put("task", item), failure = { error.rejected(sheet, it) }) {
-                    sheet.dismiss()
+                if (!form.beginWrite()) return
+                app.send(command("save").put("task", item), failure = { error.rejected(form, it) }) {
+                    form.dismiss()
                     if (copy || day != selected && day != task?.getString("day")) showDestination(day)
                 }
             }
@@ -395,9 +395,9 @@ fun Agenda.taskSheet(
                     .setMessage(message.joinToString("\n\n").ifEmpty { null })
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
-                        if (dialog.beginWrite()) {
-                            taskAction("delete", task, failure = { error.rejected(dialog, it) }) {
-                                dialog.dismiss()
+                        if (page.beginWrite()) {
+                            taskAction("delete", task, failure = { error.rejected(page, it) }) {
+                                page.dismiss()
                             }
                         }
                     }
@@ -405,9 +405,9 @@ fun Agenda.taskSheet(
             },
             gap = 8,
         )
-    title.submitWithKeyboard(dialog)
+    title.submitWithKeyboard(page)
     return {
-        if (dialog.closing) null else title.inputState().apply {
+        if (page.closing) null else title.inputState().apply {
             putString("task", task?.toString())
             putString("day", day)
             putInt("minute", minute)
@@ -464,7 +464,7 @@ private fun Agenda.notificationOptions() {
             add(label("Turn on if the pill shows the task name instead of time left.", 14, muted))
             add(button("Live Update settings") { timerSettings() }, gap = 18)
         }
-    sheet("Timer notifications", options)
+    formPage("Timer notifications", options)
 }
 
 private fun Agenda.syncSettings(state: JSONObject) {
@@ -516,17 +516,17 @@ private fun Agenda.syncSettings(state: JSONObject) {
         token.text.isNotEmpty() || listen.isChecked != app.companionEnabled
     val error = submissionError().apply { clearWhenEditing(url, token) }
     listen.setOnCheckedChangeListener { _, _ -> error.visibility = View.GONE }
-    sheet(Design.syncDevices, body, confirmDiscard = ::changed, error = error) { dialog, _ ->
+    formPage(Design.syncDevices, body, confirmDiscard = ::changed, error = error) { page ->
         val server = url.text.toString().trim()
         if (server.isEmpty() && listen.isChecked && !app.companionEnabled) {
-            error.rejected(dialog, "Connect a server before listening for sessions.")
-            return@sheet
+            error.rejected(page, "Connect a server before listening for sessions.")
+            return@formPage
         }
-        if (!dialog.beginWrite()) return@sheet
+        if (!page.beginWrite()) return@formPage
         val listening = listen.isChecked && server.isNotEmpty()
         fun finish() {
             app.companionEnabled = listening
-            dialog.dismiss()
+            page.dismiss()
         }
         if (server == state.getString("url") && token.text.isBlank()) finish()
         else
@@ -534,7 +534,7 @@ private fun Agenda.syncSettings(state: JSONObject) {
                 command("connect")
                     .put("url", server)
                     .put("token", token.text.toString()),
-                failure = { error.rejected(dialog, it) },
+                failure = { error.rejected(page, it) },
             ) {
                 finish()
             }
@@ -596,7 +596,7 @@ private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
 private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
         controlSurface(Color.TRANSPARENT, 12)
-        pad(2, 12)
+        pad(0, 12)
         minimumHeight = dp(56)
         add(
             textRow().apply {
@@ -617,7 +617,7 @@ private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit)
         setOnClickListener { action() }
     }
 
-internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerDialog(agenda, fullPage = true) {
+internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerPage(agenda) {
     private val status = agenda.label("", 14, agenda.muted)
     private val mode = agenda.label("", 14, agenda.muted)
 
@@ -625,9 +625,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         status.text = state.getString("status")
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) return
+    fun refreshNotifications() {
         val manager = agenda.getSystemService(NotificationManager::class.java)
         val importance = manager.timerImportance()
         mode.text = when {
@@ -640,28 +638,19 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
     }
 
     init {
-        setTitle("Settings")
         refresh(state)
-        val scroll = agenda.settingsContent(state)
-        val page = with(agenda) {
-            FrameLayout(this).apply {
-                plannerInsets()
-                addView(scroll)
-            }
-        }
-        install(page, scroll = scroll)
+        refreshNotifications()
+        install(agenda.settingsContent(state))
     }
 
-    private fun Agenda.settingsContent(state: JSONObject): View {
+    private fun Agenda.settingsContent(state: JSONObject): ViewGroup {
         val page =
             column().apply {
-                pad(Design.mobileGutter, 16)
-                add(backToPlan { dismiss() })
-                add(label("Settings", Design.pageTitle), gap = 14)
+                pad(0, Design.mobileGutter)
+                add(pageHeader("Settings", back = ::dismiss))
                 add(
                     column().apply {
-                        background = shape(card, Design.cardRadius, edge)
-                        pad(16, 14)
+                        pad(Design.mobileGutter, 0)
                         add(label(Design.breakAfter, Design.sectionTitle))
                         add(breakOptions(state.getInt("rest")), gap = 12)
                         add(Switch(this@settingsContent).apply {
@@ -680,7 +669,8 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                                     app.message(it)
                                 }) { isEnabled = true }
                             }
-                        }, gap = 8)
+                        }, gap = 16)
+                        divider()
                         add(
                             settingRow("Timer notifications", mode) {
                                 // With notifications blocked, the Live Update options cannot
@@ -691,28 +681,16 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                                 ) timerSettings()
                                 else notificationOptions()
                             },
-                            gap = 8,
                         )
+                        divider()
+                        add(settingRow(Design.syncDevices, status) { syncSettings(app.view ?: state) })
+                        if (Updates.enabled(this@settingsContent)) {
+                            divider()
+                            add(updatePanel(settings = true), gap = 12)
+                        }
                     },
                     gap = 22,
                 )
-                add(
-                    column().apply {
-                        background = shape(card, Design.cardRadius, edge)
-                        pad(16, 4)
-                        add(settingRow(Design.syncDevices, status) { syncSettings(app.view ?: state) })
-                    },
-                    gap = 14,
-                )
-                if (Updates.enabled(this@settingsContent))
-                    add(
-                        column().apply {
-                            background = shape(card, Design.cardRadius, edge)
-                            pad(16, 12)
-                            add(updatePanel(settings = true))
-                        },
-                        gap = 14,
-                    )
             }
         return ScrollView(this).apply {
             isFillViewport = true

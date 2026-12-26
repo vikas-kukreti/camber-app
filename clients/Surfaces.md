@@ -90,7 +90,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | History | Time on each task | all | Daily total excludes pauses and breaks and survives Undo |
 | History | Other and repeat snapshots | all | Separate untitled work; edit the series from a snapshot |
 | History | Midnight or time zone change | all | Split at local midnight and update Today |
-| Settings | Open and close | all | Match the expanded timer’s full page and Back to plan control. Pull down from the top, use Back or Escape, and verify the selected date and timer on return. |
+| Settings | Open and close | all | Verify the selected date and timer on return. Android uses the shared Back arrow. Apple and Windows use the timer’s Back to plan control. |
 | Settings | Break after focus | all | Off, 5 and 10 minutes; persist selection |
 | Settings | Sync devices | all | Status, detail, server URL and protected token |
 | Settings | Filled sync fields | all | Field purpose remains visible; never expose saved token |
@@ -114,7 +114,8 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
 | Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
-| Interaction | Predictive Back | Android | Preview, reverse and commit month, sheet, Search, Settings, Inbox and focus. Root Back leaves the selected date intact. Sheets and focus rise from the bottom and finish sliding down from the release position. |
+| Interaction | Predictive Back | Android | Preview, reverse and commit month, editor, Search, Settings, Inbox and focus. Root Back leaves the selected date intact. Pages slide horizontally, the timer vertically. |
+| Interaction | Page navigation | Android | Search, Inbox, Settings and editors share Today’s background through the top corners and use the same Back arrow. Save stays put during keyboard motion. |
 | Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
 | Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
 | Interaction | Large text or narrow layout | all | No clipped clock, critical labels or unreachable actions |
@@ -144,10 +145,10 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Android | Apple | Windows |
 |---|---|---|---|
 | Plan, Inbox, feedback | `Agenda.kt`, `WeekStrip.kt` | `Planner.swift`, `Inbox.swift`, `Controls.swift` | `Program.cs`, `Workspace.cs`, `Inbox.cs` |
-| Search and editing | `TaskSearch.kt`, `TaskSheet.kt`, `PlannerDialog.kt`, `Surfaces.kt` | `Inbox.swift`, `Editor.swift`, `MacControls.swift` | `TaskSearch.cs`, `Program.cs`, `Controls.xaml` |
+| Search and editing | `TaskSearch.kt`, `TaskPages.kt`, `PlannerPage.kt`, `Surfaces.kt` | `Inbox.swift`, `Editor.swift`, `MacControls.swift` | `TaskSearch.cs`, `Program.cs`, `Controls.xaml` |
 | Timer and history | `Focus.kt`, `ProgressRing.kt` | `TimerStyle.swift`, `Controls.swift`, `Store.swift` | `Program.cs`, `Workspace.cs` |
 | System surfaces | `DayApp.kt`, `TimerCard.kt`, `BackMotion.kt` | `Planner.swift`, `LiveTimer.swift` | `Program.cs` |
-| Settings and updates | `TaskSheet.kt`, `UpdatePanel.kt`, `Updates.kt` | `Editor.swift`, `MacUpdates.swift`, `PreviewUpdates.swift` | `Program.cs`, `Updates.cs` |
+| Settings and updates | `TaskPages.kt`, `UpdatePanel.kt`, `Updates.kt` | `Editor.swift`, `MacUpdates.swift`, `PreviewUpdates.swift` | `Program.cs`, `Updates.cs` |
 | Install and reopen | `Updates.kt` | `dmg.py`, `brand/generate.py` | `Installer.iss`, `brand/generate.py` |
 
 ## Reading the measurements

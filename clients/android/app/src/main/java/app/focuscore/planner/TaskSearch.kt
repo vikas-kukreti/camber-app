@@ -7,9 +7,9 @@ import android.view.inputmethod.EditorInfo
 import android.widget.*
 import org.json.JSONObject
 
-/** Filter only while the window is open. Reuse native rows for long lists. */
-class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open: (JSONObject) -> Unit) :
-    PlannerDialog(agenda) {
+/** Filter only while the page is open. Reuse native rows for long lists. */
+internal class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open: (JSONObject) -> Unit) :
+    PlannerPage(agenda) {
     private val compact = agenda.resources.configuration.screenHeightDp < 480
     private val field = agenda.field(Design.searchHint)
     private val query get() = this.field.text.toString()
@@ -29,7 +29,7 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
 
         override fun getView(position: Int, reused: View?, parent: ViewGroup): View = with(agenda) {
             val row = reused as? LinearLayout ?: column().apply {
-                pad(6, if (compact) 6 else 12)
+                pad(0, if (compact) 6 else 12)
                 add(label("", Design.taskTitle))
                 add(label("", Design.metadata, muted), gap = 4)
             }
@@ -41,7 +41,6 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
     }
 
     init {
-        setTitle(Design.searchTasks)
         fieldAction = clear
         results.adapter = rows
         results.isSoundEffectsEnabled = false
@@ -71,30 +70,31 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         })
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
-            val cancel = button("Cancel", card, muted) { dismiss() }.apply { pad(6, 4) }
             val content = column().apply {
-                background = sheetBackground()
-                pad(Design.mobileGutter, if (compact) 6 else 14)
-                if (!compact) add(row().apply {
-                    add(label(Design.searchTasks, Design.summaryTitle), 1f)
-                    add(cancel)
-                })
+                pad(0, if (compact) 6 else Design.mobileGutter)
+                if (!compact) add(pageHeader(Design.searchTasks, back = ::dismiss))
                 add(row().apply {
+                    pad(Design.mobileGutter, 0)
+                    if (compact) {
+                        setPaddingRelative(0, 0, dp(Design.mobileGutter), 0)
+                        square(pageBack(::dismiss), Design.mobileTarget)
+                    }
                     field.leading(R.drawable.search, muted)
                     add(field, 1f)
                     square(clear, Design.mobileTarget, 6)
                     if (compact) {
                         status.maxWidth = dp(176)
                         add(status, gap = 8)
-                        add(cancel, gap = 8)
                     }
                 }, gap = if (compact) 0 else 8)
-                if (!compact) add(status, gap = 12)
+                if (!compact) add(status.apply { pad(Design.mobileGutter, 0) }, gap = 12)
                 addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply {
                     topMargin = dp(if (compact) 2 else 6)
+                    leftMargin = dp(Design.mobileGutter)
+                    rightMargin = leftMargin
                 })
             }
-            install(content, expand = true, focus = field.takeIf { saved?.getBoolean("focused") != false }, scroll = results)
+            install(content, focus = field.takeIf { saved?.getBoolean("focused") != false })
         }
         refresh()
     }

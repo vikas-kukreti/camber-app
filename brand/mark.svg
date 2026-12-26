@@ -1,15 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="1024" height="1024">
   <title>Camber — Minute</title>
   <defs>
-    <linearGradient id="bg" x1=".15" y1="0" x2=".75" y2="1">
-      <stop stop-color="#162639"/>
-      <stop offset=".5" stop-color="#061220"/>
-      <stop offset="1" stop-color="#030913"/>
-    </linearGradient>
-    <radialGradient id="ambient" cx=".2" cy=".75" r=".8">
-      <stop stop-color="#005769" stop-opacity=".36"/>
-      <stop offset="1" stop-color="#005769" stop-opacity="0"/>
-    </radialGradient>
     <linearGradient id="rim" x1=".4" y1="0" x2=".6" y2="1">
       <stop stop-color="#fff"/>
       <stop offset=".5" stop-color="#e0f7ff"/>
@@ -19,13 +10,9 @@
       <stop stop-color="#10eac8"/>
       <stop offset="1" stop-color="#91ffaf"/>
     </linearGradient>
-    <filter id="bloom" x="-75%" y="-75%" width="250%" height="250%" color-interpolation-filters="sRGB">
-      <feGaussianBlur stdDeviation="12"/>
-    </filter>
   </defs>
   <g id="background">
-    <rect width="512" height="512" fill="url(#bg)"/>
-    <rect width="512" height="512" fill="url(#ambient)"/>
+    <rect width="512" height="512" fill="#061220"/>
   </g>
   <g id="dial" fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M371.84 142.16 A161 161 0 1 0 371.84 369.84" stroke="url(#rim)" stroke-width="57"/>
@@ -36,7 +23,6 @@
     <path d="M423.86 316.37 L396.14 306.28" stroke="#e4f8ff" stroke-width="18" opacity=".4"/>
   </g>
   <g id="check" fill="none" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M186 250 L246 309 L338 209" stroke="#26ffd8" stroke-width="43" opacity=".22" filter="url(#bloom)"/>
     <path d="M186 250 L246 309 L338 209" stroke="url(#tick)" stroke-width="43"/>
   </g>
 </svg>
