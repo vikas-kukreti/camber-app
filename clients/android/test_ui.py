@@ -685,6 +685,24 @@ def check_canvas(name, channel):
         assert gutter.getextrema() == ((channel, channel),) * 3, (name, gutter.getextrema())
 
 
+def check_add_alignment(name, inbox=False):
+    bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.Button")
+    if not inbox:
+        focus = find("Start a 25-minute Pomodoro", role="android.widget.Button")
+        assert focus[1::2] == bounds[1::2], (focus, bounds)
+    with Image.open(out / f"{name}.png") as image:
+        button = image.crop(bounds).convert("RGB")
+        # The center band crosses both arms of the plus and the label.
+        # Ignore the button's rounded edge and the canvas outside it.
+        w, h = button.size
+        fill = button.getpixel((3, h // 2))[0]
+        xs = [x for x in range(3, w - 3)
+              if any(abs(button.getpixel((x, y))[0] - fill) > 100 for y in range(h // 2 - 3, h // 2 + 4))]
+        assert xs, name
+        left, right = xs[0], w - 1 - xs[-1]
+        assert min(left, right) >= w * .06 and abs(left - right) < w * .04, (name, left, right, w)
+
+
 def scenario():
     shell("cmd", "uimode", "night", "no")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
@@ -694,10 +712,11 @@ def scenario():
     find("Add task", role="android.widget.Button")
     find("Today.*, Show month", ("content-desc",))
     find(r"\w+, \w+ \d+, \d{4}", ("content-desc",))
-    find("Focus 25 min")
+    find("Start a 25-minute Pomodoro", role="android.widget.Button")
     assert not device(text="Show month").exists
     capture("01-empty")
     check_canvas("01-empty", 255)
+    check_add_alignment("01-empty")
     if int(shell("getprop", "ro.build.version.sdk")) == 34:
         tap("Search open tasks")
         find("No open tasks.*")
@@ -774,6 +793,7 @@ def scenario():
         find("Start " + title)
     find("1 hr 35 min left")
     capture("04-plan")
+    check_add_alignment("04-plan")
     calendar_pull()
     tap("Start Write project brief")
     find("Focusing")
@@ -846,6 +866,7 @@ def scenario():
     tap("Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
+    check_add_alignment("09-inbox", inbox=True)
     tap("Add to Inbox")
     find("Inbox · 25 min")
     capture("09-new-inbox")
@@ -940,12 +961,14 @@ def scenario():
     find("Add task")
     capture("10-night")
     check_canvas("10-night", 0)
+    check_add_alignment("10-night")
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
     find("Start Review design notes", role="android.widget.ImageButton")
     capture("11-small")
+    check_add_alignment("11-small")
     tap("Review design notes")
     expect_field(False)
     set_minutes(90, "11-small-minutes")

@@ -114,12 +114,12 @@ abstract class Surfaces : Activity() {
             if (border != 0) setStroke(dp(1), border)
         }
 
-    fun View.controlSurface(fill: Int, radius: Int = 24, outlined: Boolean = fill == secondary) {
+    fun View.controlSurface(fill: Int, radius: Int = 24, outlined: Boolean = fill == secondary, compact: Boolean = this is TextView) {
         isSoundEffectsEnabled = false
         val face = shape(fill, radius, if (outlined) edge else 0)
         if (outlined) face.alpha = 235
         // Leave the full 48 dp hit area around the smaller capsule.
-        background = if (this is TextView && radius == 24 && fill != Color.TRANSPARENT)
+        background = if (compact && radius == 24 && fill != Color.TRANSPARENT)
             InsetDrawable(face, 0, dp(3), 0, dp(3)) else face
     }
 

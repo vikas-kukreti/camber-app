@@ -467,6 +467,28 @@ class Agenda : Surfaces() {
 
     fun startPomodoro() = startTimer(command("free").put("minutes", Design.defaultMinutes), "")
 
+    // Center the icon and caption as one group inside the full-width touch target.
+    private fun barButton(title: String, symbol: Int, fill: Int, tint: Int, action: () -> Unit) =
+        row().apply {
+            gravity = Gravity.CENTER
+            controlSurface(fill, outlined = fill != actionFill, compact = true)
+            pad(if (title == Design.addToInbox) 14 else 6, 8)
+            minimumHeight = dp(Design.mobileTarget)
+            accessibilityDelegate = buttonRole
+            contentDescription = title
+            buttonFocus(tint)
+            isFocusable = true
+            setOnClickListener { action() }
+            square(ImageView(this@Agenda).apply {
+                setImageDrawable(icon(symbol, tint))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, if (symbol == R.drawable.add) 22 else 20)
+            add(label(title, 15, tint).apply {
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, gap = 5)
+        }
+
     private fun actionBar(actions: LinearLayout, inbox: Boolean, primary: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
         val fill = if (primary) actionFill else secondary
@@ -474,24 +496,16 @@ class Agenda : Surfaces() {
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
         if (!inbox) {
-            actions.add(button(Design.quickFocus, card, ink, ::startPomodoro).apply {
-                controlSurface(card, outlined = true)
-                leading(R.drawable.clock, ink, 5)
-                pad(6, 8)
+            actions.add(barButton(Design.quickFocus, R.drawable.clock, card, ink, ::startPomodoro).apply {
                 contentDescription = Design.pomodoro
                 tooltipText = Design.pomodoro
             }, 1f)
         } else {
             actions.add(Space(this), 1f)
         }
-        actions.add(
-            button(addLabel, fill, tint) { edit() }
-                .apply {
-                    leading(R.drawable.add, tint, 5)
-                    contentDescription = addLabel
-                },
-            if (inbox) 0f else 1f, 10,
-        )
+        actions.add(barButton(addLabel, R.drawable.add, fill, tint) { edit() }, if (inbox) 0f else 1f, 10)
+        // A wrapped caption on a narrow phone should grow both pills equally.
+        for (i in 0 until actions.childCount) actions.getChildAt(i).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
 
     private fun header(

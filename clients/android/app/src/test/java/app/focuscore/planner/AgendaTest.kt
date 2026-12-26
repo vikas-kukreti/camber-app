@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.TextView
 import java.time.Duration
 import java.time.LocalDate
@@ -79,6 +80,37 @@ class AgendaTest {
         }
         assertTrue(action.minHeight >= activity.dp(Design.mobileTarget))
         assertTrue(field.minimumHeight >= activity.dp(Design.mobileTarget))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun bottomActionsCenterIconsWithTheirLabels() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val root = activity.window.decorView
+        fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name } as? ViewGroup
+        until { action(Design.addTask) != null }
+        fun checkBar(vararg buttons: ViewGroup) {
+            val bar = buttons.first().parent as ViewGroup
+            for (width in listOf(320, 412, 680)) {
+                bar.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(width), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(activity.dp(720), View.MeasureSpec.AT_MOST))
+                bar.layout(0, 0, bar.measuredWidth, bar.measuredHeight)
+                for (button in buttons) {
+                    val icon = button.getChildAt(0) as ImageView
+                    val label = button.getChildAt(1) as TextView
+                    assertTrue(button.isClickable && button.isFocusable)
+                    assertTrue(button.height >= activity.dp(Design.mobileTarget))
+                    assertEquals(buttons.first().height, button.height)
+                    assertEquals(activity.dp(5), label.left - icon.right)
+                    assertTrue(kotlin.math.abs(icon.left - (button.width - label.right)) <= 1)
+                    assertTrue(kotlin.math.abs(icon.top + icon.bottom - label.top - label.bottom) <= 1)
+                }
+            }
+        }
+        checkBar(action(Design.pomodoro)!!, action(Design.addTask)!!)
+        root.tree().first { it.contentDescription == Design.inbox }.performClick()
+        checkBar(action(Design.addToInbox)!!)
         controller.pause().stop().destroy()
     }
 
