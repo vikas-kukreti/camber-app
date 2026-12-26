@@ -8,16 +8,26 @@ import android.widget.*
 import org.json.JSONObject
 
 /** Filter only while the page is open. Reuse native rows for long lists. */
-internal class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open: (JSONObject) -> Unit) :
-    PlannerPage(agenda) {
+internal class TaskSearch(
+    private val agenda: Agenda,
+    saved: android.os.Bundle?,
+    addLabel: String,
+    private val open: (JSONObject) -> Unit,
+) : PlannerPage(agenda) {
     private val compact = agenda.resources.configuration.screenHeightDp < 480
     private val field = agenda.field(Design.searchHint)
     private val query get() = this.field.text.toString()
-    private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, agenda.paper, agenda.muted) {
+    private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, android.graphics.Color.TRANSPARENT, agenda.muted) {
         field.text.clear()
         field.beginEditing()
     }
     private val results = ListView(agenda)
+    var newTaskName: String? = null
+        private set
+    private val create = agenda.button(addLabel) {
+        newTaskName = query.trim()
+        dismiss()
+    }
     private val status = agenda.label("", Design.metadata, agenda.muted)
     private var tasks = emptyList<JSONObject>()
     private var matches = emptyList<JSONObject>()
@@ -29,8 +39,12 @@ internal class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?,
 
         override fun getView(position: Int, reused: View?, parent: ViewGroup): View = with(agenda) {
             val row = reused as? LinearLayout ?: column().apply {
+                minimumHeight = dp(Design.mobileTarget)
                 pad(0, if (compact) 6 else 12)
-                add(label("", Design.taskTitle))
+                add(label("", Design.taskTitle).apply {
+                    maxLines = 3
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
                 add(label("", Design.metadata, muted), gap = 4)
             }
             val item = getItem(position)
@@ -79,15 +93,24 @@ internal class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?,
                         setPaddingRelative(0, 0, dp(Design.mobileGutter), 0)
                         square(pageBack(::dismiss), Design.mobileTarget)
                     }
+                    // Keep the field and cursor in place when Clear appears.
+                    val target = dp(Design.mobileTarget)
                     field.leading(R.drawable.search, muted)
-                    add(field, 1f)
-                    square(clear, Design.mobileTarget, 6)
+                    field.setPaddingRelative(dp(12), dp(8), target, dp(8))
+                    add(FrameLayout(agenda).apply {
+                        addView(field, FrameLayout.LayoutParams(-1, -2))
+                        addView(clear, FrameLayout.LayoutParams(target, target, Gravity.END or Gravity.CENTER_VERTICAL))
+                    }, 1f)
                     if (compact) {
-                        status.maxWidth = dp(176)
+                        status.maxWidth = dp(minOf(176, resources.configuration.screenWidthDp / 3))
                         add(status, gap = 8)
                     }
                 }, gap = if (compact) 0 else 8)
                 if (!compact) add(status.apply { pad(Design.mobileGutter, 0) }, gap = 12)
+                addView(create, LinearLayout.LayoutParams(-2, -2).apply {
+                    marginStart = dp(Design.mobileGutter)
+                    topMargin = dp(12)
+                })
                 addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply {
                     topMargin = dp(if (compact) 2 else 6)
                     leftMargin = dp(Design.mobileGutter)
@@ -108,6 +131,7 @@ internal class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?,
 
     private fun filter() {
         clear.visibility = if (field.text.isEmpty()) View.GONE else View.VISIBLE
+        create.visibility = if (tasks.isEmpty() && !compact) View.VISIBLE else View.GONE
         val term = query.trim()
         matches = if (term.isEmpty()) tasks else tasks.filter { it.getString("title").contains(term, ignoreCase = true) }
         status.text = when {
@@ -119,6 +143,7 @@ internal class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?,
     }
 
     private fun choose(index: Int) {
+        if (closing) return
         val item = matches.getOrNull(index) ?: return
         dismiss()
         open(item)

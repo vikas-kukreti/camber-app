@@ -114,8 +114,9 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Active menu bar or tray | desktop | Updating time, phase, pause, resume, finish, end and skip |
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
 | Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
-| Interaction | Predictive Back | Android | Preview, reverse and commit month, editor, Search, Settings, Inbox and focus. Root Back leaves the selected date intact. Pages slide horizontally, the timer vertically. |
-| Interaction | Page navigation | Android | Search, Inbox, Settings and editors share Today’s background through the top corners and use the same Back arrow. Save stays put during keyboard motion. |
+| Interaction | Predictive Back | Android | Preview, reverse and commit month, editor, Search, Settings, Inbox and focus. Root Back leaves the selected date intact. Pages slide horizontally, sheets and the timer vertically. |
+| Interaction | Page navigation | Android | Search, Inbox, Settings and its subpages share Today’s background through the top corners and use the same Back arrow. Task and duration sheets follow the keyboard and keep the underlying plan visible. |
+| Interaction | Long lists and nested forms | Android | Keep navigation visible while scrolling. Rotate during custom duration and Sync; verify text, selection and return destination. Typing and clearing a search keeps the field in place. |
 | Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
 | Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
 | Interaction | Large text or narrow layout | all | No clipped clock, critical labels or unreachable actions |

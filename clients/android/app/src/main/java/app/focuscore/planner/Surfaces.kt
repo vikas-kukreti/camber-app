@@ -33,7 +33,15 @@ abstract class Surfaces : Activity() {
         else opening?.apply {
             removeAllViews()
             val issue = app.openError
-            if (issue == null) add(label(Design.openingPlan, 16, muted).apply { gravity = Gravity.CENTER })
+            if (issue == null) {
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    val spinner = progressIndicator()
+                    spinner.visibility = View.INVISIBLE
+                    spinner.postDelayed({ spinner.visibility = View.VISIBLE }, Design.arrivalMs.toLong())
+                    addView(spinner, LinearLayout.LayoutParams(dp(24), dp(24)))
+                }
+                add(label(Design.openingPlan, 16, muted).apply { gravity = Gravity.CENTER }, gap = 12)
+            }
             else {
                 add(label(Design.openFailed, Design.summaryTitle).apply { gravity = Gravity.CENTER })
                 add(label(issue, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
@@ -92,6 +100,11 @@ abstract class Surfaces : Activity() {
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
 
     fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    fun progressIndicator() = ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
+        indeterminateTintList = android.content.res.ColorStateList.valueOf(accent)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
 
     fun row() = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
@@ -209,8 +222,8 @@ abstract class Surfaces : Activity() {
             gravity = Gravity.CENTER
             minHeight = dp(Design.mobileTarget)
             minWidth = dp(Design.mobileTarget)
-            pad(14, 8)
             controlSurface(bg)
+            pad(14, 8)
             buttonFocus(fg)
             isFocusable = true
             setOnClickListener { action() }
@@ -228,6 +241,7 @@ abstract class Surfaces : Activity() {
             controlSurface(bg)
             setImageDrawable(icon(id, fg))
             contentDescription = description
+            tooltipText = description
             minimumHeight = dp(Design.mobileTarget)
             minimumWidth = dp(Design.mobileTarget)
             pad(0)
@@ -338,9 +352,10 @@ internal fun Agenda.formPage(
     focus: EditText? = null,
     saveLabel: String = "Save",
     error: TextView? = null,
+    modal: Boolean = false,
     save: ((PlannerPage) -> Unit)? = null,
 ): PlannerPage {
-    val page = object : PlannerPage(this) {
+    val page = object : PlannerPage(this, modal) {
         override fun cancel() {
             if (fieldAction?.isEnabled == false) return
             if (confirmDiscard?.invoke() != true) return super.cancel()
@@ -351,11 +366,37 @@ internal fun Agenda.formPage(
         }
     }
     page.onClosed = dismissed
-    val done = save?.let { submit -> button(saveLabel, actionFill, Color.WHITE) { submit(page) } }
-    page.fieldAction = done
+    val done = save?.let { submit ->
+        val action = button(saveLabel, actionFill, Color.WHITE) { submit(page) }
+        page.fieldAction = action
+        // Overlay the progress indicator so slow writes never move the other controls.
+        FrameLayout(this).apply {
+            addView(action, FrameLayout.LayoutParams(-2, -2))
+            val spinner = progressIndicator().apply { visibility = View.GONE }
+            addView(spinner, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+            action.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            page.showProgress = { message ->
+                action.contentDescription = message
+                action.alpha = if (message == null) 1f else .5f
+                val animate = message != null && ValueAnimator.areAnimatorsEnabled()
+                if (animate) action.alpha = 0f
+                spinner.visibility = if (animate) View.VISIBLE else View.GONE
+            }
+        }
+    }
     val content = column().apply {
-        pad(0, Design.mobileGutter)
-        add(pageHeader(name, done, page::cancel))
+        pad(0, if (modal) 14 else Design.mobileGutter)
+        if (modal) {
+            val stacked = resources.configuration.run { fontScale > 1.3f || (screenWidthDp < 350 && name == Design.focusDuration) }
+            if (stacked) add(label(name, Design.summaryTitle).apply { pad(Design.mobileGutter, 0) })
+            add(row().apply {
+                pad(Design.mobileGutter, 0)
+                add(button("Cancel", Color.TRANSPARENT, muted, page::cancel).apply { pad(3, 5) })
+                if (stacked) add(Space(this@formPage), 1f)
+                else add(label(name, Design.taskTitle).apply { gravity = Gravity.CENTER }, 1f)
+                if (done != null) add(done)
+            })
+        } else add(pageHeader(name, done, page::cancel))
         // Leave submission errors visible with the keyboard open.
         if (error != null) add(error.apply { pad(Design.mobileGutter, 0) }, gap = 6)
         addView(
@@ -364,7 +405,7 @@ internal fun Agenda.formPage(
                 pad(Design.mobileGutter, 0)
                 addView(body)
             },
-            LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(14) },
+            LinearLayout.LayoutParams(-1, if (modal) -2 else 0, 1f).apply { topMargin = dp(14) },
         )
     }
     page.install(content, focus)

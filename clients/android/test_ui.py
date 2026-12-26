@@ -42,7 +42,8 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None, max
                 device(resourceId="android:id/aerr_close").click(timeout=3)
                 time.sleep(1)
                 continue
-            for elem in nodes:
+            # A nested duration sheet also has Cancel on its parent task sheet.
+            for elem in reversed(nodes) if label == "Cancel" else nodes:
                 if elem.get("package") != owner:
                     continue
                 if role is not None and elem.get("class") != role:
@@ -132,11 +133,11 @@ def check_editor_choices():
     capture("invalid-minutes")
     field = find("0", focused=True)
     hint = find(re.escape(warning), ("text",))
-    assert field[3] <= hint[1] < hint[3] and field == before, "Error must appear below the stationary input"
+    assert field[3] <= hint[1] < hint[3] <= before[3] + 1, "Error must fit between input and keyboard"
     shell("input", "keyevent", "KEYCODE_DEL", "KEYCODE_4", "KEYCODE_2")
     find("42", focused=True)
     assert not device(text=warning).exists, "Corrected value kept the old error"
-    tap("Back")
+    tap("Cancel")
     find("Custom duration, 45 minutes")
     assert device(text="45m", selected=True).exists
     capture("minutes-restored")
@@ -224,9 +225,9 @@ def keyboard_and_back():
     expect_field(False)
     find("Temporary draft")
     lowered = find("Save")[1]
-    assert lowered == raised, "Keyboard moved the page header"
+    assert lowered > raised + 100, "Task sheet did not follow the keyboard"
     capture("keyboard-closed")
-    cancel_back("Back", 0, "back-editor")
+    cancel_back("Save", 1, "back-editor")
     edge_back()
     find("Keep editing")
     capture("discard-draft")
@@ -537,7 +538,7 @@ def daily_history():
     capture("14-finished")
     tap("DSA")
     find("Repeat: Daily")
-    tap("Back")
+    tap("Cancel")
     tap("Reopen DSA")
     find(r"Undo completion\?")
     tap("Cancel")
@@ -729,7 +730,7 @@ def scenario():
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
     find("Add task", role="android.widget.Button")
-    find("Today.*, Show month", ("content-desc",))
+    date_bounds = find("Today.*, Show month", ("content-desc",))
     find(r"\w+, \w+ \d+, \d{4}", ("content-desc",))
     find("Start a 25-minute Pomodoro", role="android.widget.Button")
     assert not device(text="Show month").exists
@@ -742,16 +743,13 @@ def scenario():
         capture("search-empty")
         page_back = find("Back", role="android.widget.ImageButton")
         check_page("search-empty", 255, page_back)
-        tap("Back")
-        find("Add task")
-        time.sleep(.7)
+    # Empty Search offers the same quick capture as the agenda.
     tap("Add task")
     find("Save", role="android.widget.Button")
     find("Today · 25 min")
     assert not device(text="45m").exists
     capture("02-editor")
-    if int(shell("getprop", "ro.build.version.sdk")) == 34:
-        check_page("02-editor", 255, page_back)
+    assert find("Save")[1] > date_bounds[3], "Task editor covered the date"
     type_title("Write project brief")
     capture("03-keyboard")
     tap("Today · 25 min")
@@ -903,8 +901,10 @@ def scenario():
     capture("09-inbox-count")
     tap("Search open tasks")
     find("All dates and Inbox.*")
+    empty_field = wait_for_keyboard()
     type_title("unknown")
     find("No matches.*")
+    assert wait_for_keyboard() == empty_field, "Clear shifted the search field"
     capture("search-no-matches")
     tap("Clear search")
     expect_field(True)
@@ -942,6 +942,7 @@ def scenario():
     tap("Weekly")
     find("Repeat: Weekly")
     capture("09-edit")
+    assert find("Save")[1] > date_bounds[3], "Edit sheet covered the date"
     tap("Save")
     tap("View")
     find("Complete Plan summer trip")
@@ -973,7 +974,7 @@ def scenario():
     tap("Cancel")
     find("Save")
     time.sleep(.5)
-    tap("Back")
+    tap("Cancel")
     find("Complete Plan summer trip")
     tap("Complete Plan summer trip")
     find("Next: .*")

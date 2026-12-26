@@ -1,7 +1,9 @@
 package app.focuscore.planner
 
 import android.annotation.TargetApi
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.*
@@ -10,10 +12,12 @@ import android.widget.EditText
 import android.widget.FrameLayout
 
 /** A destination in the agenda's activity. Only the top page owns focus and Back. */
-internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
+internal open class PlannerPage(private val host: Agenda, private val modal: Boolean = false) : FrameLayout(host) {
     var previewParent: (Boolean) -> Unit = {}
-    val slide = Slide(this) { visible -> previewParent(visible < 1f) }
+    lateinit var slide: Slide
+        private set
     var onClosed: () -> Unit = {}
+    var retainInputs: (() -> Bundle)? = null
     val isShowing get() = parent != null
     private val currentFocus get() = findFocus()
     private lateinit var panel: View
@@ -23,13 +27,15 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
     private var initialField: EditText? = null
     internal var fieldAction: View? = null
     private val pendingControls = mutableListOf<View>()
-    private val dimWhileSaving = Runnable { panel.alpha = .65f }
+    var showProgress: (String?) -> Unit = {}
+    private var pendingLabel = "Saving…"
+    private val showPending = Runnable { showProgress(pendingLabel) }
     private var previousFocus: View? = null
 
     // A write can outlast a tap or keystroke. Freeze the submitted draft,
     // including Delete and Back, until the editor closes or the write fails.
-    internal fun beginWrite(): Boolean {
-        if (fieldAction?.isEnabled != true) return false
+    internal fun beginWrite(label: String = "Saving…"): Boolean {
+        if (closing || host.currentPage !== this || fieldAction?.isEnabled != true) return false
         fun disable(view: View) {
             if (view.isEnabled && (view.isClickable || view is EditText)) {
                 pendingControls.add(view)
@@ -40,15 +46,16 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
         previousFocus = currentFocus
         disable(panel)
         // Avoid flashing disabled styling on ordinary fast local writes.
-        panel.postDelayed(dimWhileSaving, Design.pressMs.toLong())
+        pendingLabel = label
+        panel.postDelayed(showPending, Design.arrivalMs.toLong())
         return true
     }
 
     internal fun restoreControls() {
-        panel.removeCallbacks(dimWhileSaving)
+        panel.removeCallbacks(showPending)
+        showProgress(null)
         pendingControls.forEach { it.isEnabled = true }
         pendingControls.clear()
-        panel.alpha = 1f
         if (isShowing && hasWindowFocus() && (currentFocus == null || currentFocus === this))
             previousFocus?.requestFocus()
         previousFocus = null
@@ -59,15 +66,31 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
     private var downY = 0f
     private val slop = ViewConfiguration.get(host).scaledTouchSlop
     private var touchedField: EditText? = null
+    private var tappedOutside = false
     private val safe = Rect()
+    private var bottomInset = 0
+    private var panelPadding = 0
 
     fun install(content: ViewGroup, focus: EditText? = null) {
-        setBackgroundColor(host.paper)
         isFocusableInTouchMode = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         panel = content
+        panelPadding = content.paddingBottom
         initialField = focus
-        addView(content, LayoutParams(-1, -1))
+        if (modal) {
+            val scrim = ColorDrawable(Color.BLACK).apply { alpha = 0 }
+            background = scrim
+            val radius = host.dp(Design.bannerRadius).toFloat()
+            content.background = host.shape(host.card, 0).apply {
+                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            }
+            slide = Slide(content, vertical = true) { visible -> scrim.alpha = (87 * visible).toInt() }
+            addView(content, LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        } else {
+            setBackgroundColor(host.paper)
+            slide = Slide(this) { visible -> previewParent(visible < 1f) }
+            addView(content, LayoutParams(-1, -1))
+        }
         if (Build.VERSION.SDK_INT >= 30) followKeyboard()
     }
 
@@ -77,8 +100,10 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val gutter = maxOf(0, (MeasureSpec.getSize(widthMeasureSpec) - host.dp(680)) / 2)
-        setPadding(gutter + safe.left, safe.top, gutter + safe.right, safe.bottom)
+        val gutter = maxOf(0, (MeasureSpec.getSize(widthMeasureSpec) - host.dp(if (modal) 580 else 680)) / 2)
+        val top = safe.top + if (modal) host.dp(20) else 0
+        setPadding(gutter + safe.left, top, gutter + safe.right, safe.bottom - bottomInset)
+        if (modal) panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, panelPadding + bottomInset)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -117,7 +142,7 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
 
     fun dismiss() {
         if (host.currentPage !== this || closing) return
-        panel.removeCallbacks(dimWhileSaving)
+        panel.removeCallbacks(showPending)
         if (keyboardVisible || currentFocus is EditText) blur()
         slide.exit { host.popPage(this) }
     }
@@ -125,7 +150,7 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
     override fun onDetachedFromWindow() {
         previewParent = {}
         slide.reset()
-        panel.removeCallbacks(dimWhileSaving)
+        panel.removeCallbacks(showPending)
         cancelPendingBlur()
         if (Build.VERSION.SDK_INT < 30) viewTreeObserver.removeOnGlobalLayoutListener(legacyKeyboard)
         super.onDetachedFromWindow()
@@ -146,19 +171,26 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
                 cancelPendingBlur()
                 downX = event.x
                 downY = event.y
+                tappedOutside = modal && !inside(panel)
                 touchedField = (currentFocus as? EditText)?.takeUnless {
                     inside(it) || fieldAction?.let(::inside) == true
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) {
+                    tappedOutside = false
                     touchedField = null
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                tappedOutside = false
                 touchedField = null
             }
             MotionEvent.ACTION_UP -> {
+                if (tappedOutside && !inside(panel)) {
+                    if (keyboardVisible) blur() else cancel()
+                    return true
+                }
                 // Wait for the tap to land before moving its target. Transferring focus
                 // between fields must not dismiss and reopen the keyboard.
                 val previous = touchedField
@@ -200,7 +232,11 @@ internal open class PlannerPage(private val host: Agenda) : FrameLayout(host) {
         var running: WindowInsetsAnimation? = null
         fun apply(insets: WindowInsets) {
             val edges = insets.getInsets(if (host.currentPage === this) bars or ime else bars)
-            if (safe.left != edges.left || safe.top != edges.top || safe.right != edges.right || safe.bottom != edges.bottom) {
+            // Continue the bottom sheet behind system navigation, stopping at the keyboard.
+            val nav = if (modal && (host.currentPage !== this || insets.getInsets(ime).bottom == 0)) edges.bottom else 0
+            if (nav != bottomInset || safe.left != edges.left || safe.top != edges.top ||
+                safe.right != edges.right || safe.bottom != edges.bottom) {
+                bottomInset = nav
                 safe.set(edges.left, edges.top, edges.right, edges.bottom)
                 requestLayout()
             }

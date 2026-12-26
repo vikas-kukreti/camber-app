@@ -34,6 +34,7 @@ class Agenda : Surfaces() {
     private var pendingQuery: Bundle? = null
     private var settings: SettingsPage? = null
     private var restoreSettings = false
+    private var pendingPreferences: Bundle? = null
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) = draw()
@@ -84,6 +85,7 @@ class Agenda : Surfaces() {
     private inner class Plan {
         val player = FrameLayout(this@Agenda)
         var clock: SessionClock? = null
+        val toolbar = column()
         val headingArea = column()
         var header: Header? = null
         val actions = row()
@@ -159,6 +161,7 @@ class Agenda : Surfaces() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         inbox = saved?.getBoolean("inbox") ?: false
+        inboxFolded = saved?.getBoolean("inboxFolded", true) ?: true
         if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
         monthOpen = saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
@@ -177,6 +180,7 @@ class Agenda : Surfaces() {
         systemBars()
         pendingQuery = saved?.getBundle("query")
         restoreSettings = saved?.getBoolean("settings") == true
+        if (restoreSettings) pendingPreferences = lastNonConfigurationInstance as? Bundle
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -269,9 +273,14 @@ class Agenda : Surfaces() {
         }
     }
 
+    // Keep unfinished pairing credentials in memory across rotation, never in saved instance state.
+    override fun onRetainNonConfigurationInstance(): Any? =
+        currentPage?.takeUnless { it.closing }?.retainInputs?.invoke() ?: pendingPreferences
+
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
         out.putBoolean("inbox", inbox)
+        out.putBoolean("inboxFolded", inboxFolded)
         out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
         out.putBoolean("immersive", immersive && !pageSlide.closing)
@@ -425,12 +434,13 @@ class Agenda : Surfaces() {
     private fun planner(plan: Plan) =
         column().apply {
             plannerInsets()
+            add(plan.toolbar)
             plan.scroll.isVerticalScrollBarEnabled = false
             plan.scroll.isFillViewport = true
             plan.scroll.addView(
                 column().apply {
                     val gutter = dp(Design.mobileGutter)
-                    setPadding(0, gutter, 0, gutter)
+                    setPadding(0, 0, 0, gutter)
                     add(plan.headingArea)
                     if (Updates.enabled(this@Agenda)) add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                     add(plan.day.list.apply { pad(Design.mobileGutter, 0) }, 1f)
@@ -473,12 +483,14 @@ class Agenda : Surfaces() {
         plan.scroll.scrollTo(0, 0)
     }
 
-    private fun edit(task: JSONObject? = null, restore: Bundle? = null) {
-        draft = taskEditor(task, selectedDay(), restore) { draft = null }
+    private fun edit(task: JSONObject? = null, restore: Bundle? = null, initialName: String = "") {
+        draft = taskEditor(task, selectedDay(), restore, initialName) { draft = null }
     }
 
     private fun findTask(saved: Bundle? = null) {
-        val page = TaskSearch(this, saved) { task ->
+        val addLabel = if (inbox) Design.addToInbox else Design.addTask
+        var destination: View? = null
+        val page = TaskSearch(this, saved, addLabel) { task ->
             val day = task.getString("day")
             inbox = day.isEmpty()
             if (inbox) showInbox(true) else {
@@ -486,8 +498,8 @@ class Agenda : Surfaces() {
                 select(LocalDate.parse(day))
             }
             val row = plan.day.list.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
+            destination = row
             row.post {
-                if (!row.isInTouchMode) (row as? ViewGroup)?.getChildAt(1)?.requestFocus()
                 row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
                 val outline = focusOutline(accent, Design.cardRadius)
                 row.foreground = outline
@@ -495,13 +507,20 @@ class Agenda : Surfaces() {
             }
         }
         search = page
-        page.onClosed = { if (search === page) search = null }
+        page.onClosed = {
+            if (search === page) search = null
+            page.newTaskName?.let { edit(initialName = it) }
+            // The plan only accepts focus once its page is visible again.
+            destination?.let { row ->
+                if (!row.isInTouchMode) (row as? ViewGroup)?.getChildAt(1)?.requestFocus()
+            }
+        }
         page.show()
     }
 
     private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, ink) {
         findTask()
-    }.apply { tooltipText = Design.searchTasks }
+    }
 
     private fun openSettings() {
         val page = SettingsPage(this, app.view ?: return)
@@ -512,8 +531,7 @@ class Agenda : Surfaces() {
 
     private fun inboxButton(count: Int) = FrameLayout(this).apply {
         val name = if (count > 0) "Inbox · $count" else Design.inbox
-        addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, ink) { showInbox(true) }
-            .apply { tooltipText = name })
+        addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, ink) { showInbox(true) })
         if (count > 0) {
             val badge = label(if (count > 99) "99+" else "$count", 11, paper).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -595,6 +613,9 @@ class Agenda : Surfaces() {
         surface.header = header
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
+        val toolbar = surface.toolbar
+        toolbar.removeAllViews()
+        toolbar.setPaddingRelative(if (inbox) 0 else dp(Design.mobileGutter), dp(Design.mobileGutter), 0, 0)
         headingArea.removeAllViews()
         headingArea.setPaddingRelative(if (inbox) 0 else dp(Design.mobileGutter), 0, 0, 0)
         // Align the visible 18dp settings/search glyph with the date's outer
@@ -603,8 +624,8 @@ class Agenda : Surfaces() {
         val toolMargin = Design.mobileGutter - toolInset
         if (inbox) {
             surface.scroll.strip = null
-            headingArea.add(pageHeader(Design.inbox, searchButton(), ::back))
-            headingArea.add(label("Unscheduled · $count open", 15, muted).apply { pad(Design.mobileGutter, 0) }, gap = 12)
+            toolbar.add(pageHeader(Design.inbox, searchButton(), ::back))
+            if (count > 0) headingArea.add(label("Unscheduled · $count open", 15, muted).apply { pad(Design.mobileGutter, 0) }, gap = 12)
             return
         }
         val otherYear = value.year != today.year
@@ -632,7 +653,7 @@ class Agenda : Surfaces() {
             month.contentDescription = "$title, " + if (open) Design.showWeek else Design.showMonth
         }
         describe(monthOpen)
-        headingArea.add(
+        toolbar.add(
             row().apply {
                 // Keep the chevron beside the caption and reserve equal targets for the three tools.
                 add(FrameLayout(this@Agenda).apply {
@@ -666,7 +687,10 @@ class Agenda : Surfaces() {
             describe(it)
             updateBack()
         }, ::select)
-        month.setOnClickListener { calendar.settle(!calendar.expanded) }
+        month.setOnClickListener {
+            surface.scroll.scrollTo(0, 0)
+            calendar.settle(!calendar.expanded)
+        }
         surface.scroll.strip = calendar
         headingArea.add(calendar, gap = 6, endGap = Design.mobileGutter)
         if (restoreDayFocus) calendar.focusSelection()
@@ -745,6 +769,8 @@ class Agenda : Surfaces() {
         if (restoreSettings) {
             restoreSettings = false
             openSettings()
+            pendingPreferences?.let { settings?.restoreDetail(it) }
+            pendingPreferences = null
         }
         pendingQuery?.let {
             pendingQuery = null
@@ -947,7 +973,7 @@ class Agenda : Surfaces() {
         val finishedMinutes = if (allDone && session == null) {
             (((log?.optLong("total") ?: 0L) + 30_000L) / 60_000L).toInt()
         } else null
-        list.gravity = Gravity.TOP
+        list.gravity = if (inbox && tasks.isEmpty()) Gravity.CENTER_VERTICAL else Gravity.TOP
         // Task versions change with every edit. A timer-only update needs
         // neither new section headers nor a detach/attach of every other row.
         val layout = ListLayout(day, selected, LocalDate.now(), collapsed, allDone, finishedMinutes, previews,
@@ -1000,8 +1026,8 @@ class Agenda : Surfaces() {
             list.add(
                 column().apply {
                     pad(0, 16)
-                    add(label(Design.emptyInbox, 16))
-                    add(label(Design.inboxHint, 14, muted), gap = 6)
+                    add(label(Design.emptyInbox, Design.emptyTitle).apply { gravity = Gravity.CENTER })
+                    add(label(Design.inboxHint, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
                 },
                 gap = 12,
             )
@@ -1124,6 +1150,7 @@ class Agenda : Surfaces() {
             if (play == null || switch == switching) return
             switching = switch
             play.contentDescription = if (switch) "Switch focus to $title" else "Start $title"
+            play.tooltipText = play.contentDescription
             play.setColorFilter(if (switch) muted else ink)
         }
     }

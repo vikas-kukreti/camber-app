@@ -8,6 +8,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.VectorDrawable
 import android.os.Looper
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -175,6 +176,79 @@ class AgendaTest {
         performClick()
         // Wait for the live page, so subsequent clicks never target its preview.
         until { !isAttachedToWindow }
+    }
+
+    @Test
+    fun taskSheetsLeaveThePlanVisibleAndBlockTapsThroughTheScrim() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        until { root.tree().any { it.contentDescription == Design.addTask } }
+        val add = root.tree().first { it.contentDescription == Design.addTask }
+        add.performClick()
+        val sheet = host.currentPage!!
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val panel = sheet.getChildAt(0)
+        assertTrue(add.isShown && panel.top > 0)
+        assertTrue(sheet.background.alpha in 1..254)
+        sheet.slide.drag(.25f, false)
+        assertTrue(panel.translationY > 0 && panel.translationX == 0f)
+        sheet.slide.restore()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val search = root.tree().first { it.contentDescription == "Search open tasks" }
+        val xy = IntArray(2).also(search::getLocationOnScreen)
+        val x = xy[0] + search.width / 2f
+        val y = xy[1] + search.height / 2f
+        assertTrue(y < panel.top)
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val tap = MotionEvent.obtain(0, 0, action, x, y, 0)
+            host.dispatchTouchEvent(tap)
+            tap.recycle()
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertTrue(host.currentPage == null && add.isShown)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun rotationPreservesNestedInputsAndBackReturnsOneLevel() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        fun root() = controller.get().window.decorView
+        fun page() = controller.get().currentPage!!
+        fun field() = page().tree().filterIsInstance<EditText>().single()
+        fun option(text: String) = page().tree().filterIsInstance<TextView>().first { it.text.toString() == text }
+        until { root().tree().any { it.contentDescription == Design.addTask } }
+        root().tree().first { it.contentDescription == Design.addTask }.performClick()
+        field().setText("Sketch")
+        option("Today · 25 min").performClick()
+        option("More").performClick()
+        field().setText("82")
+        controller.recreate()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("82", field().text.toString())
+        option("Set").navigateBack()
+        assertEquals("Sketch", field().text.toString())
+        assertTrue(option("82m").isSelected)
+        page().dismiss()
+        until { controller.get().currentPage == null }
+        root().tree().first { it.contentDescription?.startsWith("Settings ·") == true }.performClick()
+        (option(Design.syncDevices).parent.parent as View).performClick()
+        fun inputs() = page().tree().filterIsInstance<EditText>().toList()
+        inputs()[0].setText("https://sync.example.org")
+        inputs()[1].setText("unsaved")
+        inputs()[1].requestFocus()
+        inputs()[1].setSelection(2)
+        controller.recreate()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("https://sync.example.org", "unsaved"), inputs().map { it.text.toString() })
+        assertEquals(2, inputs()[1].selectionStart)
+        assertTrue(inputs().none { it.isSaveEnabled })
+        val sync = page()
+        sync.cancel()
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        until { controller.get().currentPage is SettingsPage }
+        assertTrue(option(Design.syncDevices).isShown)
+        controller.pause().stop().destroy()
     }
 
     @Test
@@ -446,13 +520,15 @@ class AgendaTest {
         val content = form
         val field = content.tree().filterIsInstance<EditText>().single()
         val save = content.fieldAction!!
-        fun viewportBottom(): Int {
+        fun saveY(): Int {
             content.measure(
                 View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY),
             )
             content.layout(0, 0, 800, 2000)
-            return content.getChildAt(0).bottom
+            val panel = content.getChildAt(0)
+            assertTrue(panel.top > 0 && panel.height < content.height)
+            return IntArray(2).also(save::getLocationInWindow)[1]
         }
         val ime = WindowInsets.Type.ime()
         fun keyboard(height: Int) = WindowInsets.Builder()
@@ -466,11 +542,9 @@ class AgendaTest {
         field.setText("Review draft")
         field.setSelection(3)
         content.dispatchApplyWindowInsets(keyboard(0))
-        val lowered = viewportBottom()
-        val headerY = IntArray(2).also(save::getLocationInWindow)[1]
+        val lowered = saveY()
         content.dispatchApplyWindowInsets(keyboard(400))
-        val raised = viewportBottom()
-        assertEquals(headerY, IntArray(2).also(save::getLocationInWindow)[1])
+        val raised = saveY()
         assertEquals(400 - 48, lowered - raised)
         assertTrue(field.isFocused)
         // Transient hidden insets during IME restart must not move focus to
@@ -486,11 +560,11 @@ class AgendaTest {
         content.dispatchApplyWindowInsets(keyboard(0))
         // Drive progress directly. Advancing Robolectric's looper here would
         // also replace our synthetic 800x2000 window with its real root layout.
-        assertEquals(raised, viewportBottom())
+        assertEquals(raised, saveY())
         content.dispatchWindowInsetsAnimationProgress(keyboard(240), listOf(motion))
-        assertEquals(raised + 160, viewportBottom())
+        assertEquals(raised + 160, saveY())
         content.dispatchWindowInsetsAnimationProgress(keyboard(400), listOf(motion))
-        assertEquals(raised, viewportBottom())
+        assertEquals(raised, saveY())
         assertTrue(field.isFocused)
         assertEquals(3, field.selectionStart)
         content.dispatchWindowInsetsAnimationEnd(motion)
@@ -582,7 +656,7 @@ class AgendaTest {
         sheet.button("Repeat: Doesn’t repeat").performClick()
         choose(3) // Weekly
         sheet.button("Save").performClick()
-        assertTrue(!sheet.button("Save").isEnabled && !sheet.button("Back").isEnabled)
+        assertTrue(!sheet.button("Save").isEnabled && !sheet.button("Cancel").isEnabled)
         assertTrue(!sheet.tree().filterIsInstance<EditText>().single().isEnabled)
         until { controller.get().currentPage == null && review() != null }
         assertEquals(45, review()!!.getInt("minutes"))
@@ -648,7 +722,7 @@ class AgendaTest {
         val editor = form()
         val name = editor.tree().filterIsInstance<EditText>().single()
         name.setText("Draft review")
-        editor.button("Back").performClick()
+        editor.button("Cancel").performClick()
         ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Draft review", name.text.toString())
