@@ -136,7 +136,7 @@ struct Editor: View {
                 LabeledContent("Repeat") {
                     HStack(spacing: 5) {
                         Text(value)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
                     }.foregroundStyle(Design.muted(scheme))
                 }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                     .contentShape(Rectangle())
@@ -204,7 +204,7 @@ struct Editor: View {
                 }
             #if os(iOS)
                 Spacer()
-                if !typeSize.isAccessibilitySize { Text(title).font(.headline) }
+                if !typeSize.isAccessibilitySize { Text(title).font(Design.sectionHeading) }
                 Spacer()
             #endif
             Button("Save", action: save).formAction(primary: true)
@@ -215,7 +215,7 @@ struct Editor: View {
         Form {
             Section {
                 #if os(iOS)
-                    if typeSize.isAccessibilitySize { Text(title).font(.headline).accessibilityAddTraits(.isHeader) }
+                    if typeSize.isAccessibilitySize { Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader) }
                 #endif
                 TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
                     .labelsHidden().focused($input, equals: .title).font(Design.taskHeading)
@@ -232,10 +232,10 @@ struct Editor: View {
                         detailsVisible = true
                     } label: {
                         HStack {
-                            Image(systemName: "calendar")
+                            Image(systemName: "calendar").controlSymbol()
                             Text("\(item.dateLabel) · \(item.minutes) min")
                             Spacer()
-                            Image(systemName: "chevron.down")
+                            Image(systemName: "chevron.down").controlSymbol()
                         }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
                         .accessibilityHint(Design.taskOptions).help(Design.taskOptions)
@@ -293,10 +293,10 @@ struct Editor: View {
                     duration = String(length)
                     input = nil
                 } label: {
-                    Text("\(length)m").font(.body.weight(.semibold))
+                    Text("\(length)m").font(Design.actionLabel)
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                         .foregroundStyle(minutes == length ? Color.white : Design.ink(scheme))
-                        .background(minutes == length ? forest : Design.canvas(scheme), in: Capsule())
+                        .background(minutes == length ? actionFill : Design.canvas(scheme), in: Capsule())
                 }.buttonStyle(Press())
                     .accessibilityLabel("\(length) minutes")
                     .accessibilityAddTraits(minutes == length ? .isSelected : [])
@@ -359,7 +359,7 @@ struct Preferences: View {
                     Text("Settings").font(Design.pageHeading)
                     Spacer()
                     Button(action: back) {
-                        Image(systemName: "xmark").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                        Image(systemName: "xmark").controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
                     }.buttonStyle(Press()).accessibilityLabel("Close settings")
                 }
             #endif
@@ -414,11 +414,11 @@ struct Preferences: View {
                     Text(store.plan.syncDetail).font(.callout).foregroundStyle(Design.muted(scheme))
                     #if os(iOS)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Server URL").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                            Text("Server URL").font(Design.actionLabel).accessibilityHidden(true)
                             serverField.textInputAutocapitalization(.never).keyboardType(.URL)
                         }
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Pairing token").font(.subheadline.weight(.semibold)).accessibilityHidden(true)
+                            Text("Pairing token").font(Design.actionLabel).accessibilityHidden(true)
                             tokenField
                         }
                     #else

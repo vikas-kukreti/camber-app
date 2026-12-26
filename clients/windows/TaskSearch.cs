@@ -33,7 +33,7 @@ sealed partial class Agenda
         dialog.Width = 490;
         var query = new TextBox();
         var search = new DockPanel();
-        var clear = Btn(Glyph("\uE711", Muted), () => { query.Clear(); query.Focus(); }, Surface);
+        var clear = Btn(Glyph(Symbol.Close, Muted), () => { query.Clear(); query.Focus(); }, Surface);
         clear.ToolTip = Design.ClearSearch;
         AutomationProperties.SetName(clear, Design.ClearSearch);
         Docked(search, clear, Dock.Right);
@@ -50,7 +50,7 @@ sealed partial class Agenda
             Background = Surface, Foreground = Ink, BorderThickness = new Thickness(0),
             ItemTemplate = (DataTemplate)Application.Current.FindResource("TaskMatch")
         };
-        results.Resources["TaskHeading"] = Manrope;
+        results.Resources["TaskHeading"] = Body;
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results, Design.SearchTasks);
         body.Children.Add(results);

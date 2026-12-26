@@ -39,7 +39,9 @@ class Agenda : Surfaces() {
             override fun onReceive(context: Context, intent: Intent) = draw()
         }
     private var inbox = false
-    private var calendarVisible = false
+    private var calendarVisible: Boolean
+        get() = app.calendarVisible
+        set(value) { app.calendarVisible = value }
     private var monthOpen = false
     private val selected
         get() = app.selectedDate ?: LocalDate.now()
@@ -124,11 +126,10 @@ class Agenda : Surfaces() {
     private fun selectedDay() = if (inbox) "" else selected.toString()
 
     override fun onCreate(saved: Bundle?) {
-        if (dark) setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(saved)
         inbox = saved?.getBoolean("inbox") ?: false
         if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
-        calendarVisible = saved?.getBoolean("calendarVisible") ?: false
+        if (saved != null) calendarVisible = saved.getBoolean("calendarVisible")
         monthOpen = calendarVisible && saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
         folded = saved?.getBoolean("folded") ?: false
@@ -209,25 +210,21 @@ class Agenda : Surfaces() {
 
     @Suppress("DEPRECATION")
     private fun systemBars() {
-        val light = !dark
-        // Before edge-to-edge enforcement, the platform can leave black bars
-        // behind dark system icons, especially with three-button navigation.
+        // Keep the same black edge and light icons in either system appearance.
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = paper
-            window.navigationBarColor = if (immersive) paper else card
+            window.navigationBarColor = paper
         }
         if (Build.VERSION.SDK_INT >= 30) {
             val flags =
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (light) flags else 0, flags)
+            window.insetsController?.setSystemBarsAppearance(0, flags)
         } else {
             val flags =
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             val decor = window.decorView
-            decor.systemUiVisibility =
-                if (light) decor.systemUiVisibility or flags
-                else decor.systemUiVisibility and flags.inv()
+            decor.systemUiVisibility = decor.systemUiVisibility and flags.inv()
         }
     }
 
@@ -446,7 +443,7 @@ class Agenda : Surfaces() {
         addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, ink) { showInbox(true) }
             .apply { tooltipText = name })
         if (count > 0) {
-            val badge = label(if (count > 99) "99+" else "$count", 11, if (dark) paper else Color.WHITE, true).apply {
+            val badge = label(if (count > 99) "99+" else "$count", 11, paper, true).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
@@ -464,13 +461,13 @@ class Agenda : Surfaces() {
 
     private fun actionBar(actions: LinearLayout, inbox: Boolean, primary: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
-        val fill = if (primary) forest else mint
-        val tint = if (primary) Color.WHITE else accent
+        val fill = if (primary) actionFill else secondary
+        val tint = if (primary) Color.WHITE else ink
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
         if (!inbox) {
-            actions.add(button(Design.quickFocus, Color.TRANSPARENT, accent, ::startPomodoro).apply {
-                leading(R.drawable.clock, accent, 5)
+            actions.add(button(Design.quickFocus, Color.TRANSPARENT, ink, ::startPomodoro).apply {
+                leading(R.drawable.clock, ink, 5)
                 pad(6, 8)
                 contentDescription = Design.pomodoro
                 tooltipText = Design.pomodoro
@@ -540,7 +537,7 @@ class Agenda : Surfaces() {
             drawable = icon(R.drawable.chevron, muted)
             toDegrees = 180f
         }
-        val month = label(title, Design.emptyTitle, ink, true).apply {
+        val month = label(title, 24, ink, true).apply {
             isFocusable = true
             accessibilityDelegate = buttonRole
             feedback(Color.TRANSPARENT, 12)
@@ -550,7 +547,7 @@ class Agenda : Surfaces() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
             compoundDrawablePadding = dp(4)
             if (compact && value == today) text = "Today"
-            setAutoSizeTextTypeUniformWithConfiguration(14, Design.emptyTitle, 1, TypedValue.COMPLEX_UNIT_DIP)
+            setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, TypedValue.COMPLEX_UNIT_DIP)
         }
         fun describe(open: Boolean) {
             arrow.level = if (open) 10000 else 0
@@ -796,10 +793,7 @@ class Agenda : Surfaces() {
         column().apply {
             gravity = Gravity.CENTER
             pad(0, 22)
-            addView(
-                ImageView(this@Agenda).apply { setImageResource(R.drawable.meadow) },
-                LinearLayout.LayoutParams(-1, dp(156)),
-            )
+            square(ImageView(this@Agenda).apply { setImageDrawable(icon(R.drawable.clock, accent)) }, 52)
             add(
                 label(
                         Design.emptyDay,
@@ -810,7 +804,7 @@ class Agenda : Surfaces() {
                     .apply {
                         gravity = Gravity.CENTER
                     },
-                gap = 8,
+                gap = 18,
             )
             add(
                 label(Design.dayHint, 15, muted).apply {
@@ -964,7 +958,7 @@ class Agenda : Surfaces() {
         if (rebuild && inbox && groups.isEmpty()) {
             list.add(
                 column().apply {
-                    background = shape(card, Design.cardRadius)
+                    background = shape(paper, Design.cardRadius)
                     pad(16)
                     add(label(Design.emptyInbox, 16, ink, true))
                     add(label(Design.inboxHint, 14, muted), gap = 6)
@@ -1029,7 +1023,7 @@ class Agenda : Surfaces() {
             if (completed && collapsed) continue
             val group = surface.sections.getOrPut(heading) {
                 column().apply {
-                    background = shape(card, Design.cardRadius)
+                    background = shape(paper, Design.cardRadius)
                     clipToOutline = true
                 }
             }
@@ -1089,7 +1083,7 @@ class Agenda : Surfaces() {
             if (play == null || switch == switching) return
             switching = switch
             play.contentDescription = if (switch) "Switch focus to $title" else "Start $title"
-            play.setColorFilter(if (switch) muted else if (next) Color.WHITE else accent)
+            play.setColorFilter(if (switch) muted else if (next) Color.WHITE else ink)
         }
     }
 
@@ -1124,7 +1118,7 @@ class Agenda : Surfaces() {
                             ImageView(this@Agenda).apply {
                                 background =
                                     shape(
-                                        if (done) forest else Color.TRANSPARENT,
+                                        if (done) actionFill else Color.TRANSPARENT,
                                         14,
                                         if (done) 0 else muted,
                                     )
@@ -1207,7 +1201,7 @@ class Agenda : Surfaces() {
                     resources.configuration.fontScale <= 1.2f
             )
                 add(
-                    button(Design.startFocus, forest, Color.WHITE) { startFocus(t) }
+                    button(Design.startFocus, actionFill, Color.WHITE) { startFocus(t) }
                         .apply {
                             contentDescription = "Start $title"
                             textSize = 14f
@@ -1227,8 +1221,7 @@ class Agenda : Surfaces() {
                 add(button(Design.viewTask, card, accent, ::viewSeries).apply { pad(8, 6) })
             else if (!done && !inbox && !active)
                 square(
-                    // The section already paints the card behind every secondary action.
-                    iconButton(R.drawable.play, "", if (next) forest else Color.TRANSPARENT, accent) { startFocus(t) }
+                    iconButton(R.drawable.play, "", if (next) actionFill else Color.TRANSPARENT, if (next) Color.WHITE else ink) { startFocus(t) }
                         .apply {
                             play = this
                             background = android.graphics.drawable.InsetDrawable(background, dp(5))
@@ -1350,7 +1343,7 @@ class Agenda : Surfaces() {
     ) {
         undo.removeCallbacks(dismissUndo)
         undo.removeAllViews()
-        undo.background = shape(getColor(R.color.deep), 18)
+        undo.background = shape(secondary, 18)
         val stacked = undoRepeat != null &&
             (resources.configuration.screenWidthDp < 360 || resources.configuration.fontScale > 1.15f)
         undo.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -1360,13 +1353,13 @@ class Agenda : Surfaces() {
         undo.add(label(message, 15, Color.WHITE), if (stacked) 0f else 1f)
         val actions = if (stacked) row().apply { gravity = Gravity.END } else undo
         if (action != null) {
-            actions.add(button(action, Color.TRANSPARENT, lime) {
+            actions.add(button(action, Color.TRANSPARENT, accent) {
                 undo.visibility = View.GONE
                 click()
             })
         }
         if (undoRepeat != null) {
-            actions.add(button("Undo", Color.TRANSPARENT, lime) {
+            actions.add(button("Undo", Color.TRANSPARENT, accent) {
                 undo.visibility = View.GONE
                 taskAction("undoRepeat", undoRepeat)
             })

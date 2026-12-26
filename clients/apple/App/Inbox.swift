@@ -67,7 +67,7 @@ struct TaskSearch: View {
                         }
                     if !query.isEmpty {
                         Button { query = ""; focused = true } label: {
-                            Image(systemName: "xmark.circle.fill").controlSymbol()
+                            Image(systemName: "xmark.circle").controlSymbol()
                                 .frame(width: Design.controlTarget, height: Design.controlTarget)
                         }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
                     }
@@ -136,7 +136,7 @@ struct InboxList: View {
     private var target: String {
         Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
     }
-    private var background: Color { sidebar ? Design.canvas(scheme) : Design.surface(scheme) }
+    private var background: Color { Design.canvas(scheme) }
 
     var body: some View {
         let open = items.filter { !$0.done }
@@ -145,10 +145,10 @@ struct InboxList: View {
             HStack(spacing: 8) {
                 if sidebar {
                     Label(Design.inbox, systemImage: "tray").font(Design.sectionHeading)
-                    Text("\(open.count)").font(.headline).foregroundStyle(Design.muted(scheme))
+                    Text("\(open.count)").font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
                     Spacer()
                     Button { edit(Item()) } label: {
-                        Image(systemName: "plus").font(.headline).frame(width: 34, height: 34)
+                        Image(systemName: "plus").font(.body).controlSymbol().frame(width: 34, height: 34)
                             .background(Design.selection(scheme), in: Circle())
                             .frame(width: Design.controlTarget, height: Design.controlTarget)
                     }.buttonStyle(Press()).accessibilityLabel(Design.addToInbox)
@@ -162,7 +162,7 @@ struct InboxList: View {
             }.padding(.leading, 6)
             if items.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(Design.emptyInbox).font(.headline)
+                    Text(Design.emptyInbox).font(Design.sectionHeading)
                     Text(Design.inboxHint).foregroundStyle(Design.muted(scheme))
                 }.fixedSize(horizontal: false, vertical: true).padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,9 +180,9 @@ struct InboxList: View {
             if !done.isEmpty {
                 Button { completed.toggle() } label: {
                     HStack {
-                        Text("Completed · \(done.count)").font(.headline)
+                        Text("Completed · \(done.count)").font(Design.sectionHeading)
                         Spacer()
-                        Image(systemName: completed ? "chevron.down" : "chevron.forward")
+                        Image(systemName: completed ? "chevron.down" : "chevron.forward").controlSymbol()
                     }.frame(minHeight: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityValue(completed ? "Expanded" : "Collapsed")
                 if completed { ForEach(done) { row($0) } }
@@ -195,8 +195,9 @@ struct InboxList: View {
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
                 Button { toggle(task) } label: {
-                    Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                        .font(.title3).frame(width: Design.controlTarget, height: Design.controlTarget)
+                    Image(systemName: task.done ? "checkmark.circle" : "circle")
+                        .font(.title3).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
                 Button { edit(task) } label: {
                     Text(task.title).font(sidebar ? Design.sectionHeading : Design.taskHeading).strikethrough(task.done)
@@ -211,7 +212,7 @@ struct InboxList: View {
                     Spacer(minLength: 2)
                     Button { schedule(task) } label: {
                         Label(target, systemImage: "calendar.badge.plus")
-                            .font(.subheadline.weight(.semibold)).padding(.horizontal, 10)
+                            .font(Design.actionLabel).padding(.horizontal, 10)
                             .frame(minHeight: sidebar ? 30 : Design.mobileTarget)
                             .background(Design.selection(scheme), in: Capsule())
                             .frame(minHeight: Design.controlTarget)

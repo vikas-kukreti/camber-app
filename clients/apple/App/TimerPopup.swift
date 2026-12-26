@@ -61,6 +61,7 @@
             let panel = Panel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
             panel.isOpaque = false
+            panel.appearance = NSAppearance(named: .darkAqua)
             panel.backgroundColor = .clear
             panel.hidesOnDeactivate = false
             panel.isExcludedFromWindowsMenu = true
@@ -92,8 +93,8 @@
                 self.dismiss()
                 action()
             } label: {
-                Text(label).font(.headline).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 34).background(forest, in: Capsule())
+                Text(label).font(Design.actionLabel).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 34).background(actionFill, in: Capsule())
                     .frame(height: Design.desktopTarget)
             }.buttonStyle(Press()))
             button.hasShadow = false
@@ -116,7 +117,7 @@
 
             var body: some View {
                 HStack(spacing: 12) {
-                    Image(systemName: style.symbol).font(.title2)
+                    Image(systemName: style.symbol).font(.title2).controlSymbol()
                         .foregroundStyle(style.signal(scheme)).frame(width: 40, height: 40)
                         .background(style.field(scheme), in: Circle()).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {

@@ -112,7 +112,7 @@
                 case .current:
                     status(
                         "Up to date", version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-                        icon: "checkmark.circle.fill"
+                        icon: "checkmark.circle"
                     ).task {
                         do { try await Task.sleep(for: .seconds(4)) } catch { return }
                         updates.dismissConfirmation()
@@ -128,13 +128,13 @@
                 case .preparing(let version):
                     if updates.canCheck {
                         // A manual download has its own Sparkle window for installation.
-                        status("Downloaded", version: version, icon: "arrow.down.circle.fill")
+                        status("Downloaded", version: version, icon: "arrow.down.circle")
                         action("View update", updates.check)
                     } else {
                         status("Preparing…", version: version)
                     }
                 case .ready(let version, _):
-                    status("Update ready", version: version, icon: "checkmark.circle.fill")
+                    status("Update ready", version: version, icon: "checkmark.circle")
                     action("Restart to update", updates.restart)
                 case .restarting:
                     status("Restarting…")
@@ -146,13 +146,13 @@
             HStack(spacing: 9) {
                 Group {
                     if let icon {
-                        Image(systemName: icon).font(.title3).foregroundStyle(.tint)
+                        Image(systemName: icon).font(.title3).controlSymbol().foregroundStyle(.tint)
                     } else {
                         ProgressView().controlSize(.small)
                     }
                 }.frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                    Text(title).font(Design.sectionHeading).fixedSize(horizontal: false, vertical: true)
                     if let version {
                         Text("\(appName) \(version)").font(.subheadline).foregroundStyle(Design.muted(scheme))
                     }
@@ -162,8 +162,8 @@
 
         private func action(_ title: String, _ perform: @escaping () -> Void) -> some View {
             Button(action: perform) {
-                Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: 32)
-                    .foregroundStyle(.white).background(forest, in: RoundedRectangle(cornerRadius: 10))
+                Text(title).font(Design.actionLabel).frame(maxWidth: .infinity, minHeight: 32)
+                    .foregroundStyle(.white).background(actionFill, in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(Press())
         }
     }

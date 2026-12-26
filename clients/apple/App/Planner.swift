@@ -9,8 +9,7 @@ import SwiftUI
     }
 #endif
 
-let forest = Color("BrandPrimary")
-let lime = Color("BrandHighlight")
+let actionFill = Design.actionFill(.dark)
 let appName =
     Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
     ?? ProcessInfo.processInfo.processName
@@ -29,6 +28,7 @@ struct PlannerApp: App {
         #if os(macOS)
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 720, minHeight: 510)
+                    .preferredColorScheme(.dark)
                     .environmentObject(updates)
                     .environmentObject(store.menuClock.window)
                     .background(PlanVisibility(clock: store.menuClock))
@@ -76,6 +76,7 @@ struct PlannerApp: App {
         #else
             WindowGroup {
                 Agenda(store: store)
+                    .preferredColorScheme(.dark)
                     .dynamicTypeSize(Design.textSizes)
                     .task { await PreviewUpdates.check() }
             }.onChange(of: phase) { _, newPhase in
@@ -215,16 +216,16 @@ struct PlannerApp: App {
                 }
                 // Keep each native command's title, symbol and action together.
                 if session.pause == nil {
-                    Button("Pause", systemImage: "pause.fill") { store.send("pause", ["target": session.id]) }
+                    Button("Pause", systemImage: "pause") { store.send("pause", ["target": session.id]) }
                 } else {
-                    Button("Resume", systemImage: "play.fill") { store.send("resume", ["target": session.id]) }
+                    Button("Resume", systemImage: "play") { store.send("resume", ["target": session.id]) }
                 }
                 if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
                     Button(Design.finishTask, systemImage: "checkmark.circle") {
                         store.act("finish", task, session: session)
                     }
                 }
-                Button(session.resting ? Design.skipBreak : Design.endSession, systemImage: "stop.fill") {
+                Button(session.resting ? Design.skipBreak : Design.endSession, systemImage: "stop") {
                     store.stop(session)
                 }
             } else {
@@ -309,24 +310,24 @@ private struct NextTaskChoice: View {
     let suggested: Bool
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
-    private var accent: Color { scheme == .dark ? lime : forest }
+    private var accent: Color { Design.focusSignal(scheme) }
 
     var body: some View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     if suggested {
-                        Text(Design.startFocus).font(.subheadline.weight(.semibold))
+                        Text(Design.startFocus).font(Design.actionLabel)
                     }
                     Text(task.title).font(suggested ? Design.summaryHeading : Design.taskHeading)
                     Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details)
                         .foregroundStyle(suggested ? Color.white : Design.muted(scheme)).font(.subheadline)
                 }
                 Spacer()
-                Image(systemName: "play.fill").foregroundStyle(suggested ? Color.white : accent)
+                Image(systemName: "play").controlSymbol().foregroundStyle(suggested ? Color.white : accent)
             }.multilineTextAlignment(.leading).padding(16)
                 .foregroundStyle(suggested ? Color.white : Design.ink(scheme))
-                .background(suggested ? forest : Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                .background(suggested ? actionFill : Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
                 .contentShape(Rectangle())
         }.accessibilityHint(Design.startFocus)
     }
@@ -385,7 +386,7 @@ struct Agenda: View {
         }
         return selected.formatted(.dateTime.month().day().year())
     }
-    private var accent: Color { scheme == .dark ? lime : forest }
+    private var accent: Color { Design.focusSignal(scheme) }
     private var surface: Color { Design.surface(scheme) }
     private var muted: Color { Design.muted(scheme) }
     private var motion: Animation? { reduceMotion ? nil : Design.arrivalMotion }
@@ -516,7 +517,7 @@ struct Agenda: View {
     }
 
     private func feedback(_ notice: Store.Notice) -> some View {
-        let message = Label(notice.message, systemImage: "checkmark.circle.fill")
+        let message = Label(notice.message, systemImage: "checkmark.circle")
         let actions = HStack(spacing: 12) {
             if let destination = notice.destination {
                 Button {
@@ -541,7 +542,7 @@ struct Agenda: View {
                     Text("Undo").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.keyboardShortcut("z")
             }
-        }.buttonStyle(Press()).foregroundStyle(lime)
+        }.buttonStyle(Press()).foregroundStyle(accent)
         return ViewThatFits(in: .horizontal) {
             HStack {
                 message.fixedSize()
@@ -552,9 +553,9 @@ struct Agenda: View {
                 message.fixedSize(horizontal: false, vertical: true)
                 actions.frame(maxWidth: .infinity, alignment: .trailing)
             }.padding(.vertical, 8)
-        }.font(.headline).foregroundStyle(.white)
+        }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
             .padding(.horizontal, 16).frame(maxWidth: 680, minHeight: 48, alignment: .leading)
-            .background(forest, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 16)
+            .background(Design.selection(scheme), in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 16)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -569,9 +570,9 @@ struct Agenda: View {
                             .accessibilityAddTraits(.isHeader)
                         Text(store.openError).foregroundStyle(muted).frame(maxWidth: 480)
                         Button(action: store.retryOpen) {
-                            Text(Design.retry).font(.headline).foregroundStyle(.white)
+                            Text(Design.retry).font(Design.actionLabel).foregroundStyle(.white)
                                 .padding(.horizontal, 18).frame(minHeight: Design.controlTarget)
-                                .background(forest, in: Capsule())
+                                .background(actionFill, in: Capsule())
                         }.buttonStyle(Press())
                     }
                 }.multilineTextAlignment(.center).padding()
@@ -758,7 +759,7 @@ struct Agenda: View {
                     Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: Design.controlTarget)
                 }.foregroundStyle(muted)
                 Label(Design.breakComplete, systemImage: "sun.max")
-                    .font(.headline).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
+                    .font(Design.actionLabel).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
                 Text(Design.whatsNext).font(Design.pageHeading)
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
                 if let suggested = tasks.first {
@@ -788,7 +789,7 @@ struct Agenda: View {
                     Label(Design.continueFocus, systemImage: "timer")
                         .foregroundStyle(tasks.isEmpty ? Color.white : accent)
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                        .background(tasks.isEmpty ? forest : Design.selection(scheme), in: Capsule())
+                        .background(tasks.isEmpty ? actionFill : Design.selection(scheme), in: Capsule())
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
@@ -797,7 +798,7 @@ struct Agenda: View {
                         editing = Item(day: today)
                     }
                 } label: {
-                    Label(Design.addTask, systemImage: "plus").font(.headline).foregroundStyle(accent)
+                    Label(Design.addTask, systemImage: "plus").font(Design.actionLabel).foregroundStyle(accent)
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                 }
             }.frame(maxWidth: 560).padding(20).frame(maxWidth: .infinity)
@@ -808,10 +809,9 @@ struct Agenda: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Image(decorative: "BrandMark").renderingMode(.template).foregroundStyle(lime)
-                    .frame(width: 34, height: 34).background(
-                        forest, in: RoundedRectangle(cornerRadius: 10))
-                Text(appName).font(.system(size: 21, weight: .bold, design: .rounded))
+                Image(decorative: "BrandMark").renderingMode(.template).foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                Text(appName).font(Design.summaryHeading)
                 Spacer(minLength: 0)
             }.padding(.leading, 10).padding(.bottom, 10)
             if store.plan.session == nil { pomodoro.padding(.bottom, 10) }
@@ -831,9 +831,9 @@ struct Agenda: View {
                 settings = true
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: "gearshape").font(.title3)
+                    Image(systemName: "slider.horizontal.3").font(.title3).controlSymbol()
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Settings").font(.headline)
+                        Text("Settings").font(Design.actionLabel)
                         Text(store.plan.status).foregroundStyle(muted).font(.subheadline)
                     }
                     Spacer()
@@ -841,7 +841,7 @@ struct Agenda: View {
                 }.padding(10).contentShape(Rectangle())
             }.buttonStyle(Press()).keyboardShortcut(",")
         }.padding(.horizontal, 14).padding(.top, 28).padding(.bottom, 14)
-            .frame(width: Design.sidebarWidth).background(surface.ignoresSafeArea())
+            .frame(width: Design.sidebarWidth).background(Design.canvas(scheme).ignoresSafeArea())
     }
 
     private var inboxList: some View {
@@ -872,9 +872,9 @@ struct Agenda: View {
             HStack(spacing: 7) {
                 Image(systemName: "plus").controlSymbol()
                 if !compact { Text(label) }
-            }.font(.headline).foregroundStyle(primary ? Color.white : accent).padding(.horizontal, compact ? 0 : 13)
+            }.font(Design.actionLabel).foregroundStyle(primary ? Color.white : Design.ink(scheme)).padding(.horizontal, compact ? 0 : 13)
                 .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
-                .background(primary ? forest : Design.selection(scheme), in: Capsule())
+                .background(primary ? actionFill : Design.selection(scheme), in: Capsule())
         }.buttonStyle(Press()).accessibilityLabel(label)
             .accessibilityFocused($addFocused)
             .help("Add a task with details")
@@ -892,7 +892,7 @@ struct Agenda: View {
 
     private var pomodoro: some View {
         Button(action: startPomodoro) {
-            Label(Design.quickFocus, systemImage: "timer").font(.headline).foregroundStyle(accent)
+            Label(Design.quickFocus, systemImage: "timer").font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
                 .padding(.horizontal, 8)
                 .frame(maxWidth: desktop ? .infinity : nil, minHeight: Design.controlTarget)
                 .background(desktop ? Design.selection(scheme) : Color.clear, in: Capsule())
@@ -904,14 +904,14 @@ struct Agenda: View {
         Button { found = nil; searching = true } label: {
             Image(systemName: "magnifyingglass").font(.title3).controlSymbol()
                 .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                .background(surface, in: Circle())
+                .foregroundStyle(Design.ink(scheme))
         }.buttonStyle(Press()).accessibilityLabel(Design.searchTasks)
             .help(Design.searchTasks).keyboardShortcut("f")
     }
 
     private var returnToday: some View {
         Button { choose(.now) } label: {
-            Text("Today").font(.callout.weight(.semibold)).foregroundStyle(accent)
+            Text("Today").font(Design.actionLabel).foregroundStyle(accent)
                 .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
                 .background(Design.selection(scheme), in: Capsule())
                 .frame(minHeight: Design.controlTarget)
@@ -929,13 +929,13 @@ struct Agenda: View {
             } label: {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(title).font(Design.pageHeading).lineLimit(1).minimumScaleFactor(0.6)
                         if today {
                             Text(selected.formatted(.dateTime.weekday().month().day())).font(.subheadline)
                                 .foregroundStyle(muted)
                         }
                     }
-                    Image(systemName: "chevron.down").font(.headline)
+                    Image(systemName: "chevron.down").font(.body).controlSymbol()
                         .rotationEffect(.degrees(calendarVisible ? 180 : 0))
                         .animation(motion, value: calendarVisible)
                 }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
@@ -965,17 +965,16 @@ struct Agenda: View {
                         Image(systemName: "tray").controlSymbol()
                         let count = inbox.filter { !$0.done }.count
                         if count > 0 { Text("\(count)").monospacedDigit() }
-                    }.font(.headline).foregroundStyle(accent).padding(.horizontal, 10)
+                    }.font(.title3).foregroundStyle(Design.ink(scheme)).padding(.horizontal, 10)
                         .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
-                        .background(surface, in: Capsule())
                 }.buttonStyle(Press()).accessibilityLabel(Design.inbox)
                     .accessibilityValue("\(inbox.filter { !$0.done }.count) open")
                 Button {
                     settings = true
                 } label: {
-                    Image(systemName: "gearshape").font(.title3).controlSymbol()
+                    Image(systemName: "slider.horizontal.3").font(.title3).controlSymbol()
                         .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .background(surface, in: Circle())
+                        .foregroundStyle(Design.ink(scheme))
                 }.accessibilityLabel("Settings, \(store.plan.status)").buttonStyle(Press())
             }
         }
@@ -1020,7 +1019,7 @@ struct Agenda: View {
                         HStack {
                             Button { inboxOpen = false } label: {
                                 Label(Design.backToDay, systemImage: "chevron.backward")
-                                    .font(.headline).foregroundStyle(accent).frame(minHeight: Design.mobileTarget)
+                                    .font(Design.actionLabel).foregroundStyle(accent).frame(minHeight: Design.mobileTarget)
                             }.buttonStyle(Press())
                             Spacer()
                             searchButton
@@ -1172,7 +1171,7 @@ struct Agenda: View {
                                 }
                             )
                             .background(
-                                surface,
+                                Design.canvas(scheme),
                                 in: UnevenRoundedRectangle(
                                     topLeadingRadius: first ? Design.cardRadius : 0,
                                     bottomLeadingRadius: last ? Design.cardRadius : 0,

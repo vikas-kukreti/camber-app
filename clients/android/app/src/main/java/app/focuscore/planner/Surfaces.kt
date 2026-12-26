@@ -39,7 +39,7 @@ abstract class Surfaces : Activity() {
             else {
                 add(label(Design.openFailed, Design.summaryTitle, ink, true).apply { gravity = Gravity.CENTER })
                 add(label(issue, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
-                addView(button(Design.retry, forest, Color.WHITE, app::retryOpen),
+                addView(button(Design.retry, actionFill, Color.WHITE, app::retryOpen),
                     LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
             }
         }
@@ -78,20 +78,16 @@ abstract class Surfaces : Activity() {
         super.onDestroy()
     }
 
-    val dark by lazy {
-        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-    }
+    val dark = true
 
     val ink by lazy { Design.ink(dark) }
     val muted by lazy { Design.muted(dark) }
     val paper by lazy { Design.canvas(dark) }
     val card by lazy { Design.surface(dark) }
     val stroke by lazy { Design.divider(dark) }
-    val mint by lazy { Design.selection(dark) }
-    val accent by lazy { if (dark) lime else forest }
-    val forest by lazy { getColor(R.color.primary) }
-    val lime by lazy { getColor(R.color.highlight) }
+    val secondary by lazy { Design.selection(dark) }
+    val accent by lazy { Design.focusSignal(dark) }
+    val actionFill by lazy { Design.actionFill(dark) }
     val danger by lazy { Design.danger(dark) }
 
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
@@ -120,7 +116,7 @@ abstract class Surfaces : Activity() {
     fun View.feedback(fill: Int, radius: Int = 24, border: Int = 0) {
         background =
             RippleDrawable(
-                ColorStateList.valueOf(if (dark || fill == forest) 0x30ffffff else 0x200c4a40),
+                ColorStateList.valueOf(0x30ffffff),
                 if (fill == Color.TRANSPARENT && border == 0) null else shape(fill, radius, border),
                 shape(Color.WHITE, radius),
             )
@@ -160,8 +156,8 @@ abstract class Surfaces : Activity() {
         )
     }
 
-    private val headline by lazy { resources.getFont(R.font.manrope_800) }
-    private val semibold by lazy { resources.getFont(R.font.manrope_600) }
+    val regular by lazy { resources.getFont(R.font.google_sans_400) }
+    val medium by lazy { resources.getFont(R.font.google_sans_500) }
 
     fun label(value: String, size: Int = 15, color: Int = ink, bold: Boolean = false) =
         TextView(this).apply {
@@ -169,8 +165,7 @@ abstract class Surfaces : Activity() {
             textSize = size.toFloat()
             setTextColor(color)
             includeFontPadding = false
-            if (bold) typeface = if (size >= Design.summaryTitle) headline else semibold
-            if (size >= Design.emptyTitle) letterSpacing = -.025f
+            typeface = if (bold && size <= Design.sectionTitle) medium else regular
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
@@ -221,7 +216,7 @@ abstract class Surfaces : Activity() {
         }
     }
 
-    fun button(value: String, bg: Int = mint, fg: Int = accent, action: () -> Unit) =
+    fun button(value: String, bg: Int = secondary, fg: Int = ink, action: () -> Unit) =
         label(value, 15, fg, true).apply {
             accessibilityDelegate = buttonRole
             gravity = Gravity.CENTER
@@ -271,6 +266,7 @@ abstract class Surfaces : Activity() {
         EditText(this).apply {
             hint = h
             setText(value)
+            typeface = regular
             setSingleLine()
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             includeFontPadding = false
@@ -323,7 +319,7 @@ abstract class Surfaces : Activity() {
         fun style(which: Int, color: Int) {
             dialog.getButton(which)?.apply {
                 isAllCaps = false
-                typeface = semibold
+                typeface = medium
                 setTextColor(color)
                 minHeight = dp(Design.mobileTarget)
                 feedback(Color.TRANSPARENT)
@@ -385,7 +381,7 @@ abstract class Surfaces : Activity() {
                             )
                             if (stacked) add(Space(this@Surfaces), 1f)
                             else add(label(name, Design.taskTitle, ink, true).apply { gravity = Gravity.CENTER }, 1f)
-                            val done = button(saveLabel, forest, Color.WHITE) {}
+                            val done = button(saveLabel, actionFill, Color.WHITE) {}
                             done.tag = "save"
                             // A rejected submission must leave the field ready for correction.
                             dialog.fieldAction = done

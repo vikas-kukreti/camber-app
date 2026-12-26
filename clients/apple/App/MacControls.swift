@@ -75,7 +75,7 @@
                     } else {
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
                     }
-                    Image(systemName: "chevron.down").font(.caption.bold())
+                    Image(systemName: "chevron.down").font(.caption).controlSymbol()
                 }.font(.callout.weight(.medium)).foregroundStyle(Design.ink(scheme))
                     .padding(.horizontal, 10).frame(minHeight: 32)
                     .background(Design.selection(scheme), in: Capsule())
@@ -135,14 +135,14 @@
                     }
                 } label: {
                     Text(cursor, format: .dateTime.month(.wide).year())
-                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .font(Design.taskHeading)
                 }.menuStyle(.borderlessButton).menuOrder(.fixed).fixedSize()
                     .frame(minHeight: Design.desktopTarget).modifier(MacHover()).help("Change year")
                 Spacer()
                 ForEach([-1, 1], id: \.self) { direction in
                     Button { move(.month, direction) } label: {
                         Image(systemName: direction < 0 ? "chevron.backward" : "chevron.forward")
-                            .font(.headline).frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                            .font(.body).controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
                     }.buttonStyle(Press())
                         .accessibilityLabel(direction < 0 ? "Previous month" : "Next month")
                 }
@@ -154,18 +154,18 @@
             let today = calendar.isDateInToday(date)
             let local = calendar.isDate(date, equalTo: cursor, toGranularity: .month)
             let highlighted = navigating && focused && calendar.isDate(date, inSameDayAs: cursor)
-            let accent = scheme == .dark ? lime : forest
+            let accent = Design.focusSignal(scheme)
             return Button { choose(date) } label: {
                 Text(date, format: .dateTime.day())
-                    .font(.body.weight(selected || today ? .bold : .medium).monospacedDigit())
+                    .font(.body.weight(selected || today ? .medium : .regular).monospacedDigit())
                     .foregroundStyle(selected ? Color.white : local ? Design.ink(scheme) : Design.muted(scheme))
                     .frame(width: 34, height: 34)
-                    .background(selected ? forest : .clear, in: Circle())
+                    .background(selected ? actionFill : .clear, in: Circle())
                     .overlay {
                         if highlighted { Circle().strokeBorder(accent, lineWidth: 1.5) }
                     }
                     .overlay(alignment: .bottom) {
-                        if today { Circle().fill(selected ? lime : accent).frame(width: 4, height: 4).padding(.bottom, 3) }
+                        if today { Circle().fill(selected ? Color.white : accent).frame(width: 4, height: 4).padding(.bottom, 3) }
                     }
                     .frame(width: Design.desktopTarget, height: Design.desktopTarget)
             }.buttonStyle(Press())
@@ -184,7 +184,7 @@
                             ForEach(0..<7) { column in
                                 let index = (calendar.firstWeekday - 1 + column) % 7
                                 Text(calendar.veryShortStandaloneWeekdaySymbols[index])
-                                    .font(.caption.bold()).foregroundStyle(Design.muted(scheme))
+                                    .font(.caption).foregroundStyle(Design.muted(scheme))
                                     .padding(.bottom, 4)
                             }
                         }
@@ -215,7 +215,7 @@
                 HStack(spacing: 8) {
                     if let clear {
                         Button(action: clear) {
-                            Text(Design.inbox).font(.headline)
+                            Text(Design.inbox).font(Design.actionLabel)
                                 .frame(maxWidth: .infinity, minHeight: 32)
                                 .background(Design.selection(scheme), in: Capsule())
                                 .frame(minHeight: Design.desktopTarget)
@@ -225,7 +225,7 @@
                         Button {
                             if let day = calendar.date(byAdding: .day, value: offset, to: .now) { choose(day) }
                         } label: {
-                            Text(offset == 0 ? "Today" : "Tomorrow").font(.headline)
+                            Text(offset == 0 ? "Today" : "Tomorrow").font(Design.actionLabel)
                                 .frame(maxWidth: .infinity, minHeight: 32)
                                 .background(Design.selection(scheme), in: Capsule())
                                 .frame(minHeight: Design.desktopTarget)

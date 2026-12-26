@@ -5,7 +5,6 @@ import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -155,7 +154,7 @@ fun Agenda.taskSheet(
         field(Design.titleHint)
             .apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = regular
                 textSize = 19f
                 restoreInput(saved, task?.getString("title").orEmpty())
             }
@@ -280,7 +279,7 @@ fun Agenda.taskSheet(
             val active = if (length == 0) duration !in presets else duration == length
             val value = if (length != 0) "${length}m" else if (active) "${duration}m" else "More"
             line.add(
-                button(value, if (active) forest else paper, if (active) Color.WHITE else ink) {
+                button(value, if (active) actionFill else paper, if (active) Color.WHITE else ink) {
                         if (length > 0) {
                             duration = length
                             refresh()
@@ -547,7 +546,7 @@ private fun Agenda.breakOptions(initial: Int): LinearLayout {
             val chosen = minutes == value
             val name = if (value == 0) "Off" else "$value min"
             val choice =
-                button(name, if (chosen) forest else paper, if (chosen) Color.WHITE else ink) {
+                button(name, if (chosen) actionFill else paper, if (chosen) Color.WHITE else ink) {
                     if (!chosen) {
                         select(value)
                         app.send(

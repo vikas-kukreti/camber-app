@@ -2,21 +2,22 @@
 package app.focuscore.planner
 
 object Design {
-    fun canvas(dark: Boolean) = if (dark) 0xff101815.toInt() else 0xffF6F6F0.toInt()
-    fun surface(dark: Boolean) = if (dark) 0xff1C2824.toInt() else 0xffFFFFFF.toInt()
-    fun ink(dark: Boolean) = if (dark) 0xffF3F5ED.toInt() else 0xff162F29.toInt()
-    fun muted(dark: Boolean) = if (dark) 0xffBDD0C7.toInt() else 0xff465D55.toInt()
-    fun divider(dark: Boolean) = if (dark) 0xff31413B.toInt() else 0xffE2EAE3.toInt()
-    fun selection(dark: Boolean) = if (dark) 0xff244439.toInt() else 0xffE2F1E8.toInt()
-    fun focusField(dark: Boolean) = if (dark) 0xff244439.toInt() else 0xffE2F1E8.toInt()
-    fun focusSignal(dark: Boolean) = if (dark) 0xffDEFAAC.toInt() else 0xff125C4F.toInt()
-    fun pauseField(dark: Boolean) = if (dark) 0xff402F25.toInt() else 0xffFDEDD6.toInt()
+    fun canvas(dark: Boolean) = if (dark) 0xff000000.toInt() else 0xffFFFFFF.toInt()
+    fun surface(dark: Boolean) = if (dark) 0xff1B1B1D.toInt() else 0xffF3F4F6.toInt()
+    fun ink(dark: Boolean) = if (dark) 0xffE3E3E3.toInt() else 0xff202124.toInt()
+    fun muted(dark: Boolean) = if (dark) 0xffA0A0A5.toInt() else 0xff53565B.toInt()
+    fun divider(dark: Boolean) = if (dark) 0xff303034.toInt() else 0xffDADCE0.toInt()
+    fun selection(dark: Boolean) = if (dark) 0xff242426.toInt() else 0xffE8EAED.toInt()
+    fun actionFill(dark: Boolean) = if (dark) 0xff2368D7.toInt() else 0xff2368D7.toInt()
+    fun focusField(dark: Boolean) = if (dark) 0xff101F3C.toInt() else 0xffECF2FF.toInt()
+    fun focusSignal(dark: Boolean) = if (dark) 0xff8AB4FF.toInt() else 0xff1956AF.toInt()
+    fun pauseField(dark: Boolean) = if (dark) 0xff302218.toInt() else 0xffFFF1DA.toInt()
     fun pauseSignal(dark: Boolean) = if (dark) 0xffFFD69B.toInt() else 0xff89450F.toInt()
-    fun breakField(dark: Boolean) = if (dark) 0xff10394B.toInt() else 0xffE1F2F9.toInt()
-    fun breakSignal(dark: Boolean) = if (dark) 0xffAAEDFA.toInt() else 0xff116080.toInt()
-    fun danger(dark: Boolean) = if (dark) 0xffFFB7A9.toInt() else 0xffA23425.toInt()
-    const val pageTitle = 34
-    const val emptyTitle = 24
+    fun breakField(dark: Boolean) = if (dark) 0xff102A26.toInt() else 0xffE1F8F2.toInt()
+    fun breakSignal(dark: Boolean) = if (dark) 0xff8BD9C5.toInt() else 0xff106653.toInt()
+    fun danger(dark: Boolean) = if (dark) 0xffFFB4AB.toInt() else 0xffA23425.toInt()
+    const val pageTitle = 30
+    const val emptyTitle = 28
     const val summaryTitle = 20
     const val sectionTitle = 16
     const val taskTitle = 17
@@ -36,7 +37,7 @@ object Design {
     const val mobileTarget = 48
     const val fieldRadius = 14
     const val dialSize = 310
-    const val dialStroke = 8
+    const val dialStroke = 5
     const val dialInset = 11
     const val timerTitle = 28
     const val timerDigits = 60

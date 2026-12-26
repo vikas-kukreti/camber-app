@@ -22,12 +22,15 @@ def validate(colors, palette, focus):
         if (high + 0.05) / (low + 0.05) < minimum:
             raise ValueError(f"Insufficient contrast: {text} on {background}")
 
-    for mode, accent in enumerate((colors["primary"], colors["highlight"])):
+    for mode, accent in enumerate(palette["focusSignal"]):
+        check("#FFFFFF", palette["actionFill"][mode])
         for background in ("canvas", "surface"):
             for role in ("ink", "muted", "danger"):
                 check(palette[role][mode], palette[background][mode])
             check(accent, palette[background][mode])
         check(accent, palette["selection"][mode])
+        check(palette["ink"][mode], palette["selection"][mode])
+        check(palette["muted"][mode], palette["selection"][mode])
         for phase in ("focus", "pause", "break"):
             field = palette[phase + "Field"][mode]
             for backdrop in ("surface", "canvas"):

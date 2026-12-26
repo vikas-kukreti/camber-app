@@ -3,21 +3,22 @@ namespace Planner;
 
 static class Design
 {
-    public static string Canvas(bool dark) => dark ? "#101815" : "#F6F6F0";
-    public static string Surface(bool dark) => dark ? "#1C2824" : "#FFFFFF";
-    public static string Ink(bool dark) => dark ? "#F3F5ED" : "#162F29";
-    public static string Muted(bool dark) => dark ? "#BDD0C7" : "#465D55";
-    public static string Divider(bool dark) => dark ? "#31413B" : "#E2EAE3";
-    public static string Selection(bool dark) => dark ? "#244439" : "#E2F1E8";
-    public static string FocusField(bool dark) => dark ? "#244439" : "#E2F1E8";
-    public static string FocusSignal(bool dark) => dark ? "#DEFAAC" : "#125C4F";
-    public static string PauseField(bool dark) => dark ? "#402F25" : "#FDEDD6";
+    public static string Canvas(bool dark) => dark ? "#000000" : "#FFFFFF";
+    public static string Surface(bool dark) => dark ? "#1B1B1D" : "#F3F4F6";
+    public static string Ink(bool dark) => dark ? "#E3E3E3" : "#202124";
+    public static string Muted(bool dark) => dark ? "#A0A0A5" : "#53565B";
+    public static string Divider(bool dark) => dark ? "#303034" : "#DADCE0";
+    public static string Selection(bool dark) => dark ? "#242426" : "#E8EAED";
+    public static string ActionFill(bool dark) => dark ? "#2368D7" : "#2368D7";
+    public static string FocusField(bool dark) => dark ? "#101F3C" : "#ECF2FF";
+    public static string FocusSignal(bool dark) => dark ? "#8AB4FF" : "#1956AF";
+    public static string PauseField(bool dark) => dark ? "#302218" : "#FFF1DA";
     public static string PauseSignal(bool dark) => dark ? "#FFD69B" : "#89450F";
-    public static string BreakField(bool dark) => dark ? "#10394B" : "#E1F2F9";
-    public static string BreakSignal(bool dark) => dark ? "#AAEDFA" : "#116080";
-    public static string Danger(bool dark) => dark ? "#FFB7A9" : "#A23425";
-    public const int PageTitle = 34;
-    public const int EmptyTitle = 24;
+    public static string BreakField(bool dark) => dark ? "#102A26" : "#E1F8F2";
+    public static string BreakSignal(bool dark) => dark ? "#8BD9C5" : "#106653";
+    public static string Danger(bool dark) => dark ? "#FFB4AB" : "#A23425";
+    public const int PageTitle = 30;
+    public const int EmptyTitle = 28;
     public const int SummaryTitle = 20;
     public const int SectionTitle = 16;
     public const int TaskTitle = 17;
@@ -37,7 +38,7 @@ static class Design
     public const int MobileTarget = 48;
     public const int FieldRadius = 14;
     public const int DialSize = 310;
-    public const int DialStroke = 8;
+    public const int DialStroke = 5;
     public const int DialInset = 11;
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;

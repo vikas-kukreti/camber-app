@@ -54,6 +54,7 @@ class DayApp : Application() {
     var agendaFocused = false
     // System Back can finish the root activity even while the app stays alive.
     var selectedDate: LocalDate? = null
+    var calendarVisible = false
     var syncListener: ((JSONObject) -> Unit)? = null
     // Natural starts, breaks and completions pair the chime with a haptic while a plan is visible.
     var cue: ((String) -> Unit)? = null

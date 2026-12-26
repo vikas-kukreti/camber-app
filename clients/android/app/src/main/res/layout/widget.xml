@@ -3,14 +3,14 @@
     android:orientation="vertical" android:background="@drawable/widget_field" android:paddingHorizontal="14dp" android:paddingVertical="8dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:id="@+id/phase" android:text="Today" android:textColor="@color/highlight" android:textStyle="bold"
+        <TextView android:id="@+id/phase" android:text="Today" android:textColor="#A0A0A5"
             android:maxLines="1" android:ellipsize="end" android:layout_weight="1"
             android:layout_width="0dp" android:layout_height="wrap_content"/>
-        <Chronometer android:id="@+id/timer" android:textColor="@color/highlight" android:countDown="true"
+        <Chronometer android:id="@+id/timer" android:textColor="#8AB4FF" android:countDown="true"
             android:fontFeatureSettings="tnum" android:visibility="gone"
             android:layout_width="wrap_content" android:layout_height="wrap_content"/>
     </LinearLayout>
-    <TextView android:id="@+id/title" android:textColor="#FFFFFF" android:textSize="17sp" android:maxLines="1"
+    <TextView android:id="@+id/title" android:textColor="#E3E3E3" android:textSize="17sp" android:maxLines="1"
         android:layout_marginTop="3dp" android:text="@string/widget_preview"
         android:ellipsize="end" android:layout_width="match_parent" android:layout_height="wrap_content"/>
 </LinearLayout>

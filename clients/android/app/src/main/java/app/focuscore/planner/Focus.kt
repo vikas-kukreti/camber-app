@@ -2,7 +2,6 @@ package app.focuscore.planner
 
 import android.animation.ValueAnimator
 import android.graphics.Color
-import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.TextUtils
 import android.text.format.DateFormat
@@ -157,7 +156,7 @@ internal class SessionClock(
     init {
         fontFeatureSettings = "tnum"
         includeFontPadding = false
-        typeface = Typeface.DEFAULT_BOLD
+        typeface = activity.regular
         setTextColor(activity.ink)
         gravity = Gravity.CENTER
         setSingleLine()
@@ -292,7 +291,7 @@ internal fun Agenda.timer(
                     48,
                     4,
                 )
-                square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE, capture).apply {
+                square(iconButton(R.drawable.add, addLabel, actionFill, Color.WHITE, capture).apply {
                     tag = TimerAction.Add
                 }, 48, 8)
             }
@@ -312,7 +311,7 @@ fun Agenda.nextTask(
         val details = taskDetails(task, task.getString("day") != today)
         return row().apply {
             pad(16, 12)
-            feedback(if (suggested) forest else card, Design.cardRadius)
+            feedback(if (suggested) actionFill else card, Design.cardRadius)
             isFocusable = true
             accessibilityDelegate = buttonRole
             contentDescription =
@@ -374,7 +373,7 @@ fun Agenda.nextTask(
                     tasks.drop(1).forEach { task -> others.add(choice(task, false), gap = 12) }
                     add(others)
                 }
-                add(button(Design.continueFocus, if (tasks.isEmpty()) forest else mint,
+                add(button(Design.continueFocus, if (tasks.isEmpty()) actionFill else secondary,
                     if (tasks.isEmpty()) Color.WHITE else accent) { startPomodoro() }, gap = 14)
                 add(button(Design.addTask, Color.TRANSPARENT, accent, create), gap = 8)
             }

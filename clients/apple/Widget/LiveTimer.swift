@@ -19,13 +19,13 @@ struct LiveTimer: Widget {
             HStack(spacing: 12) {
                 VStack(alignment: .leading) {
                     Label(context.state.phase(context.isStale), systemImage: style.symbol)
-                        .font(.subheadline.bold()).foregroundStyle(style.signal(.dark))
-                    Text(context.state.heading).bold().lineLimit(2).foregroundStyle(Design.ink(.dark))
+                        .font(.subheadline.weight(.medium)).foregroundStyle(style.signal(.dark))
+                    Text(context.state.heading).lineLimit(2).foregroundStyle(Design.ink(.dark))
                 }
                 Spacer()
                 remaining(context).font(.title2.monospacedDigit()).frame(width: 112)
                     .foregroundStyle(style.signal(.dark))
-            }.padding().activityBackgroundTint(Design.surface(.dark))
+            }.padding().activityBackgroundTint(Design.canvas(.dark))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {

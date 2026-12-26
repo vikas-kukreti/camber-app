@@ -10,7 +10,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
+using IconPath = System.Windows.Shapes.Path;
 
 namespace Planner;
 
@@ -18,8 +18,7 @@ sealed partial class Agenda
 {
     readonly ScrollViewer viewport = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Border scene = new();
-    readonly BitmapImage meadow = new(new Uri("pack://application:,,,/meadow.png"));
-    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Forest,
+    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Secondary,
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
@@ -50,19 +49,18 @@ sealed partial class Agenda
         };
     }
 
-    static TextBlock Chevron(bool open)
+    static IconPath Chevron(bool open)
     {
-        var arrow = Glyph(open ? "\uE70D" : "\uE76C", Muted);
-        arrow.FontSize = 13;
+        var arrow = Glyph(open ? Symbol.Down : Symbol.Right, Muted, 18);
         arrow.Margin = new Thickness(10, 0, 0, 0);
         return arrow;
     }
 
-    static void HighlightArrow(Button button, TextBlock arrow)
+    static void HighlightArrow(Button button, IconPath arrow)
     {
         button.Tag = "Disclosure";
-        button.MouseEnter += (_, _) => arrow.Foreground = Accent;
-        button.MouseLeave += (_, _) => arrow.Foreground = Muted;
+        button.MouseEnter += (_, _) => arrow.Stroke = Accent;
+        button.MouseLeave += (_, _) => arrow.Stroke = Muted;
     }
 
     TextBlock WorkedTime(JsonNode entry, JsonNode log)
@@ -87,22 +85,32 @@ sealed partial class Agenda
             session?["task"]?.ToString() == "" && IsActive) Expand();
     }
 
-    // The owning control supplies the name. A private-use font character
-    // shouldn't appear as a second, unreadable text node in UI Automation.
-    sealed class DecorativeGlyph : TextBlock
+    // The owning control supplies the accessible name. Use a 24-unit drawing
+    // area so the outlines keep their spacing even on older Windows versions.
+    static class Symbol
     {
-        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => null!;
+        public const string Add = "M12,3V21 M3,12H21", Close = "M5,5L19,19 M5,19L19,5",
+            Check = "M5,12L9.5,16.5 19,7", Play = "M6,5Q6,3 8,4L20,11Q21.5,12 20,13L8,20Q6,21 6,19Z",
+            Pause = "M8,5V19 M16,5V19", Down = "M6,9L12,15 18,9", Up = "M6,15L12,9 18,15",
+            Left = "M15,5L8,12 15,19", Right = "M9,5L16,12 9,19",
+            Clock = "M12,2A10,10 0 1 0 12,22A10,10 0 1 0 12,2 M12,6.5V12.5L16,16",
+            Search = "M18,10.5A7.5,7.5 0 1 1 3,10.5A7.5,7.5 0 1 1 18,10.5 M16,16L21,21",
+            Repeat = "M4,11V9Q4,6 7,6H20 M17,3L20,6 17,9 M20,13V15Q20,18 17,18H4 M7,15L4,18 7,21",
+            Sun = "M12,7A5,5 0 1 0 12,17A5,5 0 1 0 12,7 M12,2V4 M12,20V22 M2,12H4 M20,12H22 M5,5L6.5,6.5 M19,19L17.5,17.5 M5,19L6.5,17.5 M19,5L17.5,6.5",
+            Settings = "M3,7H7 M13,7H21 M3,17H12 M18,17H21 M7,7A3,3 0 1 0 13,7A3,3 0 1 0 7,7 M12,17A3,3 0 1 0 18,17A3,3 0 1 0 12,17";
     }
-    static TextBlock Glyph(string symbol, Brush color) => new DecorativeGlyph
+    static IconPath Glyph(string symbol, Brush color, double size = 21) => new()
     {
-        Text = symbol, Foreground = color, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
-        FontSize = 17, VerticalAlignment = VerticalAlignment.Center
+        Data = Geometry.Parse(symbol), Stroke = color, StrokeThickness = 1.5,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+        Width = 24, Height = 24, LayoutTransform = new ScaleTransform(size / 24, size / 24),
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
     };
 
     Button SettingsButton()
     {
         var panel = new DockPanel();
-        Docked(panel, Glyph("\uE713", Muted), Dock.Left);
+        Docked(panel, Glyph(Symbol.Settings, Muted), Dock.Left);
         var labels = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
         var label = Text("Settings", 15, Muted);
         labels.Children.Add(label);
@@ -152,11 +160,11 @@ sealed partial class Agenda
         AutomationProperties.SetHelpText(heading, heading.ToolTip.ToString());
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         if (selected != DateTime.Today) actions.Children.Add(Btn("Today", () => SelectDay(DateTime.Today)));
-        var add = Btn("+ " + Design.AddTask, () => Editor(null), primary ? Forest : Mint, primary ? White : Accent);
+        var add = Btn("+ " + Design.AddTask, () => Editor(null), primary ? ActionFill : Secondary, primary ? White : Ink);
         add.ToolTip = Design.AddTask + " (Ctrl+N)";
         AutomationProperties.SetName(add, Design.AddTask);
         actions.Children.Add(add);
-        var find = Btn(Glyph("\uE721", Accent), FindTask, Surface);
+        var find = Btn(Glyph(Symbol.Search, Ink), FindTask, Paper);
         find.ToolTip = Design.SearchTasks + " (Ctrl+F)";
         AutomationProperties.SetName(find, Design.SearchTasks);
         actions.Children.Add(find);
@@ -192,8 +200,8 @@ sealed partial class Agenda
         clip.SizeChanged += (_, e) => { if (e.WidthChanged) grid.Width = e.NewSize.Width; };
         clip.Children.Add(grid);
         strip.Children.Add(clip);
-        var previous = Btn(Glyph("\uE76B", Muted), () => Page(-1), Paper);
-        var next = Btn(Glyph("\uE76C", Muted), () => Page(1), Paper);
+        var previous = Btn(Glyph(Symbol.Left, Muted), () => Page(-1), Paper);
+        var next = Btn(Glyph(Symbol.Right, Muted), () => Page(1), Paper);
         previous.Padding = next.Padding = new Thickness(0);
         var panel = ReadingRow(strip, previous, strip, next);
         var calendar = new StackPanel();
@@ -241,15 +249,15 @@ sealed partial class Agenda
                     var face = new Grid { Width = Design.DayCircle, Height = Design.DayCircle };
                     if (active || today)
                         face.Children.Add(new System.Windows.Shapes.Ellipse {
-                            Fill = active ? Forest : Dark ? Lime : White, Stroke = active ? null : Accent
+                            Fill = active ? ActionFill : Accent, Stroke = active ? null : Accent
                         });
                     var number = Text(d.Day.ToString(), Design.DayNumber,
-                        active ? White : today ? Forest : d.Month == date.Month ? Ink : Muted, true);
+                        active ? White : today ? Paper : d.Month == date.Month ? Ink : Muted, true);
                     number.TextAlignment = TextAlignment.Center;
                     face.Children.Add(number);
                     if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
                     {
-                        Width = Design.DayDot, Height = Design.DayDot, Fill = today ? Forest : d.Month == date.Month ? Accent : Muted,
+                        Width = Design.DayDot, Height = Design.DayDot, Fill = today ? Paper : d.Month == date.Month ? Accent : Muted,
                         RenderTransform = new TranslateTransform(0, 13)
                     });
                     var button = Btn(face, () => { if (active) Settle(!monthOpen); else SelectDay(d); }, Paper);
@@ -380,7 +388,7 @@ sealed partial class Agenda
         Button Choice(JsonNode t, bool suggested)
         {
             var line = new DockPanel();
-            Docked(line, Glyph("\uE768", suggested ? White : Accent), Dock.Right);
+            Docked(line, Glyph(Symbol.Play, suggested ? White : Accent), Dock.Right);
             var body = new StackPanel();
             if (suggested)
             {
@@ -393,7 +401,7 @@ sealed partial class Agenda
             var details = TaskDetails(t, t["day"]!.ToString() != Today);
             body.Children.Add(Text(details, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
-            var pick = Btn(line, () => Act("start", t), suggested ? Forest : Surface);
+            var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Surface);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
             AutomationProperties.SetName(pick,
@@ -420,7 +428,7 @@ sealed partial class Agenda
             foreach (var t in open.Skip(1)) others.Children.Add(Choice(t, false));
             panel.Children.Add(others);
         }
-        var timer = Btn(Design.ContinueFocus, StartPomodoro, open.Count == 0 ? Forest : Mint, open.Count == 0 ? White : Accent);
+        var timer = Btn(Design.ContinueFocus, StartPomodoro, open.Count == 0 ? ActionFill : Secondary, open.Count == 0 ? White : Accent);
         timer.Margin = new Thickness(0, 14, 0, 0);
         panel.Children.Add(timer);
         var add = Btn(Design.AddTask, async () =>
@@ -437,10 +445,10 @@ sealed partial class Agenda
     FrameworkElement OpenDay()
     {
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 30, 0, 12) };
-        body.Children.Add(new Image { Source = meadow, Width = 248, Height = 154 });
+        body.Children.Add(Glyph(Symbol.Clock, Accent, 52));
         var title = Text(Design.EmptyDay, Design.EmptyTitle, Ink, true);
         title.TextAlignment = TextAlignment.Center;
-        title.Margin = new Thickness(0, 10, 0, 6);
+        title.Margin = new Thickness(0, 18, 0, 8);
         body.Children.Add(title);
         var hint = Text(Design.DayHint, 15, Muted);
         hint.TextAlignment = TextAlignment.Center;
@@ -559,9 +567,9 @@ sealed partial class Agenda
         DismissNotice();
         var panel = new DockPanel { MinHeight = Design.DesktopTarget };
         if (undo != null)
-            Docked(panel, Btn("Undo", () => { DismissNotice(); undo(); }, Forest, Lime), Dock.Right);
+            Docked(panel, Btn("Undo", () => { DismissNotice(); undo(); }, Secondary, Accent), Dock.Right);
         if (action != null && label != null)
-            Docked(panel, Btn(label, () => { DismissNotice(); action(); }, Forest, Lime), Dock.Right);
+            Docked(panel, Btn(label, () => { DismissNotice(); action(); }, Secondary, Accent), Dock.Right);
         panel.Children.Add(Text(message, 15, White));
         notice.Child = panel;
         notice.Visibility = Visibility.Visible;

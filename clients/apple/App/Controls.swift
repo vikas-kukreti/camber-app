@@ -44,10 +44,11 @@ extension Design {
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) hr" + (minutes % 60 == 0 ? "" : " \(minutes % 60) min")
     }
-    static var pageHeading: Font { .custom("Manrope-ExtraBold", size: pageTitle, relativeTo: .largeTitle) }
-    static var sectionHeading: Font { .custom("Manrope-SemiBold", size: sectionTitle, relativeTo: .headline) }
-    static var taskHeading: Font { .custom("Manrope-SemiBold", size: taskTitle, relativeTo: .body) }
-    static var summaryHeading: Font { .custom("Manrope-ExtraBold", size: summaryTitle, relativeTo: .title3) }
+    static var pageHeading: Font { .custom("GoogleSans-Regular", size: pageTitle, relativeTo: .largeTitle) }
+    static var sectionHeading: Font { .custom("GoogleSans-Medium", size: sectionTitle, relativeTo: .headline) }
+    static var taskHeading: Font { .custom("GoogleSans-Regular", size: taskTitle, relativeTo: .body) }
+    static var summaryHeading: Font { .custom("GoogleSans-Regular", size: summaryTitle, relativeTo: .title3) }
+    static var actionLabel: Font { .custom("GoogleSans-Medium", size: 15, relativeTo: .callout) }
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
     static var arrivalMotion: Animation { .snappy(duration: Double(arrivalMs) / 1000) }
     static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
@@ -73,7 +74,7 @@ struct Press: ButtonStyle {
 
 extension View {
     // Keep symbols inside their fixed touch surfaces as adjacent text grows.
-    func controlSymbol() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+    func controlSymbol() -> some View { fontWeight(.light).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
 
     #if os(iOS)
         // Measure whole lines so a long name can scroll without moving the controls.
@@ -88,7 +89,7 @@ extension View {
         #if os(iOS)
             buttonStyle(FormAction(primary: primary))
         #else
-            if primary { buttonStyle(.borderedProminent).tint(forest) }
+            if primary { buttonStyle(.borderedProminent).tint(actionFill) }
             else { self }
         #endif
     }
@@ -103,11 +104,11 @@ private struct FormAction: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .fontWeight(primary ? .semibold : .regular)
+            .font(Design.actionLabel)
             .foregroundStyle(primary && enabled ? Color.white : Design.muted(scheme))
             .padding(.horizontal, primary ? 14 : 0)
             .padding(.vertical, 7)
-            .background(primary ? (enabled ? forest : Design.canvas(scheme)) : Color.clear, in: Capsule())
+            .background(primary ? (enabled ? actionFill : Design.canvas(scheme)) : Color.clear, in: Capsule())
             .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
             .contentShape(Rectangle())
             .opacity(configuration.isPressed ? 0.72 : 1)
@@ -248,7 +249,7 @@ struct WeekStrip: View {
         let active = calendar.isDate(date, inSameDayAs: value)
         let today = calendar.isDateInToday(value)
         let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
-        let accent = scheme == .dark ? lime : forest
+        let accent = Design.focusSignal(scheme)
         let ink = local ? Design.ink(scheme) : Design.muted(scheme)
         return Button {
             if active { pull.toggle(reduced: reduced) } else { choose(value) }
@@ -256,13 +257,13 @@ struct WeekStrip: View {
             Text(value, format: .dateTime.day())
                 .font(.system(size: Design.dayNumber, weight: .medium).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .foregroundStyle(active ? Color.white : today ? forest : ink)
+                .foregroundStyle(active ? Color.white : today ? Design.canvas(scheme) : ink)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
-                .background(active ? forest : today ? (scheme == .dark ? lime : Color.white) : .clear, in: Circle())
+                .background(active ? actionFill : today ? accent : .clear, in: Circle())
                 .overlay {
                     if today && !active { Circle().strokeBorder(accent) }
                     if busy && !active {
-                        Circle().fill(today ? forest : local ? accent : Design.muted(scheme))
+                        Circle().fill(today ? Design.canvas(scheme) : local ? accent : Design.muted(scheme))
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }
@@ -356,31 +357,17 @@ struct WeekStrip: View {
     }
 }
 
-private func artwork(_ name: String) -> Image? {
-    guard let url = Bundle.main.url(forResource: name, withExtension: "png") else { return nil }
-    #if os(macOS)
-        guard let bitmap = NSImage(contentsOf: url) else { return nil }
-        return Image(nsImage: bitmap)
-    #else
-        guard let bitmap = UIImage(contentsOfFile: url.path) else { return nil }
-        return Image(uiImage: bitmap)
-    #endif
-}
-
 struct OpenDay: View {
-    static let meadow = artwork("meadow")
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         VStack(spacing: 10) {
-            if let meadow = Self.meadow {
-                meadow.renderingMode(.original).resizable().scaledToFit()
-                    .frame(maxWidth: 248, maxHeight: 154).accessibilityHidden(true)
-            }
+            Image(systemName: "clock").font(.system(size: 46, weight: .light))
+                .foregroundStyle(Design.focusSignal(scheme)).padding(.bottom, 8).accessibilityHidden(true)
             Text(Design.emptyDay)
-                .font(.custom("Manrope-ExtraBold", size: Design.emptyTitle, relativeTo: .title2))
+                .font(.custom("GoogleSans-Regular", size: Design.emptyTitle, relativeTo: .title2))
             Text(Design.dayHint)
                 .font(.body).foregroundStyle(Design.muted(scheme))
-        }.multilineTextAlignment(.center).padding(.vertical, 22).frame(maxWidth: .infinity)
+        }.multilineTextAlignment(.center).padding(.vertical, 62).frame(maxWidth: .infinity)
     }
 }
 
@@ -454,7 +441,7 @@ struct DayProgress: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack {
-                Text(summary).fontWeight(.semibold)
+                Text(summary).fontWeight(.medium)
                 Spacer()
                 if !detail.isEmpty { Text(detail) }
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -542,7 +529,7 @@ struct TimerCard: View {
                 Feedback.tap()
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
-                Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
+                Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
                     .foregroundStyle(field).padding(.horizontal, 16).frame(minHeight: Design.mobileTarget)
                     .background(signal, in: Capsule())
             }
@@ -550,7 +537,7 @@ struct TimerCard: View {
                 Text(finishLabel).padding(.horizontal, 18).frame(minHeight: Design.mobileTarget)
                     .foregroundStyle(signal).background(field, in: Capsule())
             }
-        }.buttonStyle(Press()).font(.headline)
+        }.buttonStyle(Press()).font(Design.actionLabel)
     }
 
     private func digits(_ remaining: TimeInterval) -> some View {
@@ -560,7 +547,7 @@ struct TimerCard: View {
             let _ = ClockRenderProbe.window(label, expanded: expanded)
         #endif
         return Text(verbatim: label).monospacedDigit()
-            .font(.system(size: expanded ? Design.timerDigits : 21, weight: .semibold, design: .rounded))
+            .font(.custom("GoogleSans-Regular", fixedSize: expanded ? Design.timerDigits : 21))
             .lineLimit(1).minimumScaleFactor(0.56)
             .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
     }
@@ -588,7 +575,7 @@ struct TimerCard: View {
     private func inlineTime(_ digits: some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             digits
-            compactPhase.font(.subheadline.bold()).fixedSize()
+            compactPhase.font(Design.actionLabel).fixedSize()
         }
     }
     @ViewBuilder private var compactPhase: some View {
@@ -617,7 +604,7 @@ struct TimerCard: View {
                     inlineTime(time).fixedSize()
                     VStack(alignment: .leading, spacing: 1) {
                         time
-                        compactPhase.font(.caption.bold())
+                        compactPhase.font(.caption.weight(.medium))
                     }
                 }
             }
@@ -648,13 +635,13 @@ struct TimerCard: View {
                     Feedback.tap()
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
-                    Image(systemName: running ? "pause.fill" : "play.fill")
+                    Image(systemName: running ? "pause" : "play")
                         .controlSymbol()
                         .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
-                    Image(systemName: session.resting ? "forward.end.fill" : session.task.isEmpty ? "stop.fill" : "checkmark")
+                    Image(systemName: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
                         .controlSymbol()
                         .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(field, in: Circle())
@@ -680,7 +667,7 @@ struct TimerCard: View {
                         }
                     #endif
                     Text(session.displayTitle)
-                        .font(.custom("Manrope-ExtraBold", size: Design.timerTitle, relativeTo: .title))
+                        .font(.custom("GoogleSans-Regular", size: Design.timerTitle, relativeTo: .title))
                         .multilineTextAlignment(.center)
                         #if os(iOS)
                             .frame(maxWidth: .infinity)
@@ -779,8 +766,8 @@ struct TaskRow: View {
                 Button {
                     act("done")
                 } label: {
-                    Image(systemName: task.done ? "checkmark.circle.fill" : "circle")
-                        .font(.title2).controlSymbol().foregroundStyle(.tint).frame(width: Design.controlTarget, height: Design.controlTarget)
+                    Image(systemName: task.done ? "checkmark.circle" : "circle")
+                        .font(.title2).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
@@ -789,7 +776,7 @@ struct TaskRow: View {
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                     Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
-                        .font(.system(size: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                        .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
                     worked
                 }.multilineTextAlignment(.leading).frame(
                     maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading
@@ -798,7 +785,7 @@ struct TaskRow: View {
             }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
             if preview {
                 Button(action: edit) {
-                    Text(Design.viewTask).font(.subheadline.bold()).foregroundStyle(.tint)
+                    Text(Design.viewTask).font(Design.actionLabel).foregroundStyle(.tint)
                         .frame(minHeight: Design.controlTarget)
                 }
             } else if !task.done && !active {
@@ -807,13 +794,13 @@ struct TaskRow: View {
                     act("start")
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: "play.fill").controlSymbol()
+                        Image(systemName: "play").controlSymbol()
                         if primary && typeSize < .xxxLarge {
-                            Text(Design.startFocus).font(.subheadline.weight(.semibold)).fixedSize()
+                            Text(Design.startFocus).font(Design.actionLabel).fixedSize()
                         }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
-                        .background(primary ? forest : Color.clear, in: Capsule())
-                        .foregroundStyle(primary ? Color.white : session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .background(primary ? actionFill : Color.clear, in: Capsule())
+                        .foregroundStyle(primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme))
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)

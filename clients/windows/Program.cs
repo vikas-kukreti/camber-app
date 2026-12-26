@@ -25,9 +25,9 @@ static class Program
         using (var owner = new Mutex(true, "Local\\app.focuscore.planner", out bool first))
         {
             if (!first) return;
-            // WPF marks the code equivalent of XAML's ThemeMode="System" experimental.
+            // WPF marks the code equivalent of XAML's ThemeMode="Dark" experimental.
 #pragma warning disable WPF0001
-            var app = new Application { ThemeMode = ThemeMode.System };
+            var app = new Application { ThemeMode = ThemeMode.Dark };
 #pragma warning restore WPF0001
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") });
             app.Run(new Agenda());
@@ -84,15 +84,13 @@ sealed partial class Agenda : Window
     string day => selected.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static string Today => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static Brush Color(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
-    static readonly bool Dark = Microsoft.Win32.Registry.GetValue(
-        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+    const bool Dark = true;
     static readonly Brush Paper = Color(Design.Canvas(Dark)), Ink = Color(Design.Ink(Dark)),
         Muted = Color(Design.Muted(Dark)), Surface = Color(Design.Surface(Dark)),
         Divider = Color(Design.Divider(Dark)), Danger = Color(Design.Danger(Dark)),
-        Mint = Color(Design.Selection(Dark)), Forest = Color(Brand.Primary), Lime = Color(Brand.Highlight),
-        White = Brushes.White, Accent = Dark ? Lime : Forest;
-    static readonly FontFamily Manrope = new(new Uri("pack://application:,,,/"), "./font/#Manrope, Segoe UI");
-    static readonly FontFamily Body = new("Segoe UI Variable Text, Segoe UI");
+        Secondary = Color(Design.Selection(Dark)), ActionFill = Color(Design.ActionFill(Dark)),
+        White = Brushes.White, Accent = Color(Design.FocusSignal(Dark));
+    static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
     static TextBlock Text(string label, double size = 15, Brush? color = null, bool strong = false) => new()
     {
         Text = label,
@@ -100,9 +98,8 @@ sealed partial class Agenda : Window
         FontSize = size,
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center,
-        FontFamily = strong && size is >= Design.SectionTitle and <= Design.PageTitle ? Manrope : Body,
-        FontWeight = !strong ? FontWeights.Normal : size is >= Design.SummaryTitle and <= Design.PageTitle
-            ? FontWeights.ExtraBold : FontWeights.SemiBold
+        FontFamily = Body,
+        FontWeight = strong && size <= Design.SectionTitle ? FontWeights.Medium : FontWeights.Normal
     };
 
     static Button Btn(object label, Action? action, Brush? fill = null, Brush? fg = null)
@@ -111,15 +108,16 @@ sealed partial class Agenda : Window
         {
             Content = label,
             Style = (Style)Application.Current.FindResource("Action"),
-            Foreground = fg ?? (fill == Lime ? Forest : Accent),
-            Background = fill ?? Mint,
+            Foreground = fg ?? Ink,
+            Background = fill ?? Secondary,
             BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand,
             MinHeight = Design.DesktopTarget,
             MinWidth = Design.DesktopTarget,
             Padding = new Thickness(14, 7, 14, 7),
             FontSize = 14,
-            FontWeight = FontWeights.SemiBold
+            FontFamily = Body,
+            FontWeight = FontWeights.Medium
         };
         if (action != null) button.Click += (_, _) => action();
         return button;
@@ -187,8 +185,9 @@ sealed partial class Agenda : Window
         inboxScroll.Content = inboxRows;
         var side = ReadingColumn(inboxScroll, brand, pomodoro, InboxHeading(), inboxScroll, footer);
         side.Width = Design.SidebarWidth;
-        side.Background = Surface;
+        side.Background = Paper;
         Docked(shell, side, Dock.Left);
+        Docked(shell, new Border { Background = Divider, Width = 1 }, Dock.Left);
         clearNotice.Tick += (_, _) => DismissNotice();
         var content = new StackPanel { MaxWidth = Design.DesktopWidth };
         SizeChanged += (_, e) =>
@@ -313,7 +312,7 @@ sealed partial class Agenda : Window
                 detail.Margin = new Thickness(0, 8, 0, 0);
                 opening.Children.Add(title);
                 opening.Children.Add(detail);
-                var retry = Btn(Design.Retry, OpenPlan, Forest, White);
+                var retry = Btn(Design.Retry, OpenPlan, ActionFill, White);
                 retry.HorizontalAlignment = HorizontalAlignment.Center;
                 System.Windows.Automation.AutomationProperties.SetHelpText(retry, detail.Text);
                 retry.Margin = new Thickness(0, 12, 0, 0);
@@ -606,7 +605,7 @@ sealed partial class Agenda : Window
             var display = clock;
             if (display.Parent is Panel old) old.Children.Remove(display);
             miniDial = new Dial(44, 3, signal);
-            var expand = Btn(Glyph("\uE70E", signal), Expand, Brushes.Transparent);
+            var expand = Btn(Glyph(Symbol.Up, signal), Expand, Brushes.Transparent);
             Track(expand, "expand");
             expand.Padding = new Thickness(0);
             expand.ToolTip = Design.ExpandTimer;
@@ -653,7 +652,7 @@ sealed partial class Agenda : Window
         focusDial = new Dial(Design.DialSize, Design.DialStroke, signal, reveal);
         var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(34, 0, 34, 0) };
         var phase = new StackPanel { Orientation = Orientation.Horizontal };
-        phase.Children.Add(Glyph(!running ? "\uE769" : rest ? "\uE706" : "\uE823", signal));
+        phase.Children.Add(Glyph(!running ? Symbol.Pause : rest ? Symbol.Sun : Symbol.Clock, signal));
         phase.Children.Add(Text("  " + Phase(s), Design.PhaseLabel, signal, true));
         var badge = new Border { Child = phase, Background = SessionField(s), CornerRadius = new CornerRadius(22),
             HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(14, 7, 14, 7) };
@@ -789,16 +788,16 @@ sealed partial class Agenda : Window
                 else if (section == "Overdue" || counts.Keys.Count(k => k != "Completed") > 1)
                     rows.Children.Add(SectionLabel(section, counts[group]));
                 groupRows = new StackPanel();
-                if (!done || !folded) rows.Children.Add(new Border { Background = Surface,
+                if (!done || !folded) rows.Children.Add(new Border { Background = Paper,
                     CornerRadius = new CornerRadius(Design.CardRadius), Child = groupRows, Padding = new Thickness(8, 3, 8, 3) });
                 if (done && !folded && !completedVisible) Appear(groupRows);
             }
             if (done && folded) continue;
             Button? trailing = null;
-            var check = preview ? Btn(Glyph("\uE8EE", Muted), ViewTask, Brushes.Transparent) : Btn(new Border {
-                BorderBrush = done ? Forest : Muted, Background = done ? Forest : Brushes.Transparent,
+            var check = preview ? Btn(Glyph(Symbol.Repeat, Muted), ViewTask, Brushes.Transparent) : Btn(new Border {
+                BorderBrush = done ? ActionFill : Muted, Background = done ? ActionFill : Brushes.Transparent,
                 BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(11), Height = 22, Width = 22,
-                Child = done ? Glyph("\uE73E", White) : null
+                Child = done ? Glyph(Symbol.Check, White, 18) : null
             }, () => Toggle(t), Brushes.Transparent);
             check.Padding = new Thickness(4);
             check.ToolTip = preview ? Design.ViewTask : done ? "Reopen task" : "Complete task";
@@ -807,7 +806,7 @@ sealed partial class Agenda : Window
             else if (!done && session != null && !(bool)session["resting"]! && session["task"]!.ToString() == t["id"]!.ToString())
             {
                 var signal = Color(session["pause"] != null ? Design.PauseSignal(Dark) : Design.FocusSignal(Dark));
-                var expand = Btn(Glyph(session["pause"] != null ? "\uE769" : "\uE823", signal), Expand, Brushes.Transparent);
+                var expand = Btn(Glyph(session["pause"] != null ? Symbol.Pause : Symbol.Clock, signal), Expand, Brushes.Transparent);
                 expand.ToolTip = Design.ExpandTimer;
                 System.Windows.Automation.AutomationProperties.SetName(expand, $"{Phase(session)} · {t["title"]}. {Design.ExpandTimer}");
                 trailing = expand;
@@ -815,8 +814,8 @@ sealed partial class Agenda : Window
             else if (!done)
             {
                 var next = session == null && t == first;
-                var play = Btn(next ? Design.StartFocus : Glyph("\uE768", session == null ? Accent : Muted), () => Act("start", t),
-                    next ? Forest : Brushes.Transparent, next ? White : Accent);
+                var play = Btn(next ? Design.StartFocus : Glyph(Symbol.Play, session == null ? Ink : Muted), () => Act("start", t),
+                    next ? ActionFill : Brushes.Transparent, next ? White : Ink);
                 play.Padding = new Thickness(8);
                 play.ToolTip = (session == null ? "Start " : "Switch focus to ") + t["title"];
                 System.Windows.Automation.AutomationProperties.SetName(play, play.ToolTip.ToString());
@@ -889,7 +888,7 @@ sealed partial class Agenda : Window
         }
         var body = new StackPanel();
         body.Children.Add(Text(message, 16, Ink));
-        var close = Btn("OK", null, Forest, White);
+        var close = Btn("OK", null, ActionFill, White);
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.IsDefault = close.IsCancel = true;
         var dialog = Sheet(title, body, owner, close);
@@ -914,8 +913,8 @@ sealed partial class Agenda : Window
         var keep = Btn(cancel, null, Surface);
         keep.IsCancel = true;
         actions.Children.Add(keep);
-        actions.Children.Add(Btn(action, () => dialog.DialogResult = true, destructive ? Danger : Forest,
-            destructive && Dark ? Paper : White));
+        actions.Children.Add(Btn(action, () => dialog.DialogResult = true, destructive ? Danger : ActionFill,
+            destructive ? Paper : White));
         dialog.Loaded += (_, _) => keep.Focus();
         return dialog.ShowDialog() == true;
     }
@@ -977,7 +976,7 @@ sealed partial class Agenda : Window
         var footer = new StackPanel();
         var dialog = Sheet(t == null ? Design.NewTask : Design.EditTask, body, this, footer, animate: true);
         var title = new TextBox { Text = t?["title"]?.ToString() ?? "",
-            FontFamily = Manrope, FontWeight = FontWeights.SemiBold, FontSize = Design.TaskTitle };
+            FontFamily = Body, FontWeight = FontWeights.Normal, FontSize = Design.TaskTitle };
         Field(body, "Task", title);
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
@@ -1022,7 +1021,7 @@ sealed partial class Agenda : Window
             void Highlight()
             {
                 bool selected = duration.Text == n.ToString();
-                chip.Background = selected ? Forest : Surface;
+                chip.Background = selected ? ActionFill : Surface;
                 chip.Foreground = selected ? White : Ink;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(chip, selected ? "Selected" : "");
             }
@@ -1121,7 +1120,7 @@ sealed partial class Agenda : Window
                 if (task.day == "") inboxScroll.ScrollToTop();
                 else if (copy || task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
             }
-        }, Forest, White);
+        }, ActionFill, White);
         if (t != null) Docked(actions, Btn("Delete task", async () =>
         {
             bool repeating = t["repeat"]!.ToString() != "none";
@@ -1199,7 +1198,7 @@ sealed partial class Agenda : Window
             foreach (Button choice in rest.Children)
             {
                 bool chosen = (int)choice.Tag == (int)state["rest"]!;
-                choice.Background = chosen ? Forest : Surface;
+                choice.Background = chosen ? ActionFill : Surface;
                 choice.Foreground = chosen ? White : Ink;
                 System.Windows.Automation.AutomationProperties.SetItemStatus(choice, chosen ? "Selected" : "");
             }
@@ -1233,7 +1232,7 @@ sealed partial class Agenda : Window
             Accept(result);
             saved = true;
             dialog.Close();
-        }, Forest, White);
+        }, ActionFill, White);
         void RefreshAction()
         {
             syncError.Visibility = Visibility.Collapsed;

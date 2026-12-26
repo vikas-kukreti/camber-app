@@ -14,7 +14,7 @@ sealed partial class Agenda
     FrameworkElement InboxHeading()
     {
         var bar = new DockPanel { Margin = new Thickness(20, 0, 14, 6) };
-        var add = Btn(Glyph("\uE710", Accent), () => Editor(null, capture: true));
+        var add = Btn(Glyph(Symbol.Add, Ink), () => Editor(null, capture: true));
         add.Padding = new Thickness(6);
         add.ToolTip = Design.AddToInbox;
         AutomationProperties.SetName(add, Design.AddToInbox);
@@ -46,7 +46,7 @@ sealed partial class Agenda
         Docked(heading, arrow, Dock.Right);
         heading.Children.Add(Text($"Completed · {tasks.Count - count}", 14, Accent, true));
         var toggle = Btn(heading,
-            () => { inboxFolded = !inboxFolded; Draw(); }, Surface);
+            () => { inboxFolded = !inboxFolded; Draw(); }, Paper);
         HighlightArrow(toggle, arrow);
         toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed · {tasks.Count - count}");
@@ -62,9 +62,9 @@ sealed partial class Agenda
         var line = new DockPanel();
         var check = Btn(new Border
         {
-            BorderBrush = done ? Forest : Muted, Background = done ? Forest : Brushes.Transparent,
+            BorderBrush = done ? ActionFill : Muted, Background = done ? ActionFill : Brushes.Transparent,
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
-            Child = done ? Glyph("\uE73E", White) : null
+            Child = done ? Glyph(Symbol.Check, White, 16) : null
         }, () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);

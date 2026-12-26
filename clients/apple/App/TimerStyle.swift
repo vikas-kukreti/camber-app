@@ -5,7 +5,7 @@ struct TimerStyle {
     let paused: Bool
     let resting: Bool
     var phase: String { paused ? Design.paused : resting ? Design.onBreak : Design.focusing }
-    var symbol: String { paused ? "pause.fill" : resting ? "sun.max" : "clock" }
+    var symbol: String { paused ? "pause" : resting ? "sun.max" : "clock" }
     func signal(_ scheme: ColorScheme) -> Color {
         if paused { return Design.pauseSignal(scheme) }
         return resting ? Design.breakSignal(scheme) : Design.focusSignal(scheme)

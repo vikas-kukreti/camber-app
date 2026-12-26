@@ -84,6 +84,7 @@ internal class WeekStrip(
 
         init {
             text = day.dayOfMonth.toString()
+            typeface = host.regular
             gravity = Gravity.CENTER
             includeFontPadding = false
             // Keep the canvas in cell coordinates. Single-line TextView enables
@@ -92,7 +93,7 @@ internal class WeekStrip(
             setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(when {
                 selectedDay -> Color.WHITE
-                current -> host.forest
+                current -> host.paper
                 !inMonth -> host.muted
                 else -> host.ink
             })
@@ -122,9 +123,9 @@ internal class WeekStrip(
             val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
             if (selectedDay || current || isPressed) {
                 marker.color = when {
-                    selectedDay -> host.forest
-                    current -> if (host.dark) host.accent else Color.WHITE
-                    else -> host.mint
+                    selectedDay -> host.actionFill
+                    current -> host.accent
+                    else -> host.secondary
                 }
                 canvas.drawCircle(x, y, radius, marker)
                 if (current && !selectedDay) {
@@ -137,7 +138,7 @@ internal class WeekStrip(
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                marker.color = if (current) host.forest else if (inMonth) host.accent else host.muted
+                marker.color = if (current) host.paper else if (inMonth) host.accent else host.muted
                 canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }

@@ -21,7 +21,7 @@ settings:
 targetTemplates:
   Client:
     type: application
-    sources: [App, Symbols.xcassets, ../shared/meadow.png, ../shared/font, ../shared/raw]
+    sources: [App, Symbols.xcassets, ../shared/font, ../shared/raw]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.planner
@@ -63,7 +63,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSSupportsLiveActivities: true
-        UIAppFonts: [manrope_600.ttf, manrope_800.ttf]
+        UIAppFonts: [google_sans_400.ttf, google_sans_500.ttf]
+        UIUserInterfaceStyle: Dark
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false

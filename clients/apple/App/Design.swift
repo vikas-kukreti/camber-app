@@ -3,46 +3,49 @@ import SwiftUI
 
 enum Design {
     static func canvas(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 16/255, green: 24/255, blue: 21/255) : Color(red: 246/255, green: 246/255, blue: 240/255)
+        scheme == .dark ? Color(red: 0/255, green: 0/255, blue: 0/255) : Color(red: 255/255, green: 255/255, blue: 255/255)
     }
     static func surface(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 28/255, green: 40/255, blue: 36/255) : Color(red: 255/255, green: 255/255, blue: 255/255)
+        scheme == .dark ? Color(red: 27/255, green: 27/255, blue: 29/255) : Color(red: 243/255, green: 244/255, blue: 246/255)
     }
     static func ink(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 243/255, green: 245/255, blue: 237/255) : Color(red: 22/255, green: 47/255, blue: 41/255)
+        scheme == .dark ? Color(red: 227/255, green: 227/255, blue: 227/255) : Color(red: 32/255, green: 33/255, blue: 36/255)
     }
     static func muted(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 189/255, green: 208/255, blue: 199/255) : Color(red: 70/255, green: 93/255, blue: 85/255)
+        scheme == .dark ? Color(red: 160/255, green: 160/255, blue: 165/255) : Color(red: 83/255, green: 86/255, blue: 91/255)
     }
     static func divider(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 49/255, green: 65/255, blue: 59/255) : Color(red: 226/255, green: 234/255, blue: 227/255)
+        scheme == .dark ? Color(red: 48/255, green: 48/255, blue: 52/255) : Color(red: 218/255, green: 220/255, blue: 224/255)
     }
     static func selection(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 36/255, green: 68/255, blue: 57/255) : Color(red: 226/255, green: 241/255, blue: 232/255)
+        scheme == .dark ? Color(red: 36/255, green: 36/255, blue: 38/255) : Color(red: 232/255, green: 234/255, blue: 237/255)
+    }
+    static func actionFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 35/255, green: 104/255, blue: 215/255) : Color(red: 35/255, green: 104/255, blue: 215/255)
     }
     static func focusField(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 36/255, green: 68/255, blue: 57/255) : Color(red: 226/255, green: 241/255, blue: 232/255)
+        scheme == .dark ? Color(red: 16/255, green: 31/255, blue: 60/255) : Color(red: 236/255, green: 242/255, blue: 255/255)
     }
     static func focusSignal(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 222/255, green: 250/255, blue: 172/255) : Color(red: 18/255, green: 92/255, blue: 79/255)
+        scheme == .dark ? Color(red: 138/255, green: 180/255, blue: 255/255) : Color(red: 25/255, green: 86/255, blue: 175/255)
     }
     static func pauseField(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 64/255, green: 47/255, blue: 37/255) : Color(red: 253/255, green: 237/255, blue: 214/255)
+        scheme == .dark ? Color(red: 48/255, green: 34/255, blue: 24/255) : Color(red: 255/255, green: 241/255, blue: 218/255)
     }
     static func pauseSignal(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 255/255, green: 214/255, blue: 155/255) : Color(red: 137/255, green: 69/255, blue: 15/255)
     }
     static func breakField(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 16/255, green: 57/255, blue: 75/255) : Color(red: 225/255, green: 242/255, blue: 249/255)
+        scheme == .dark ? Color(red: 16/255, green: 42/255, blue: 38/255) : Color(red: 225/255, green: 248/255, blue: 242/255)
     }
     static func breakSignal(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 170/255, green: 237/255, blue: 250/255) : Color(red: 17/255, green: 96/255, blue: 128/255)
+        scheme == .dark ? Color(red: 139/255, green: 217/255, blue: 197/255) : Color(red: 16/255, green: 102/255, blue: 83/255)
     }
     static func danger(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 255/255, green: 183/255, blue: 169/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
+        scheme == .dark ? Color(red: 255/255, green: 180/255, blue: 171/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
     }
-    static let pageTitle: CGFloat = 34
-    static let emptyTitle: CGFloat = 24
+    static let pageTitle: CGFloat = 30
+    static let emptyTitle: CGFloat = 28
     static let summaryTitle: CGFloat = 20
     static let sectionTitle: CGFloat = 16
     static let taskTitle: CGFloat = 17
@@ -62,7 +65,7 @@ enum Design {
     static let mobileTarget: CGFloat = 48
     static let fieldRadius: CGFloat = 14
     static let dialSize: CGFloat = 310
-    static let dialStroke: CGFloat = 8
+    static let dialStroke: CGFloat = 5
     static let dialInset: CGFloat = 11
     static let timerTitle: CGFloat = 28
     static let timerDigits: CGFloat = 60

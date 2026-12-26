@@ -615,11 +615,10 @@ def calendar_pull(predictive=False):
         assert len(days) == count, (name, len(days))
         chosen, = [node for node in days if node.get("selected") == "true"]
         bounds = [int(v) for v in re.findall(r"\d+", chosen.get("bounds"))]
-        # The accessibility tree can report a selection even when its circle
-        # is missing and the white number is unreadable on the paper canvas.
+        # Confirm the selected date actually has a visible blue circle.
         with Image.open(out / f"{name}.png") as image:
             colors = image.crop(bounds).convert("RGB").getcolors(10000)
-        assert any(g > r + 40 and g > b and n > 500 for n, (r, g, b) in colors), name
+        assert any(b > g + 60 and g > r + 40 and n > 500 for n, (r, g, b) in colors), name
         return chosen.get("content-desc"), bounds
 
     chosen, bounds = check("date-week", 7)
@@ -653,6 +652,13 @@ def calendar_pull(predictive=False):
         assert check("date-today", 7) == (chosen, bounds)
 
 
+def check_canvas(name):
+    with Image.open(out / f"{name}.png") as image:
+        # The left gutter remains clear when the calendar and task list are visible.
+        gutter = image.crop((0, image.height // 4, 8, image.height * 3 // 4)).convert("RGB")
+        assert gutter.getextrema() == ((0, 0),) * 3, name
+
+
 def scenario():
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
@@ -663,6 +669,7 @@ def scenario():
     find("Focus 25 min")
     assert not device(text="Show month").exists
     capture("01-empty")
+    check_canvas("01-empty")
     if int(shell("getprop", "ro.build.version.sdk")) == 34:
         tap("Search open tasks")
         find("No open tasks.*")
@@ -894,6 +901,7 @@ def scenario():
     shell("cmd", "uimode", "night", "yes")
     find("Add task")
     capture("10-night")
+    check_canvas("10-night")
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
