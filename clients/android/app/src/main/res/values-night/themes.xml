@@ -1,0 +1,13 @@
+<resources>
+    <color name="canvas">@android:color/black</color>
+    <color name="ink">#E3E3E3</color>
+    <color name="focus_signal">#8AB4FF</color>
+    <color name="pause_signal">#FFD69B</color>
+    <color name="break_signal">#8BD9C5</color>
+    <style name="Camber" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorBackground">@color/canvas</item>
+        <item name="android:colorAccent">@color/focus_signal</item>
+        <item name="android:fontFamily">@font/google_sans_400</item>
+    </style>
+</resources>

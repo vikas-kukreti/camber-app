@@ -652,14 +652,15 @@ def calendar_pull(predictive=False):
         assert check("date-today", 7) == (chosen, bounds)
 
 
-def check_canvas(name):
+def check_canvas(name, channel):
     with Image.open(out / f"{name}.png") as image:
         # The left gutter remains clear when the calendar and task list are visible.
         gutter = image.crop((0, image.height // 4, 8, image.height * 3 // 4)).convert("RGB")
-        assert gutter.getextrema() == ((0, 0),) * 3, name
+        assert gutter.getextrema() == ((channel, channel),) * 3, (name, gutter.getextrema())
 
 
 def scenario():
+    shell("cmd", "uimode", "night", "no")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("Add task")
     # Let the launcher settle after the emulator's initial display resize.
@@ -669,7 +670,7 @@ def scenario():
     find("Focus 25 min")
     assert not device(text="Show month").exists
     capture("01-empty")
-    check_canvas("01-empty")
+    check_canvas("01-empty", 255)
     if int(shell("getprop", "ro.build.version.sdk")) == 34:
         tap("Search open tasks")
         find("No open tasks.*")
@@ -901,7 +902,7 @@ def scenario():
     shell("cmd", "uimode", "night", "yes")
     find("Add task")
     capture("10-night")
-    check_canvas("10-night")
+    check_canvas("10-night", 0)
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")

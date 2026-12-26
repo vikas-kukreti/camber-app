@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "planner_engine"
-version = "0.10.6"
+version = "0.10.7"
 dependencies = [
  "axum",
  "jni",

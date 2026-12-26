@@ -289,11 +289,19 @@ jobs:
           app="build/Build/Products/Release/$name.app"
           codesign --force --deep --sign - "$app"
           export TEST_PLAN="$(mktemp -d)"
+          export TEST_SCREENS="$RUNNER_TEMP/plan-screens"
+          mkdir -p "$TEST_SCREENS"
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys
           for args in ([], ["--restart"]):
-              subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args], check=True, timeout=45)
+              subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args], check=True, timeout=55)
           PY
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.sdk == 'macosx'
+        with:
+          name: macos-screens
+          path: ${{ runner.temp }}/plan-screens/*.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.sdk == 'macosx' && 'desktop-macos' || matrix.sdk == 'iphonesimulator' && 'ios-simulator' || 'ios-unsigned' }}

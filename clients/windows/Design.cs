@@ -32,8 +32,7 @@ static class Design
     public const int BannerRadius = 22;
     public const int MobileGutter = 18;
     public const int DesktopGutter = 32;
-    public const int DesktopWidth = 776;
-    public const int SidebarWidth = 244;
+    public const int DesktopWidth = 650;
     public const int DesktopTarget = 44;
     public const int MobileTarget = 48;
     public const int FieldRadius = 14;

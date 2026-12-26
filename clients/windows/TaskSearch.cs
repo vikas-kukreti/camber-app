@@ -81,7 +81,7 @@ sealed partial class Agenda
         {
             var day = task.Task["day"]!.ToString();
             foundId = task.Task["id"]!.ToString();
-            if (day == "") Draw();
+            if (day == "") ShowInbox(true);
             else SelectDay(DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture));
             foundId = null;
             var row = foundRow;

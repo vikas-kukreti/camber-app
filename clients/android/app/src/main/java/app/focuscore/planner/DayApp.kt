@@ -452,12 +452,14 @@ class TodayWidget : AppWidgetProvider() {
                 }
             val views = RemoteViews(app.packageName, R.layout.widget)
             val tint = when {
-                s != null && !s.isNull("pause") -> Design.pauseSignal(true)
-                s?.getBoolean("resting") == true -> Design.breakSignal(true)
-                else -> Design.focusSignal(true)
+                s != null && !s.isNull("pause") -> R.color.pause_signal
+                s?.getBoolean("resting") == true -> R.color.break_signal
+                else -> R.color.focus_signal
             }
-            views.setTextColor(R.id.phase, tint)
-            views.setTextColor(R.id.timer, tint)
+            for (id in listOf(R.id.phase, R.id.timer)) {
+                if (Build.VERSION.SDK_INT >= 31) views.setColor(id, "setTextColor", tint)
+                else views.setTextColor(id, app.getColor(tint))
+            }
             views.setTextViewText(R.id.phase, s?.phase() ?: "Today")
             views.setTextViewText(
                 R.id.title,

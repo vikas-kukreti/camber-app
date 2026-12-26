@@ -31,8 +31,7 @@ object Design {
     const val bannerRadius = 22
     const val mobileGutter = 18
     const val desktopGutter = 32
-    const val desktopWidth = 776
-    const val sidebarWidth = 244
+    const val desktopWidth = 650
     const val desktopTarget = 44
     const val mobileTarget = 48
     const val fieldRadius = 14

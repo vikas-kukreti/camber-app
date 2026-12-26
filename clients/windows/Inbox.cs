@@ -11,25 +11,29 @@ namespace Planner;
 
 sealed partial class Agenda
 {
+    void ShowInbox(bool open)
+    {
+        DismissNotice();
+        inboxOpen = open;
+        Draw();
+        viewport.ScrollToTop();
+        header.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
+    }
+
     FrameworkElement InboxHeading()
     {
-        var bar = new DockPanel { Margin = new Thickness(20, 0, 14, 6) };
-        var add = Btn(Glyph(Symbol.Add, Ink), () => Editor(null, capture: true));
-        add.Padding = new Thickness(6);
-        add.ToolTip = Design.AddToInbox;
-        AutomationProperties.SetName(add, Design.AddToInbox);
-        Docked(bar, add, Dock.Right);
-        Docked(bar, Text(Design.Inbox, 18, Ink, true), Dock.Left);
-        inboxCount.Margin = new Thickness(9, 0, 0, 0);
-        bar.Children.Add(inboxCount);
-        return bar;
+        var back = Btn(IconLabel(Symbol.Left, Design.BackToDay, Accent), () => ShowInbox(false), Paper, Accent);
+        back.Padding = new Thickness(0);
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        AutomationProperties.SetName(back, Design.BackToDay);
+        return ReadingRow(back, back, Tools(0));
     }
 
     void DrawInbox(List<JsonNode> tasks)
     {
-        inboxRows.Children.Clear();
         int count = tasks.Count(t => !(bool)t["done"]!);
-        inboxCount.Text = count.ToString();
+        rows.Children.Add(Text(Design.Inbox, Design.PageTitle));
+        rows.Children.Add(Text($"Unscheduled · {count} open", Design.Metadata, Muted));
         if (tasks.Count == 0)
         {
             var hint = new StackPanel { Margin = new Thickness(14) };
@@ -37,7 +41,7 @@ sealed partial class Agenda
             var subtitle = Text(Design.InboxHint, 13, Muted);
             subtitle.Margin = new Thickness(0, 5, 0, 0);
             hint.Children.Add(subtitle);
-            inboxRows.Children.Add(new Border { Child = hint, Background = Paper, CornerRadius = new CornerRadius(Design.DayRadius) });
+            rows.Children.Add(hint);
         }
         foreach (var task in tasks.Where(t => !(bool)t["done"]!)) InboxRow(task);
         if (count == tasks.Count) return;
@@ -50,7 +54,7 @@ sealed partial class Agenda
         HighlightArrow(toggle, arrow);
         toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed · {tasks.Count - count}");
-        inboxRows.Children.Add(toggle);
+        rows.Children.Add(toggle);
         if (!inboxFolded)
             foreach (var task in tasks.Where(t => (bool)t["done"]!)) InboxRow(task);
     }
@@ -95,7 +99,7 @@ sealed partial class Agenda
             details.Children.Add(Text($"{task["minutes"]} min", Design.Metadata, Muted));
             body.Children.Add(details);
         }
-        inboxRows.Children.Add(new Border {
+        rows.Children.Add(new Border {
             Child = body, CornerRadius = new CornerRadius(Design.DayRadius), Margin = new Thickness(0, 0, 0, 8),
             Background = session != null && !(bool)session["resting"]! &&
                 session["task"]!.ToString() == task["id"]!.ToString() ? SessionField(session) : Paper
@@ -114,6 +118,10 @@ sealed partial class Agenda
             || updated["minute"] != null || updated["repeat"]!.ToString() != "none") return;
         var original = updated.DeepClone();
         original["day"] = "";
-        ShowNotice($"Added to {target}", "Undo", () => _ = Send(new { op = "save", task = original }));
+        ShowInbox(false);
+        ShowNotice($"Added to {target}", "Undo", async () =>
+        {
+            if (await Send(new { op = "save", task = original })) ShowInbox(true);
+        });
     }
 }

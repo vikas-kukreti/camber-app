@@ -70,9 +70,24 @@
         precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
+        func capturePlan(_ name: String, _ appearance: NSAppearance.Name) async {
+            guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"],
+                  let content = window.contentView else { return }
+            window.appearance = NSAppearance(named: appearance)
+            // Let the appearance change and finite entrance animations settle.
+            try! await Task.sleep(for: .milliseconds(950))
+            content.layoutSubtreeIfNeeded()
+            let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            content.cacheDisplay(in: content.bounds, to: image)
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
+            try! image.representation(using: .png, properties: [:])!.write(to: url)
+        }
         if !restarting {
+            await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
             await waitFor { store.plan.tasks.count == 1 }
+            await capturePlan("today", .darkAqua)
+            window.appearance = nil
             store.act("start", store.plan.tasks[0])
         }
         await waitFor { store.plan.session != nil }
@@ -187,7 +202,12 @@
         if restarting {
             store.act("finish", store.plan.tasks[0], session: store.plan.session!)
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
-            store.act("done", store.notice!.undo!)
+            let undo = store.notice!.undo!
+            store.notice = nil
+            await capturePlan("finished-light", .aqua)
+            await capturePlan("finished-dark", .darkAqua)
+            window.appearance = nil
+            store.act("done", undo)
             await waitFor { !store.plan.tasks[0].done }
             let start = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
             let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start)!.day

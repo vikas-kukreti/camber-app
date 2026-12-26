@@ -68,6 +68,7 @@ class Agenda : Surfaces() {
         val selected: LocalDate,
         val today: LocalDate,
         val collapsed: Boolean,
+        val celebrating: Boolean,
         val previews: Set<String>,
         val tasks: List<Pair<String, String>>,
     )
@@ -210,7 +211,6 @@ class Agenda : Surfaces() {
 
     @Suppress("DEPRECATION")
     private fun systemBars() {
-        // Keep the same black edge and light icons in either system appearance.
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = paper
             window.navigationBarColor = paper
@@ -219,12 +219,12 @@ class Agenda : Surfaces() {
             val flags =
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(0, flags)
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else flags, flags)
         } else {
             val flags =
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             val decor = window.decorView
-            decor.systemUiVisibility = decor.systemUiVisibility and flags.inv()
+            decor.systemUiVisibility = if (dark) decor.systemUiVisibility and flags.inv() else decor.systemUiVisibility or flags
         }
     }
 
@@ -776,6 +776,7 @@ class Agenda : Surfaces() {
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         content.list.gravity = if (empty) Gravity.CENTER_VERTICAL else Gravity.TOP
         if (empty) {
+            if (content.layout == null && content.list.childCount > 0) return
             content.layout = null
             content.sections.clear()
             content.rowCache.clear()
@@ -789,11 +790,34 @@ class Agenda : Surfaces() {
         }
     }
 
+    private fun companions(finished: Boolean) = FrameLayout(this).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        val width = dp(if (finished) 132 else 224)
+        val height = width * 5 / 8
+        fun layer(image: Int, star: Boolean) {
+            val art = ImageView(this@Agenda).apply {
+                setImageResource(image)
+                pivotX = width * if (star) .81f else .5f
+                pivotY = height * if (star) .3f else 1f
+            }
+            addView(art, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                art.scaleX = if (star) .25f else .86f
+                art.scaleY = art.scaleX
+                art.animate().scaleX(1f).scaleY(1f)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                    .setStartDelay(if (star) 130L else 0L).setDuration(if (star) 600L else 500L)
+            }
+        }
+        layer(if (finished) R.drawable.companion_done else R.drawable.companion_plan, false)
+        layer(R.drawable.companion_star, true)
+    }
+
     private fun emptyState() =
         column().apply {
             gravity = Gravity.CENTER
             pad(0, 22)
-            square(ImageView(this@Agenda).apply { setImageDrawable(icon(R.drawable.clock, accent)) }, 52)
+            add(companions(false))
             add(
                 label(
                         Design.emptyDay,
@@ -892,7 +916,8 @@ class Agenda : Surfaces() {
         val collapsed = if (inbox) inboxFolded else folded
         // Task versions change with every edit. A timer-only update needs
         // neither new section headers nor a detach/attach of every other row.
-        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, previews,
+        val celebrating = !inbox && session == null && tasks.isNotEmpty() && tasks.all { it.getBoolean("done") }
+        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, celebrating, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
         if (rebuild) {
@@ -905,6 +930,7 @@ class Agenda : Surfaces() {
         val first = open.firstOrNull { it.getString("id") !in previews }
         if (rebuild && !inbox && (tasks.size > 1 || tasks.isNotEmpty() && open.isEmpty())) {
             val allDone = open.isEmpty()
+            if (celebrating) list.add(companions(true), gap = 10)
             val focused = ((log?.optLong("total") ?: 0L) + 30_000L) / 60_000L
             val yesterday = (yesterdayMs + 30_000L) / 60_000L
             list.add(
@@ -928,7 +954,7 @@ class Agenda : Surfaces() {
                             if (right.isNotEmpty()) add(label(right, 14, muted))
                         }
                     )
-                    if (tasks.size > open.size) add(
+                    if (!allDone && tasks.size > open.size) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
                             progressTintList = android.content.res.ColorStateList.valueOf(accent)
@@ -1350,7 +1376,7 @@ class Agenda : Surfaces() {
         undo.setPadding(dp(16), dp(if (stacked) 12 else 4), dp(12), dp(4))
         undo.minimumHeight = dp(Design.mobileTarget)
         undo.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        undo.add(label(message, 15, Color.WHITE), if (stacked) 0f else 1f)
+        undo.add(label(message, 15, ink), if (stacked) 0f else 1f)
         val actions = if (stacked) row().apply { gravity = Gravity.END } else undo
         if (action != null) {
             actions.add(button(action, Color.TRANSPARENT, accent) {

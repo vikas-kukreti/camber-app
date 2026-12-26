@@ -126,7 +126,6 @@ struct InboxList: View {
     @ObservedObject var store: Store
     let items: [Item]
     let date: Date
-    let sidebar: Bool
     let edit: (Item) -> Void
     let schedule: (Item) -> Void
     let toggle: (Item) -> Void
@@ -142,23 +141,9 @@ struct InboxList: View {
         let open = items.filter { !$0.done }
         let done = items.filter(\.done)
         LazyVStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                if sidebar {
-                    Label(Design.inbox, systemImage: "tray").font(Design.sectionHeading)
-                    Text("\(open.count)").font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
-                    Spacer()
-                    Button { edit(Item()) } label: {
-                        Image(systemName: "plus").font(.body).controlSymbol().frame(width: 34, height: 34)
-                            .background(Design.selection(scheme), in: Circle())
-                            .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    }.buttonStyle(Press()).accessibilityLabel(Design.addToInbox)
-                        .help(Design.addToInbox)
-                } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Design.inbox).font(Design.pageHeading)
-                        Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
-                    }
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Design.inbox).font(Design.pageHeading)
+                Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
             }.padding(.leading, 6)
             if items.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
@@ -200,7 +185,7 @@ struct InboxList: View {
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
                 Button { edit(task) } label: {
-                    Text(task.title).font(sidebar ? Design.sectionHeading : Design.taskHeading).strikethrough(task.done)
+                    Text(task.title).font(Design.taskHeading).strikethrough(task.done)
                         .lineLimit(4).multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
@@ -213,7 +198,7 @@ struct InboxList: View {
                     Button { schedule(task) } label: {
                         Label(target, systemImage: "calendar.badge.plus")
                             .font(Design.actionLabel).padding(.horizontal, 10)
-                            .frame(minHeight: sidebar ? 30 : Design.mobileTarget)
+                            .frame(minHeight: Design.controlTarget)
                             .background(Design.selection(scheme), in: Capsule())
                             .frame(minHeight: Design.controlTarget)
                     }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")

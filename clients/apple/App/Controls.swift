@@ -357,17 +357,63 @@ struct WeekStrip: View {
     }
 }
 
-struct OpenDay: View {
-    @Environment(\.colorScheme) private var scheme
+// The star moves independently; no repeating animation runs on a quiet plan.
+struct Companions: View {
+    var finished = false
+    var width: CGFloat = 248
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var appeared = false
+    @State private var hover = false
+
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "clock").font(.system(size: 46, weight: .light))
-                .foregroundStyle(Design.focusSignal(scheme)).padding(.bottom, 8).accessibilityHidden(true)
-            Text(Design.emptyDay)
+        let lifted = appeared || reduced
+        ZStack {
+            Image(finished ? "companion_done" : "companion_plan")
+                .resizable().scaledToFit()
+                .scaleEffect(lifted ? 1 : 0.86, anchor: .bottom)
+                .rotationEffect(.degrees(hover && !reduced ? -3 : 0), anchor: .bottom)
+                .animation(reduced ? nil : .spring(duration: 0.55, bounce: 0.36), value: appeared)
+            Image("companion_star").resizable().scaledToFit()
+                .scaleEffect(lifted ? 1 : 0.25, anchor: UnitPoint(x: 0.81, y: 0.3))
+                .rotationEffect(.degrees(lifted ? 0 : 12))
+                .offset(y: hover && !reduced ? -width * 0.05 : 0)
+                .animation(reduced ? nil : .spring(duration: 0.62, bounce: 0.42).delay(0.13), value: appeared)
+        }
+        .frame(width: width, height: width * 0.625)
+        .accessibilityHidden(true)
+        .onAppear { appeared = true }
+        .onHover { over in
+            withAnimation(reduced ? nil : .spring(duration: 0.4, bounce: 0.32)) { hover = over }
+        }
+    }
+}
+
+struct OpenDay: View {
+    var completed = 0
+    var focused = 0
+    var showTasks: (() -> Void)?
+    @Environment(\.colorScheme) private var scheme
+    private var summary: String {
+        let count = completed == 1 ? "1 task completed" : "\(completed) tasks completed"
+        return count + (focused > 0 ? " · \(Design.durationText(focused)) focused" : "")
+    }
+    var body: some View {
+        VStack(spacing: 6) {
+            Companions(finished: completed > 0).padding(.bottom, 8)
+            Text(completed > 0 ? Design.allDone : Design.emptyDay)
                 .font(.custom("GoogleSans-Regular", size: Design.emptyTitle, relativeTo: .title2))
-            Text(Design.dayHint)
-                .font(.body).foregroundStyle(Design.muted(scheme))
-        }.multilineTextAlignment(.center).padding(.vertical, 62).frame(maxWidth: .infinity)
+            if let showTasks {
+                Button(action: showTasks) {
+                    HStack(spacing: 6) {
+                        Text(summary).font(Design.actionLabel)
+                        Image(systemName: "chevron.down").font(.caption).controlSymbol()
+                    }.foregroundStyle(Design.focusSignal(scheme))
+                        .padding(.horizontal, 12).frame(minHeight: Design.controlTarget)
+                }.buttonStyle(Press()).help("Show completed tasks").accessibilityHint("Show completed tasks")
+            } else {
+                Text(Design.dayHint).font(.body).foregroundStyle(Design.muted(scheme))
+            }
+        }.multilineTextAlignment(.center).padding(.vertical, 16).frame(maxWidth: .infinity)
     }
 }
 

@@ -5,7 +5,7 @@ Use this map when changing a screen, modal, or session transition. Each row desc
 ## Shared checks
 
 - Start with [the design specification](../brand/design.json). Run `python3 brand/design.py --check` to verify generated clients, text contrast and presets. Native pickers, menus and system prompts keep their platform conventions.
-- Check the black canvas, charcoal sheets, muted metadata, blue selection and distinct destructive actions in both system appearances. Use Google Sans Regular for headings, Medium for actions, thin outline icons and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
+- Check the white canvas in light mode and black in dark mode, muted metadata, blue selection and distinct destructive actions. Use Google Sans Regular for headings, Medium for actions, thin outline icons and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
 - Check meaningful names, roles, enabled/selected states, keyboard or swipe order and the return destination. Test Escape/Back, system dismissal and cancellation while an edit or session is active. Verify hidden surfaces don't absorb input.
 - Compare press (130 ms), arrival (190 ms), phase (260 ms) and dial (480 ms) against the shared motion tokens where app-authored. Native ripple, navigation, IME and predictive gestures follow the OS. Reduced motion must leave the final state legible. Only the affected content should animate.
 - Sample both clocks from the same native frames. Check entry, pause, resume, switching, expiry and the hour boundary. Count missing samples separately. Compare equivalent scrolling and phase changes with recording off; distinguish app CPU, layout, draw and compositor waits.
@@ -32,8 +32,8 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Inbox | Open items and count | all | Unscheduled items stay out of the selected day |
 | Inbox | Completed items | all | Toggle history without affecting the day list |
 | Inbox | Schedule and Undo | all | Uses selected date; Undo returns the original item |
-| Inbox | Back to day | phone | Restore selected day, including after search |
-| Inbox | Sidebar | desktop | Independent scrolling and one editor for each destination |
+| Inbox | Back to day | all | Restore selected day, including after search |
+| Inbox | Desktop | desktop | Escape restores the day. Search and the new task shortcut respect the visible list |
 | Search | No open tasks | all | Explain how to add work |
 | Search | All open tasks | all | Show scope and count, date or Inbox, duration and recurrence |
 | Search | Filtered results | all | Ignore case, trim whitespace and omit completed tasks |
@@ -100,7 +100,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Settings | Timer notifications | Android | Off, Standard or Live; on Android 16 check text fallback |
 | Updates | Checking, current or failed | Android, Mac, Windows | Visible result and retry where supported |
 | Updates | Download, verify and install | Android | Shared progress, explicit install and system approval |
-| Updates | Download and restart | Mac | Sidebar status, Sparkle dialog and restart or later |
+| Updates | Download and restart | Mac | Status below the plan, Sparkle dialog and restart or later |
 | Updates | Ready on exit | Windows | Tray feedback, Settings result and staged upgrade |
 | Updates | Preview available | iPhone | Release link and signing requirement |
 | System | Notification permission | phone | Allow or decline without interrupting focus |

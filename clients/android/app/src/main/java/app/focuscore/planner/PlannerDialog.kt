@@ -109,6 +109,8 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
             statusBarColor = Color.TRANSPARENT
             navigationBarColor = if (Build.VERSION.SDK_INT >= 30) Color.TRANSPARENT else host.card
             if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
+            if (!host.dark) decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             if (Build.VERSION.SDK_INT >= 30) {
                 setDecorFitsSystemWindows(false)
                 attributes = attributes.apply { setFitInsetsTypes(0) }

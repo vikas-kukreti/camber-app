@@ -15,17 +15,7 @@ private extension Countdown.ContentState {
 struct LiveTimer: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: Countdown.self) { context in
-            let style = context.state.style
-            HStack(spacing: 12) {
-                VStack(alignment: .leading) {
-                    Label(context.state.phase(context.isStale), systemImage: style.symbol)
-                        .font(.subheadline.weight(.medium)).foregroundStyle(style.signal(.dark))
-                    Text(context.state.heading).lineLimit(2).foregroundStyle(Design.ink(.dark))
-                }
-                Spacer()
-                remaining(context).font(.title2.monospacedDigit()).frame(width: 112)
-                    .foregroundStyle(style.signal(.dark))
-            }.padding().activityBackgroundTint(Design.canvas(.dark))
+            LockScreenTimer(context: context, clock: remaining(context))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -41,6 +31,25 @@ struct LiveTimer: Widget {
             } minimal: {
                 symbol(context.state)
             }
+        }
+    }
+
+    private struct LockScreenTimer<Clock: View>: View {
+        let context: ActivityViewContext<Countdown>
+        let clock: Clock
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            let style = context.state.style
+            HStack(spacing: 12) {
+                VStack(alignment: .leading) {
+                    Label(context.state.phase(context.isStale), systemImage: style.symbol)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(style.signal(scheme))
+                    Text(context.state.heading).lineLimit(2).foregroundStyle(Design.ink(scheme))
+                }
+                Spacer()
+                clock.font(.title2.monospacedDigit()).frame(width: 112).foregroundStyle(style.signal(scheme))
+            }.padding().activityBackgroundTint(Design.canvas(scheme))
         }
     }
 

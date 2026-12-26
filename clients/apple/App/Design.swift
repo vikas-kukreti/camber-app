@@ -59,8 +59,7 @@ enum Design {
     static let bannerRadius: CGFloat = 22
     static let mobileGutter: CGFloat = 18
     static let desktopGutter: CGFloat = 32
-    static let desktopWidth: CGFloat = 776
-    static let sidebarWidth: CGFloat = 244
+    static let desktopWidth: CGFloat = 650
     static let desktopTarget: CGFloat = 44
     static let mobileTarget: CGFloat = 48
     static let fieldRadius: CGFloat = 14

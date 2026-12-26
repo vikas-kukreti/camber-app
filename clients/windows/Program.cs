@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -25,9 +26,9 @@ static class Program
         using (var owner = new Mutex(true, "Local\\app.focuscore.planner", out bool first))
         {
             if (!first) return;
-            // WPF marks the code equivalent of XAML's ThemeMode="Dark" experimental.
+            // WPF marks the code equivalent of XAML's ThemeMode="System" experimental.
 #pragma warning disable WPF0001
-            var app = new Application { ThemeMode = ThemeMode.Dark };
+            var app = new Application { ThemeMode = ThemeMode.System };
 #pragma warning restore WPF0001
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/Controls.xaml") });
             app.Run(new Agenda());
@@ -61,16 +62,12 @@ sealed partial class Agenda : Window
     Action<JsonNode, string>? updateTrayClock;
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
-    readonly StackPanel inboxRows = new();
-    readonly ScrollViewer inboxScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    readonly TextBlock inboxCount = Text("", 14, Muted);
-    bool inboxFolded = true;
+    bool inboxOpen, inboxFolded = true;
     readonly TextBlock clock = Text("", 21, Ink, true);
     readonly System.Windows.Documents.Run clockDigits = new();
     TextBlock? largeClock;
     readonly Border player = new();
     Dial? focusDial, miniDial;
-    readonly TextBlock status = Text("", 13, Muted);
     Action? refreshSettings;
     SlideWindow? overlay;
     bool needsDraw;
@@ -83,13 +80,33 @@ sealed partial class Agenda : Window
     DateTime lastDay = DateTime.Today;
     string day => selected.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     static string Today => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    static Brush Color(string hex) => (Brush)new BrushConverter().ConvertFromString(hex)!;
-    const bool Dark = true;
-    static readonly Brush Paper = Color(Design.Canvas(Dark)), Ink = Color(Design.Ink(Dark)),
-        Muted = Color(Design.Muted(Dark)), Surface = Color(Design.Surface(Dark)),
-        Divider = Color(Design.Divider(Dark)), Danger = Color(Design.Danger(Dark)),
-        Secondary = Color(Design.Selection(Dark)), ActionFill = Color(Design.ActionFill(Dark)),
-        White = Brushes.White, Accent = Color(Design.FocusSignal(Dark));
+    // Update shared brushes in place so an open editor keeps its draft and focus.
+    static bool SystemDark() => Microsoft.Win32.Registry.GetValue(
+        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+    static bool dark = SystemDark();
+    static readonly List<(SolidColorBrush brush, Func<bool, string> role)> palette = new();
+    static SolidColorBrush Swatch(Func<bool, string> role)
+    {
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(role(dark)));
+        palette.Add((brush, role));
+        return brush;
+    }
+    static readonly SolidColorBrush Paper = Swatch(Design.Canvas), Ink = Swatch(Design.Ink),
+        Muted = Swatch(Design.Muted), Surface = Swatch(Design.Surface),
+        Divider = Swatch(Design.Divider), Danger = Swatch(Design.Danger),
+        Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
+        White = Brushes.White, Accent = Swatch(Design.FocusSignal),
+        Paused = Swatch(Design.PauseSignal), Resting = Swatch(Design.BreakSignal),
+        FocusField = Swatch(Design.FocusField), PauseField = Swatch(Design.PauseField), BreakField = Swatch(Design.BreakField);
+    static void ApplyAppearance()
+    {
+        var next = SystemDark();
+        if (dark == next) return;
+        dark = next;
+        foreach (var (brush, role) in palette) brush.Color = (Color)ColorConverter.ConvertFromString(role(dark));
+    }
+    void PreferencesChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args) =>
+        Dispatcher.InvokeAsync(ApplyAppearance);
     static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
     static TextBlock Text(string label, double size = 15, Brush? color = null, bool strong = false) => new()
     {
@@ -162,32 +179,15 @@ sealed partial class Agenda : Window
 
     public Agenda()
     {
-        Title = Brand.Name; MinWidth = 740; MinHeight = 510;
+        Title = Brand.Name; MinWidth = 580; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Width = Math.Min(930, SystemParameters.WorkArea.Width);
-        Height = Math.Min(750, SystemParameters.WorkArea.Height - 24);
+        Width = Math.Min(740, SystemParameters.WorkArea.Width);
+        Height = Math.Min(660, SystemParameters.WorkArea.Height - 24);
         UseLayoutRounding = true;
         System.Windows.Documents.Typography.SetNumeralAlignment(this, FontNumeralAlignment.Tabular);
         Icon = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(tray.Icon!.Handle,
             Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         Background = Paper; FontFamily = Body;
-        var shell = new DockPanel();
-        var footer = new StackPanel { Margin = new Thickness(16) };
-        footer.Children.Add(SettingsButton());
-        var brand = new DockPanel { Margin = new Thickness(20, 36, 12, 18) };
-        Docked(brand, new Image { Source = Icon, Width = 32, Height = 32, Margin = new Thickness(0, 0, 9, 0) }, Dock.Left);
-        pomodoro = Btn(Design.QuickFocus, StartPomodoro);
-        pomodoro.Margin = new Thickness(14, 0, 14, 16);
-        pomodoro.ToolTip = Design.Pomodoro + " (Ctrl+Shift+P)";
-        System.Windows.Automation.AutomationProperties.SetName(pomodoro, Design.Pomodoro);
-        brand.Children.Add(Text(Brand.Name, 21, Ink, true));
-        inboxRows.Margin = new Thickness(14, 0, 14, 0);
-        inboxScroll.Content = inboxRows;
-        var side = ReadingColumn(inboxScroll, brand, pomodoro, InboxHeading(), inboxScroll, footer);
-        side.Width = Design.SidebarWidth;
-        side.Background = Paper;
-        Docked(shell, side, Dock.Left);
-        Docked(shell, new Border { Background = Divider, Width = 1 }, Dock.Left);
         clearNotice.Tick += (_, _) => DismissNotice();
         var content = new StackPanel { MaxWidth = Design.DesktopWidth };
         SizeChanged += (_, e) =>
@@ -203,21 +203,29 @@ sealed partial class Agenda : Window
         content.Children.Add(scene);
         content.Children.Add(rows);
         viewport.Content = content;
-        shell.Children.Add(ReadingColumn(viewport, viewport, player, notice));
+        viewport.SizeChanged += (_, _) => CenterScene();
+        var shell = ReadingColumn(viewport, viewport, notice, player);
+        player.MaxWidth = Design.DesktopWidth;
         var opening = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         Content = opening;
         PreviewKeyDown += (_, e) =>
         {
-            if (state == null) return;
+            if (state == null || state["breakPrompt"] != null) return;
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && inboxOpen)
+            {
+                ShowInbox(false);
+                e.Handled = true;
+                return;
+            }
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
                 if (e.Key == Key.M) toggleMonth?.Invoke();
-                else if (e.Key == Key.P && pomodoro.IsVisible) StartPomodoro();
+                else if (e.Key == Key.P && session == null) StartPomodoro();
                 else return;
             }
             else if (Keyboard.Modifiers != ModifierKeys.Control) return;
-            else if (e.Key == Key.N || e.Key == Key.K) Editor(null);
+            else if (e.Key == Key.N || e.Key == Key.K) Editor(null, capture: inboxOpen);
             else if (e.Key == Key.F) FindTask();
             else if (e.Key == Key.OemComma) Settings();
             else return;
@@ -276,7 +284,7 @@ sealed partial class Agenda : Window
         tray.BalloonTipClicked += (_, _) => Restore();
         Closing += (_, e) => { if (tray.Visible) { e.Cancel = true; Hide(); } };
         IsVisibleChanged += (_, _) => TimerVisibility();
-        Activated += (_, _) => TimerVisibility();
+        Activated += (_, _) => { ApplyAppearance(); TimerVisibility(); };
         StateChanged += (_, _) => TimerVisibility();
         tick.Tick += (_, _) =>
         {
@@ -285,6 +293,8 @@ sealed partial class Agenda : Window
         };
         midnight.Tick += (_, _) => TimerVisibility();
         Microsoft.Win32.SystemEvents.TimeChanged += ClockChanged;
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += PreferencesChanged;
+        Closed += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= PreferencesChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.TimeChanged -= ClockChanged;
         var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "app.focuscore.planner");
         async void OpenPlan()
@@ -391,8 +401,6 @@ sealed partial class Agenda : Window
             previous != null && session != null &&
             SessionTask(previous)?["version"]?.ToString() != SessionTask(session)?["version"]?.ToString();
         if ((change || edited) && updateTrayClock != null) tray.ContextMenuStrip?.Close();
-        var issue = next["issue"]!.ToString();
-        status.Text = issue == "" ? next["status"]!.ToString() : issue;
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
         var phaseChanged = previous != null && session != null && Phase(previous) != Phase(session);
@@ -562,11 +570,10 @@ sealed partial class Agenda : Window
         overlay.Closed += (_, _) => { overlay = null; focusDial = null; largeClock = null; TimerVisibility(); };
         overlay.Show(); TimerVisibility();
     }
-    static Brush SessionField(JsonNode s) => Color(s["pause"] != null ? Design.PauseField(Dark) :
-        (bool)s["resting"]! ? Design.BreakField(Dark) : Design.FocusField(Dark));
-    static SolidColorBrush SessionSignal(JsonNode s) => (SolidColorBrush)Color(
-        s["pause"] != null ? Design.PauseSignal(Dark) :
-        (bool)s["resting"]! ? Design.BreakSignal(Dark) : Design.FocusSignal(Dark));
+    static Brush SessionField(JsonNode s) => s["pause"] != null ? PauseField :
+        (bool)s["resting"]! ? BreakField : FocusField;
+    static SolidColorBrush SessionSignal(JsonNode s) => s["pause"] != null ? Paused :
+        (bool)s["resting"]! ? Resting : Accent;
 
     FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal = true)
     {
@@ -622,7 +629,7 @@ sealed partial class Agenda : Window
             task.TextWrapping = TextWrapping.NoWrap;
             task.TextTrimming = TextTrimming.CharacterEllipsis;
             details.Children.Add(task);
-            var strip = ReadingRow(details, miniDial, details, toggle, finish);
+            var strip = ReadingRow(details, miniDial, details, toggle, finish, AddButton(false, compact: true));
             strip.Margin = new Thickness(14, 8, 14, 8);
             return new Border { Background = Surface, BorderBrush = Divider,
                 BorderThickness = new Thickness(0, 1, 0, 0), Child = strip };
@@ -701,6 +708,9 @@ sealed partial class Agenda : Window
         return layout;
     }
 
+    void CenterScene() => scene.MinHeight = scene.Child == null || calendarVisible || state?["breakPrompt"] != null
+        ? 0 : Math.Max(0, viewport.ActualHeight - 145);
+
     void Draw()
     {
         if (state == null) return;
@@ -708,15 +718,23 @@ sealed partial class Agenda : Window
         updateFocusTime = null;
         taskButtons.Clear();
         header.Children.Clear(); rows.Children.Clear();
+        scene.MinHeight = 0;
         arrangeHeading = null;
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
-        DrawInbox(tasks.Where(t => t["day"]!.ToString() == "").ToList());
         toggleMonth = null;
-        pomodoro.Visibility = session == null && state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
         if (state["breakPrompt"] is { } prompt)
         {
             player.Child = null;
             scene.Child = NextTask(prompt.ToString(), tasks);
+            return;
+        }
+        var inbox = tasks.Where(t => t["day"]!.ToString() == "").ToList();
+        if (inboxOpen)
+        {
+            scene.Child = null;
+            header.Children.Add(InboxHeading());
+            DrawInbox(inbox);
+            SetActions(true);
             return;
         }
         var series = tasks.Where(t => !(bool)t["done"]! && t["repeat"]!.ToString() != "none").ToArray();
@@ -734,7 +752,7 @@ sealed partial class Agenda : Window
         var log = Call(new { op = "dayLog", day, from = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds(),
             to = new DateTimeOffset(selected.Date.AddDays(1)).ToUnixTimeMilliseconds() });
         long yesterdayMs = 0;
-        if (selected == DateTime.Today)
+        if (!folded && selected == DateTime.Today && list.All(t => (bool)t["done"]!))
         {
             var previous = selected.Date.AddDays(-1);
             var yesterday = Call(new { op = "dayLog",
@@ -746,13 +764,20 @@ sealed partial class Agenda : Window
         list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
         var open = list.Where(t => !(bool)t["done"]!).ToList();
         var first = open.FirstOrDefault(t => !Preview(t));
-        header.Children.Add(DateHeading(first == null));
+        header.Children.Add(DateHeading(inbox.Count(t => !(bool)t["done"]!), open.Count > 0 && selected == DateTime.Today && session == null));
         if (calendarVisible) header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
         else toggleMonth = () => { calendarVisible = monthOpen = true; Draw(); };
-        player.Child = session != null ? TimerCard(session, false) : null;
-        scene.Child = list.Count == 0 ? (session == null && log["entries"]!.AsArray().Count == 0 ? OpenDay() : null) :
-            list.Count == 1 && open.Count == 1 ? null : Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!),
-                (long)log["total"]!, yesterdayMs);
+        SetActions(first == null);
+        var welcome = list.Count == 0 && log["entries"]!.AsArray().Count == 0;
+        var celebrate = list.Count > 0 && open.Count == 0 && folded && !calendarVisible;
+        if (session == null && (welcome || celebrate))
+        {
+            scene.Child = OpenDay(list.Count, FocusDuration((long)log["total"]!));
+            CenterScene();
+            completedVisible = false;
+            return;
+        }
+        scene.Child = null;
         string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day && !Preview(t) ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
         var times = log["entries"]!.AsArray().OfType<JsonNode>().ToDictionary(e => e["task"]!.ToString());
@@ -775,15 +800,22 @@ sealed partial class Agenda : Window
                     var completedHeader = new DockPanel();
                     var arrow = Chevron(!folded);
                     Docked(completedHeader, arrow, Dock.Right);
-                    completedHeader.Children.Add(Text($"Completed   {counts[group]}", Design.SectionTitle, Ink, true));
+                    var count = counts[group];
+                    var caption = open.Count == 0 ? $"{Design.AllDone} · {count} {(count == 1 ? "task" : "tasks")}" : $"Completed · {count}";
+                    var focused = FocusDuration((long)log["total"]!);
+                    if (focused != "") Docked(completedHeader, Text(focused, Design.Metadata, Muted), Dock.Right);
+                    completedHeader.Children.Add(Text(caption, Design.SectionTitle, Ink, true));
                     var toggle = Btn(completedHeader,
                         () => { folded = !folded; Draw(); }, Paper, Muted);
                     HighlightArrow(toggle, arrow);
                     toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                     toggle.Margin = new Thickness(0, 8, 0, 0);
                     toggle.Padding = new Thickness(0, 8, 0, 8);
-                    System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed   {counts[group]}");
+                    System.Windows.Automation.AutomationProperties.SetName(toggle,
+                        $"{caption} {focused}, {(folded ? "Show" : "Hide")} completed tasks");
                     rows.Children.Add(toggle);
+                    if (!folded && open.Count == 0 && FocusDuration(yesterdayMs) is { Length: > 0 } yesterday)
+                        rows.Children.Add(Text($"{Design.Yesterday} · {yesterday}", Design.Metadata, Muted));
                 }
                 else if (section == "Overdue" || counts.Keys.Count(k => k != "Completed") > 1)
                     rows.Children.Add(SectionLabel(section, counts[group]));
@@ -805,7 +837,7 @@ sealed partial class Agenda : Window
             if (preview) trailing = Btn(Design.ViewTask, ViewTask, Brushes.Transparent);
             else if (!done && session != null && !(bool)session["resting"]! && session["task"]!.ToString() == t["id"]!.ToString())
             {
-                var signal = Color(session["pause"] != null ? Design.PauseSignal(Dark) : Design.FocusSignal(Dark));
+                var signal = SessionSignal(session);
                 var expand = Btn(Glyph(session["pause"] != null ? Symbol.Pause : Symbol.Clock, signal), Expand, Brushes.Transparent);
                 expand.ToolTip = Design.ExpandTimer;
                 System.Windows.Automation.AutomationProperties.SetName(expand, $"{Phase(session)} · {t["title"]}. {Design.ExpandTimer}");
@@ -1117,8 +1149,9 @@ sealed partial class Agenda : Window
             };
             if (await Commit(new { op = "save", task }))
             {
-                if (task.day == "") inboxScroll.ScrollToTop();
-                else if (copy || task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
+                if (task.day == "" && inboxOpen) viewport.ScrollToTop();
+                else if (task.day == "") ShowNotice("Saved to Inbox", "View", () => ShowInbox(true));
+                else if (copy || inboxOpen || task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
             }
         }, ActionFill, White);
         if (t != null) Docked(actions, Btn("Delete task", async () =>

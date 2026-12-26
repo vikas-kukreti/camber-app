@@ -61,7 +61,6 @@
             let panel = Panel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
             panel.isOpaque = false
-            panel.appearance = NSAppearance(named: .darkAqua)
             panel.backgroundColor = .clear
             panel.hidesOnDeactivate = false
             panel.isExcludedFromWindowsMenu = true

@@ -78,7 +78,9 @@ abstract class Surfaces : Activity() {
         super.onDestroy()
     }
 
-    val dark = true
+    val dark by lazy {
+        resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
 
     val ink by lazy { Design.ink(dark) }
     val muted by lazy { Design.muted(dark) }
@@ -116,7 +118,7 @@ abstract class Surfaces : Activity() {
     fun View.feedback(fill: Int, radius: Int = 24, border: Int = 0) {
         background =
             RippleDrawable(
-                ColorStateList.valueOf(0x30ffffff),
+                ColorStateList.valueOf(if (dark || fill == actionFill) 0x30ffffff else 0x20000000),
                 if (fill == Color.TRANSPARENT && border == 0) null else shape(fill, radius, border),
                 shape(Color.WHITE, radius),
             )

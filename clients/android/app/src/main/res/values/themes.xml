@@ -1,8 +1,14 @@
 <resources>
-    <style name="Camber" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:colorBackground">@android:color/black</item>
-        <item name="android:colorAccent">#8AB4FF</item>
+    <color name="canvas">@android:color/white</color>
+    <color name="ink">#202124</color>
+    <color name="focus_signal">#1956AF</color>
+    <color name="pause_signal">#89450F</color>
+    <color name="break_signal">#106653</color>
+    <style name="Camber" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorBackground">@color/canvas</item>
+        <item name="android:colorAccent">@color/focus_signal</item>
         <item name="android:fontFamily">@font/google_sans_400</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

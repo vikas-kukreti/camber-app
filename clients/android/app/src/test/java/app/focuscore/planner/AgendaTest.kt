@@ -2,6 +2,7 @@ package app.focuscore.planner
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.res.Configuration
 import android.graphics.Insets
 import android.os.Looper
 import android.view.View
@@ -33,6 +34,22 @@ import org.robolectric.shadows.ShadowViewRootImpl
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AgendaTest {
+    @Test
+    fun windowAndWidgetFollowSystemAppearance() {
+        val app = RuntimeEnvironment.getApplication()
+        for (night in listOf(false, true)) {
+            val config = Configuration(app.resources.configuration)
+            val mode = if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+            val context = app.createConfigurationContext(config)
+            assertEquals(Design.canvas(night), context.getColor(R.color.canvas))
+            assertEquals(Design.ink(night), context.getColor(R.color.ink))
+            assertEquals(Design.focusSignal(night), context.getColor(R.color.focus_signal))
+            assertEquals(Design.pauseSignal(night), context.getColor(R.color.pause_signal))
+            assertEquals(Design.breakSignal(night), context.getColor(R.color.break_signal))
+        }
+    }
+
     private fun View.tree(): Sequence<View> = sequence {
         yield(this@tree)
         if (this@tree is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).tree())
@@ -373,7 +390,7 @@ class AgendaTest {
         val paused = timer().text.toString()
         assertEquals(View.VISIBLE, timer().visibility)
         assertTrue(frozen!!.contains(paused))
-        assertEquals(Design.pauseSignal(true), timer().currentTextColor)
+        assertEquals(app.getColor(R.color.pause_signal), timer().currentTextColor)
         swipe()
         settle()
         assertEquals(paused, timer().text.toString())
@@ -381,7 +398,7 @@ class AgendaTest {
         val resume = shadowOf(notification().actions.first { it.title == "Resume" }.actionIntent)
         live.onStartCommand(resume.savedIntent, 0, 3)
         until { app.view!!.getJSONObject("session").isNull("pause") }
-        assertEquals(Design.focusSignal(true), timer().currentTextColor)
+        assertEquals(app.getColor(R.color.focus_signal), timer().currentTextColor)
         swipe()
         service.destroy()
         settle()

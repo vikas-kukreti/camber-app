@@ -14,14 +14,17 @@ tasks and running timers in real time.
 
 Open **Today**, select **Add task**, type a name and press **Save**. Choose
 **Start focus** beside the task to start its timer. To work without naming a
-task, choose **Focus 25 min**.
+task, choose **Focus 25 min**. Camber follows your device's light or dark
+appearance. The kitten and star greet you on an empty day and celebrate when
+you finish. They stay still when Reduce Motion is enabled.
 
 - **Plan ahead.** Tap the date heading to show or hide the calendar. Choose
   **Show month** to see more dates. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
-- **Inbox.** Save tasks without a date. When you're ready, pick a day in the
-  agenda and tap the date on an Inbox task to schedule it.
+- **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the
+  top of the plan and choose the date on a task to schedule it. **Back to day**
+  or Escape on desktop returns to your plan.
 - **Search.** Tap the magnifying glass or press **Command-F** on Mac or
   **Ctrl-F** on Windows. Type part of a task name to search all dates and
   Inbox. Use the arrow keys to choose a result and press Enter to see it in
@@ -47,8 +50,8 @@ task, choose **Focus 25 min**.
   Choose **Choose another task** to see the rest. While a break runs, **Up next**
   previews the task Camber will suggest when it ends.
 - **A finished day.** When every task is checked off, the day summary reads
-  **All done** with the time you focused. On Today, the finished summary
-  also shows how long you focused yesterday.
+  **All done** with the time you focused. On desktop, select the count below
+  **All done** to see the tasks and yesterday's focus time.
 - **Native system integration.** Control a session from the macOS menu bar,
   Windows system tray, or Android notification. The macOS menu bar item shows
   a progress ring, the task name and the countdown, with pause bars while
@@ -109,7 +112,7 @@ also includes SHA-256 checksums and two iOS previews: an Apple silicon simulator
 unsigned device build that requires Apple signing.
 
 Camber checks GitHub Releases and downloads updates automatically.
-On Mac, look above **Settings** in the sidebar for download status.
+On Mac, download status appears below your plan during an update.
 Click **Restart to update** when you're ready, or let Camber install the
 update the next time you quit. In older versions, choose **Camber → Check for Updates…**.
 
