@@ -26,7 +26,7 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label, fields=("text", "content-desc"), owner=package, *, top=None, focused=None, role=None):
+def find(label, fields=("text", "content-desc"), owner=package, *, top=None, max_bottom=None, focused=None, role=None):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
@@ -51,7 +51,7 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None, foc
                     continue
                 if any(re.fullmatch(label, elem.get(field, ""), re.I) for field in fields):
                     bounds = [int(v) for v in re.findall(r"\d+", elem.get("bounds"))]
-                    if top is None or bounds[1] == top:
+                    if (top is None or bounds[1] == top) and (max_bottom is None or bounds[3] <= max_bottom):
                         return bounds
         except ET.ParseError:
             pass
@@ -967,6 +967,8 @@ def scenario():
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
     find("Start Review design notes", role="android.widget.ImageButton")
+    # The API 34 emulator can apply the 48dp navigation inset a frame later.
+    find("Add task", role="android.widget.Button", max_bottom=1728 - round(48 * 420 / 160))
     capture("11-small")
     check_add_alignment("11-small")
     tap("Review design notes")
