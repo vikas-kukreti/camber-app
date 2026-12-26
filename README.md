@@ -18,8 +18,9 @@ task, choose **Focus 25 min**. Camber follows your device's light or dark
 appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.
 
-- **Plan ahead.** Tap the date heading to show or hide the calendar. Choose
-  **Show month** to see more dates. Pick a day and press **Add task**.
+- **Plan ahead.** The selected week is always on the agenda. Swipe down on
+  the dates or tap the date heading to see the month. Swipe up or tap the
+  heading again to return to the week. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
 - **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the

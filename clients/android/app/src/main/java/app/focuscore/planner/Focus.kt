@@ -384,6 +384,13 @@ fun Agenda.nextTask(
     }
 }
 
+internal fun Agenda.backToPlan(dismiss: () -> Unit) =
+    button(Design.backToPlan, Color.TRANSPARENT, muted, dismiss).apply {
+        leading(R.drawable.chevron, muted)
+        gravity = Gravity.CENTER_VERTICAL
+        pad(8, 8)
+    }
+
 fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismiss: () -> Unit) =
     ScrollView(this).apply {
         isFillViewport = true
@@ -391,14 +398,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismis
             column().apply {
                 gravity = Gravity.CENTER
                 pad(Design.mobileGutter, 16)
-                add(
-                    button(Design.backToPlan, Color.TRANSPARENT, muted, dismiss).apply {
-                        tag = TimerAction.Back
-                        leading(R.drawable.chevron, muted)
-                        gravity = Gravity.CENTER_VERTICAL
-                        pad(8, 8)
-                    }
-                )
+                add(backToPlan(dismiss).apply { tag = TimerAction.Back })
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
                 add(
                     label(

@@ -7,6 +7,7 @@ static class Design
     public static string Surface(bool dark) => dark ? "#1D1D1E" : "#F6F6F7";
     public static string Ink(bool dark) => dark ? "#E3E3E3" : "#202124";
     public static string Muted(bool dark) => dark ? "#A0A0A5" : "#53565B";
+    public static string CalendarMuted(bool dark) => dark ? "#85858B" : "#6E7075";
     public static string Divider(bool dark) => dark ? "#303034" : "#DADCE0";
     public static string Edge(bool dark) => dark ? "#353537" : "#E3E4E7";
     public static string Selection(bool dark) => dark ? "#28282A" : "#EEEEF0";
@@ -26,6 +27,7 @@ static class Design
     public const int TaskTitle = 17;
     public const int Metadata = 14;
     public const int Weekday = 13;
+    public const int WeekdayHeight = 21;
     public const int DayRadius = 16;
     public const int DayCircle = 34;
     public const int DayNumber = 15;
@@ -52,8 +54,6 @@ static class Design
     public const string OpenFailed = "Couldn’t open your plan.";
     public const string Retry = "Try again";
     public const string AddTask = "Add task";
-    public const string ShowCalendar = "Show calendar";
-    public const string HideCalendar = "Hide calendar";
     public const string ShowMonth = "Show month";
     public const string ShowWeek = "Show week";
     public const string SearchTasks = "Search open tasks";

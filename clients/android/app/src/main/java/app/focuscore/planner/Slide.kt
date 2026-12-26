@@ -5,9 +5,17 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import kotlin.math.abs
+
+/** Full pages reveal the plan directly, with no dim layer behind them. */
+internal fun ViewGroup.pageMotion(anchor: (() -> Int)? = null) =
+    Slide(this, vertical = true, anchor = anchor) { visible ->
+        alpha = (visible * 6f).coerceAtMost(1f)
+        getChildAt(0)?.alpha = ((visible - .13f) * 6f).coerceIn(0f, 1f)
+    }
 
 /** One position for entry, interactive Back and the remaining travel after release. */
 internal class Slide(

@@ -617,7 +617,7 @@ private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit)
         setOnClickListener { action() }
     }
 
-internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerDialog(agenda) {
+internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerDialog(agenda, fullPage = true) {
     private val status = agenda.label("", 14, agenda.muted)
     private val mode = agenda.label("", 14, agenda.muted)
 
@@ -642,21 +642,21 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
     init {
         setTitle("Settings")
         refresh(state)
-        install(agenda.settingsContent(state), expand = true)
+        val scroll = agenda.settingsContent(state)
+        val page = with(agenda) {
+            FrameLayout(this).apply {
+                plannerInsets()
+                addView(scroll)
+            }
+        }
+        install(page, scroll = scroll)
     }
 
     private fun Agenda.settingsContent(state: JSONObject): View {
         val page =
             column().apply {
-                pad(Design.mobileGutter, 12)
-                add(
-                    button(Design.backToPlan, paper, muted) { dismiss() }
-                        .apply {
-                            leading(R.drawable.chevron, muted)
-                            gravity = Gravity.CENTER_VERTICAL
-                            pad(0, 6)
-                        }
-                )
+                pad(Design.mobileGutter, 16)
+                add(backToPlan { dismiss() })
                 add(label("Settings", Design.pageTitle), gap = 14)
                 add(
                     column().apply {
@@ -715,7 +715,6 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                     )
             }
         return ScrollView(this).apply {
-            background = sheetBackground().apply { setColor(paper) }
             isFillViewport = true
             addView(page)
         }

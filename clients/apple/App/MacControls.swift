@@ -158,7 +158,7 @@
             return Button { choose(date) } label: {
                 Text(date, format: .dateTime.day())
                     .font(.body.monospacedDigit())
-                    .foregroundStyle(selected ? Color.white : local ? Design.ink(scheme) : Design.muted(scheme))
+                    .foregroundStyle(selected ? Color.white : local ? Design.ink(scheme) : Design.calendarMuted(scheme))
                     .frame(width: 34, height: 34)
                     .background(selected ? actionFill : .clear, in: Circle())
                     .overlay {
@@ -184,7 +184,7 @@
                             ForEach(0..<7) { column in
                                 let index = (calendar.firstWeekday - 1 + column) % 7
                                 Text(calendar.veryShortStandaloneWeekdaySymbols[index])
-                                    .font(.caption).foregroundStyle(Design.muted(scheme))
+                                    .font(.caption).foregroundStyle(Design.calendarMuted(scheme))
                                     .padding(.bottom, 4)
                             }
                         }

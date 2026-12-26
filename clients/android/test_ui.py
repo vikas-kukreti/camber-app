@@ -319,6 +319,10 @@ def sync_keyboard():
     tap("Keep editing")
     find(r"https://sync\.example\.org")
     tap("Cancel")
+    find("Keep editing")
+    # The confirmation is present in the accessibility tree before the
+    # system finishes its entrance and starts accepting taps.
+    capture("discard-sync-confirm")
     tap("Discard")
     find("Break after focus")
 
@@ -620,13 +624,14 @@ def break_picker():
 
 
 def calendar_pull(predictive=False):
-    tap(".*, Show calendar")
-    find("Show month")
     def check(name, count):
         if predictive:
             name = "back-" + name
         capture(name)
         tree = ET.fromstring(device.dump_hierarchy())
+        assert not any(node.get("text") in ("Show week", "Show month") for node in tree.iter("node"))
+        hint = ", Show month" if count == 7 else ", Show week"
+        assert any(node.get("content-desc", "").endswith(hint) for node in tree.iter("node")), name
         days = [node for node in tree.iter("node")
                 if re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
         assert len(days) == count, (name, len(days))
@@ -639,6 +644,10 @@ def calendar_pull(predictive=False):
         return chosen.get("content-desc"), bounds
 
     chosen, bounds = check("date-week", 7)
+    tap(".*, Show month")
+    assert check("date-header-month", 42)[0] == chosen
+    tap(".*, Show week")
+    assert check("date-header-week", 7) == (chosen, bounds)
     x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
     travel = (bounds[3] - bounds[1]) * 5
     shell("input", "swipe", x, y, x, y + travel, 400)
@@ -683,7 +692,8 @@ def scenario():
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
     find("Add task", role="android.widget.Button")
-    find("Today.*, Show calendar")
+    find("Today.*, Show month", ("content-desc",))
+    find(r"\w+, \w+ \d+, \d{4}", ("content-desc",))
     find("Focus 25 min")
     assert not device(text="Show month").exists
     capture("01-empty")
@@ -715,8 +725,16 @@ def scenario():
         keyboard_and_back()
         tap("Start Write project brief")
         find("Focusing")
+        timer_back = find("Back to plan")
         cancel_back("Back to plan", 1, "back-focus")
         edge_back()
+        find("Expand timer")
+        tap("Settings.*")
+        find("Break after focus")
+        capture("settings-during-focus")
+        assert find("Back to plan") == timer_back
+        width, height = map(int, shell("wm", "size").split()[-1].split("x"))
+        shell("input", "swipe", width // 2, height // 3, width // 2, height * 3 // 4, 420)
         find("Expand timer")
         timer_notification("back-preserved")
         tap("Expand timer")
@@ -731,6 +749,7 @@ def scenario():
         tap("Settings.*")
         find("Back to plan")
         capture("settings")
+        check_canvas("settings", 255)
         tap("Sync devices")
         sync_keyboard()
         tap("Timer notifications")
@@ -814,7 +833,7 @@ def scenario():
     find("Your day is open")
     capture("08-week")
     # Showing Today must not push the weekday strip down by a row.
-    top = find(r".*, Hide calendar", ("content-desc",))[1]
+    top = find(r".*, Show month", ("content-desc",))[1]
     for tool in ("Today", "Search open tasks", "Inbox", "Settings · .*"):
         find(tool, top=top)
     # Swipe back a week using real day-cell bounds, so the test also works at other densities.
@@ -947,6 +966,7 @@ def scenario():
     tap("Settings.*")
     find("Back to plan")
     capture("12-settings")
+    check_canvas("12-settings", 0)
     tap("Timer sounds")
     tap("10 min")
     tap("Sync devices")

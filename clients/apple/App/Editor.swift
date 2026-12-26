@@ -330,12 +330,14 @@ struct Preferences: View {
     #endif
     @ObservedObject var store: Store
     @State var url: String
+    @Binding var presented: Bool
+    @State private var atTop = true
     private enum Discard { case reset, back }
     @State private var discard: Discard?
     @State private var saving = false
     @State private var token = ""
     @State private var syncError = ""
-    @Environment(\.dismiss) private var dismiss
+    private func dismiss() { presented = false }
     private var editingSync: Bool { url != store.plan.url || !token.isEmpty }
     private func back() {
         guard !saving else { return }
@@ -355,20 +357,30 @@ struct Preferences: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            #if os(macOS)
-                HStack {
-                    Text("Settings").font(Design.pageHeading)
-                    Spacer()
-                    Button(action: back) {
-                        Image(systemName: "xmark").controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                    }.buttonStyle(Press()).accessibilityLabel("Close settings")
-                }
-            #endif
-            settingsForm
-                .onChange(of: url) { _, _ in syncError = "" }
-                .onChange(of: token) { _, _ in syncError = "" }
+        VStack(alignment: .leading, spacing: 0) {
+            BackToPlan(action: back)
+                .padding(.horizontal)
+                #if os(iOS)
+                    .keyboardShortcut(.cancelAction)
+                    .padding(.top, 16)
+                #endif
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
+                    .padding(.horizontal, 20).padding(.top, 12)
+                settingsForm
+                    .onChange(of: url) { _, _ in syncError = "" }
+                    .onChange(of: token) { _, _ in syncError = "" }
+            }.frame(maxWidth: Design.desktopWidth).frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background { Design.canvas(scheme).ignoresSafeArea() }
+        .foregroundStyle(Design.ink(scheme))
+        .modifier(PagePull(expanded: Binding(get: { presented }, set: { if !$0 { back() } }),
+                           preview: .constant(true), atTop: atTop && input == nil && !saving))
+        .accessibilityAction(.escape, back)
+        #if os(macOS)
+            .onExitCommand { back() }
+        #endif
         .disabled(saving)
         .alert(Design.discardChanges, isPresented: Binding(
             get: { discard != nil }, set: { if !$0 { discard = nil } }
@@ -382,17 +394,6 @@ struct Preferences: View {
             }
             Button(Design.keepEditing, role: .cancel) {}
         }
-        .interactiveDismissDisabled(editingSync || saving)
-        #if os(macOS)
-            .onExitCommand { back() }
-        #else
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { back() } label: { Label(Design.backToPlan, systemImage: "chevron.down") }
-                        .disabled(saving).keyboardShortcut(.cancelAction)
-                }
-            }
-        #endif
     }
 
     private var settingsForm: some View {
@@ -406,6 +407,9 @@ struct Preferences: View {
                     Text("5 min").tag(5)
                     Text("10 min").tag(10)
                 }.pickerStyle(.segmented).labelsHidden()
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        proxy.frame(in: .scrollView).minY >= -1
+                    } action: { atTop = $0 }
                 Toggle(Design.timerSounds, isOn: Binding(
                     get: { store.plan.sounds },
                     set: { store.send("sounds", ["value": $0]) }))

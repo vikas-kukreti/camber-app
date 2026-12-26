@@ -258,9 +258,9 @@ private extension Item {
     var agendaRowID: String { done ? "completed:\(id)" : id }
 }
 
-// Keep the drag local to the timer. Mount the plan behind it only during a pull,
-// so the covered agenda and compact clock don't keep rendering every second.
-private struct FocusPull: ViewModifier {
+// The timer mounts the compact clock only during a pull. Settings keeps the
+// agenda in place behind its form so returning preserves the scroll position.
+struct PagePull: ViewModifier {
     @Binding var expanded: Bool
     @Binding var preview: Bool
     let atTop: Bool
@@ -342,7 +342,6 @@ struct Agenda: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chosenDay: DateComponents?
     @State private var calendarPull = CalendarPull()
-    @State private var calendarVisible = false
     @State private var inboxOpen = false
     @State private var searching = false
     @State private var found: Item?
@@ -491,23 +490,12 @@ struct Agenda: View {
                     .navigationTitle("Plan")
                     .toolbar(.hidden, for: .navigationBar)
             }.tint(accent)
-                .sheet(isPresented: $settings) {
-                    NavigationStack {
-                        Preferences(store: store, url: store.plan.url)
-                            .dynamicTypeSize(Design.textSizes)
-                            .navigationTitle("Settings")
-                    }.tint(accent).presentationDragIndicator(.visible)
-                }
         #else
             workspace
-                .sheet(isPresented: $settings) {
-                    Preferences(store: store, url: store.plan.url)
-                        .padding(20).frame(width: 520, height: 480)
-                        .background(Design.canvas(scheme)).tint(accent)
-                }
                 #if FOCUS_SMOKE_TEST
                     .task {
-                        await checkFocusRestart(store, expanded: $expanded, openPlan: { openWindow(id: "plan") }) {
+                        await checkFocusRestart(store, expanded: $expanded, settings: $settings, calendar: calendarPull,
+                                                openPlan: { openWindow(id: "plan") }) {
                             startFocus($0)
                         }
                     }
@@ -561,6 +549,21 @@ struct Agenda: View {
     }
 
     private var workspace: some View {
+        plan
+            .disabled(settings)
+            .allowsHitTesting(!settings)
+            .accessibilityHidden(settings)
+            .overlay {
+                if settings {
+                    Preferences(store: store, url: store.plan.url, presented: $settings)
+                        .tint(accent)
+                        .transition(reduceMotion ? .identity : .move(edge: .bottom))
+                }
+            }
+            .animation(motion, value: settings)
+    }
+
+    private var plan: some View {
         ZStack {
             if store.plan.serial == 0 {
                 VStack(spacing: 12) {
@@ -619,7 +622,7 @@ struct Agenda: View {
             if expanded, let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
                     .background { Design.canvas(scheme).ignoresSafeArea() }
-                    .modifier(FocusPull(expanded: $expanded, preview: $previewPlan, atTop: timerAtTop))
+                    .modifier(PagePull(expanded: $expanded, preview: $previewPlan, atTop: timerAtTop))
                     .transition(reduceMotion ? .identity : .move(edge: .bottom))
                     .zIndex(1)
             }
@@ -648,7 +651,7 @@ struct Agenda: View {
                 if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]); return }
                 if expanded { expanded = false }
                 else if inboxOpen { inboxOpen = false }
-                else if calendarVisible { calendarVisible = false; calendarPull = CalendarPull() }
+                else if calendarPull.expanded { calendarPull.toggle(reduced: reduceMotion) }
             }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
@@ -718,10 +721,8 @@ struct Agenda: View {
     private func expandedTimer(_ session: Session) -> some View {
         VStack(spacing: 0) {
             #if os(macOS)
-                Button { expanded = false } label: {
-                    Label(Design.backToPlan, systemImage: "chevron.down")
-                        .frame(minHeight: Design.desktopTarget)
-                }.buttonStyle(Press()).keyboardShortcut(.cancelAction).padding(.horizontal)
+                BackToPlan { expanded = false }
+                    .keyboardShortcut(.cancelAction).padding(.horizontal)
                     .frame(maxWidth: .infinity, alignment: .leading)
             #endif
             GeometryReader { viewport in
@@ -889,8 +890,7 @@ struct Agenda: View {
         return layout {
             if showCompanions { Companions(compact: true) }
             Button {
-                calendarVisible.toggle()
-                if !calendarVisible { calendarPull = CalendarPull() }
+                calendarPull.toggle(reduced: reduceMotion)
             } label: {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -901,19 +901,13 @@ struct Agenda: View {
                         }
                     }
                     Image(systemName: "chevron.down").font(.body).controlSymbol()
-                        .rotationEffect(.degrees(calendarVisible ? 180 : 0))
-                        .animation(motion, value: calendarVisible)
+                        .rotationEffect(.degrees(calendarPull.expanded ? 180 : 0))
+                        .animation(motion, value: calendarPull.expanded)
                 }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
             }.buttonStyle(Press())
-                .accessibilityHint(calendarVisible ? Design.hideCalendar : Design.showCalendar)
-                .help(calendarVisible ? Design.hideCalendar : Design.showCalendar)
-                .background {
-                    Button(Design.showMonth) {
-                        calendarVisible = true
-                        calendarPull.toggle(reduced: reduceMotion)
-                    }.keyboardShortcut("m", modifiers: [.command, .shift])
-                        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
-                }
+                .accessibilityHint(calendarPull.expanded ? Design.showWeek : Design.showMonth)
+                .help(calendarPull.expanded ? Design.showWeek : Design.showMonth)
+                .keyboardShortcut("m", modifiers: [.command, .shift])
             if !stacked { Spacer(minLength: 0) }
             headingActions
         }
@@ -981,8 +975,10 @@ struct Agenda: View {
         let yesterdayMinutes = max(0, Int((yesterday.total + 30_000) / 60_000))
         let finished = count > 0 && open.isEmpty
         let history = !desktop && finished ? $finishedFolded : $folded
-        let celebrate = finished && store.plan.session == nil && (!desktop || (folded && !calendarVisible))
+        let celebrate = finished && store.plan.session == nil && (!desktop || folded)
         let summaryOnly = desktop && celebrate
+        let weekHeight = Design.weekdayHeight + Design.controlTarget + (desktop ? 20 : 15)
+        let sceneHeight = calendarPull.expanded || (!desktop && finished) ? 0 : max(0, height - (desktop ? 145 : 110) - weekHeight)
         let welcome = items.isEmpty && store.plan.session == nil && log.entries.isEmpty
         return ScrollViewReader { proxy in
             ScrollView {
@@ -999,20 +995,10 @@ struct Agenda: View {
                         inboxList
                     } else {
                         heading(showCompanions: desktop && !open.isEmpty && store.plan.session == nil && today)
-                        if calendarVisible {
-                            VStack(spacing: 0) {
-                                WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
-                                Button {
-                                    calendarPull.toggle(reduced: reduceMotion)
-                                } label: {
-                                    Text(calendarPull.expanded ? Design.showWeek : Design.showMonth)
-                                        .frame(minHeight: Design.controlTarget)
-                                }.buttonStyle(Press()).foregroundStyle(accent)
-                            }
-                        }
+                        WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
                         if welcome || celebrate {
                             OpenDay(completed: count, focused: focusedMinutes, showTasks: summaryOnly ? { folded = false } : nil)
-                                .frame(minHeight: calendarVisible || (!desktop && finished) ? 0 : max(0, height - (desktop ? 145 : 110)))
+                                .frame(minHeight: sceneHeight)
                                 .transition(.opacity)
                         }
                         if !desktop && items.count > 1 && !open.isEmpty {

@@ -14,6 +14,9 @@ enum Design {
     static func muted(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 160/255, green: 160/255, blue: 165/255) : Color(red: 83/255, green: 86/255, blue: 91/255)
     }
+    static func calendarMuted(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 133/255, green: 133/255, blue: 139/255) : Color(red: 110/255, green: 112/255, blue: 117/255)
+    }
     static func divider(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 48/255, green: 48/255, blue: 52/255) : Color(red: 218/255, green: 220/255, blue: 224/255)
     }
@@ -57,6 +60,7 @@ enum Design {
     static let taskTitle: CGFloat = 17
     static let metadata: CGFloat = 14
     static let weekday: CGFloat = 13
+    static let weekdayHeight: CGFloat = 21
     static let dayRadius: CGFloat = 16
     static let dayCircle: CGFloat = 34
     static let dayNumber: CGFloat = 15
@@ -83,8 +87,6 @@ enum Design {
     static let openFailed = "Couldn’t open your plan."
     static let retry = "Try again"
     static let addTask = "Add task"
-    static let showCalendar = "Show calendar"
-    static let hideCalendar = "Hide calendar"
     static let showMonth = "Show month"
     static let showWeek = "Show week"
     static let searchTasks = "Search open tasks"

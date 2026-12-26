@@ -2,13 +2,14 @@ using System;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
 namespace Planner;
 
-// Dialogs keep their native owner and chrome. The maximized timer moves its
+// Dialogs keep their native owner and chrome. A full-screen page moves its
 // content instead, so a drag never restores or repositions the window.
 sealed class SlideWindow : Window
 {
@@ -18,7 +19,17 @@ sealed class SlideWindow : Window
     readonly TranslateTransform slide = new();
     bool closing, finished;
     Point? origin;
-    bool Timer => WindowStyle == WindowStyle.None;
+    bool FullScreen => WindowStyle == WindowStyle.None;
+
+    public static SlideWindow FullPage(UIElement content, Action? previewChanged = null) => new()
+    {
+        WindowStyle = WindowStyle.None,
+        WindowState = WindowState.Maximized,
+        AllowsTransparency = true,
+        Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
+        PreviewChanged = previewChanged,
+        Content = content
+    };
 
     public SlideWindow()
     {
@@ -31,7 +42,7 @@ sealed class SlideWindow : Window
     protected override void OnContentChanged(object oldContent, object newContent)
     {
         base.OnContentChanged(oldContent, newContent);
-        if (Timer && newContent is UIElement card) card.RenderTransform = slide;
+        if (FullScreen && newContent is UIElement card) card.RenderTransform = slide;
     }
 
     void Move(bool exit, bool entering = false)
@@ -42,7 +53,7 @@ sealed class SlideWindow : Window
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
             FillBehavior = exit ? FillBehavior.HoldEnd : FillBehavior.Stop
         };
-        if (Timer)
+        if (FullScreen)
         {
             if (exit) Preview(true);
             var start = entering ? ActualHeight : slide.Y;
@@ -56,7 +67,7 @@ sealed class SlideWindow : Window
         }
         var fade = Tween(entering ? 0 : Opacity, exit ? 0 : 1);
         if (exit) fade.Completed += (_, _) => { finished = true; Close(); };
-        else if (Timer) fade.Completed += (_, _) => Preview(false);
+        else if (FullScreen) fade.Completed += (_, _) => Preview(false);
         BeginAnimation(OpacityProperty, fade);
     }
 
@@ -83,9 +94,9 @@ sealed class SlideWindow : Window
     {
         base.OnPreviewMouseLeftButtonDown(e);
         origin = null;
-        if (!Timer || closing) return;
+        if (!FullScreen || closing) return;
         for (var node = e.OriginalSource as Visual; node != null; node = VisualTreeHelper.GetParent(node) as Visual)
-            if (node is Button || node is ScrollViewer { VerticalOffset: > 0 }) return;
+            if (node is ButtonBase or TextBoxBase or PasswordBox or ScrollBar or ScrollViewer { VerticalOffset: > 0 }) return;
         origin = e.GetPosition(this);
     }
 

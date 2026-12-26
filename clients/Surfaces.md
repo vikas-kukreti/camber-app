@@ -20,7 +20,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Today with open tasks | all | Date, primary Start focus on the first actionable task, counts and time left for multiple tasks, progress bar after first completion |
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Android keeps the agenda still while the dates follow a swipe. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
-| Plan | Date heading | all | Calendar initially hidden; click to reveal the week, switch to month, then hide it without changing the day |
+| Plan | Date heading | all | Start with seven dates. The date and chevron expand to the month and return to the selected week. No separate mode button. |
 | Plan | Overdue | all | Distinct heading, original date and available actions |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
@@ -89,7 +89,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | History | Time on each task | all | Daily total excludes pauses and breaks and survives Undo |
 | History | Other and repeat snapshots | all | Separate untitled work; edit the series from a snapshot |
 | History | Midnight or time zone change | all | Split at local midnight and update Today |
-| Settings | Open and close | all | Desktop dialog or mobile page with predictable return to plan |
+| Settings | Open and close | all | Match the expanded timer’s full page and Back to plan control. Pull down from the top, use Back or Escape, and verify the selected date and timer on return. |
 | Settings | Break after focus | all | Off, 5 and 10 minutes; persist selection |
 | Settings | Sync devices | all | Status, detail, server URL and protected token |
 | Settings | Filled sync fields | all | Field purpose remains visible; never expose saved token |

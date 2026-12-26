@@ -83,6 +83,29 @@ class AgendaTest {
     }
 
     @Test
+    fun calendarSoftensOnlyWeekdaysAndAdjacentMonths() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val date = LocalDate.now().plusYears(2).withMonth(1).withDayOfMonth(15)
+        val strip = WeekStrip(activity, date, emptySet(), true, {}) {}
+        val labels = strip.tree().filterIsInstance<TextView>().toList()
+        val muted = Design.calendarMuted(activity.dark)
+        assertEquals(49, labels.size)
+        assertTrue(labels.take(7).all { it.currentTextColor == muted })
+        val full = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
+        for (cell in labels.drop(7)) {
+            val value = LocalDate.parse(cell.contentDescription, full)
+            val expected = when {
+                value == date -> android.graphics.Color.WHITE
+                value.month == date.month -> activity.ink
+                else -> muted
+            }
+            assertEquals(expected, cell.currentTextColor)
+        }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun windowAndWidgetFollowSystemAppearance() {
         val app = RuntimeEnvironment.getApplication()
         for (night in listOf(false, true)) {
@@ -304,11 +327,14 @@ class AgendaTest {
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
         val strip = root.tree().filterIsInstance<WeekStrip>().first()
-        assertTrue(!strip.isShown)
-        control("Today · ${LocalDate.now().format(fmt)}, Show calendar")!!.performClick()
-        assertTrue(strip.isShown)
-        text(Design.showMonth)!!.performClick()
-        assertTrue(text(Design.showWeek)!!.isShown)
+        val heading = "Today · ${LocalDate.now().format(fmt)}"
+        assertTrue(strip.isShown && !strip.expanded)
+        assertTrue(text(Design.showMonth) == null && text(Design.showWeek) == null)
+        control("$heading, Show month")!!.performClick()
+        assertTrue(strip.expanded && text(Design.showWeek) == null)
+        control("$heading, Show week")!!.performClick()
+        assertTrue(strip.isShown && !strip.expanded)
+        control("$heading, Show month")!!.performClick()
         strip.reveal(1f)
         val longDate = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
         if (control(tomorrow.format(longDate)) == null) strip.page(true)

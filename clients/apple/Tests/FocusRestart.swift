@@ -27,7 +27,8 @@
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
-    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, openPlan: () -> Void, prompt: (Item) -> Void) async {
+    func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, settings: Binding<Bool>, calendar: CalendarPull,
+                           openPlan: () -> Void, prompt: (Item) -> Void) async {
         // Release assertions trap without a message. Keep the last native
         // checkpoint in the smoke log, including when AppKit terminates early.
         setbuf(stdout, nil)
@@ -89,6 +90,11 @@
             capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
             try! capture.run()
             capture.waitUntilExit()
+            precondition(capture.terminationStatus == 0)
+            if name == "settings" {
+                precondition(window.isKeyWindow && window.attachedSheet == nil)
+                return
+            }
             // Check the visor's pale blue or midnight fill in the rendered plan.
             guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
                 preconditionFailure("Missing plan screenshot")
@@ -103,7 +109,7 @@
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
             let target = dark ? (16, 31, 60) : (236, 242, 255)
-            let header = name == "today"
+            let header = name == "today" || name == "month"
             let xs = header ? (width / 20 ..< width / 6) : (width * 2 / 5 ..< width * 3 / 5)
             let ys = header ? (height / 14 ..< height / 6) : (height / 4 ..< height * 2 / 3)
             let visor = withExtendedLifetime(context) {
@@ -125,7 +131,13 @@
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
             await waitFor { store.plan.tasks.count == 1 }
+            precondition(!calendar.expanded && calendar.progress == 0)
             await capturePlan("today", .darkAqua)
+            calendar.toggle(reduced: false)
+            await capturePlan("month", .darkAqua)
+            precondition(calendar.expanded && calendar.progress == 1)
+            calendar.finish(-100, reduced: true)
+            precondition(!calendar.expanded && calendar.progress == 0)
             window.appearance = nil
             store.act("start", store.plan.tasks[0])
         }
@@ -141,6 +153,12 @@
                 await checkCycle(window, switchPrompt: cycle == 1)
                 print("Window timer exit \(cycle): menu and compact timer matched six resumed ticks")
             }
+            let frame = window.frame
+            settings.wrappedValue = true
+            await capturePlan("settings", .darkAqua)
+            settings.wrappedValue = false
+            window.appearance = nil
+            precondition(window.frame == frame && store.plan.session?.id == id && store.plan.session?.pause == nil)
             window.miniaturize(nil)
             await waitFor { window.isMiniaturized && !window.occlusionState.contains(.visible) }
             let frozenWindow = store.menuClock.window.remaining

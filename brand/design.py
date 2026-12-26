@@ -17,13 +17,22 @@ def luminance(hex_color):
 
 
 def validate(colors, palette, focus):
-    def check(text, background, minimum=4.5):
+    def contrast(text, background):
         low, high = sorted(map(luminance, (text, background)))
-        if (high + 0.05) / (low + 0.05) < minimum:
+        return (high + 0.05) / (low + 0.05)
+
+    def check(text, background, minimum=4.5):
+        if contrast(text, background) < minimum:
             raise ValueError(f"Insufficient contrast: {text} on {background}")
 
     for mode, accent in enumerate(palette["focusSignal"]):
         check("#FFFFFF", palette["actionFill"][mode])
+        for role in ("canvas", "surface"):
+            backdrop = palette[role][mode]
+            calendar = palette["calendarMuted"][mode]
+            check(calendar, backdrop)
+            if contrast(calendar, backdrop) >= contrast(palette["muted"][mode], backdrop):
+                raise ValueError("Calendar labels must have lower contrast than other secondary text")
         for background in ("canvas", "surface", "taskField"):
             for role in ("ink", "muted", "danger"):
                 check(palette[role][mode], palette[background][mode])

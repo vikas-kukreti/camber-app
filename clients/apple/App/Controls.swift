@@ -58,6 +58,19 @@ extension Notification.Name {
     static let newTaskRequest = Notification.Name("Camber.newTaskRequest")
 }
 
+struct BackToPlan: View {
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            Label(Design.backToPlan, systemImage: "chevron.down")
+                .font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
+                .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+        }.buttonStyle(Press())
+    }
+}
+
 struct Press: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -251,7 +264,7 @@ struct WeekStrip: View {
         let today = calendar.isDateInToday(value)
         let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
         let accent = Design.focusSignal(scheme)
-        let ink = local ? Design.ink(scheme) : Design.muted(scheme)
+        let ink = local ? Design.ink(scheme) : Design.calendarMuted(scheme)
         return Button {
             if active { pull.toggle(reduced: reduced) } else { choose(value) }
         } label: {
@@ -264,7 +277,7 @@ struct WeekStrip: View {
                 .overlay {
                     if today && !active { Circle().strokeBorder(accent) }
                     if busy && !active {
-                        Circle().fill(today ? Design.canvas(scheme) : local ? accent : Design.muted(scheme))
+                        Circle().fill(today ? Design.canvas(scheme) : local ? accent : Design.calendarMuted(scheme))
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }
@@ -292,7 +305,7 @@ struct WeekStrip: View {
                 Button {
                     shift(-1)
                 } label: {
-                    Image(systemName: "chevron.backward").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                    Image(systemName: "chevron.backward").controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
                         .contentShape(Rectangle())
                 }.buttonStyle(Press()).accessibilityLabel(previous).help(previous)
             #endif
@@ -301,9 +314,9 @@ struct WeekStrip: View {
                     ForEach(0..<7) { column in
                         Text(calendar.shortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + column) % 7])
                             .font(.system(size: Design.weekday)).lineLimit(1).minimumScaleFactor(0.7)
-                            .foregroundStyle(Design.muted(scheme)).frame(maxWidth: .infinity)
+                            .foregroundStyle(Design.calendarMuted(scheme)).frame(maxWidth: .infinity)
                     }
-                }.frame(height: 21).accessibilityHidden(true)
+                }.frame(height: Design.weekdayHeight).accessibilityHidden(true)
                 VStack(spacing: 0) {
                     ForEach(0..<6) { row in
                         let visible = pull.expanded || row == anchor
@@ -325,7 +338,7 @@ struct WeekStrip: View {
                 Button {
                     shift(1)
                 } label: {
-                    Image(systemName: "chevron.forward").frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                    Image(systemName: "chevron.forward").controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
                         .contentShape(Rectangle())
                 }.buttonStyle(Press()).accessibilityLabel(next).help(next)
             #endif
@@ -730,10 +743,7 @@ struct TimerCard: View {
                 VStack(spacing: 10) {
                     #if os(iOS)
                         HStack {
-                            Button { expand?() } label: {
-                                Label(Design.backToPlan, systemImage: "chevron.down")
-                                    .frame(minHeight: Design.controlTarget)
-                            }.buttonStyle(Press())
+                            BackToPlan { expand?() }
                             Spacer()
                         }
                     #endif

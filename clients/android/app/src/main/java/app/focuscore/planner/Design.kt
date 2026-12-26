@@ -6,6 +6,7 @@ object Design {
     fun surface(dark: Boolean) = if (dark) 0xff1D1D1E.toInt() else 0xffF6F6F7.toInt()
     fun ink(dark: Boolean) = if (dark) 0xffE3E3E3.toInt() else 0xff202124.toInt()
     fun muted(dark: Boolean) = if (dark) 0xffA0A0A5.toInt() else 0xff53565B.toInt()
+    fun calendarMuted(dark: Boolean) = if (dark) 0xff85858B.toInt() else 0xff6E7075.toInt()
     fun divider(dark: Boolean) = if (dark) 0xff303034.toInt() else 0xffDADCE0.toInt()
     fun edge(dark: Boolean) = if (dark) 0xff353537.toInt() else 0xffE3E4E7.toInt()
     fun selection(dark: Boolean) = if (dark) 0xff28282A.toInt() else 0xffEEEEF0.toInt()
@@ -25,6 +26,7 @@ object Design {
     const val taskTitle = 17
     const val metadata = 14
     const val weekday = 13
+    const val weekdayHeight = 21
     const val dayRadius = 16
     const val dayCircle = 34
     const val dayNumber = 15
@@ -51,8 +53,6 @@ object Design {
     const val openFailed = "Couldn’t open your plan."
     const val retry = "Try again"
     const val addTask = "Add task"
-    const val showCalendar = "Show calendar"
-    const val hideCalendar = "Hide calendar"
     const val showMonth = "Show month"
     const val showWeek = "Show week"
     const val searchTasks = "Search open tasks"

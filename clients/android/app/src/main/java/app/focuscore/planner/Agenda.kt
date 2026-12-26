@@ -39,9 +39,6 @@ class Agenda : Surfaces() {
             override fun onReceive(context: Context, intent: Intent) = draw()
         }
     private var inbox = false
-    private var calendarVisible: Boolean
-        get() = app.calendarVisible
-        set(value) { app.calendarVisible = value }
     private var monthOpen = false
     private val selected
         get() = app.selectedDate ?: LocalDate.now()
@@ -114,12 +111,9 @@ class Agenda : Surfaces() {
     }
     private val focusSlide: Slide by lazy {
         // The last part of the travel reveals the compact controls in the same space.
-        Slide(focusLayer, vertical = true, anchor = {
+        focusLayer.pageMotion {
             val strip = if (plan.player.height > 0) plan.player else plan.actions
             strip.top.takeIf { it > 0 } ?: pages.height
-        }) { visible ->
-            focusLayer.alpha = (visible * 6f).coerceAtMost(1f)
-            focusLayer.getChildAt(0)?.alpha = ((visible - .13f) * 6f).coerceIn(0f, 1f)
         }
     }
     private val pageSlide get() = if (immersive) focusSlide else inboxSlide
@@ -133,8 +127,7 @@ class Agenda : Surfaces() {
         super.onCreate(saved)
         inbox = saved?.getBoolean("inbox") ?: false
         if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
-        if (saved != null) calendarVisible = saved.getBoolean("calendarVisible")
-        monthOpen = calendarVisible && saved?.getBoolean("monthOpen") == true
+        monthOpen = saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
         if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
         folded = saved?.getBoolean("folded") ?: true
@@ -244,7 +237,6 @@ class Agenda : Surfaces() {
         out.putBoolean("inbox", inbox)
         out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
-        out.putBoolean("calendarVisible", calendarVisible)
         out.putBoolean("immersive", immersive && !pageSlide.closing)
         out.putBoolean("folded", folded)
         out.putBoolean("finishedFolded", finishedFolded)
@@ -355,7 +347,7 @@ class Agenda : Surfaces() {
         super.onStop()
     }
 
-    private fun View.plannerInsets() {
+    internal fun View.plannerInsets() {
         setBackgroundColor(paper)
         setOnApplyWindowInsetsListener { v, i ->
             val gutter = maxOf(0, (v.width - dp(680)) / 2)
@@ -567,9 +559,9 @@ class Agenda : Surfaces() {
         }
         fun describe(open: Boolean) {
             arrow.level = if (open) 10000 else 0
-            month.contentDescription = "$title, " + if (open) Design.hideCalendar else Design.showCalendar
+            month.contentDescription = "$title, " + if (open) Design.showWeek else Design.showMonth
         }
-        describe(calendarVisible)
+        describe(monthOpen)
         headingArea.add(
             row().apply {
                 // Keep the chevron beside the caption and reserve equal targets for the three tools.
@@ -598,31 +590,14 @@ class Agenda : Surfaces() {
                 )
             }
         )
-        val calendarArea = column()
-        val mode = button(if (monthOpen) Design.showWeek else Design.showMonth, Color.TRANSPARENT) {
-            surface.scroll.strip?.settle(!monthOpen)
-        }
         val calendar = WeekStrip(this, value, busy, monthOpen, {
-            if (it && !calendarVisible) {
-                calendarVisible = true
-                calendarArea.visibility = View.VISIBLE
-                describe(true)
-            }
             monthOpen = it
-            mode.text = if (it) Design.showWeek else Design.showMonth
+            describe(it)
             updateBack()
         }, ::select)
-        calendarArea.add(calendar)
-        calendarArea.add(mode)
-        calendarArea.visibility = if (calendarVisible) View.VISIBLE else View.GONE
-        month.setOnClickListener {
-            calendarVisible = !calendarVisible
-            if (!calendarVisible && calendar.expanded) calendar.settle(false)
-            calendarArea.visibility = if (calendarVisible) View.VISIBLE else View.GONE
-            describe(calendarVisible)
-        }
+        month.setOnClickListener { calendar.settle(!calendar.expanded) }
         surface.scroll.strip = calendar
-        headingArea.add(calendarArea, gap = 6)
+        headingArea.add(calendar, gap = 6)
         if (restoreDayFocus) calendar.focusSelection()
     }
 

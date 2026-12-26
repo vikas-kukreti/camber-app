@@ -14,7 +14,7 @@ import android.widget.FrameLayout
 import android.window.OnBackInvokedDispatcher
 
 /** A fixed window lets the panel follow the IME instead of jumping between window sizes. */
-open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
+open class PlannerDialog(private val host: Surfaces, private val fullPage: Boolean = false) : Dialog(host) {
     private val frame = object : PullFrame(host) {
         init {
             // Give focus a neutral home so hiding the keyboard doesn't refocus the first field.
@@ -24,7 +24,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-            panel.layoutParams.width = available.coerceIn(0, host.dp(580))
+            if (!fullPage) panel.layoutParams.width = available.coerceIn(0, host.dp(580))
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     }
@@ -76,12 +76,16 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
     private var unregisterBack: (() -> Unit)? = null
 
     @Suppress("DEPRECATION")
-    fun install(content: View, expand: Boolean = false, focus: EditText? = null, scroll: View = content) {
+    fun install(content: ViewGroup, expand: Boolean = false, focus: EditText? = null, scroll: View = content) {
         panel = content
-        val shade = ColorDrawable(Color.BLACK).apply { alpha = 0 }
-        frame.background = shade
-        slide = Slide(panel, vertical = true) { shade.alpha = (87 * it).toInt() }
-        if (expand) {
+        slide = if (fullPage) {
+            content.pageMotion()
+        } else {
+            val shade = ColorDrawable(Color.BLACK).apply { alpha = 0 }
+            frame.background = shade
+            Slide(panel, vertical = true) { shade.alpha = (87 * it).toInt() }
+        }
+        if (expand || fullPage) {
             frame.pull = { slide.takeUnless { scroll.canScrollVertically(-1) || closing } }
             frame.released = { close -> if (close) cancel() else slide.restore() }
         }
@@ -95,7 +99,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         frame.addView(
             content,
-            FrameLayout.LayoutParams(-1, if (expand) -1 else -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
+            FrameLayout.LayoutParams(-1, if (expand || fullPage) -1 else -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL),
         )
         setContentView(frame)
         window!!.apply {
@@ -107,7 +111,7 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
             // even when edge-to-edge is enforced for the activity behind them.
             addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             statusBarColor = Color.TRANSPARENT
-            navigationBarColor = if (Build.VERSION.SDK_INT >= 30) Color.TRANSPARENT else host.card
+            navigationBarColor = if (Build.VERSION.SDK_INT >= 30) Color.TRANSPARENT else if (fullPage) host.paper else host.card
             if (Build.VERSION.SDK_INT >= 29) isNavigationBarContrastEnforced = false
             if (!host.dark) decorView.systemUiVisibility =
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
@@ -115,7 +119,8 @@ open class PlannerDialog(private val host: Surfaces) : Dialog(host) {
                 setDecorFitsSystemWindows(false)
                 attributes = attributes.apply { setFitInsetsTypes(0) }
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-                followKeyboard()
+                // Full pages handle safe areas like the timer. Their editors own the IME.
+                if (!fullPage) followKeyboard()
             } else {
                 setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 frame.viewTreeObserver.addOnGlobalLayoutListener {

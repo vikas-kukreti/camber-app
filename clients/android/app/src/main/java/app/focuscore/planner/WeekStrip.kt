@@ -35,6 +35,7 @@ internal class WeekStrip(
     private val weekStart = date.with(weekday, 1L)
     private val anchor = (date.toEpochDay() - first.toEpochDay()).toInt() / 7
     private val today = LocalDate.now()
+    private val calendarMuted = Design.calendarMuted(host.dark)
     private val full = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
     private val rowHeight = host.dp(Design.mobileTarget)
     val travel = rowHeight * 5
@@ -54,12 +55,12 @@ internal class WeekStrip(
         val short = DateTimeFormatter.ofPattern("EEE")
         val names = host.row()
         for (n in 0L..6L) {
-            val name = host.label(first.plusDays(n).format(short), Design.weekday, host.muted)
+            val name = host.label(first.plusDays(n).format(short), Design.weekday, calendarMuted)
             name.gravity = Gravity.CENTER
             name.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             name.maxLines = 1
             name.setAutoSizeTextTypeUniformWithConfiguration(9, Design.weekday, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
-            names.addView(name, LayoutParams(0, host.dp(21), 1f))
+            names.addView(name, LayoutParams(0, host.dp(Design.weekdayHeight), 1f))
         }
         addView(names)
         // Most visits only need seven buttons. Add the other weeks on the first pull.
@@ -94,7 +95,7 @@ internal class WeekStrip(
             setTextColor(when {
                 selectedDay -> Color.WHITE
                 current -> host.paper
-                !inMonth -> host.muted
+                !inMonth -> calendarMuted
                 else -> host.ink
             })
             isSelected = selectedDay
@@ -135,7 +136,7 @@ internal class WeekStrip(
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                marker.color = if (current) host.paper else if (inMonth) host.accent else host.muted
+                marker.color = if (current) host.paper else if (inMonth) host.accent else calendarMuted
                 canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }

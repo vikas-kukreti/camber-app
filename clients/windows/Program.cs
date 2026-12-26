@@ -69,10 +69,11 @@ sealed partial class Agenda : Window
     readonly Border player = new();
     Dial? focusDial, miniDial;
     Action? refreshSettings;
+    SlideWindow? settingsPage;
     SlideWindow? overlay;
     bool needsDraw;
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized &&
-        (overlay == null || overlay.Previewing) && refreshSettings == null;
+        (overlay == null || overlay.Previewing) && (settingsPage == null || settingsPage.Previewing);
     JsonNode? state;
     JsonNode? session => state?["session"];
     DateTime? date;
@@ -92,7 +93,7 @@ sealed partial class Agenda : Window
         return brush;
     }
     static readonly SolidColorBrush Paper = Swatch(Design.Canvas), Ink = Swatch(Design.Ink),
-        Muted = Swatch(Design.Muted), Surface = Swatch(Design.Surface),
+        Muted = Swatch(Design.Muted), CalendarMuted = Swatch(Design.CalendarMuted), Surface = Swatch(Design.Surface),
         Divider = Swatch(Design.Divider), Edge = Swatch(Design.Edge), Danger = Swatch(Design.Danger),
         TaskField = Swatch(Design.TaskField),
         Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
@@ -219,6 +220,12 @@ sealed partial class Agenda : Window
             if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && inboxOpen)
             {
                 ShowInbox(false);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && monthOpen)
+            {
+                toggleMonth?.Invoke();
                 e.Handled = true;
                 return;
             }
@@ -561,19 +568,19 @@ sealed partial class Agenda : Window
     void Expand()
     {
         if (session == null || overlay != null) return;
-        overlay = new SlideWindow
-        {
-            WindowStyle = WindowStyle.None,
-            WindowState = WindowState.Maximized,
-            AllowsTransparency = true,
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(1, 0, 0, 0)),
-            PreviewChanged = TimerVisibility,
-            Content = TimerCard(session, true)
-        };
+        overlay = SlideWindow.FullPage(TimerCard(session, true), TimerVisibility);
         overlay.KeyDown += (_, e) => { if (e.Key == Key.Escape) overlay?.Close(); };
         overlay.Closed += (_, _) => { overlay = null; focusDial = null; largeClock = null; TimerVisibility(); };
         overlay.Show(); TimerVisibility();
     }
+    static Button BackToPlan(Action close)
+    {
+        var back = Btn(Design.BackToPlan, close, Paper, Muted);
+        back.HorizontalAlignment = HorizontalAlignment.Left;
+        back.Margin = new Thickness(20, 14, 0, 4);
+        return back;
+    }
+
     static Brush SessionField(JsonNode s) => s["pause"] != null ? PauseField :
         (bool)s["resting"]! ? BreakField : FocusField;
     static SolidColorBrush SessionSignal(JsonNode s) => s["pause"] != null ? Paused :
@@ -640,10 +647,8 @@ sealed partial class Agenda : Window
         }
         var layout = new DockPanel { Background = Paper };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620 };
-        var back = Btn(Design.BackToPlan, () => overlay?.Close(), Paper, Muted);
+        var back = BackToPlan(() => overlay?.Close());
         Track(back, "back");
-        back.HorizontalAlignment = HorizontalAlignment.Left;
-        back.Margin = new Thickness(20, 14, 0, 4);
         Docked(layout, back, Dock.Top);
         void Center(StackPanel parent, TextBlock text)
         {
@@ -712,8 +717,8 @@ sealed partial class Agenda : Window
         return layout;
     }
 
-    void CenterScene() => scene.MinHeight = scene.Child == null || calendarVisible || state?["breakPrompt"] != null
-        ? 0 : Math.Max(0, viewport.ActualHeight - 145);
+    void CenterScene() => scene.MinHeight = scene.Child == null || monthOpen || state?["breakPrompt"] != null
+        ? 0 : Math.Max(0, viewport.ActualHeight - 145 - Design.WeekdayHeight - Design.DesktopTarget - 12);
 
     void Draw()
     {
@@ -768,12 +773,11 @@ sealed partial class Agenda : Window
         list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
         var open = list.Where(t => !(bool)t["done"]!).ToList();
         var first = open.FirstOrDefault(t => !Preview(t));
-        header.Children.Add(DateHeading(inbox.Count(t => !(bool)t["done"]!), open.Count > 0 && selected == DateTime.Today && session == null));
-        if (calendarVisible) header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
-        else toggleMonth = () => { calendarVisible = monthOpen = true; Draw(); };
+        AddCalendar(inbox.Count(t => !(bool)t["done"]!), open.Count > 0 && selected == DateTime.Today && session == null,
+            tasks, repeats?["busy"]?.AsArray());
         SetActions(first == null);
         var welcome = list.Count == 0 && log["entries"]!.AsArray().Count == 0;
-        var celebrate = list.Count > 0 && open.Count == 0 && folded && !calendarVisible;
+        var celebrate = list.Count > 0 && open.Count == 0 && folded;
         if (session == null && (welcome || celebrate))
         {
             scene.Child = OpenDay(list.Count, FocusDuration((long)log["total"]!));
@@ -1182,13 +1186,19 @@ sealed partial class Agenda : Window
     void Settings()
     {
         if (state == null || refreshSettings != null || overlay != null) return;
-        var body = new StackPanel();
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        var dialog = Sheet("Settings", body, this, actions, animate: true);
-        dialog.Width = 500;
-        var close = Btn("Close", null, Surface);
-        close.IsCancel = true;
-        actions.Children.Add(close);
+        var layout = new DockPanel { Background = Paper };
+        var dialog = SlideWindow.FullPage(layout, TimerVisibility);
+        dialog.Owner = this;
+        dialog.Title = "Settings";
+        dialog.FontFamily = Body;
+        dialog.FontSize = 16;
+        dialog.Foreground = Ink;
+        var back = BackToPlan(dialog.Close);
+        Docked(layout, back, Dock.Top);
+        dialog.Loaded += (_, _) => back.Focus();
+        dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(); } };
+        var body = new StackPanel { MaxWidth = 620, Margin = new Thickness(24, 0, 24, 24) };
+        layout.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var url = new TextBox { Text = state["url"]!.ToString() };
         var token = new PasswordBox();
         bool savingSync = false;
@@ -1287,7 +1297,8 @@ sealed partial class Agenda : Window
         done.IsDefault = true;
         done.HorizontalAlignment = HorizontalAlignment.Right;
         done.MinWidth = 92;
-        actions.Children.Add(done);
+        done.Margin = new Thickness(0, 12, 0, 12);
+        body.Children.Add(done);
         if (Updates.Installed)
         {
             var feedback = Text("", Design.Metadata, Muted);
@@ -1306,9 +1317,14 @@ sealed partial class Agenda : Window
             body.Children.Add(updates);
             body.Children.Add(feedback);
         }
+        settingsPage = dialog;
         TimerVisibility();
-        dialog.ShowDialog();
-        refreshSettings = null;
-        TimerVisibility();
+        try { dialog.ShowDialog(); }
+        finally
+        {
+            settingsPage = null;
+            refreshSettings = null;
+            TimerVisibility();
+        }
     }
 }
