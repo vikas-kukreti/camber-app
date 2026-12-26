@@ -458,9 +458,11 @@ struct DayProgress: View {
                 Spacer()
                 if !detail.isEmpty { Text(detail) }
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
-            ProgressView(value: Double(count), total: Double(total))
-                .animation(reduced ? nil : Design.phaseMotion, value: count)
-                .accessibilityLabel("Day progress")
+            if count > 0 {
+                ProgressView(value: Double(count), total: Double(total))
+                    .animation(reduced ? nil : Design.phaseMotion, value: count)
+                    .accessibilityLabel("Day progress")
+            }
         }
         #if os(iOS)
             // Expose the whole summary instead of a separate four-point bar.
@@ -810,8 +812,8 @@ struct TaskRow: View {
                             Text(Design.startFocus).font(.subheadline.weight(.semibold)).fixedSize()
                         }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
-                        .background(primary ? Design.selection(scheme) : Color.clear, in: Capsule())
-                        .foregroundStyle(session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .background(primary ? forest : Color.clear, in: Capsule())
+                        .foregroundStyle(primary ? Color.white : session == nil ? Design.focusSignal(scheme) : Design.muted(scheme))
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)

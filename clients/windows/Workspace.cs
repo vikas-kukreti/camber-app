@@ -126,22 +126,33 @@ sealed partial class Agenda
     Action? arrangeHeading;
 
     Action? toggleMonth;
-    TextBlock monthArrow = Chevron(false);
-    FrameworkElement DateHeading()
+    bool calendarVisible;
+    FrameworkElement DateHeading(bool primary)
     {
-        var title = selected.ToString(selected.Year == DateTime.Today.Year ? "MMMM" : "MMMM yyyy");
+        var today = selected == DateTime.Today;
+        var title = today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
         var label = new StackPanel { Orientation = Orientation.Horizontal };
-        label.Children.Add(Text(title, Design.PageTitle, Ink, true));
-        monthArrow = Chevron(monthOpen);
-        label.Children.Add(monthArrow);
-        var heading = Btn(label, () => toggleMonth?.Invoke(), Brushes.Transparent);
-        HighlightArrow(heading, monthArrow);
+        var caption = new StackPanel();
+        caption.Children.Add(Text(title, today ? Design.PageTitle : Design.EmptyTitle, Ink, true));
+        if (today) caption.Children.Add(Text(selected.ToString("ddd, MMM d"), Design.Metadata, Muted));
+        label.Children.Add(caption);
+        var arrow = Chevron(calendarVisible);
+        label.Children.Add(arrow);
+        var heading = Btn(label, () => {
+            calendarVisible = !calendarVisible;
+            monthOpen = false;
+            Draw();
+            if (header.Children[0] is Grid bar) bar.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }, Brushes.Transparent);
+        HighlightArrow(heading, arrow);
         heading.Padding = new Thickness(0, 2, 6, 2);
         heading.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(heading, title);
+        heading.ToolTip = calendarVisible ? Design.HideCalendar : Design.ShowCalendar;
+        AutomationProperties.SetHelpText(heading, heading.ToolTip.ToString());
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         if (selected != DateTime.Today) actions.Children.Add(Btn("Today", () => SelectDay(DateTime.Today)));
-        var add = Btn(Glyph("\uE710", White), () => Editor(null), Forest, White);
+        var add = Btn("+ " + Design.AddTask, () => Editor(null), primary ? Forest : Mint, primary ? White : Accent);
         add.ToolTip = Design.AddTask + " (Ctrl+N)";
         AutomationProperties.SetName(add, Design.AddTask);
         actions.Children.Add(add);
@@ -185,7 +196,11 @@ sealed partial class Agenda
         var next = Btn(Glyph("\uE76C", Muted), () => Page(1), Paper);
         previous.Padding = next.Padding = new Thickness(0);
         var panel = ReadingRow(strip, previous, strip, next);
-        panel.Margin = new Thickness(0, 0, 0, 16);
+        var calendar = new StackPanel();
+        calendar.Children.Add(panel);
+        var mode = Btn(Design.ShowMonth, () => toggleMonth?.Invoke(), Brushes.Transparent);
+        mode.HorizontalAlignment = HorizontalAlignment.Center;
+        calendar.Children.Add(mode);
         void Page(int step)
         {
             if (monthOpen) { SelectDay(date.AddMonths(step)); return; }
@@ -204,12 +219,7 @@ sealed partial class Agenda
             Describe(previous, monthOpen ? "Previous month" : "Previous week");
             Describe(next, monthOpen ? "Next month" : "Next week");
             var hint = monthOpen ? Design.ShowWeek : Design.ShowMonth;
-            monthArrow.Text = monthOpen ? "\uE70D" : "\uE76C";
-            if (monthArrow.Parent is StackPanel { Parent: Button heading })
-            {
-                heading.ToolTip = hint;
-                AutomationProperties.SetHelpText(heading, hint);
-            }
+            mode.Content = hint;
             selectedButton!.ToolTip = hint;
             // Narrator reads the button's help, but skips ItemStatus.
             AutomationProperties.SetHelpText(selectedButton, AutomationProperties.GetItemStatus(selectedButton) + ". " + hint);
@@ -339,7 +349,7 @@ sealed partial class Agenda
             origin = null;
             Settle(monthOpen);
         };
-        return panel;
+        return calendar;
     }
 
     static JsonNode? SuggestedTask(JsonNode? plan)
@@ -360,7 +370,6 @@ sealed partial class Agenda
         heading.Margin = new Thickness(0, 24, 0, 6);
         panel.Children.Add(heading);
         panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle, Ink, true));
-        panel.Children.Add(Btn(Design.ContinueFocus, StartPomodoro));
         var open = tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
             string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0).ToList();
         if (choicePrompt != target)
@@ -371,19 +380,20 @@ sealed partial class Agenda
         Button Choice(JsonNode t, bool suggested)
         {
             var line = new DockPanel();
-            Docked(line, Glyph("\uE768", Accent), Dock.Right);
+            Docked(line, Glyph("\uE768", suggested ? White : Accent), Dock.Right);
             var body = new StackPanel();
             if (suggested)
             {
-                var badge = Text(Design.Suggested, 13, Accent, true);
+                var badge = Text(Design.StartFocus, 14, White, true);
                 badge.Margin = new Thickness(0, 0, 0, 3);
                 body.Children.Add(badge);
             }
-            body.Children.Add(Text(t["title"]!.ToString(), Design.TaskTitle, Ink, true));
+            body.Children.Add(Text(t["title"]!.ToString(), suggested ? Design.SummaryTitle : Design.TaskTitle,
+                suggested ? White : Ink, true));
             var details = TaskDetails(t, t["day"]!.ToString() != Today);
-            body.Children.Add(Text(details, Design.Metadata, Muted));
+            body.Children.Add(Text(details, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
-            var pick = Btn(line, () => Act("start", t), suggested ? Mint : Surface);
+            var pick = Btn(line, () => Act("start", t), suggested ? Forest : Surface);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
             AutomationProperties.SetName(pick,
@@ -410,13 +420,16 @@ sealed partial class Agenda
             foreach (var t in open.Skip(1)) others.Children.Add(Choice(t, false));
             panel.Children.Add(others);
         }
+        var timer = Btn(Design.ContinueFocus, StartPomodoro, open.Count == 0 ? Forest : Mint, open.Count == 0 ? White : Accent);
+        timer.Margin = new Thickness(0, 14, 0, 0);
+        panel.Children.Add(timer);
         var add = Btn(Design.AddTask, async () =>
         {
             if (!await Send(new { op = "dismissBreak", target })) return;
             SelectDay(DateTime.Today);
             Editor(null);
-        }, Forest, White);
-        add.Margin = new Thickness(0, 20, 0, 0);
+        }, Brushes.Transparent, Accent);
+        add.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(add);
         return panel;
     }
@@ -522,9 +535,10 @@ sealed partial class Agenda
         else Docked(copy, Text(Duration(minutes) + " left", 14, Muted), Dock.Right);
         copy.Children.Add(Text(allDone ? Design.AllDone : $"{done} of {total} done", 14, Muted, true));
         panel.Children.Add(copy);
-        panel.Children.Add(new ProgressBar { Maximum = total, Value = done, Height = 5,
+        if (done > 0) panel.Children.Add(new ProgressBar { Maximum = total, Value = done, Height = 5,
             Background = Divider, Foreground = Accent, Margin = new Thickness(0, 7, 0, 0) });
-        if (yesterday > 0)
+        panel.Margin = new Thickness(0, 0, 0, 12);
+        if (allDone && yesterday > 0)
         {
             var note = Text($"{Design.Yesterday} · {Duration(yesterday)} focused", 14, Muted);
             note.Margin = new Thickness(0, 6, 0, 0);

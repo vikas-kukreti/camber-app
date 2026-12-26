@@ -312,7 +312,7 @@ fun Agenda.nextTask(
         val details = taskDetails(task, task.getString("day") != today)
         return row().apply {
             pad(16, 12)
-            feedback(card, Design.cardRadius, if (suggested) accent else 0)
+            feedback(if (suggested) forest else card, Design.cardRadius)
             isFocusable = true
             accessibilityDelegate = buttonRole
             contentDescription =
@@ -320,24 +320,16 @@ fun Agenda.nextTask(
             setOnClickListener { start(task) }
             add(
                 column().apply {
-                    if (suggested) add(
-                        row().apply {
-                            add(
-                                label(Design.suggested, 13, accent, true).apply {
-                                    background = shape(mint, 10)
-                                    pad(8, 3)
-                                }
-                            )
-                        }
-                    )
-                    add(label(title, Design.taskTitle, ink, true), gap = if (suggested) 6 else 0)
-                    add(label(details, Design.metadata, muted), gap = 4)
+                    if (suggested) add(label(Design.startFocus, 14, Color.WHITE, true))
+                    add(label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
+                        if (suggested) Color.WHITE else ink, true), gap = if (suggested) 6 else 0)
+                    add(label(details, Design.metadata, if (suggested) Color.WHITE else muted), gap = 4)
                 },
                 1f,
             )
             square(
                 ImageView(this@nextTask).apply {
-                    setImageDrawable(icon(R.drawable.play, accent))
+                    setImageDrawable(icon(R.drawable.play, if (suggested) Color.WHITE else accent))
                 },
                 24,
                 10,
@@ -362,7 +354,6 @@ fun Agenda.nextTask(
                     gap = 26,
                 )
                 add(label(Design.whatsNext, Design.pageTitle, ink, true), gap = 6)
-                add(button(Design.continueFocus) { startPomodoro() }, gap = 14)
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
                 tasks.firstOrNull()?.let { add(choice(it, true), gap = 12) }
                 if (tasks.size > 1) {
@@ -383,7 +374,9 @@ fun Agenda.nextTask(
                     tasks.drop(1).forEach { task -> others.add(choice(task, false), gap = 12) }
                     add(others)
                 }
-                add(button(Design.addTask, forest, Color.WHITE, create), gap = 20)
+                add(button(Design.continueFocus, if (tasks.isEmpty()) forest else mint,
+                    if (tasks.isEmpty()) Color.WHITE else accent) { startPomodoro() }, gap = 14)
+                add(button(Design.addTask, Color.TRANSPARENT, accent, create), gap = 8)
             }
         )
     }

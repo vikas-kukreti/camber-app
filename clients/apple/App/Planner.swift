@@ -238,6 +238,9 @@ struct PlannerApp: App {
                         store.act("start", task)
                     }
                 }
+                Button(Design.continueFocus, systemImage: "timer") {
+                    store.send("free", ["minutes": Design.defaultMinutes])
+                }
             }
             Divider()
             Button("Open plan", systemImage: "calendar") {
@@ -313,23 +316,17 @@ private struct NextTaskChoice: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     if suggested {
-                        Text(Design.suggested).font(.caption.weight(.bold)).foregroundStyle(accent)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Design.selection(scheme), in: Capsule())
+                        Text(Design.startFocus).font(.subheadline.weight(.semibold))
                     }
-                    Text(task.title).font(Design.taskHeading)
+                    Text(task.title).font(suggested ? Design.summaryHeading : Design.taskHeading)
                     Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details)
-                        .foregroundStyle(Design.muted(scheme)).font(.subheadline)
+                        .foregroundStyle(suggested ? Color.white : Design.muted(scheme)).font(.subheadline)
                 }
                 Spacer()
-                Image(systemName: "play.fill").foregroundStyle(accent)
+                Image(systemName: "play.fill").foregroundStyle(suggested ? Color.white : accent)
             }.multilineTextAlignment(.leading).padding(16)
-                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
-                .overlay {
-                    if suggested {
-                        RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(accent, lineWidth: 1)
-                    }
-                }
+                .foregroundStyle(suggested ? Color.white : Design.ink(scheme))
+                .background(suggested ? forest : Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
                 .contentShape(Rectangle())
         }.accessibilityHint(Design.startFocus)
     }
@@ -346,6 +343,7 @@ struct Agenda: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var chosenDay: DateComponents?
     @State private var calendarPull = CalendarPull()
+    @State private var calendarVisible = false
     @State private var inboxOpen = false
     @State private var revealInbox = false
     @State private var searching = false
@@ -381,10 +379,11 @@ struct Agenda: View {
     private var showingInbox: Bool { !desktop && inboxOpen }
     private var inbox: [Item] { store.plan.tasks.filter { $0.day.isEmpty } }
     private var title: String {
+        if today { return "Today" }
         if Calendar.current.isDate(selected, equalTo: .now, toGranularity: .year) {
-            return selected.formatted(.dateTime.month(.wide))
+            return selected.formatted(.dateTime.month().day())
         }
-        return selected.formatted(.dateTime.month(.wide).year())
+        return selected.formatted(.dateTime.month().day().year())
     }
     private var accent: Color { scheme == .dark ? lime : forest }
     private var surface: Color { Design.surface(scheme) }
@@ -761,11 +760,6 @@ struct Agenda: View {
                 Label(Design.breakComplete, systemImage: "sun.max")
                     .font(.headline).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
                 Text(Design.whatsNext).font(Design.pageHeading)
-                Button(action: startPomodoro) {
-                    Label(Design.continueFocus, systemImage: "timer")
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                        .background(Design.selection(scheme), in: Capsule())
-                }
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
                 if let suggested = tasks.first {
                     NextTaskChoice(task: suggested, today: today, suggested: true) {
@@ -790,6 +784,12 @@ struct Agenda: View {
                         }
                     }
                 }
+                Button(action: startPomodoro) {
+                    Label(Design.continueFocus, systemImage: "timer")
+                        .foregroundStyle(tasks.isEmpty ? Color.white : accent)
+                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                        .background(tasks.isEmpty ? forest : Design.selection(scheme), in: Capsule())
+                }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
                         inboxOpen = false
@@ -797,9 +797,9 @@ struct Agenda: View {
                         editing = Item(day: today)
                     }
                 } label: {
-                    Label(Design.addTask, systemImage: "plus").font(.headline).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 48).background(forest, in: Capsule())
-                }.padding(.top, 8)
+                    Label(Design.addTask, systemImage: "plus").font(.headline).foregroundStyle(accent)
+                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                }
             }.frame(maxWidth: 560).padding(20).frame(maxWidth: .infinity)
                 .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
         }
@@ -813,8 +813,8 @@ struct Agenda: View {
                         forest, in: RoundedRectangle(cornerRadius: 10))
                 Text(appName).font(.system(size: 21, weight: .bold, design: .rounded))
                 Spacer(minLength: 0)
-                if store.plan.session == nil { pomodoro }
-            }.padding(.leading, 10).padding(.bottom, 16)
+            }.padding(.leading, 10).padding(.bottom, 10)
+            if store.plan.session == nil { pomodoro.padding(.bottom, 10) }
             ScrollViewReader { proxy in
                 ScrollView {
                     inboxList.id("inbox")
@@ -851,16 +851,20 @@ struct Agenda: View {
     }
 
     private var captureActions: some View {
-        HStack {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
+        return layout {
             if !showingInbox { pomodoro }
-            Spacer()
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             addTask
         }
     }
 
     private var addTask: some View {
         let label = showingInbox ? Design.addToInbox : Design.addTask
-        let compact = desktop || store.plan.session != nil
+        let compact = !desktop && store.plan.session != nil
+        let primary = showingInbox || (!compact && !store.plan.tasks.contains {
+            !$0.done && !$0.day.isEmpty && ($0.day == day || (today && $0.day < day))
+        })
         return Button {
             returnToAdd = addFocused
             editing = Item(day: showingInbox ? "" : day)
@@ -868,9 +872,9 @@ struct Agenda: View {
             HStack(spacing: 7) {
                 Image(systemName: "plus").controlSymbol()
                 if !compact { Text(label) }
-            }.font(.headline).foregroundStyle(.white).padding(.horizontal, compact ? 0 : 18)
+            }.font(.headline).foregroundStyle(primary ? Color.white : accent).padding(.horizontal, compact ? 0 : 13)
                 .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
-                .background(forest, in: Capsule())
+                .background(primary ? forest : Design.selection(scheme), in: Capsule())
         }.buttonStyle(Press()).accessibilityLabel(label)
             .accessibilityFocused($addFocused)
             .help("Add a task with details")
@@ -888,9 +892,10 @@ struct Agenda: View {
 
     private var pomodoro: some View {
         Button(action: startPomodoro) {
-            Image(systemName: "timer").font(.title2).controlSymbol()
-                .frame(width: Design.controlTarget, height: Design.controlTarget)
-                .background(Design.selection(scheme), in: Circle())
+            Label(Design.quickFocus, systemImage: "timer").font(.headline).foregroundStyle(accent)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: desktop ? .infinity : nil, minHeight: Design.controlTarget)
+                .background(desktop ? Design.selection(scheme) : Color.clear, in: Capsule())
         }.buttonStyle(Press()).accessibilityLabel(Design.pomodoro)
             .help(Design.pomodoro).keyboardShortcut("p", modifiers: [.command, .shift])
     }
@@ -918,17 +923,32 @@ struct Agenda: View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                              : AnyLayout(HStackLayout(spacing: desktop ? 12 : 5))
         return layout {
-            Button { calendarPull.toggle(reduced: reduceMotion) } label: {
+            Button {
+                calendarVisible.toggle()
+                if !calendarVisible { calendarPull = CalendarPull() }
+            } label: {
                 HStack(spacing: 6) {
-                    Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.6)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).font(Design.pageHeading).tracking(-0.7).lineLimit(1).minimumScaleFactor(0.6)
+                        if today {
+                            Text(selected.formatted(.dateTime.weekday().month().day())).font(.subheadline)
+                                .foregroundStyle(muted)
+                        }
+                    }
                     Image(systemName: "chevron.down").font(.headline)
-                        .rotationEffect(.degrees(calendarPull.expanded ? 180 : 0))
-                        .animation(motion, value: calendarPull.expanded)
+                        .rotationEffect(.degrees(calendarVisible ? 180 : 0))
+                        .animation(motion, value: calendarVisible)
                 }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
-            }.buttonStyle(Press()).accessibilityLabel(title)
-                .accessibilityHint(calendarPull.expanded ? Design.showWeek : Design.showMonth)
-                .help(calendarPull.expanded ? Design.showWeek : Design.showMonth)
-                .keyboardShortcut("m", modifiers: [.command, .shift])
+            }.buttonStyle(Press())
+                .accessibilityHint(calendarVisible ? Design.hideCalendar : Design.showCalendar)
+                .help(calendarVisible ? Design.hideCalendar : Design.showCalendar)
+                .background {
+                    Button(Design.showMonth) {
+                        calendarVisible = true
+                        calendarPull.toggle(reduced: reduceMotion)
+                    }.keyboardShortcut("m", modifiers: [.command, .shift])
+                        .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+                }
             if !stacked { Spacer(minLength: 0) }
             headingActions
         }
@@ -1008,16 +1028,26 @@ struct Agenda: View {
                         inboxList
                     } else {
                         heading
-                        WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
+                        if calendarVisible {
+                            VStack(spacing: 0) {
+                                WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
+                                Button {
+                                    calendarPull.toggle(reduced: reduceMotion)
+                                } label: {
+                                    Text(calendarPull.expanded ? Design.showWeek : Design.showMonth)
+                                        .frame(minHeight: Design.controlTarget)
+                                }.buttonStyle(Press()).foregroundStyle(accent)
+                            }
+                        }
                         if items.isEmpty && store.plan.session == nil && log.entries.isEmpty {
                             OpenDay()
                         }
-                        if !items.isEmpty {
+                        if items.count > 1 || count > 0 {
                             VStack(alignment: .leading, spacing: 4) {
                                 DayProgress(
                                     count: count, total: items.count, remaining: remaining,
                                     focusedMinutes: focusedMinutes)
-                                if today && !showingInbox && yesterdayMinutes > 0 {
+                                if open.isEmpty && yesterdayMinutes > 0 {
                                     Text("\(Design.yesterday) · \(Design.durationText(yesterdayMinutes)) focused")
                                         .font(.subheadline).foregroundStyle(muted)
                                 }
@@ -1120,7 +1150,7 @@ struct Agenda: View {
                         } label: {
                             header.frame(minHeight: Design.controlTarget)
                         }.buttonStyle(.plain).onHover { hoveringCompleted = $0 }.accessibilityValue(folded ? "Collapsed" : "Expanded")
-                    } else {
+                    } else if name == "Overdue" || groups.keys.filter({ $0 != "Completed" }).count > 1 {
                         header.accessibilityAddTraits(.isHeader)
                     }
                     if !collapsible || !folded {

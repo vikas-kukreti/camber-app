@@ -23,6 +23,8 @@ struct Editor: View {
     private let original: Item
     @State private var item: Item
     @State private var duration: String
+    @State private var detailsVisible = false
+    private var showDetails: Bool { detailsVisible || !original.id.isEmpty }
     let sourceDay: String
     private enum Input { case title, minutes }
     @FocusState private var input: Input?
@@ -222,44 +224,28 @@ struct Editor: View {
                     #endif
                     .submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
-                let columns = typeSize.isAccessibilitySize ? 2 : 4
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
-                    ForEach(Design.presets, id: \.self) { length in
-                        Button {
-                            duration = String(length)
-                            input = nil
-                        } label: {
-                            Text("\(length)m").font(.body.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                                .foregroundStyle(minutes == length ? Color.white : Design.ink(scheme))
-                                .background(
-                                    minutes == length ? forest : Design.canvas(scheme),
-                                    in: Capsule())
-                        }.buttonStyle(Press())
-                            .accessibilityLabel("\(length) minutes")
-                            .accessibilityAddTraits(minutes == length ? .isSelected : [])
-                    }
+                if showDetails {
+                    durationFields
+                } else {
+                    Button {
+                        input = nil
+                        detailsVisible = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "calendar")
+                            Text("\(item.dateLabel) · \(item.minutes) min")
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                        }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
+                        .accessibilityHint(Design.taskOptions).help(Design.taskOptions)
                 }
-                LabeledContent(Design.focusDuration) {
-                    HStack(spacing: 4) {
-                        TextField("Minutes", text: $duration)
-                            .focused($input, equals: .minutes)
-                            .labelsHidden()
-                            .multilineTextAlignment(.trailing).frame(maxWidth: 90)
-                            #if os(iOS)
-                                .accessibilityLabel("Minutes")
-                                .keyboardType(.numberPad)
-                            #endif
-                        Text("min").foregroundStyle(Design.muted(scheme))
-                    }.frame(minHeight: 24)
-                }
-                if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
             } header: {
                 #if os(macOS)
                     Text(title)
                 #endif
             }.listRowBackground(Design.surface(scheme))
-            schedule
+            if showDetails { schedule }
             #if os(macOS)
                 actions.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
             #else
@@ -280,8 +266,9 @@ struct Editor: View {
             .animation(reduced ? nil : Design.arrivalMotion, value: item.minute == nil)
             .animation(reduced ? nil : Design.arrivalMotion, value: item.day.isEmpty)
             #if os(macOS)
-                .frame(width: 460, height: 460)
+                .frame(width: 460, height: showDetails ? 460 : 240)
             #else
+                .presentationDetents(showDetails || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
@@ -296,6 +283,39 @@ struct Editor: View {
                         .background(Design.surface(scheme))
                 }
             #endif
+    }
+
+    @ViewBuilder private var durationFields: some View {
+        let columns = typeSize.isAccessibilitySize ? 2 : 4
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
+            ForEach(Design.presets, id: \.self) { length in
+                Button {
+                    duration = String(length)
+                    input = nil
+                } label: {
+                    Text("\(length)m").font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                        .foregroundStyle(minutes == length ? Color.white : Design.ink(scheme))
+                        .background(minutes == length ? forest : Design.canvas(scheme), in: Capsule())
+                }.buttonStyle(Press())
+                    .accessibilityLabel("\(length) minutes")
+                    .accessibilityAddTraits(minutes == length ? .isSelected : [])
+            }
+        }
+        LabeledContent(Design.focusDuration) {
+            HStack(spacing: 4) {
+                TextField("Minutes", text: $duration)
+                    .focused($input, equals: .minutes)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                    #if os(iOS)
+                        .accessibilityLabel("Minutes")
+                        .keyboardType(.numberPad)
+                    #endif
+                Text("min").foregroundStyle(Design.muted(scheme))
+            }.frame(minHeight: 24)
+        }
+        if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
     }
 }
 

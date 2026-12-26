@@ -152,7 +152,7 @@ class AgendaTest {
         assertTrue(idle.any { (title, view) -> action("Switch focus to $title") === view })
         val switch = action("Switch focus to Draft")!!
         val section = (switch.parent as View).parent
-        val progress = root.tree().filterIsInstance<android.widget.ProgressBar>().first()
+        val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" left") }
         assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
         until { action("Paused · Outline") != null }
@@ -183,6 +183,10 @@ class AgendaTest {
         val form = ShadowDialog.getLatestDialog().window!!.decorView
         verifyKeyboardMotion(form)
         form.tree().filterIsInstance<EditText>().first().setText("Review")
+        val preset = form.tree().filterIsInstance<TextView>().first { it.text == "45m" }
+        assertTrue(!preset.isShown)
+        form.tree().filterIsInstance<TextView>().first { it.text == "Today · 25 min" }.performClick()
+        assertTrue(preset.isShown)
         form
             .tree()
             .filterIsInstance<TextView>()
@@ -193,7 +197,8 @@ class AgendaTest {
             .filterIsInstance<TextView>()
             .first { it.text.toString() == "Save" }
             .performClick()
-        until { text("45 min left") != null }
+        until { text("45 min") != null }
+        assertTrue(text("0 of 1 done") == null)
         root.tree().first { it.contentDescription == "Start Review" }.performClick()
         until { text("Back to plan") != null }
         assertTrue(text("Focus in") != null)
@@ -214,7 +219,7 @@ class AgendaTest {
         control("Inbox")!!.performClick()
         control("Add to Inbox")!!.performClick()
         val inbox = ShadowDialog.getLatestDialog().window!!.decorView
-        assertTrue(inbox.tree().any { it.contentDescription == "Date: Inbox" })
+        assertTrue(inbox.tree().any { it is TextView && it.text == "Inbox · 25 min" && it.isShown })
         val draft = inbox.tree().filterIsInstance<EditText>().first()
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
@@ -225,10 +230,12 @@ class AgendaTest {
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
-        val month = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("LLLL"))
-        control("$month, Show month")!!.performClick()
-        assertTrue(control("$month, Show week") != null)
         val strip = root.tree().filterIsInstance<WeekStrip>().first()
+        assertTrue(!strip.isShown)
+        control("Today · ${LocalDate.now().format(fmt)}, Show calendar")!!.performClick()
+        assertTrue(strip.isShown)
+        text(Design.showMonth)!!.performClick()
+        assertTrue(text(Design.showWeek)!!.isShown)
         strip.reveal(1f)
         val longDate = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
         if (control(tomorrow.format(longDate)) == null) strip.page(true)
@@ -237,7 +244,7 @@ class AgendaTest {
         until { control("Schedule Inbox idea for $target") != null }
         control("Schedule Inbox idea for $target")!!.performClick()
         until { text("Added to $target") != null }
-        assertTrue(text("25 min left") != null && text("Review") == null)
+        assertTrue(text("25 min") != null && text("Review") == null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
         text("Back to day")!!.navigateBack()
@@ -399,11 +406,12 @@ class AgendaTest {
         fun review() = app.view!!.tasks().find { it.getString("title") == "Weekly review" }
         root().button("Add task").performClick()
         form().tree().filterIsInstance<EditText>().first().setText("Weekly review")
+        form().button("Today · 25 min").performClick()
         form().button("45m").performClick()
         controller.recreate()
         shadowOf(Looper.getMainLooper()).idle()
         val sheet = form()
-        assertTrue(sheet.button("45m").isSelected)
+        assertTrue(sheet.button("45m").isSelected && sheet.button("45m").isShown)
         assertEquals(
             "Weekly review",
             sheet.tree().filterIsInstance<EditText>().first().text.toString(),
@@ -452,7 +460,7 @@ class AgendaTest {
         root().button("1 hr left")
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
-        root().button("45 min left")
+        root().button("45 min")
         // Search the open series, not its completed occurrence. A sync arriving
         // while typing must not force the user to retype or overwrite it.
         root().button(Design.searchTasks).performClick()
@@ -529,7 +537,8 @@ class AgendaTest {
         }
         val nodes = view.tree().toList()
         val suggested = nodes.first { it.contentDescription?.startsWith("${Design.suggested}. Start Overdue task") == true }
-        assertTrue(nodes.filterIsInstance<TextView>().any { it.text == Design.suggested })
+        assertTrue(suggested.tree().filterIsInstance<TextView>().any { it.text == Design.startFocus })
+        assertTrue(nodes.indexOf(suggested) < nodes.indexOfFirst { it is TextView && it.text == Design.continueFocus })
         val timed = nodes.filterIsInstance<TextView>().first { it.text == "Timed task" }
         fun visibleInTree(node: View): Boolean {
             var current: View? = node

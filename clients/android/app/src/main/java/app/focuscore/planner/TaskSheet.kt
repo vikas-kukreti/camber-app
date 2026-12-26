@@ -170,6 +170,25 @@ fun Agenda.taskSheet(
     val schedule = row()
     val lengths = column()
     val repetition = row()
+    val details = column().apply {
+        add(schedule)
+        add(label(Design.focusDuration, 14, muted, true), gap = 18)
+        add(lengths, gap = 10)
+        add(repetition, gap = 14)
+        if (task == null && saved?.getBoolean("details") != true) visibility = View.GONE
+    }
+    lateinit var summary: TextView
+    summary = option(R.drawable.calendar) {
+        summary.visibility = View.GONE
+        details.visibility = View.VISIBLE
+        schedule.getChildAt(0).requestFocus()
+    }.apply {
+        visibility = if (details.visibility == View.GONE) View.VISIBLE else View.GONE
+        setCompoundDrawablesRelativeWithIntrinsicBounds(
+            icon(R.drawable.calendar, accent), null, icon(R.drawable.chevron, muted), null)
+        gravity = Gravity.CENTER_VERTICAL
+        tooltipText = Design.taskOptions
+    }
     fun refresh() {
         schedule.removeAllViews()
         lengths.removeAllViews()
@@ -182,6 +201,8 @@ fun Agenda.taskSheet(
                 today.plusDays(1).toString() -> "Tomorrow"
                 else -> LocalDate.parse(day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
             }
+        summary.text = "$dayLabel · $duration min"
+        summary.contentDescription = "${Design.taskOptions}: ${summary.text}"
         schedule.add(
             option(R.drawable.calendar) {
                     val dates = listOf("Today", "Tomorrow", "Choose date…", "Inbox")
@@ -310,10 +331,8 @@ fun Agenda.taskSheet(
         column().apply {
             add(title)
             add(validation, gap = 6)
-            add(schedule, gap = 10)
-            add(label(Design.focusDuration, 14, muted, true), gap = 18)
-            add(lengths, gap = 10)
-            add(repetition, gap = 14)
+            add(summary, gap = 10)
+            add(details, gap = 10)
         }
     fun dirty() =
         title.text.toString() != (task?.getString("title") ?: "") ||
@@ -394,6 +413,7 @@ fun Agenda.taskSheet(
             putInt("minute", minute)
             putInt("duration", duration)
             putInt("repeat", repeat)
+            putBoolean("details", details.visibility == View.VISIBLE)
         }
     }
 }

@@ -236,9 +236,11 @@ def keyboard_and_back():
     # Focus precedes Gboard. Wait for the sheet to return to its measured position
     # before looking up the preset, or a slow IME can slide it out from under the tap.
     find("Save", top=raised)
+    tap("Today · 25 min")
+    expect_field(False)
     tap("45m")
     expect_field(False)
-    find("Save", top=lowered)
+    find("Temporary draft")
     assert device(text="45m", selected=True).exists
     edge_back()
     tap("Discard")
@@ -449,6 +451,8 @@ def live_update(prefix="", text=False):
 
 
 def choose_daily():
+    tap("Today · 25 min")
+    expect_field(False)
     tap("Repeat: .*")
     # The accessibility tree can publish the picker before the editor's
     # keyboard has left the display. Tap once at the settled coordinates.
@@ -587,6 +591,7 @@ def break_picker():
     tap("Resume")
     find("What’s next\\?")
     find("Back to plan")
+    assert find("Suggested\\. Start Review design notes, 25 min")[1] < find("Focus 25 min without a task")[1]
     capture("next-task")
     assert not any(f"pkg={package} " in line and "channel=phase" in line
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line), \
@@ -598,6 +603,8 @@ def break_picker():
 
 
 def calendar_pull(predictive=False):
+    tap(".*, Show calendar")
+    find("Show month")
     def check(name, count):
         if predictive:
             name = "back-" + name
@@ -652,6 +659,9 @@ def scenario():
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
     find("Add task", role="android.widget.Button")
+    find("Today.*, Show calendar")
+    find("Focus 25 min")
+    assert not device(text="Show month").exists
     capture("01-empty")
     if int(shell("getprop", "ro.build.version.sdk")) == 34:
         tap("Search open tasks")
@@ -662,14 +672,19 @@ def scenario():
         time.sleep(.7)
     tap("Add task")
     find("Save", role="android.widget.Button")
+    find("Today · 25 min")
+    assert not device(text="45m").exists
     capture("02-editor")
     type_title("Write project brief")
     capture("03-keyboard")
+    tap("Today · 25 min")
+    expect_field(False)
     tap("45m")
     expect_field(False)
     time.sleep(.5)
     tap("Save")
     find("Start Write project brief")
+    assert not device(text="0 of 1 done").exists
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         calendar_pull(predictive=True)
         keyboard_and_back()
@@ -773,7 +788,7 @@ def scenario():
     find("Your day is open")
     capture("08-week")
     # Showing Today must not push the weekday strip down by a row.
-    top = find(r".*, Show month", ("content-desc",))[1]
+    top = find(r".*, Hide calendar", ("content-desc",))[1]
     for tool in ("Today", "Search open tasks", "Inbox", "Settings · .*"):
         find(tool, top=top)
     # Swipe back a week using real day-cell bounds, so the test also works at other densities.
@@ -787,7 +802,7 @@ def scenario():
     find("Your inbox is clear")
     capture("09-inbox")
     tap("Add to Inbox")
-    find("Date: Inbox")
+    find("Inbox · 25 min")
     capture("09-new-inbox")
     type_title("Plan summer trip")
     tap("Save")

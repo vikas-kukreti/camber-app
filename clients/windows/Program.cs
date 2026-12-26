@@ -176,16 +176,16 @@ sealed partial class Agenda : Window
         var shell = new DockPanel();
         var footer = new StackPanel { Margin = new Thickness(16) };
         footer.Children.Add(SettingsButton());
-        var brand = new DockPanel { Margin = new Thickness(20, 36, 12, 30) };
+        var brand = new DockPanel { Margin = new Thickness(20, 36, 12, 18) };
         Docked(brand, new Image { Source = Icon, Width = 32, Height = 32, Margin = new Thickness(0, 0, 9, 0) }, Dock.Left);
-        pomodoro = Btn(Glyph("\uE916", Accent), StartPomodoro);
+        pomodoro = Btn(Design.QuickFocus, StartPomodoro);
+        pomodoro.Margin = new Thickness(14, 0, 14, 16);
         pomodoro.ToolTip = Design.Pomodoro + " (Ctrl+Shift+P)";
         System.Windows.Automation.AutomationProperties.SetName(pomodoro, Design.Pomodoro);
-        Docked(brand, pomodoro, Dock.Right);
         brand.Children.Add(Text(Brand.Name, 21, Ink, true));
         inboxRows.Margin = new Thickness(14, 0, 14, 0);
         inboxScroll.Content = inboxRows;
-        var side = ReadingColumn(inboxScroll, brand, InboxHeading(), inboxScroll, footer);
+        var side = ReadingColumn(inboxScroll, brand, pomodoro, InboxHeading(), inboxScroll, footer);
         side.Width = Design.SidebarWidth;
         side.Background = Surface;
         Docked(shell, side, Dock.Left);
@@ -745,13 +745,14 @@ sealed partial class Agenda : Window
             yesterdayMs = (long)yesterday["total"]!;
         }
         list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
-        header.Children.Add(DateHeading());
-        header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
         var open = list.Where(t => !(bool)t["done"]!).ToList();
         var first = open.FirstOrDefault(t => !Preview(t));
+        header.Children.Add(DateHeading(first == null));
+        if (calendarVisible) header.Children.Add(Week(selected, tasks, repeats?["busy"]?.AsArray()));
+        else toggleMonth = () => { calendarVisible = monthOpen = true; Draw(); };
         player.Child = session != null ? TimerCard(session, false) : null;
         scene.Child = list.Count == 0 ? (session == null && log["entries"]!.AsArray().Count == 0 ? OpenDay() : null) :
-            Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!),
+            list.Count == 1 && open.Count == 1 ? null : Progress(list.Count, list.Count - open.Count, open.Sum(t => (int)t["minutes"]!),
                 (long)log["total"]!, yesterdayMs);
         string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day && !Preview(t) ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
@@ -785,7 +786,8 @@ sealed partial class Agenda : Window
                     System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed   {counts[group]}");
                     rows.Children.Add(toggle);
                 }
-                else rows.Children.Add(SectionLabel(section, counts[group]));
+                else if (section == "Overdue" || counts.Keys.Count(k => k != "Completed") > 1)
+                    rows.Children.Add(SectionLabel(section, counts[group]));
                 groupRows = new StackPanel();
                 if (!done || !folded) rows.Children.Add(new Border { Background = Surface,
                     CornerRadius = new CornerRadius(Design.CardRadius), Child = groupRows, Padding = new Thickness(8, 3, 8, 3) });
@@ -814,7 +816,7 @@ sealed partial class Agenda : Window
             {
                 var next = session == null && t == first;
                 var play = Btn(next ? Design.StartFocus : Glyph("\uE768", session == null ? Accent : Muted), () => Act("start", t),
-                    next ? Mint : Brushes.Transparent);
+                    next ? Forest : Brushes.Transparent, next ? White : Accent);
                 play.Padding = new Thickness(8);
                 play.ToolTip = (session == null ? "Start " : "Switch focus to ") + t["title"];
                 System.Windows.Automation.AutomationProperties.SetName(play, play.ToolTip.ToString());
@@ -979,7 +981,28 @@ sealed partial class Agenda : Window
         Field(body, "Task", title);
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
-        Field(body, "Date · leave empty for Inbox", date);
+        var details = new StackPanel();
+        if (t == null)
+        {
+            details.Visibility = Visibility.Collapsed;
+            var when = date.SelectedDate is not { } value ? Design.Inbox :
+                value == DateTime.Today ? "Today" : value.ToString("d");
+            var summary = Btn($"{when} · {Design.DefaultMinutes} min   ▾", null);
+            summary.ToolTip = Design.TaskOptions;
+            System.Windows.Automation.AutomationProperties.SetHelpText(summary, Design.TaskOptions);
+            summary.Click += (_, _) =>
+            {
+                summary.Visibility = Visibility.Collapsed;
+                details.Visibility = Visibility.Visible;
+                dialog.UpdateLayout();
+                dialog.Top = Math.Max(SystemParameters.WorkArea.Top,
+                    Math.Min(dialog.Top, SystemParameters.WorkArea.Bottom - dialog.ActualHeight));
+                date.Focus();
+            };
+            body.Children.Add(summary);
+        }
+        body.Children.Add(details);
+        Field(details, "Date · leave empty for Inbox", date);
         // Keyboard focus lands on the template's edit box, not the picker.
         date.Loaded += (_, _) =>
         {
@@ -988,9 +1011,9 @@ sealed partial class Agenda : Window
                     System.Windows.Automation.AutomationProperties.GetLabeledBy(date));
         };
         var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
-        Field(body, "Start · HH:mm or leave empty for Anytime", start);
+        Field(details, "Start · HH:mm or leave empty for Anytime", start);
         var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? Design.DefaultMinutes.ToString() };
-        Field(body, Design.FocusDuration + " (min)", duration);
+        Field(details, Design.FocusDuration + " (min)", duration);
         var presets = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
         foreach (int n in Design.Presets)
         {
@@ -1007,7 +1030,7 @@ sealed partial class Agenda : Window
             Highlight();
             presets.Children.Add(chip);
         }
-        body.Children.Add(presets);
+        details.Children.Add(presets);
         var repeat = new ComboBox { ItemsSource = RepeatRules.Select(rule => new { Value = rule, Label = RepeatName(rule) }),
             DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = t?["repeat"]?.ToString() ?? "none" };
         repeat.SelectionChanged += (_, _) => { if (repeat.SelectedIndex > 0) date.SelectedDate ??= selected; };
@@ -1016,7 +1039,7 @@ sealed partial class Agenda : Window
         {
             if (date.SelectedDate == null) { repeat.SelectedIndex = 0; start.Clear(); }
         };
-        Field(body, "Repeat", repeat);
+        Field(details, "Repeat", repeat);
         var error = Text("", 14, Danger);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(error, System.Windows.Automation.AutomationLiveSetting.Polite);
         Control? invalidField = null;

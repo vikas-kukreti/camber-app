@@ -17,15 +17,15 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
 | Plan | Empty day | all | Illustration, hint and working entry action |
-| Plan | Today with open tasks | all | Date, week, progress, time left, yesterday's focused time when present and first actionable task |
+| Plan | Today with open tasks | all | Date, primary Start focus on the first actionable task, counts and time left for multiple tasks, progress bar after first completion |
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Android keeps the agenda still while the dates follow a swipe. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
-| Plan | Month heading | all | Click to expand or collapse in place without changing the day |
+| Plan | Date heading | all | Calendar initially hidden; click to reveal the week, switch to month, then hide it without changing the day |
 | Plan | Overdue | all | Distinct heading, original date and available actions |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |
-| Plan | All tasks completed | all | Show completed items once with time spent and an All done summary with focused time |
+| Plan | All tasks completed | all | Show completed items once with time spent and an All done summary with focused time, plus yesterday's time on Today when available |
 | Plan | Completed expanded or folded | all | Count, disclosure state and reopen where permitted |
 | Plan | Future repeat preview | all | View task leads to actual occurrence; no phantom completion |
 | Inbox | Empty | all | Distinct from empty day; clear destination for new work |
@@ -42,7 +42,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Search | Cancel or clear | all | Clear keeps editing; cancel preserves the previous plan |
 | Entry | Add task | desktop | Shortcut and plus open the same editor |
 | Entry | Narrow window | desktop | Keep details and submit reachable; retain the draft |
-| Editor | New dated task | all | Correct date, task name focus and default duration |
+| Editor | New dated task | all | Name focused, submit directly or reveal date, time, duration and repeat from the date and duration summary |
 | Editor | New Inbox task | all | No date, time or repeat by default |
 | Editor | Edit existing task | all | Preserve title, date, slot, repeat and duration |
 | Editor | Date or Inbox choice | all | Moving to Inbox clears time and recurrence |
@@ -83,7 +83,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | Break running | all | Blue badge, break hint, non-actionable Up next preview, remaining time and Skip break |
 | Timer | Break paused | all | Amber pause, break context, Resume and Skip break |
 | Timer | Skip break | all | Return to plan without a stale next-task prompt |
-| Timer | What's next with tasks | all | One Suggested task, Choose another task reveals the rest, Add task and Back to plan |
+| Timer | What's next with tasks | all | Start focus on the suggested task first, Choose another task reveals the rest, untitled focus, Add task and Back to plan |
 | Timer | What's next empty | all | Empty hint, Add task and Back to plan |
 | Timer | Restart or remote session change | all | Correct phase, guarded actions and restored time |
 | History | Time on each task | all | Daily total excludes pauses and breaks and survives Undo |

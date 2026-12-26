@@ -50,6 +50,8 @@ static class Design
     public const string OpenFailed = "Couldn’t open your plan.";
     public const string Retry = "Try again";
     public const string AddTask = "Add task";
+    public const string ShowCalendar = "Show calendar";
+    public const string HideCalendar = "Hide calendar";
     public const string ShowMonth = "Show month";
     public const string ShowWeek = "Show week";
     public const string SearchTasks = "Search open tasks";
@@ -84,6 +86,8 @@ static class Design
     public const string AddToInbox = "Add to Inbox";
     public const string BackToDay = "Back to day";
     public const string FocusDuration = "Focus duration";
+    public const string TaskOptions = "Date, time, duration and repeat";
+    public const string QuickFocus = "Focus 25 min";
     public const string ExpandTimer = "Expand timer";
     public const string StartFocus = "Start focus";
     public const string BreakTitle = "Time for a break";
@@ -98,7 +102,7 @@ static class Design
     public const string Yesterday = "Yesterday";
     public const string ViewTask = "View task";
     public const string Pomodoro = "Start a 25-minute Pomodoro";
-    public const string ContinueFocus = "Another 25 minutes";
+    public const string ContinueFocus = "Focus 25 min without a task";
     public const string UndoCompletion = "Undo completion?";
     public const string RepeatChanged = "This series has changed since completion. Reopening would overwrite a later change.";
     public const string Focused = "Focused";
@@ -114,7 +118,7 @@ static class Design
     public const string SkipHint = "Your break will end and the new timer will start.";
     public const string EmptyDay = "Your day is open";
     public const string EmptyInbox = "Your inbox is clear";
-    public const string DayHint = "What would you like to get done?";
+    public const string DayHint = "Add a task or start a 25-minute timer.";
     public const string InboxHint = "Keep tasks here until you’re ready to pick a day.";
     public const int DefaultMinutes = 25;
     public static readonly int[] Presets = [15, 25, 45, 60];

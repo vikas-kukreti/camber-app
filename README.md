@@ -1,6 +1,6 @@
 # ![Camber — One schedule, one task list, one focus timer.](assets/banner.svg)
 
-**Keep your schedule, to-dos, and Pomodoro timer in one place.**
+**Pick a task for today and start focusing.**
 
 Camber runs natively on macOS, Windows, and Android. Your plan works offline
 without an account. Connect your devices to a personal server to sync your
@@ -12,20 +12,21 @@ tasks and running timers in real time.
 
 ## Plan your day
 
-If you keep your schedule in a calendar, your tasks in a to-do app, and your
-timer somewhere else, starting work means switching apps. In Camber, each task
-has its own timer.
+Open **Today**, select **Add task**, type a name and press **Save**. Choose
+**Start focus** beside the task to start its timer. To work without naming a
+task, choose **Focus 25 min**.
 
-- **One agenda.** Tap the month name to switch between a week and the full
-  month. Pick a day and press **+** to add a task. Give it a time slot or
-  leave it under **Anytime**.
+- **Plan ahead.** Tap the date heading to show or hide the calendar. Choose
+  **Show month** to see more dates. Pick a day and press **Add task**.
+  Tap the date and duration in the new task to change the day, time, focus
+  duration or repeat schedule. Existing tasks open with all details visible.
 - **Inbox.** Save tasks without a date. When you're ready, pick a day in the
   agenda and tap the date on an Inbox task to schedule it.
 - **Search.** Tap the magnifying glass or press **Command-F** on Mac or
   **Ctrl-F** on Windows. Type part of a task name to search all dates and
   Inbox. Use the arrow keys to choose a result and press Enter to see it in
   your plan.
-- **Repeating tasks.** Choose **Repeat** while adding a task. Camber fills in
+- **Repeating tasks.** Choose **Repeat** in the task details. Camber fills in
   a start date if you haven't picked one. Future dates show
   the repeats right away. Select a preview to go to the next open task.
   Each time you finish a repeat, it stays in **Completed** at the bottom
@@ -38,7 +39,7 @@ has its own timer.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
 - **Daily focus time.** Each task shows how long you worked on it that day.
-  Tap the timer icon to start a 25-minute Pomodoro without a task. Camber
+  Use **Focus 25 min** to start a Pomodoro without a task. Camber
   records that time under **Other**. Pauses and breaks don't count.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
@@ -46,8 +47,8 @@ has its own timer.
   Choose **Choose another task** to see the rest. While a break runs, **Up next**
   previews the task Camber will suggest when it ends.
 - **A finished day.** When every task is checked off, the day summary reads
-  **All done** with the time you focused. On today's plan, a quiet line shows
-  how long you focused yesterday.
+  **All done** with the time you focused. On Today, the finished summary
+  also shows how long you focused yesterday.
 - **Native system integration.** Control a session from the macOS menu bar,
   Windows system tray, or Android notification. The macOS menu bar item shows
   a progress ring, the task name and the countdown, with pause bars while

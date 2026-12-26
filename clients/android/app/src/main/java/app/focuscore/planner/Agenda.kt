@@ -39,6 +39,7 @@ class Agenda : Surfaces() {
             override fun onReceive(context: Context, intent: Intent) = draw()
         }
     private var inbox = false
+    private var calendarVisible = false
     private var monthOpen = false
     private val selected
         get() = app.selectedDate ?: LocalDate.now()
@@ -127,7 +128,8 @@ class Agenda : Surfaces() {
         super.onCreate(saved)
         inbox = saved?.getBoolean("inbox") ?: false
         if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
-        monthOpen = saved?.getBoolean("monthOpen") ?: false
+        calendarVisible = saved?.getBoolean("calendarVisible") ?: false
+        monthOpen = calendarVisible && saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
         folded = saved?.getBoolean("folded") ?: false
         pending = saved?.getBundle("draft")
@@ -234,6 +236,7 @@ class Agenda : Surfaces() {
         out.putBoolean("inbox", inbox)
         out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
+        out.putBoolean("calendarVisible", calendarVisible)
         out.putBoolean("immersive", immersive && !pageSlide.closing)
         out.putBoolean("folded", folded)
         out.putBundle("draft", draft?.invoke() ?: pending)
@@ -459,24 +462,29 @@ class Agenda : Surfaces() {
 
     fun startPomodoro() = startTimer(command("free").put("minutes", Design.defaultMinutes), "")
 
-    private fun actionBar(actions: LinearLayout, inbox: Boolean, addLabel: String) {
+    private fun actionBar(actions: LinearLayout, inbox: Boolean, primary: Boolean) {
+        val addLabel = if (inbox) Design.addToInbox else Design.addTask
+        val fill = if (primary) forest else mint
+        val tint = if (primary) Color.WHITE else accent
         actions.removeAllViews()
         actions.pad(Design.mobileGutter, 10)
         if (!inbox) {
-            actions.square(iconButton(R.drawable.clock, Design.pomodoro, mint, accent, ::startPomodoro)
-                .apply { tooltipText = Design.pomodoro }, Design.mobileTarget)
-        }
-        actions.add(Space(this), 1f)
-        if (!inbox && resources.configuration.fontScale > 1.3f) {
-            actions.square(iconButton(R.drawable.add, addLabel, forest, Color.WHITE) { edit() }, Design.mobileTarget)
-            return
+            actions.add(button(Design.quickFocus, Color.TRANSPARENT, accent, ::startPomodoro).apply {
+                leading(R.drawable.clock, accent, 5)
+                pad(6, 8)
+                contentDescription = Design.pomodoro
+                tooltipText = Design.pomodoro
+            }, 1f)
+        } else {
+            actions.add(Space(this), 1f)
         }
         actions.add(
-            button(addLabel, forest, Color.WHITE) { edit() }
+            button(addLabel, fill, tint) { edit() }
                 .apply {
-                    leading(R.drawable.add, Color.WHITE)
+                    leading(R.drawable.add, tint, 5)
                     contentDescription = addLabel
-                }
+                },
+            if (inbox) 0f else 1f, 10,
         )
     }
 
@@ -524,7 +532,8 @@ class Agenda : Surfaces() {
             return
         }
         val otherYear = value.year != today.year
-        val title = value.format(DateTimeFormatter.ofPattern(if (otherYear) "LLLL uuuu" else "LLLL"))
+        val date = value.format(DateTimeFormatter.ofPattern(if (otherYear) "MMM d, uuuu" else "MMM d"))
+        val title = if (value == today) "Today · $date" else date
         val compact = resources.configuration.screenWidthDp < 350
         val jumpWidth = if (compact) 52 else 58
         val arrow = RotateDrawable().apply {
@@ -540,20 +549,14 @@ class Agenda : Surfaces() {
             maxLines = 1
             setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
             compoundDrawablePadding = dp(4)
-            // Abbreviate only when the full month would shrink below heading size.
-            val tools = 3 * Design.mobileTarget + if (value == today) 0 else jumpWidth
-            val space = dp(resources.configuration.screenWidthDp - 2 * Design.mobileGutter - tools) -
-                compoundPaddingLeft - compoundPaddingRight
-            if (paint.measureText(title) * dp(Design.summaryTitle) > space * textSize) {
-                text = value.format(DateTimeFormatter.ofPattern(if (otherYear) "LLL uuuu" else "LLL"))
-            }
+            if (compact && value == today) text = "Today"
             setAutoSizeTextTypeUniformWithConfiguration(14, Design.emptyTitle, 1, TypedValue.COMPLEX_UNIT_DIP)
         }
         fun describe(open: Boolean) {
             arrow.level = if (open) 10000 else 0
-            month.contentDescription = "$title, " + if (open) Design.showWeek else Design.showMonth
+            month.contentDescription = "$title, " + if (open) Design.hideCalendar else Design.showCalendar
         }
-        describe(monthOpen)
+        describe(calendarVisible)
         headingArea.add(
             row().apply {
                 // Keep the chevron beside the caption and reserve equal targets for the three tools.
@@ -582,14 +585,31 @@ class Agenda : Surfaces() {
                 )
             }
         )
+        val calendarArea = column()
+        val mode = button(if (monthOpen) Design.showWeek else Design.showMonth, Color.TRANSPARENT) {
+            surface.scroll.strip?.settle(!monthOpen)
+        }
         val calendar = WeekStrip(this, value, busy, monthOpen, {
+            if (it && !calendarVisible) {
+                calendarVisible = true
+                calendarArea.visibility = View.VISIBLE
+                describe(true)
+            }
             monthOpen = it
-            describe(it)
+            mode.text = if (it) Design.showWeek else Design.showMonth
             updateBack()
         }, ::select)
-        month.setOnClickListener { calendar.settle(!calendar.expanded) }
+        calendarArea.add(calendar)
+        calendarArea.add(mode)
+        calendarArea.visibility = if (calendarVisible) View.VISIBLE else View.GONE
+        month.setOnClickListener {
+            calendarVisible = !calendarVisible
+            if (!calendarVisible && calendar.expanded) calendar.settle(false)
+            calendarArea.visibility = if (calendarVisible) View.VISIBLE else View.GONE
+            describe(calendarVisible)
+        }
         surface.scroll.strip = calendar
-        headingArea.add(calendar, gap = 6)
+        headingArea.add(calendarArea, gap = 6)
         if (restoreDayFocus) calendar.focusSelection()
     }
 
@@ -693,8 +713,7 @@ class Agenda : Surfaces() {
         surface.clock = null
         surface.actions.visibility = if (s == null) View.VISIBLE else View.GONE
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
-        if (s == null) actionBar(surface.actions, inbox, addLabel)
-        else {
+        if (s != null) {
             val clock = SessionClock(this, state, s)
             surface.clock = clock
             val entering = switching || changed
@@ -753,6 +772,10 @@ class Agenda : Surfaces() {
             if (completed == null || completed.length() == 0) tasks
             else tasks + List(completed.length()) { completed.getJSONObject(it) }
         header(surface, inbox, state, value, all, projected("busy"))
+        if (s == null) {
+            val primary = inbox || tasks.none { !it.getBoolean("done") && it.getString("id") !in previews }
+            actionBar(surface.actions, inbox, primary)
+        }
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         content.list.gravity = if (empty) Gravity.CENTER_VERTICAL else Gravity.TOP
         if (empty) {
@@ -886,7 +909,7 @@ class Agenda : Surfaces() {
         }
         val open = tasks.filterNot { it.getBoolean("done") }
         val first = open.firstOrNull { it.getString("id") !in previews }
-        if (rebuild && !inbox && tasks.isNotEmpty()) {
+        if (rebuild && !inbox && (tasks.size > 1 || tasks.isNotEmpty() && open.isEmpty())) {
             val allDone = open.isEmpty()
             val focused = ((log?.optLong("total") ?: 0L) + 30_000L) / 60_000L
             val yesterday = (yesterdayMs + 30_000L) / 60_000L
@@ -911,7 +934,7 @@ class Agenda : Surfaces() {
                             if (right.isNotEmpty()) add(label(right, 14, muted))
                         }
                     )
-                    add(
+                    if (tasks.size > open.size) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
                             progressTintList = android.content.res.ColorStateList.valueOf(accent)
@@ -920,7 +943,7 @@ class Agenda : Surfaces() {
                         },
                         gap = 4,
                     )
-                    if (yesterday > 0)
+                    if (allDone && yesterday > 0)
                         add(
                             label("${Design.yesterday} · ${durationText(yesterday.toInt())} focused", 14, muted),
                             gap = 4,
@@ -961,7 +984,8 @@ class Agenda : Surfaces() {
         for ((heading, items) in groups) {
             if (remaining <= 0) break
             val completed = heading == "Completed"
-            if (rebuild && heading != Design.inbox)
+            if (rebuild && heading != Design.inbox && (completed || heading == "Overdue" ||
+                    groups.keys.count { it != "Completed" } > 1))
                 list.add(
                     row().apply {
                         add(
@@ -1058,14 +1082,14 @@ class Agenda : Surfaces() {
         rowCache.keys.retainAll(keys)
     }
 
-    private inner class TaskRow(val view: View, val title: String, val play: ImageButton?, val work: TextView?) {
+    private inner class TaskRow(val view: View, val title: String, val play: ImageButton?, val work: TextView?, val next: Boolean) {
         private var switching: Boolean? = null
 
         fun updatePlay(switch: Boolean) {
             if (play == null || switch == switching) return
             switching = switch
             play.contentDescription = if (switch) "Switch focus to $title" else "Start $title"
-            play.setColorFilter(if (switch) muted else accent)
+            play.setColorFilter(if (switch) muted else if (next) Color.WHITE else accent)
         }
     }
 
@@ -1183,11 +1207,11 @@ class Agenda : Surfaces() {
                     resources.configuration.fontScale <= 1.2f
             )
                 add(
-                    button(Design.startFocus, mint, accent) { startFocus(t) }
+                    button(Design.startFocus, forest, Color.WHITE) { startFocus(t) }
                         .apply {
                             contentDescription = "Start $title"
                             textSize = 14f
-                            leading(R.drawable.play, accent, 4)
+                            leading(R.drawable.play, Color.WHITE, 4)
                             background =
                                 android.graphics.drawable.InsetDrawable(
                                     background,
@@ -1204,7 +1228,7 @@ class Agenda : Surfaces() {
             else if (!done && !inbox && !active)
                 square(
                     // The section already paints the card behind every secondary action.
-                    iconButton(R.drawable.play, "", if (next) mint else Color.TRANSPARENT, accent) { startFocus(t) }
+                    iconButton(R.drawable.play, "", if (next) forest else Color.TRANSPARENT, accent) { startFocus(t) }
                         .apply {
                             play = this
                             background = android.graphics.drawable.InsetDrawable(background, dp(5))
@@ -1226,7 +1250,7 @@ class Agenda : Surfaces() {
                     4,
                 )
         }
-        return TaskRow(view, title, play, work)
+        return TaskRow(view, title, play, work, next)
     }
 
     private fun requestAlerts() {
