@@ -61,7 +61,7 @@ private fun Agenda.pick(title: String, options: List<String>, current: Int, sele
 
 private fun Agenda.option(symbol: Int, action: () -> Unit) =
     button("", paper, ink, action).apply {
-        feedback(paper, 14)
+        controlSurface(paper, 14)
         leading(symbol, accent)
         textSize = 14f
         pad(10, 8)
@@ -449,6 +449,7 @@ private fun Agenda.timerSettings() {
 private fun Agenda.notificationOptions() {
     val chip =
         Switch(this).apply {
+            controlSurface(Color.TRANSPARENT)
             text = "Text countdown"
             setTextColor(ink)
             textSize = 16f
@@ -481,6 +482,7 @@ private fun Agenda.syncSettings(state: JSONObject) {
     }
     val listen =
         Switch(this).apply {
+            controlSurface(Color.TRANSPARENT)
             text = "Listen for sessions in the background"
             setTextColor(ink)
             textSize = 15f
@@ -591,7 +593,7 @@ private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
 
 private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
-        feedback(card, 12)
+        controlSurface(card, 12)
         pad(2, 12)
         minimumHeight = dp(56)
         add(
@@ -661,6 +663,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                         add(label(Design.breakAfter, Design.sectionTitle, ink, true))
                         add(breakOptions(state.getInt("rest")), gap = 12)
                         add(Switch(this@settingsContent).apply {
+                            controlSurface(Color.TRANSPARENT)
                             text = Design.timerSounds
                             textSize = 16f
                             setTextColor(ink)

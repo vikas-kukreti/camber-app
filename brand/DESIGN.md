@@ -4,13 +4,34 @@ Edit `design.json` for semantic colors, layout, type sizes, action labels and fo
 
 Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `python3 brand/generate.py` also includes this step when rebuilding artwork. CI runs `python3 brand/design.py --check` to verify the generated files, minimum 4.5:1 text contrast and preset consistency.
 
-## Typography
+## App icon: Minute (C1)
+
+<img src="../assets/icon.png" alt="Camber’s open C, five minute marks and mint check on midnight navy" width="112" height="112">
+
+The open **C** stands for Camber. Five minute marks follow its right edge, and the check inside represents a completed task. Keep the opening clear. The two short outer marks fade to 40% opacity, the next pair to 62%, and the middle mark stays at full strength.
+
+Use [`mark.svg`](mark.svg) as the original artwork. Its 512 × 512 view box contains three layers: `background` (midnight navy), `dial` (white to ice blue) and `check` (turquoise to mint). The C has a 57-unit stroke, the check 43 and the marks 16. Use round ends and joins. Keep the glow off monochrome versions. The icon palette is independent of the agenda’s action and timer colors.
+
+- **Android:** Supply separate 108 dp background and foreground layers. Keep all foreground pixels inside the central 66 dp circle. The launcher chooses the mask and uses the monochrome vector for themed icons. Use the compact single-color mark for notifications.
+- **iOS and macOS:** The shared `AppIcon.icon` gives the dial and check separate transparent layers. Preserve the navy field in the default appearance, deepen it in dark mode and let the system apply tint, clear effects and corner masks. Xcode generates compatibility icons for earlier releases. The idle Mac menu bar uses a template image.
+- **Windows:** Use the multi-size `App.ico` for the app, taskbar, tray and installer. Keep the silhouette legible at 16 px.
+- **Web:** Use the rounded SVG for the favicon and site header. Use the full-bleed square PNG for maskable shortcuts, Apple touch icons and the Play Store.
+
+After changing the artwork, install `brand/requirements.txt` and run `python3 brand/generate.py`. Commit the generated icons with the source. Check the right-hand marks and the space around the check at small sizes, under circular and rounded-square masks, and with system tint applied.
+
+## Appearance and layout
 
 Follow the system appearance across Android, iOS, macOS and Windows. Keep the agenda and timer white in light mode and true black in dark mode. Use gray for details and blue for the main action. Use light outline symbols (1.5 units on a 24-unit grid) inside full-sized targets.
 
-The kitten reads when the plan is empty and celebrates with the star when the day's work is finished. Keep both out of the running timer. Animate their entrance once and respect reduced motion. To rebuild the transparent layers after editing `companions.svg`, run `python3 brand/companions.py` with `resvg-py` installed.
+On Mac and Windows, center one agenda up to 650 units wide with 32-unit side gutters. Keep the date on the left and Search, Inbox and Settings on the right. Open Inbox in place and return to the selected day with **Back to day** or Escape. Center **Focus 25 min** and **Add task** together at the bottom. On phones, use 18-unit side gutters and let the two actions sit at opposite ends.
 
-Use Google Sans Regular for page titles (30), completion headings (20), task titles (17) and countdowns. Use Medium for actions (15) and sections (16). Keep secondary text at 14, with 13 for short weekday labels. Use tabular figures for changing times.
+When there’s no active session, give the first actionable task a soft blue background (`focusField`) and a solid blue **Start focus** button. Use an outline play icon for the other tasks. On empty and finished days, **Add task** becomes the primary action. Keep the desktop completion count and focused time together under **All done**. Opening that count reveals the history.
+
+The kitten reads when the plan is empty and celebrates with the star when the day's work is finished. On desktop, a smaller pair sits beside Today when tasks are open. Keep both out of the running timer. Animate their entrance once and respect reduced motion. To rebuild the transparent layers after editing `companions.svg`, run `python3 brand/companions.py` with `resvg-py` installed.
+
+## Typography
+
+Use Google Sans Regular for page titles (30), empty and finished day headings (28), summary headings (20), task titles (17) and countdowns. Use Medium for actions (15) and sections (16). Keep secondary text at 14, with 13 for short weekday labels. Use tabular figures for changing times.
 
 Align mixed-size text on the first baseline. Center icons and disclosure arrows on their row, independently of the text.
 
@@ -31,11 +52,13 @@ The two static faces in `clients/shared/font` come from [Google Sans](https://gi
 - **History:** Show the day's `displayMs` on each task, including completed tasks. Preserve the time for deleted or moved tasks. Record untitled Pomodoros under Other. The checked button asks before reopening. A finished repeat's title opens the series editor and leaves its snapshot intact.
 - **Navigation:** Open Settings in a modal on desktop with Sync fields visible. Use a page and system back on phones. Keep motion brief and respect reduced motion.
 - **Android Back and typing:** Follow the keyboard’s actual position. Focus new task names, search and custom minutes on entry. Keep existing tasks and Sync ready to inspect without a keyboard. Move directly between fields; tapping a preset or the background ends typing. Back hides the keyboard first. The next swipe previews the underlying page or moves a sheet down. Reversing the swipe preserves the current screen, selection and timer. Only a committed dismissal can prompt to discard edits.
-- **Focus:** Open the timer on a local start. Show a break when focus ends in the active app. Use blue, amber and mint accents for focus, pause and break. Always label the state. Back to plan leaves the timer in a compact strip with a single add button on phones. Finish task completes the task. End session and switching focus leave it open. Confirm before switching. Use the native clock and respect reduced motion.
+- **Focus:** Open the timer on a local start. Show a break when focus ends in the active app. Use blue, amber and mint accents for focus, pause and break. Always label the state. Back to plan leaves the timer in a compact strip with a single add button. Finish task completes the task. End session and switching focus leave it open. Confirm before switching. Use the native clock and respect reduced motion.
 - **Timer motion:** Put the phase icon and label in a tinted capsule above the clock. At an hour, switch from `MM:SS` to `H:MM:SS`. The shrinking arc and its endpoint always show actual time remaining. Twelve marks move outward once on entry and on a phase change, with longer marks at the quarter. Keep the compact ring plain. No continuous decorative animations, and no moving clock or ring while paused. Use the shared motion durations in milliseconds.
 - **Mac menu bar:** Show a template progress ring, the task name truncated to a fixed width and the monospaced countdown. During a break show **Break**; while paused draw pause bars in the ring and freeze both the arc and digits. Keep the width steady across ticks and speak the phase, title and remaining duration through accessibility.
-- **Feedback:** Show session results in the plan, clear them on the next start and leave timer controls unobstructed. Give View and Undo separate touch targets. Move actions or duration presets to another row when larger text needs more space. Pair timer starts, breaks and completions with distinct light haptics where the platform provides them; user actions use a quieter tick, and system haptic and sound settings are respected. A silent timer still uses haptic cues.
-- **Android Live Updates:** Request promotion for a focus session or break, never for idle sync. Use the leading icon for the remaining arc and pause state. Prefer the system countdown. On phones that show only text, supply the remaining time while the screen is on. Keep the task title and finish time in the expanded card. Automatically restore a dismissed timer notification while the same session is active or paused.
+- **Feedback:** Let the changed content confirm a tap or click. Avoid ripples, press animations, click sounds and haptics on routine actions. Preserve keyboard focus outlines, hover and selected states. Reserve light haptics for automatic timer transitions and respect system settings. Show session results in the plan, clear them on the next start and keep View and Undo separate. Wrap actions and duration presets when space is tight.
+- **Live timers:** Keep the compact pill to a phase symbol and the time remaining. In the expanded view, show the task, progress and the next transition, for example **5 min break at 11:30**. If breaks are off, show the finish time. During a break show **Up next** with the first open task, falling back to the completed task. Pause freezes both time and progress and hides the projected finish. Keep the preparation countdown separate from time worked.
+- **Android Live Updates:** Request promotion only for a timer. Use a shrinking arc around a focus dot, pause bars or a sun. Prefer the system countdown. On text-only phones, show compact units (`24m`, `55s`) and update only while the screen is on. Keep Pause or Resume first and show only actions the session supports. Tapping the notification opens the active timer. Restore a dismissed card while the same session is active or paused.
+- **iPhone Live Activity:** Keep the compact countdown in a stable width with tabular digits. Use the same phase symbol in the minimal island. The expanded island and Lock Screen share the task, timing detail and a system-driven progress bar. Use phase colors against the island’s black background and follow the system appearance on the Lock Screen.
 - **Android updates:** Settings and the agenda share one check and download. Show progress as it arrives and offer installation only after verification.
 
 ## Visual review

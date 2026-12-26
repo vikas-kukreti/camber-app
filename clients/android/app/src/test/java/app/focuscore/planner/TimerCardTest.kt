@@ -19,10 +19,28 @@ class TimerCardTest {
         val card = TimerCard(app, Notification.Builder(app, "timer"), timer)
         assertEquals("1h 30m", card.chipText(5399900))
         val remaining = timer.remaining(now = 5315000)
-        assertEquals("2 min", card.chipText(remaining))
+        assertEquals("2m", card.chipText(remaining))
         val lastMinute = remaining - card.nextTick(remaining)
         assertEquals("60s", card.chipText(lastMinute))
-        assertEquals("50s", card.chipText(lastMinute - card.nextTick(lastMinute)))
+        assertEquals("55s", card.chipText(lastMinute - card.nextTick(lastMinute)))
+        assertEquals("9s", card.chipText(10000 - card.nextTick(10000)))
+        assertEquals("1h", card.chipText(3600000))
+        assertEquals("23h 59m", card.chipText(86340000))
+    }
+
+    @Test
+    fun focusShowsTheNextTransitionAndHidesTheDeadlineOnPause() {
+        val app = RuntimeEnvironment.getApplication()
+        val timer = TimerDisplay("id", "Notes", false, 5400000, 5400000, null, true, false, false)
+        fun extras(t: TimerDisplay) = TimerCard(app, Notification.Builder(app, "timer"), t).render(60000).extras
+        val active = extras(timer.copy(breakMinutes = 10))
+        assertEquals("Notes", active.getString(Notification.EXTRA_TITLE))
+        assertEquals("1 hr 30 min focus", active.getString(Notification.EXTRA_SUB_TEXT))
+        assertTrue(active.getString(Notification.EXTRA_TEXT)!!.startsWith("10 min break at "))
+        assertTrue(extras(timer).getString(Notification.EXTRA_TEXT)!!.startsWith("Ends at "))
+        val paused = extras(timer.copy(pausedLeft = 60000, breakMinutes = 10))
+        assertEquals("Paused · 01:00 left", paused.getString(Notification.EXTRA_TEXT))
+        assertFalse(paused.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
     }
 
     @Test
@@ -45,20 +63,24 @@ class TimerCardTest {
         val starting = countdown.render(countdown.timer.remaining(now = 584000))
         assertEquals(588000L, starting.`when`)
         assertEquals(0, starting.extras.getInt(Notification.EXTRA_PROGRESS))
-        assertTrue(starting.extras.getString(Notification.EXTRA_TEXT)!!.contains("5 min break"))
+        assertEquals("5 min break", starting.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Starting soon", starting.extras.getString(Notification.EXTRA_TEXT))
         session.put("preparing", false)
         val running = card()
         val halfway = running.render(running.timer.remaining(now = 738000))
         assertEquals(888000L, halfway.`when`)
         assertTrue(halfway.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
-        assertTrue(halfway.extras.getString(Notification.EXTRA_TEXT)!!.contains("5 min break"))
-        assertEquals(50, halfway.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertTrue(halfway.extras.getString(Notification.EXTRA_TITLE)!!.startsWith("5 min break · Ends "))
+        assertEquals("Completed · DSA", halfway.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals(500, halfway.extras.getInt(Notification.EXTRA_PROGRESS))
+        val next = TimerCard(app, Notification.Builder(app, "timer"), running.timer.copy(nextTask = "Review"))
+        assertEquals("Up next · Review", next.render(150000).extras.getString(Notification.EXTRA_TEXT))
         session.put("pause", 750000)
         val paused = card()
         assertFalse(paused.animates)
         val frozen = paused.render(paused.timer.remaining(now = 1200000))
         assertFalse(frozen.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
-        assertEquals(50, frozen.extras.getInt(Notification.EXTRA_PROGRESS))
+        assertEquals(500, frozen.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals("Paused · 02:30 left", frozen.extras.getString(Notification.EXTRA_TEXT))
     }
 }

@@ -59,8 +59,8 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None, foc
     raise AssertionError("Missing control: " + label + (f" at y={top}" if top is not None else ""))
 
 
-def tap(label):
-    left, top, right, bottom = find(label)
+def tap(label, owner=package):
+    left, top, right, bottom = find(label, owner=owner)
     print("Tap:", label, left, top, right, bottom, flush=True)
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     time.sleep(.45)
@@ -349,7 +349,7 @@ def timer_notification(name, paused=False, text=False):
     else:
         assert "android.showChronometer=Boolean (true)" in record
         assert "android.chronometerCountDown=Boolean (true)" in record
-        assert "45 min focus · Ends " in record
+        assert "45 min focus" in record and "5 min break at " in record
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         assert has("PROMOTED_ONGOING", 0x40000), "Android did not promote the Live Update"
         assert "ProgressStyle" in record
@@ -358,8 +358,8 @@ def timer_notification(name, paused=False, text=False):
             assert chip and f"Paused · {chip[1]} left" in record
             return chip[1]
         if text:
-            assert chip and re.fullmatch(r"\d+ min", chip[1]), "Missing remaining minutes"
-            return int(chip[1].split()[0])
+            assert chip and re.fullmatch(r"\d+m", chip[1]), "Missing remaining minutes"
+            return int(chip[1][:-1])
         assert not chip, "Native countdown should be driven by System UI"
 
 
@@ -504,8 +504,8 @@ def idle_expiry():
     device.open_notification()
     find("Skip break", owner="com.android.systemui")
     capture("break-shade")
-    shell("cmd", "statusbar", "collapse")
-    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    tap(r"5 min break · Ends .*", owner="com.android.systemui")
+    find("Back to plan")
     tap("Skip break")
     find("Reopen Idle deadline")
     find("Focused 01:00")

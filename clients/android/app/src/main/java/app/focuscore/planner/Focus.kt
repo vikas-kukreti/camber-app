@@ -27,6 +27,13 @@ fun Agenda.signal(s: JSONObject) =
         else -> Design.focusSignal(dark)
     }
 
+internal fun durationText(minutes: Int) =
+    when {
+        minutes < 60 -> "$minutes min"
+        minutes % 60 == 0 -> "${minutes / 60} hr"
+        else -> "${minutes / 60} hr ${minutes % 60} min"
+    }
+
 private fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
     if (!s.isNull("pause") || s.optBoolean("preparing"))
@@ -69,7 +76,6 @@ private fun JSONObject.finishLabel() =
     }
 
 private fun Agenda.stopSession(s: JSONObject) {
-    window?.decorView?.tap()
     app.send(command("stop").put("target", s.getString("id"))) {
         if (!s.getBoolean("resting") && app.view?.isNull("session") == true)
             notice(if (s.getString("task").isEmpty()) Design.freeEnded else Design.sessionEnded)
@@ -79,7 +85,6 @@ private fun Agenda.stopSession(s: JSONObject) {
 private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
     if (s.getBoolean("resting") || s.getString("task").isEmpty()) stopSession(s)
     else {
-        window?.decorView?.confirm()
         state.tasks().find { it.getString("id") == s.getString("task") }?.let { complete(it, s.getString("id")) }
     }
 }
@@ -106,7 +111,6 @@ private fun Agenda.controls(state: JSONObject, s: JSONObject) =
     row().apply {
         val running = s.isNull("pause")
         fun act(op: String) {
-            window?.decorView?.tap()
             app.send(command(op).put("target", s.getString("id")))
         }
         add(
@@ -205,7 +209,6 @@ internal fun Agenda.timer(
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
         fun act(op: String) {
-            window?.decorView?.tap()
             app.send(command(op).put("target", s.getString("id")))
         }
         add(
@@ -224,7 +227,7 @@ internal fun Agenda.timer(
                 square(ring, 48)
                 add(
                     column().apply {
-                        feedback(card, 10)
+                        controlSurface(card, 10)
                         accessibilityDelegate = buttonRole
                         setOnClickListener { expand() }
                         add(
@@ -267,7 +270,7 @@ internal fun Agenda.timer(
                     8,
                 )
                 square(
-                    phaseButton(
+                    iconButton(
                         if (running) R.drawable.pause else R.drawable.play,
                         if (running) "Pause" else "Resume",
                         sessionField(s),
@@ -279,7 +282,7 @@ internal fun Agenda.timer(
                     6,
                 )
                 square(
-                    phaseButton(
+                    iconButton(
                         if (rest || s.getString("task").isEmpty()) R.drawable.stop
                         else R.drawable.check,
                         s.finishLabel(),
@@ -311,7 +314,7 @@ fun Agenda.nextTask(
         val details = taskDetails(task, task.getString("day") != today)
         return row().apply {
             pad(16, 12)
-            feedback(if (suggested) actionFill else card, Design.cardRadius)
+            controlSurface(if (suggested) actionFill else card, Design.cardRadius)
             isFocusable = true
             accessibilityDelegate = buttonRole
             contentDescription =

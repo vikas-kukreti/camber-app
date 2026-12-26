@@ -5,12 +5,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Dialog
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.view.*
 import android.widget.*
@@ -115,13 +113,9 @@ abstract class Surfaces : Activity() {
             if (border != 0) setStroke(dp(1), border)
         }
 
-    fun View.feedback(fill: Int, radius: Int = 24, border: Int = 0) {
-        background =
-            RippleDrawable(
-                ColorStateList.valueOf(if (dark || fill == actionFill) 0x30ffffff else 0x20000000),
-                if (fill == Color.TRANSPARENT && border == 0) null else shape(fill, radius, border),
-                shape(Color.WHITE, radius),
-            )
+    fun View.controlSurface(fill: Int, radius: Int = 24) {
+        isSoundEffectsEnabled = false
+        background = shape(fill, radius)
     }
 
     fun View.arrive() {
@@ -171,18 +165,7 @@ abstract class Surfaces : Activity() {
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
-    // Keep press, arrival and completion feedback local to the view that changed.
-    internal fun View.tap() {
-        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-    }
-
-    internal fun View.confirm() {
-        performHapticFeedback(
-            if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
-            else HapticFeedbackConstants.LONG_PRESS
-        )
-    }
-
+    // Only automatic timer transitions provide a tactile cue.
     internal fun View.phaseHaptic(kind: String) {
         performHapticFeedback(
             when (kind) {
@@ -210,8 +193,8 @@ abstract class Surfaces : Activity() {
         return InsetDrawable(outline, dp(inset))
     }
 
-    // The ripple alone barely changes the fill when navigating with Tab.
     fun View.buttonFocus(color: Int, radius: Int = 24) {
+        isSoundEffectsEnabled = false
         defaultFocusHighlightEnabled = false
         setOnFocusChangeListener { view, focused ->
             view.foreground = if (focused) focusOutline(color, radius) else null
@@ -225,7 +208,7 @@ abstract class Surfaces : Activity() {
             minHeight = dp(Design.mobileTarget)
             minWidth = dp(Design.mobileTarget)
             pad(14, 8)
-            feedback(bg)
+            controlSurface(bg)
             buttonFocus(fg)
             isFocusable = true
             setOnClickListener { action() }
@@ -239,22 +222,8 @@ abstract class Surfaces : Activity() {
     }
 
     fun iconButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
-        iconControl(id, description, fg, action).apply { feedback(bg) }
-
-    // A phase change replaces the control before a ripple can finish. Use the
-    // existing circle's fill for immediate feedback, even on the first press.
-    fun phaseButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
-        iconControl(id, description, fg, action).apply {
-            val blend = android.animation.ArgbEvaluator()
-            val colors = ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf(android.R.attr.state_hovered), intArrayOf()),
-                intArrayOf(blend.evaluate(.18f, bg, fg) as Int, blend.evaluate(.09f, bg, fg) as Int, bg),
-            )
-            background = shape(bg, 24).apply { setColor(colors) }
-        }
-
-    private fun iconControl(id: Int, description: String, fg: Int, action: () -> Unit) =
         ImageButton(this).apply {
+            controlSurface(bg)
             setImageDrawable(icon(id, fg))
             contentDescription = description
             minimumHeight = dp(Design.mobileTarget)
@@ -314,6 +283,10 @@ abstract class Surfaces : Activity() {
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
         dialog.show()
+        dialog.listView?.apply {
+            isSoundEffectsEnabled = false
+            selector = shape(secondary, 12)
+        }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
             setTextColor(muted)
             textSize = 15f
@@ -324,7 +297,8 @@ abstract class Surfaces : Activity() {
                 typeface = medium
                 setTextColor(color)
                 minHeight = dp(Design.mobileTarget)
-                feedback(Color.TRANSPARENT)
+                controlSurface(Color.TRANSPARENT)
+                buttonFocus(color)
                 pad(14, 8)
             }
         }

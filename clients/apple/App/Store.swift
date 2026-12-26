@@ -370,7 +370,7 @@ final class Store: ObservableObject {
         switch sound {
         case "cue_complete": Feedback.success()
         case "cue_break": Feedback.phase()
-        default: Feedback.tap()
+        default: Feedback.focusStarted()
         }
         guard plan.sounds else { cue?.stop(); return }
         #if os(iOS)
@@ -426,6 +426,8 @@ final class Store: ObservableObject {
             if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
                 || update.session?.title != old.session?.title || update.session?.end != old.session?.end
                 || update.session?.preparing != old.session?.preparing || update.sounds != old.sounds
+                || (update.session?.resting == true &&
+                    update.upcomingOpenTasks().first?.title != old.upcomingOpenTasks().first?.title)
                 || (update.session != nil && update.session?.pause == nil && update.offset != old.offset)
                 || old.serial == 0
             {
@@ -486,7 +488,9 @@ final class Store: ObservableObject {
                 let content = ActivityContent(
                     state: Countdown.ContentState(
                         title: s.title, end: current.end(s),
-                        paused: s.frozen, resting: s.resting, start: s.preparing ? current.clockEnd(s) : nil),
+                        paused: s.frozen, resting: s.resting, start: s.preparing ? current.clockEnd(s) : nil,
+                        duration: Double(s.end - s.start) / 1000, breakMinutes: s.rest,
+                        nextTask: s.resting ? current.upcomingOpenTasks().first?.title : nil),
                     staleDate: s.pause == nil ? current.clockEnd(s) : nil)
                 if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.id })
                 {

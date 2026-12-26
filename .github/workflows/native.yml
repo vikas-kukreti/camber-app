@@ -237,6 +237,9 @@ jobs:
             app="$products/$name.app"
             executable="$app/Contents/MacOS/$name"
             test -f "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
+            test -s "$app/Contents/Resources/Assets.car"
+            test -s "$app/Contents/Resources/AppIcon.icns"
+            test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = AppIcon
             test "$(plutil -extract SUAutomaticallyUpdate raw "$app/Contents/Info.plist")" = true
             test "$(plutil -extract SUEnableAutomaticChecks raw "$app/Contents/Info.plist")" = true
             test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$(sed -n 's/^version = "\(.*\)"/\1/p' engine/Cargo.toml)"
@@ -257,6 +260,8 @@ jobs:
             plutil -extract UILaunchScreen json -o - "$app/Info.plist" >/dev/null
             test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
             test -x "$app/PlugIns/LiveTimer.appex/LiveTimer"
+            test -s "$app/Assets.car"
+            test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = AppIcon
             test "$(lipo -archs "$app/PlugIns/LiveTimer.appex/LiveTimer")" = arm64
           fi
           test -x "$executable"

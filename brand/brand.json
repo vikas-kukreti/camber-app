@@ -2,9 +2,9 @@
   "name": "Camber",
   "tagline": "One schedule, one task list, one focus timer.",
   "colors": {
-    "primary": "#125C4F",
-    "deep": "#073B35",
-    "highlight": "#DEFAAC",
-    "paper": "#F6F6F0"
+    "primary": "#162639",
+    "deep": "#030913",
+    "highlight": "#76FFB8",
+    "paper": "#F5FAFF"
   }
 }

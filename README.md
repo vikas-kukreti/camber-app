@@ -85,8 +85,10 @@ On Android 16 and later, allow notifications and open **Settings → Timer notif
 cutout or in the status bar. If the pill shows the task name instead, turn on
 **Settings → Timer notifications → Text countdown**.
 
-If you swipe away the timer notification, Camber brings it back automatically,
-even when the timer is paused.
+Tap the timer notification to open the active session. During focus, the card
+shows when your break starts or when focus ends. During a break, it shows
+what’s next. If you swipe the notification away, Camber brings it back
+automatically, even when the timer is paused.
 
 On Android, swipe back once to hide the keyboard. Swipe again to leave the
 editor. If you changed the task, Camber asks whether to discard your edits.
@@ -184,7 +186,7 @@ cargo build --locked --release --manifest-path engine/Cargo.toml
 dotnet publish clients/windows -c Release -o build
 ```
 
-**Apple**: use Xcode and XcodeGen (`brew install xcodegen`) on a Mac with Apple silicon. Select `macosx`,
+**Apple**: use Xcode 26 or later and a current XcodeGen (`brew install xcodegen`) on a Mac with Apple silicon. Select `macosx`,
 `iphonesimulator`, or `iphoneos`. For a physical phone, set a signing team for
 the app and LiveTimer extension in the generated Xcode project.
 
@@ -205,8 +207,10 @@ python3 tests/devices.py
 ## Rebranding
 
 Edit the name, tagline and colors in [`brand/brand.json`](brand/brand.json).
-To change the symbol, edit [`brand/mark.svg`](brand/mark.svg). Keep its 100×100
-view box and two filled paths (`ring` and `core`), with transforms baked in.
+To change the icon, edit [`brand/mark.svg`](brand/mark.svg). Keep its 512×512
+view box and the `background`, `dial` and `check` groups. The [design guide](brand/DESIGN.md)
+describes how the layers adapt to each platform. Use untransformed stroked
+paths for the dial and check so the monochrome versions share their geometry.
 From the repository root, using Python 3.11+ in a virtual environment:
 
 ```sh

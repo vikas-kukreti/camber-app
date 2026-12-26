@@ -56,7 +56,7 @@ internal fun Surfaces.updatePanel(settings: Boolean = false): View {
         bar.isIndeterminate = download?.percent == null
         download?.percent?.let { bar.progress = it }
         footer.visibility = if (busy) View.GONE else View.VISIBLE
-        action.feedback(if (ready) secondary else card)
+        action.controlSurface(if (ready) secondary else card)
         if (status is Updates.Status.Ready) {
             action.text = "Install update · ${status.version}"
             action.setOnClickListener { Updates.install(this) }

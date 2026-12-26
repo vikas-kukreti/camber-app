@@ -8,7 +8,7 @@ import SwiftUI
 
 @MainActor
 enum Feedback {
-    static func tap() {
+    static func focusStarted() {
         #if os(iOS)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         #elseif os(macOS)
@@ -59,16 +59,12 @@ extension Notification.Name {
 }
 
 struct Press: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
             #if os(macOS)
                 .modifier(MacHover())
             #endif
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .scaleEffect(configuration.isPressed && !reduced ? 0.97 : 1)
-            .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
     }
 }
 
@@ -100,7 +96,6 @@ private struct FormAction: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -111,8 +106,6 @@ private struct FormAction: ButtonStyle {
             .background(primary ? (enabled ? actionFill : Design.canvas(scheme)) : Color.clear, in: Capsule())
             .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
             .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
     }
 }
 
@@ -570,13 +563,12 @@ struct TimerCard: View {
     }
     private var finish: () -> Void {
         if session.resting || session.task.isEmpty {
-            return { Feedback.tap(); store.stop(session) }
+            return { store.stop(session) }
         }
         // Capture the displayed version when building the button. An update
         // between rendering and activation must not retarget the action.
         let task = store.plan.tasks.first { $0.id == session.task && !$0.done }
         return {
-            Feedback.tap()
             if let task { store.act("finish", task, session: session) }
         }
     }
@@ -585,7 +577,6 @@ struct TimerCard: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             Button {
-                Feedback.tap()
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
@@ -691,7 +682,6 @@ struct TimerCard: View {
             #else
                 let running = session.pause == nil
                 Button {
-                    Feedback.tap()
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
                     Image(systemName: running ? "pause" : "play")
@@ -756,7 +746,6 @@ struct TimerCard: View {
                     controls
                     if !session.resting && !session.task.isEmpty {
                         Button {
-                            Feedback.tap()
                             store.stop(session)
                         } label: {
                             Text(Design.endSession).frame(minHeight: Design.controlTarget)

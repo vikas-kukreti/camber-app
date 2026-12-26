@@ -1,23 +1,58 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img">
   <title>Camber — One schedule, one task list, one focus timer.</title>
   <linearGradient id="sky" x2="1" y2=".2">
-    <stop stop-color="#073B35"/>
-    <stop offset="1" stop-color="#125C4F"/>
+    <stop stop-color="#030913"/>
+    <stop offset="1" stop-color="#162639"/>
   </linearGradient>
   <rect width="1200" height="320" rx="28" fill="url(#sky)"/>
-  <g fill="none" stroke="#DEFAAC" transform="translate(1090 232)">
+  <g fill="none" stroke="#76FFB8" transform="translate(1090 232)">
     <g opacity=".12" stroke-width="2">
       <circle r="106"/><circle r="158"/><circle r="216"/><circle r="278"/><circle r="344"/>
     </g>
     <circle r="158" stroke-width="8" stroke-dasharray="2 14.01" opacity=".32"/>
     <path d="M-216 0 A216 216 0 0 1 0 -216" stroke-width="4" stroke-linecap="round" opacity=".7"/>
-    <circle cx="-153" cy="-153" r="10" fill="#DEFAAC"/>
+    <circle cx="-153" cy="-153" r="10" fill="#76FFB8"/>
   </g>
-  <g transform="translate(50 60) scale(2)"><path fill="#F6F6F0" d="M88 50 A38 38 0 1 1 50 12 A6 6 0 0 1 50 24 A26 26 0 1 0 76 50 A6 6 0 0 1 88 50 Z"/>
-<path fill="#DEFAAC" d="M43.35 40.01 L69.95 22.42 A5.5 5.5 0 0 1 77.58 30.05 L59.99 56.65 A12 12 0 1 1 43.35 40.01 Z"/></g>
+  <g transform="translate(50 60) scale(.390625)"><svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<defs>
+    <linearGradient id="bg" x1=".15" y1="0" x2=".75" y2="1">
+      <stop stop-color="#162639" />
+      <stop offset=".5" stop-color="#061220" />
+      <stop offset="1" stop-color="#030913" />
+    </linearGradient>
+    <radialGradient id="ambient" cx=".2" cy=".75" r=".8">
+      <stop stop-color="#005769" stop-opacity=".36" />
+      <stop offset="1" stop-color="#005769" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rim" x1=".4" y1="0" x2=".6" y2="1">
+      <stop stop-color="#fff" />
+      <stop offset=".5" stop-color="#e0f7ff" />
+      <stop offset="1" stop-color="#aec2e0" />
+    </linearGradient>
+    <linearGradient id="tick" x1="0" y1="1" x2=".9" y2=".1">
+      <stop stop-color="#10eac8" />
+      <stop offset="1" stop-color="#91ffaf" />
+    </linearGradient>
+    <filter id="bloom" x="-75%" y="-75%" width="250%" height="250%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="12" />
+    </filter>
+  </defs>
+  <g id="dial" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M361.84 142.16 A161 161 0 1 0 361.84 369.84" stroke="url(#rim)" stroke-width="57" />
+    <path d="M411.51 196.49 L387.07 205.38" stroke="#e4f8ff" stroke-width="16" opacity=".4" />
+    <path d="M419.36 225.79 L393.75 230.30" stroke="#e4f8ff" stroke-width="16" opacity=".62" />
+    <path d="M422 256 L396 256" stroke="#e4f8ff" stroke-width="16" />
+    <path d="M419.36 286.21 L393.75 281.70" stroke="#e4f8ff" stroke-width="16" opacity=".62" />
+    <path d="M411.51 315.51 L387.07 306.62" stroke="#e4f8ff" stroke-width="16" opacity=".4" />
+  </g>
+  <g id="check" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M171 250 L231 309 L323 209" stroke="#26ffd8" stroke-width="43" opacity=".22" filter="url(#bloom)" />
+    <path d="M171 250 L231 309 L323 209" stroke="url(#tick)" stroke-width="43" />
+  </g>
+</svg></g>
   <g font-family="system-ui, sans-serif">
     <text x="266" y="169" font-weight="700" font-size="88" letter-spacing="-3"
-          fill="#F6F6F0">Camber</text>
-    <text x="270" y="218" font-size="22" fill="#DEFAAC">One schedule, one task list, one focus timer.</text>
+          fill="#F5FAFF">Camber</text>
+    <text x="270" y="218" font-size="22" fill="#76FFB8">One schedule, one task list, one focus timer.</text>
   </g>
 </svg>

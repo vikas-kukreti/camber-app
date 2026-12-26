@@ -434,7 +434,6 @@ struct Agenda: View {
     #endif
 
     private func startFocus(_ task: Item, replacing previous: String? = nil) {
-        Feedback.tap()
         if let current = store.plan.session, previous == nil {
             #if os(macOS)
                 confirmSwitch(to: task, from: current)
@@ -458,7 +457,6 @@ struct Agenda: View {
     }
 
     private func toggle(_ task: Item) {
-        Feedback.tap()
         if task.done { store.notice = nil; reopening = task }
         else { store.act("done", task) }
     }
@@ -847,7 +845,6 @@ struct Agenda: View {
     }
 
     private func startPomodoro() {
-        Feedback.tap()
         store.send("free", ["minutes": Design.defaultMinutes]) {
             if store.plan.session?.task == "" && phase == .active { expanded = true }
         }

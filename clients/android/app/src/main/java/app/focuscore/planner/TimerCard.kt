@@ -30,6 +30,8 @@ internal data class TimerDisplay(
     val promote: Boolean,
     val textCountdown: Boolean,
     val preparing: Boolean = false,
+    val breakMinutes: Int = 0,
+    val nextTask: String? = null,
 ) {
     companion object {
         fun from(
@@ -38,6 +40,7 @@ internal data class TimerDisplay(
             enabled: Boolean,
             promote: Boolean,
             text: Boolean,
+            nextTask: String? = null,
         ): TimerDisplay {
             val end = session.clockEnd
             return TimerDisplay(
@@ -51,6 +54,8 @@ internal data class TimerDisplay(
                 promote,
                 text,
                 session.optBoolean("preparing"),
+                session.optInt("rest"),
+                nextTask,
             )
         }
     }
@@ -66,18 +71,35 @@ internal class TimerCard(
     val timer: TimerDisplay,
 ) {
     val animates = timer.enabled && timer.pausedLeft == null
-    private val accent =
-        when {
-            timer.pausedLeft != null -> Design.pauseSignal(false)
-            timer.resting -> Design.breakSignal(false)
-            else -> Design.focusSignal(false)
-        }
+    private val accent = context.getColor(when {
+        timer.pausedLeft != null -> R.color.pause_signal
+        timer.resting -> R.color.break_signal
+        else -> R.color.focus_signal
+    })
     private var lastDial = -1
 
     init {
-        val phase = if (timer.resting) "break" else "focus"
-        val length = "${timer.duration / 60000} min $phase"
-        builder.setColor(accent).setContentTitle(timer.title)
+        val length = durationText((timer.duration / 60000).toInt()) +
+            if (timer.resting) " break" else " focus"
+        val finish = DateFormat.getTimeFormat(context).format(timer.deadline)
+        val paused = timer.pausedLeft != null
+        val title = when {
+            !timer.resting -> timer.title
+            paused || timer.preparing -> length
+            else -> "$length · Ends $finish"
+        }
+        val detail = when {
+            paused -> {
+                val left = DateUtils.formatElapsedTime((timer.remaining() + 999) / 1000)
+                if (timer.preparing) "Paused · Starts in $left" else "Paused · $left left"
+            }
+            timer.preparing -> "Starting soon"
+            timer.resting -> timer.nextTask?.let { "${Design.nextUp} · $it" } ?: "Completed · ${timer.title}"
+            timer.breakMinutes > 0 -> "${timer.breakMinutes} min break at $finish"
+            else -> "Ends at $finish"
+        }
+        builder.setColor(accent).setContentTitle(title).setContentText(detail)
+        if (!timer.resting) builder.setSubText(length)
         if (Build.VERSION.SDK_INT >= 31) builder.setCategory(Notification.CATEGORY_STOPWATCH)
         if (Build.VERSION.SDK_INT >= 36 && timer.promote) {
             if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
@@ -86,29 +108,24 @@ internal class TimerCard(
                 builder.extras.putBoolean("android.requestPromotedOngoing", true)
             }
         }
-        if (timer.pausedLeft == null) {
-            val finish = DateFormat.getTimeFormat(context).format(timer.deadline)
+        if (!paused) {
             builder
-                .setContentText(if (timer.preparing) "$length · Starting soon" else "$length · Ends $finish")
                 .setShowWhen(true)
                 .setWhen(timer.deadline)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
-        } else {
-            val left = DateUtils.formatElapsedTime((timer.remaining() + 999) / 1000)
-            builder.setContentText("Paused · $left left").setSubText(length)
         }
     }
 
     // System UI owns the clock. Reposting the card also rebinds its buttons,
-    // so refresh the graphic at dial steps (5%) or once a minute for long runs.
+    // so only tick the text fallback at its boundaries, including the last ten seconds.
     fun nextTick(ms: Long): Long {
         val step =
             when {
-                !timer.textCountdown -> (timer.duration / 20).coerceIn(10000, 60000)
-                timer.preparing -> 1000L
+                !timer.textCountdown -> (timer.duration / 40).coerceIn(10000, 60000)
+                ms <= 10000 -> 1000L
                 ms > 60000 -> 60000L
-                else -> 10000L
+                else -> 5000L
             }
         return ((ms - 1) % step + 1).coerceAtLeast(200)
     }
@@ -119,41 +136,35 @@ internal class TimerCard(
         return when {
             timer.pausedLeft != null && seconds < 36000 -> DateUtils.formatElapsedTime(seconds)
             seconds <= 60 -> "${seconds}s"
-            minutes < 60 -> "$minutes min"
+            minutes < 60 -> "${minutes}m"
+            minutes % 60 == 0L -> "${minutes / 60}h"
             else -> "${minutes / 60}h ${minutes % 60}m"
         }
     }
 
     fun render(ms: Long): Notification {
-        val progress = if (timer.preparing) 0 else ((timer.duration - ms) * 100 / timer.duration).toInt()
+        val progress = if (timer.preparing) 0 else ((timer.duration - ms) * 1000 / timer.duration).toInt()
         if (Build.VERSION.SDK_INT >= 36) {
             if (timer.promote && (timer.textCountdown || timer.pausedLeft != null)) {
                 builder.setShortCriticalText(chipText(ms))
             }
-            val style = Notification.ProgressStyle().setStyledByProgress(false)
-            if (progress > 0)
-                style.addProgressSegment(
-                    Notification.ProgressStyle.Segment(progress).setColor(accent)
-                )
-            if (progress < 100)
-                style.addProgressSegment(
-                    Notification.ProgressStyle.Segment(100 - progress)
-                        .setColor(Design.divider(false))
-                )
-            builder.setStyle(style.setProgress(progress))
+            // One continuous track. System UI shades the unfilled portion for its surface.
+            builder.setStyle(Notification.ProgressStyle()
+                .addProgressSegment(Notification.ProgressStyle.Segment(1000).setColor(accent))
+                .setProgress(progress))
         } else {
-            builder.setProgress(100, progress, false)
+            builder.setProgress(1000, progress, false)
         }
-        val dial = progress / 5
+        val dial = progress / 25
         if (dial != lastDial) {
-            builder.setSmallIcon(timerIcon(dial, timer.pausedLeft != null))
+            builder.setSmallIcon(timerIcon(dial))
             lastDial = dial
         }
         return builder.build().apply { flags = flags or Notification.FLAG_NO_CLEAR }
     }
 
-    // System UI tints the alpha mask. Redraw only when the remaining arc changes by 5%.
-    private fun timerIcon(step: Int, paused: Boolean): Icon {
+    // The chip is a single tinted mask. Keep each phase distinct even without color.
+    private fun timerIcon(step: Int): Icon {
         val image = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
         val pen =
@@ -166,13 +177,21 @@ internal class TimerCard(
         pen.alpha = 72
         canvas.drawCircle(36f, 36f, 30f, pen)
         pen.alpha = 255
-        canvas.drawArc(6f, 6f, 66f, 66f, -90f, 360f - step * 18f, false, pen)
-        if (paused) {
+        canvas.drawArc(6f, 6f, 66f, 66f, -90f, 360f - step * 9f, false, pen)
+        if (timer.pausedLeft != null) {
             canvas.drawLine(29f, 26f, 29f, 46f, pen)
             canvas.drawLine(43f, 26f, 43f, 46f, pen)
+        } else if (timer.resting) {
+            pen.style = Paint.Style.FILL
+            canvas.drawCircle(36f, 36f, 8f, pen)
+            pen.strokeWidth = 4f
+            repeat(8) {
+                canvas.drawLine(36f, 17f, 36f, 21f, pen)
+                canvas.rotate(45f, 36f, 36f)
+            }
         } else {
-            canvas.drawLine(36f, 19f, 36f, 36f, pen)
-            canvas.drawLine(36f, 36f, 47f, 43f, pen)
+            pen.style = Paint.Style.FILL
+            canvas.drawCircle(36f, 36f, 11f, pen)
         }
         return Icon.createWithBitmap(image)
     }

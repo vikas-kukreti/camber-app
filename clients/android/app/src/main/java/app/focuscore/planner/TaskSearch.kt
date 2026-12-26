@@ -44,6 +44,8 @@ class TaskSearch(private val agenda: Agenda, saved: android.os.Bundle?, val open
         setTitle(Design.searchTasks)
         fieldAction = clear
         results.adapter = rows
+        results.isSoundEffectsEnabled = false
+        results.selector = agenda.shape(agenda.secondary, 12)
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
         // Fullscreen IME extraction hides the matches we're filtering.
         field.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_FULLSCREEN

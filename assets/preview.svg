@@ -82,9 +82,14 @@
     <text x="902" y="164" text-anchor="middle" class="caption">Tue, Jun 9</text>
     <text x="902" y="228" text-anchor="middle" style="font-size:64px;font-weight:500;letter-spacing:-3px">10:07</text>
     <rect x="785" y="259" width="234" height="148" rx="23" fill="#f6faf1"/>
-    <g transform="translate(798 273) scale(.27)" fill="#125c4f">
-      <path d="M88 50 A38 38 0 1 1 50 12 A6 6 0 0 1 50 24 A26 26 0 1 0 76 50 A6 6 0 0 1 88 50 Z"/>
-      <path d="M43.35 40.01 L69.95 22.42 A5.5 5.5 0 0 1 77.58 30.05 L59.99 56.65 A12 12 0 1 1 43.35 40.01 Z"/>
+    <g transform="translate(798 273) scale(.053)">
+      <!-- mark --><g stroke="#162639" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M361.84 142.16 A161 161 0 1 0 361.84 369.84" stroke-width="57" opacity="1"/>
+<path d="M411.51 196.49 L387.07 205.38" stroke-width="16" opacity=".4"/>
+<path d="M419.36 225.79 L393.75 230.30" stroke-width="16" opacity=".62"/>
+<path d="M422 256 L396 256" stroke-width="16" opacity="1"/>
+<path d="M419.36 286.21 L393.75 281.70" stroke-width="16" opacity=".62"/>
+<path d="M411.51 315.51 L387.07 306.62" stroke-width="16" opacity=".4"/>
+<path d="M171 250 L231 309 L323 209" stroke-width="43" opacity="1"/></g><!-- /mark -->
     </g>
     <text x="832" y="292" class="caption">Camber</text>
     <text x="1002" y="292" text-anchor="end">17:42</text>

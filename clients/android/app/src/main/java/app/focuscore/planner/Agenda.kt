@@ -47,6 +47,7 @@ class Agenda : Surfaces() {
         get() = app.selectedDate ?: LocalDate.now()
 
     private var immersive = false
+    private var requestedTimer: String? = null
     private var folded = false
     private var inboxFolded = true
     internal var nextChoices = false
@@ -133,6 +134,7 @@ class Agenda : Surfaces() {
         if (saved != null) calendarVisible = saved.getBoolean("calendarVisible")
         monthOpen = calendarVisible && saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
+        if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
         folded = saved?.getBoolean("folded") ?: false
         pending = saved?.getBundle("draft")
         pages.addView(plan.root)
@@ -140,6 +142,12 @@ class Agenda : Surfaces() {
         systemBars()
         pendingQuery = saved?.getBundle("query")
         restoreSettings = saved?.getBoolean("settings") == true
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestedTimer = intent.getStringExtra("showTimer")
+        if (requestedTimer != null) draw()
     }
 
     override fun onDestroy() {
@@ -540,7 +548,6 @@ class Agenda : Surfaces() {
         val month = label(title, 24, ink, true).apply {
             isFocusable = true
             accessibilityDelegate = buttonRole
-            feedback(Color.TRANSPARENT, 12)
             buttonFocus(accent, 12)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -613,6 +620,9 @@ class Agenda : Surfaces() {
     private fun draw() {
         val state = app.view ?: return
         val s = state.optJSONObject("session")
+        if (requestedTimer != null && requestedTimer == s?.getString("id") && draft == null)
+            immersive = true
+        requestedTimer = null
         val changed = lastSession != s?.getString("id")
         val phaseChanged = lastPhase != s?.phase()
         if (
@@ -846,7 +856,6 @@ class Agenda : Surfaces() {
     private fun startTimer(request: JSONObject, id: String) {
         if (startingTask != null) return
         startingTask = id
-        window?.decorView?.tap()
         app.send(request, failure = {
             startingTask = null
             if (app.listener === observe) {
@@ -889,13 +898,6 @@ class Agenda : Surfaces() {
             .setPositiveButton(Design.switchFocus) { _, _ -> start() }
             .present()
     }
-
-    private fun durationText(minutes: Int) =
-        when {
-            minutes < 60 -> "$minutes min"
-            minutes % 60 == 0 -> "${minutes/60} hr"
-            else -> "${minutes/60} hr ${minutes%60} min"
-        }
 
     private fun showList(
         surface: Day,
@@ -1029,8 +1031,6 @@ class Agenda : Surfaces() {
                                 ImageView(this@Agenda).apply {
                                     setImageDrawable(icon(R.drawable.chevron, muted))
                                     rotation = if (collapsed) -90f else 0f
-                                    isDuplicateParentStateEnabled = true
-                                    feedback(Color.TRANSPARENT, 12)
                                 },
                                 24,
                             )
@@ -1141,7 +1141,6 @@ class Agenda : Surfaces() {
                     )
                 else
                     FrameLayout(this@Agenda).apply {
-                        feedback(Color.TRANSPARENT)
                         buttonFocus(accent)
                         isFocusable = true
                         contentDescription = if (done) "Reopen $title" else "Complete $title"
@@ -1159,18 +1158,12 @@ class Agenda : Surfaces() {
                         )
                         accessibilityDelegate = buttonRole
                         setOnClickListener {
-                            performHapticFeedback(
-                                if (done) HapticFeedbackConstants.VIRTUAL_KEY
-                                else if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
-                                else HapticFeedbackConstants.LONG_PRESS
-                            )
                             if (done) confirmReopen(t) else complete(t)
                         }
                     }
             square(toggle, 48)
             add(
                 column().apply {
-                    feedback(Color.TRANSPARENT, 12)
                     buttonFocus(accent, 12)
                     isFocusable = true
                     minimumHeight = dp(56)

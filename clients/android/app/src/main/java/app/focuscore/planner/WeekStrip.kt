@@ -98,6 +98,7 @@ internal class WeekStrip(
                 else -> host.ink
             })
             isSelected = selectedDay
+            isSoundEffectsEnabled = false
             if (selectedDay) selection = this
             isFocusable = true
             defaultFocusHighlightEnabled = false
@@ -121,12 +122,8 @@ internal class WeekStrip(
             val x = width / 2f
             val y = height / 2f
             val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
-            if (selectedDay || current || isPressed) {
-                marker.color = when {
-                    selectedDay -> host.actionFill
-                    current -> host.accent
-                    else -> host.secondary
-                }
+            if (selectedDay || current) {
+                marker.color = if (selectedDay) host.actionFill else host.accent
                 canvas.drawCircle(x, y, radius, marker)
                 if (current && !selectedDay) {
                     marker.style = Paint.Style.STROKE

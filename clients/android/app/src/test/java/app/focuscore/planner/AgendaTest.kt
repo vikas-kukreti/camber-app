@@ -4,6 +4,9 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.res.Configuration
 import android.graphics.Insets
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.VectorDrawable
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -13,6 +16,7 @@ import android.widget.EditText
 import android.widget.TextView
 import java.time.Duration
 import java.time.LocalDate
+import javax.imageio.ImageIO
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -34,6 +38,30 @@ import org.robolectric.shadows.ShadowViewRootImpl
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AgendaTest {
+    @Test
+    fun launcherHasIndependentLayersAndThemedMask() {
+        val app = RuntimeEnvironment.getApplication()
+        val icon = app.getDrawable(app.applicationInfo.icon) as AdaptiveIconDrawable
+        assertTrue(icon.monochrome is VectorDrawable)
+        val background = (icon.background as BitmapDrawable).bitmap
+        val foreground = (icon.foreground as BitmapDrawable).bitmap
+        assertEquals(background.width, foreground.width)
+        assertEquals(foreground.width, foreground.height)
+        // Robolectric's legacy Bitmap shadow doesn't preserve hasAlpha.
+        val art = app.resources.openRawResource(R.drawable.launcher_mark).use { ImageIO.read(it) }
+        val center = art.width / 2.0
+        val radius = art.width * 33.0 / 108
+        assertTrue(art.colorModel.hasAlpha())
+        assertTrue(art.getRGB(art.width / 4, art.height / 2) ushr 24 > 200)
+        for (y in 0 until art.height) for (x in 0 until art.width) {
+            if (art.getRGB(x, y) ushr 24 > 0) {
+                val dx = x + .5 - center
+                val dy = y + .5 - center
+                assertTrue("Icon outside adaptive safe zone at $x,$y", dx * dx + dy * dy <= radius * radius)
+            }
+        }
+    }
+
     @Test
     fun windowAndWidgetFollowSystemAppearance() {
         val app = RuntimeEnvironment.getApplication()
@@ -196,6 +224,11 @@ class AgendaTest {
             root.tree().filterIsInstance<TextView>().firstOrNull { it.text.toString() == value }
         fun control(name: String) = root.tree().firstOrNull { it.contentDescription == name }
         until { control("Add task") != null }
+        fun quiet(view: View) {
+            assertTrue(view.background !is android.graphics.drawable.RippleDrawable)
+            assertTrue(!view.isSoundEffectsEnabled)
+        }
+        quiet(control("Add task")!!)
         control("Add task")!!.performClick()
         val form = ShadowDialog.getLatestDialog().window!!.decorView
         verifyKeyboardMotion(form)
@@ -204,6 +237,7 @@ class AgendaTest {
         assertTrue(!preset.isShown)
         form.tree().filterIsInstance<TextView>().first { it.text == "Today · 25 min" }.performClick()
         assertTrue(preset.isShown)
+        quiet(preset)
         form
             .tree()
             .filterIsInstance<TextView>()
@@ -216,10 +250,12 @@ class AgendaTest {
             .performClick()
         until { text("45 min") != null }
         assertTrue(text("0 of 1 done") == null)
-        root.tree().first { it.contentDescription == "Start Review" }.performClick()
+        quiet(control("Start Review")!!)
+        control("Start Review")!!.performClick()
         until { text("Back to plan") != null }
         assertTrue(text("Focus in") != null)
         text("Back to plan")!!.navigateBack()
+        quiet(control("Pause")!!)
         control("Pause")!!.performClick()
         until { control("Resume") != null }
         assertTrue(text("Paused") != null && text("Back to plan") == null)
@@ -380,6 +416,8 @@ class AgendaTest {
         }
         fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         val deadline = notification().`when`
+        assertEquals(app.view!!.getJSONObject("session").getString("id"),
+            shadowOf(notification().contentIntent).savedIntent.getStringExtra("showTimer"))
         swipe()
         settle()
         assertEquals(deadline, notification().`when`)

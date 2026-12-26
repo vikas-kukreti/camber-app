@@ -133,11 +133,13 @@ class DayApp : Application() {
         }
     }
 
-    fun open() =
+    fun open(timerId: String? = null) =
         PendingIntent.getActivity(
             this,
-            0,
-            Intent(this, Agenda::class.java),
+            if (timerId == null) 0 else 1,
+            Intent(this, Agenda::class.java).apply {
+                if (timerId != null) putExtra("showTimer", timerId)
+            },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
@@ -202,9 +204,11 @@ class DayApp : Application() {
                     Notification.Builder(this, "phase")
                         .setSmallIcon(R.drawable.status_mark)
                         .setContentTitle(title)
-                        .setContentText(
-                            if (nextTask) Design.whatsNext else before?.getString("title")
-                        )
+                        .setContentText(if (nextTask) nextOpen(state).firstOrNull()?.let {
+                            "${Design.nextUp} · ${it.getString("title")}"
+                        } ?: Design.whatsNext else before?.getString("title"))
+                        // The live break card takes over after the heads-up banner.
+                        .setTimeoutAfter(if (current != null) 6000L else 0L)
                         .setContentIntent(open())
                         .setAutoCancel(true)
                         .build(),
@@ -374,6 +378,7 @@ class Live : Service() {
                 enabled,
                 promote,
                 promote && app.textCountdown,
+                if (it.getBoolean("resting")) nextOpen(state).firstOrNull()?.getString("title") else null,
             )
         }
         val remaining = timer?.remaining() ?: 0L
@@ -389,7 +394,7 @@ class Live : Service() {
         val n =
             Notification.Builder(this, "timer")
                 .setSmallIcon(R.drawable.status_mark)
-                .setContentIntent(app.open())
+                .setContentIntent(app.open(timer?.id))
                 .setOnlyAlertOnce(true)
                 .setOngoing(true)
                 .setShowWhen(false)
