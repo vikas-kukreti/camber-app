@@ -365,15 +365,28 @@ struct Companions: View {
     @State private var appeared = false
     @State private var hover = false
 
+    // These shared PNGs are loose bundle resources, outside the asset catalog.
+    private static func layer(_ name: String) -> Image {
+        if let url = Bundle.main.url(forResource: "companion_" + name, withExtension: "png") {
+            #if os(macOS)
+                if let image = NSImage(contentsOf: url) { return Image(nsImage: image) }
+            #else
+                if let image = UIImage(contentsOfFile: url.path) { return Image(uiImage: image) }
+            #endif
+        }
+        return Image(systemName: name == "star" ? "star" : "cat")
+    }
+    private static let plan = layer("plan"), done = layer("done"), star = layer("star")
+
     var body: some View {
         let lifted = appeared || reduced
         ZStack {
-            Image(finished ? "companion_done" : "companion_plan")
-                .resizable().scaledToFit()
+            (finished ? Self.done : Self.plan)
+                .renderingMode(.original).resizable().scaledToFit()
                 .scaleEffect(lifted ? 1 : 0.86, anchor: .bottom)
                 .rotationEffect(.degrees(hover && !reduced ? -3 : 0), anchor: .bottom)
                 .animation(reduced ? nil : .spring(duration: 0.55, bounce: 0.36), value: appeared)
-            Image("companion_star").resizable().scaledToFit()
+            Self.star.renderingMode(.original).resizable().scaledToFit()
                 .scaleEffect(lifted ? 1 : 0.25, anchor: UnitPoint(x: 0.81, y: 0.3))
                 .rotationEffect(.degrees(lifted ? 0 : 12))
                 .offset(y: hover && !reduced ? -width * 0.05 : 0)

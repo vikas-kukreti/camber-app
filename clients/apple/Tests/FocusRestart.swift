@@ -83,6 +83,24 @@
             capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
             try! capture.run()
             capture.waitUntilExit()
+            // Verify the gold star is actually rendered. Checking the packaged
+            // files alone misses image lookup failures in SwiftUI.
+            guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url)) else {
+                preconditionFailure("Missing plan screenshot")
+            }
+            var gold = false
+            for y in stride(from: 0, to: image.pixelsHigh, by: 3) {
+                for x in stride(from: image.pixelsWide / 10, to: image.pixelsWide, by: 3) {
+                    if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       color.redComponent > 0.93, color.greenComponent > 0.79, color.blueComponent < 0.58 {
+                        gold = true
+                        break
+                    }
+                }
+                if gold { break }
+            }
+            print("Companion visible in \(name): \(gold)")
+            precondition(gold)
         }
         if !restarting {
             await capturePlan("empty", .aqua)
