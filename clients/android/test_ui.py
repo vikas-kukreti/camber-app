@@ -349,6 +349,7 @@ def timer_notification(name, paused=False, text=False):
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         assert has("PROMOTED_ONGOING", 0x40000), "Android did not promote the Live Update"
         assert "ProgressStyle" in record
+        assert "android.progressTrackerIcon=Icon" in record
         chip = re.search(r"android.shortCriticalText=String \(([^)]+)\)", record)
         if paused:
             assert chip and f"Paused · {chip[1]} left" in record

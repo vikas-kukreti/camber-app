@@ -43,6 +43,9 @@ static class Design
     public const int DialSize = 310;
     public const int DialStroke = 5;
     public const int DialInset = 11;
+    public const int MobileDialSize = 356;
+    public const int MobileDialStroke = 7;
+    public const int MobileTimerDigits = 68;
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
@@ -70,6 +73,7 @@ static class Design
     public const string Focusing = "Focusing";
     public const string Paused = "Paused";
     public const string OnBreak = "Break";
+    public const string NextStep = "Next step";
     public const string SkipBreak = "Skip break";
     public const string SearchHint = "Title, notes or subtasks";
     public const string SearchScope = "All dates and Inbox";

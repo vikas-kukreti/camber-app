@@ -42,6 +42,9 @@ object Design {
     const val dialSize = 310
     const val dialStroke = 5
     const val dialInset = 11
+    const val mobileDialSize = 356
+    const val mobileDialStroke = 7
+    const val mobileTimerDigits = 68
     const val timerTitle = 28
     const val timerDigits = 60
     const val phaseLabel = 16
@@ -69,6 +72,7 @@ object Design {
     const val focusing = "Focusing"
     const val paused = "Paused"
     const val onBreak = "Break"
+    const val nextStep = "Next step"
     const val skipBreak = "Skip break"
     const val searchHint = "Title, notes or subtasks"
     const val searchScope = "All dates and Inbox"

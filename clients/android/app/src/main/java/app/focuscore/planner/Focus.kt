@@ -97,6 +97,17 @@ internal fun nextOpen(state: JSONObject): List<JSONObject> {
     }
 }
 
+internal fun nextStep(state: JSONObject, session: JSONObject): String? {
+    val id = session.getString("task")
+    if (id.isEmpty() || session.getBoolean("resting")) return null
+    val steps = state.tasks().firstOrNull { it.getString("id") == id }?.optJSONArray("subtasks") ?: return null
+    for (i in 0 until steps.length()) {
+        val step = steps.getJSONObject(i)
+        if (!step.optBoolean("done")) return step.getString("title")
+    }
+    return null
+}
+
 internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add }
 
 private fun View.emphasizePhase() {
@@ -153,7 +164,7 @@ internal class SessionClock(
     // Keep the same row layout when Pause rebuilds the timer below 1:00:00.
     val reservesHours = duration >= 3_600_000L
     val ring = if (expanded)
-        ProgressRing(activity, activity.signal(session), Design.dialStroke, activity.card)
+        ProgressRing(activity, activity.signal(session), Design.mobileDialStroke, activity.card)
     else ProgressRing(activity, activity.signal(session), 3)
     var onTick: ((Long) -> Unit)? = null
 
@@ -379,13 +390,21 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
         isFillViewport = true
         val config = resources.configuration
         val landscape = compactHeight && config.screenWidthDp >= 520
+        val step = nextStep(state, s)?.let { "${Design.nextStep} · $it" }
         val body = if (landscape) row() else column()
         addView(body.apply {
             pad(Design.mobileGutter, if (compactHeight) 4 else 14)
             val stack = if (landscape) column() else body
             with(stack) {
                 gravity = Gravity.CENTER
-                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
+                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, 0, 1f))
+                if (step != null && !landscape) {
+                    add(label(step, Design.sectionTitle, muted).apply {
+                        gravity = Gravity.CENTER
+                        maxLines = if (config.screenHeightDp < 700) 1 else 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
                 if (s.getBoolean("resting")) {
                     add(
                         label(Design.breakHint, 16, muted).apply {
@@ -407,13 +426,14 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                 val color = signal(s)
                 val clock = SessionClock(this@focusScreen, state, s, expanded = true)
                 val ring = clock.ring
-                if (reveal) ring.revealPhase()
+                if (reveal && s.isNull("pause")) ring.revealPhase()
                 // In short windows keep the clock and primary controls visible together.
                 val available = if (landscape) {
                     // Reserve the header and system bars above/below, and room for both actions beside the dial.
                     minOf(config.screenHeightDp - 124, config.screenWidthDp - 344)
-                } else config.screenWidthDp - Design.mobileGutter * 2
-                val size = available.coerceIn(156, Design.dialSize)
+                } else minOf(config.screenWidthDp - Design.mobileGutter * 2,
+                    (config.screenHeightDp - 336).coerceAtLeast(270))
+                val size = available.coerceIn(156, Design.mobileDialSize)
                 val outside = landscape || size < 270 || config.fontScale > 1.3f
                 val badge = row().apply {
                     gravity = Gravity.CENTER
@@ -431,19 +451,25 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                         )
                     })
                 }
-                val detail = label(phaseDetail(state, s), Design.metadata, muted).apply {
+                // In short windows use the one line below the badge for the current step.
+                val hint = if (landscape && step != null) step else phaseDetail(state, s)
+                val detail = label(hint, Design.metadata, muted).apply {
                     gravity = Gravity.CENTER
+                    if (landscape) {
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
                 }
                 if (outside) add(badge, gap = if (landscape) 0 else 14)
                 ring.addView(
                     column().apply {
                         gravity = Gravity.CENTER
-                        pad(34, 0)
+                        pad(if (size >= 270) 38 else 34, 0)
                         if (!outside) add(badge)
                         addView(
                             clock.apply {
                                 setAutoSizeTextTypeUniformWithConfiguration(
-                                    dp(16), dp(Design.timerDigits), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
+                                    dp(16), dp(Design.mobileTimerDigits), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
                                 )
                             },
                             LinearLayout.LayoutParams(-1, dp(82)),
@@ -461,7 +487,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                     gap = 22,
                 )
                 if (outside) add(detail, gap = if (landscape) 6 else 12)
-                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
+                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(22), 1f))
                 add(controls(state, s), gap = if (landscape) 12 else 0)
                 if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
                     add(

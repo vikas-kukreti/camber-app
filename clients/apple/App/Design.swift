@@ -76,6 +76,9 @@ enum Design {
     static let dialSize: CGFloat = 310
     static let dialStroke: CGFloat = 5
     static let dialInset: CGFloat = 11
+    static let mobileDialSize: CGFloat = 356
+    static let mobileDialStroke: CGFloat = 7
+    static let mobileTimerDigits: CGFloat = 68
     static let timerTitle: CGFloat = 28
     static let timerDigits: CGFloat = 60
     static let phaseLabel: CGFloat = 16
@@ -103,6 +106,7 @@ enum Design {
     static let focusing = "Focusing"
     static let paused = "Paused"
     static let onBreak = "Break"
+    static let nextStep = "Next step"
     static let skipBreak = "Skip break"
     static let searchHint = "Title, notes or subtasks"
     static let searchScope = "All dates and Inbox"

@@ -76,7 +76,9 @@ internal class TimerCard(
         timer.resting -> R.color.break_signal
         else -> R.color.focus_signal
     })
+    private val paper = context.getColor(R.color.canvas)
     private var lastDial = -1
+    private lateinit var phaseDial: Icon
 
     init {
         val length = durationText((timer.duration / 60000).toInt()) +
@@ -144,6 +146,12 @@ internal class TimerCard(
 
     fun render(ms: Long): Notification {
         val progress = if (timer.preparing) 0 else ((timer.duration - ms) * 1000 / timer.duration).toInt()
+        val dial = progress / 25
+        if (dial != lastDial) {
+            builder.setSmallIcon(timerIcon(dial, mask = true))
+            phaseDial = timerIcon(dial, mask = false)
+            lastDial = dial
+        }
         if (Build.VERSION.SDK_INT >= 36) {
             if (timer.promote && (timer.textCountdown || timer.pausedLeft != null)) {
                 builder.setShortCriticalText(chipText(ms))
@@ -151,33 +159,37 @@ internal class TimerCard(
             // One continuous track. System UI shades the unfilled portion for its surface.
             builder.setStyle(Notification.ProgressStyle()
                 .addProgressSegment(Notification.ProgressStyle.Segment(1000).setColor(accent))
+                .setProgressTrackerIcon(phaseDial)
                 .setProgress(progress))
         } else {
+            builder.setLargeIcon(phaseDial)
             builder.setProgress(1000, progress, false)
-        }
-        val dial = progress / 25
-        if (dial != lastDial) {
-            builder.setSmallIcon(timerIcon(dial))
-            lastDial = dial
         }
         return builder.build().apply { flags = flags or Notification.FLAG_NO_CLEAR }
     }
 
-    // The chip is a single tinted mask. Keep each phase distinct even without color.
-    private fun timerIcon(step: Int): Icon {
-        val image = Bitmap.createBitmap(72, 72, Bitmap.Config.ARGB_8888)
+    // The chip needs a transparent mask; the tracker needs its own backdrop over the progress line.
+    private fun timerIcon(step: Int, mask: Boolean): Icon {
+        val size = if (mask) 72 else 144
+        val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(image)
+        canvas.scale(size / 72f, size / 72f)
         val pen =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
+                if (!mask) {
+                    color = paper
+                    canvas.drawCircle(36f, 36f, 36f, this)
+                }
+                color = if (mask) Color.WHITE else accent
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
-                strokeWidth = 7f
+                strokeWidth = if (mask) 8f else 6f
             }
         pen.alpha = 72
-        canvas.drawCircle(36f, 36f, 30f, pen)
+        val inset = if (mask) 5f else 7f
+        canvas.drawCircle(36f, 36f, 36f - inset, pen)
         pen.alpha = 255
-        canvas.drawArc(6f, 6f, 66f, 66f, -90f, 360f - step * 9f, false, pen)
+        canvas.drawArc(inset, inset, 72f - inset, 72f - inset, -90f, 360f - step * 9f, false, pen)
         if (timer.pausedLeft != null) {
             canvas.drawLine(29f, 26f, 29f, 46f, pen)
             canvas.drawLine(43f, 26f, 43f, 46f, pen)
@@ -191,7 +203,7 @@ internal class TimerCard(
             }
         } else {
             pen.style = Paint.Style.FILL
-            canvas.drawCircle(36f, 36f, 11f, pen)
+            canvas.drawCircle(36f, 36f, if (mask) 11f else 9f, pen)
         }
         return Icon.createWithBitmap(image)
     }

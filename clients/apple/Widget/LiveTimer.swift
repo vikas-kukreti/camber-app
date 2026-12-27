@@ -36,8 +36,9 @@ struct LiveTimer: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
-                        symbol(context.state)
+                        phaseDial(context, size: 26).accessibilityHidden(true)
                         Text(context.state.phase(context.isStale)).font(.subheadline)
+                            .lineLimit(1).minimumScaleFactor(0.75)
                     }.foregroundStyle(context.state.style.signal(.dark))
                 }
                 DynamicIslandExpandedRegion(.trailing) {
@@ -47,19 +48,18 @@ struct LiveTimer: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(context.state.heading).font(.body).lineLimit(2)
+                        Text(context.state.heading).font(.title3).lineLimit(2)
                         Text(context.state.detail(context.isStale)).font(.subheadline).foregroundStyle(.secondary)
-                        progress(context, .dark).padding(.top, 5)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
                 }
             } compactLeading: {
-                symbol(context.state)
+                phaseDial(context, size: 21)
             } compactTrailing: {
                 remaining(context).font(.subheadline.monospacedDigit())
                     .foregroundStyle(context.state.style.signal(.dark))
                     .multilineTextAlignment(.trailing).frame(width: (context.state.duration ?? 0) >= 3600 ? 62 : 44)
             } minimal: {
-                symbol(context.state)
+                phaseDial(context, size: 24)
             }.keylineTint(context.state.style.signal(.dark))
         }
     }
@@ -71,26 +71,37 @@ struct LiveTimer: Widget {
 
         var body: some View {
             let style = context.state.style
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
                     Label(context.state.phase(context.isStale), systemImage: style.symbol)
-                        .font(.subheadline).lineLimit(1).minimumScaleFactor(0.75)
-                    Spacer(minLength: 0)
-                    clock.font(.title.monospacedDigit())
-                        .multilineTextAlignment(.trailing).frame(width: 126)
-                }.foregroundStyle(style.signal(scheme))
-                Text(context.state.heading).font(.body).lineLimit(2).foregroundStyle(Design.ink(scheme))
-                Text(context.state.detail(context.isStale)).font(.subheadline).foregroundStyle(Design.muted(scheme))
-                progress(context, scheme).padding(.top, 4)
-            }.padding().activityBackgroundTint(Design.canvas(scheme))
+                        .font(.subheadline).foregroundStyle(style.signal(scheme))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Text(context.state.heading).font(.title3).lineLimit(2).foregroundStyle(Design.ink(scheme))
+                    Text(context.state.detail(context.isStale)).font(.subheadline)
+                        .lineLimit(2).foregroundStyle(Design.muted(scheme))
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                ZStack {
+                    progress(context, scheme)
+                    clock.font(.system(size: (context.state.duration ?? 0) >= 3600 ? 21 : 28).monospacedDigit())
+                        .multilineTextAlignment(.center).frame(width: 84)
+                        .foregroundStyle(style.signal(scheme))
+                }.frame(width: 108, height: 108).background(style.field(scheme), in: Circle())
+            }.padding(.horizontal, 16).padding(.vertical, 12).activityBackgroundTint(Design.canvas(scheme))
                 .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
     }
 
-    @ViewBuilder private func symbol(_ state: Countdown.ContentState) -> some View {
-        Image(systemName: state.paused != nil ? "pause.circle" : state.style.symbol)
-            .font(.body.weight(.light)).foregroundStyle(state.style.signal(.dark))
-            .accessibilityLabel(state.style.phase)
+    private func phaseDial(_ context: ActivityViewContext<Countdown>, size: CGFloat) -> some View {
+        let state = context.state
+        return ZStack {
+            progress(context, .dark)
+            if state.paused != nil || state.resting {
+                Image(systemName: state.style.symbol).font(.system(size: size * 0.51))
+            } else {
+                Circle().frame(width: size * 0.29, height: size * 0.29)
+            }
+        }.frame(width: size, height: size).foregroundStyle(state.style.signal(.dark))
+            .accessibilityElement(children: .ignore).accessibilityLabel(state.phase(context.isStale))
     }
 
     @ViewBuilder private func remaining(_ context: ActivityViewContext<Countdown>) -> some View {
@@ -107,20 +118,20 @@ struct LiveTimer: Widget {
     }
 }
 
-// Let the system advance the bar while Camber is suspended. A paused phase has no wall-clock deadline.
+// WidgetKit advances the ring while Camber is suspended. Preparation hasn't spent any focus time.
 @ViewBuilder private func progress(_ context: ActivityViewContext<Countdown>, _ scheme: ColorScheme) -> some View {
     let state = context.state
     if let duration = state.duration, duration > 0 {
         Group {
             if state.start != nil && !context.isStale {
-                ProgressView(value: 0.0)
+                ProgressView(value: 1.0)
             } else if let frozen = state.paused {
-                ProgressView(value: max(0, 1 - Double(frozen) / duration))
+                ProgressView(value: min(1, max(0, Double(frozen) / duration)))
             } else {
-                ProgressView(timerInterval: state.end.addingTimeInterval(-duration)...state.end, countsDown: false) {
+                ProgressView(timerInterval: state.end.addingTimeInterval(-duration)...state.end, countsDown: true) {
                     EmptyView()
                 } currentValueLabel: { EmptyView() }
             }
-        }.progressViewStyle(.linear).tint(state.style.signal(scheme)).accessibilityHidden(true)
+        }.progressViewStyle(.circular).tint(state.style.signal(scheme)).accessibilityHidden(true)
     }
 }

@@ -1,6 +1,7 @@
 package app.focuscore.planner
 
 import android.app.Notification
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,6 +13,24 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TimerCardTest {
+    @Test
+    fun focusOnlyPreviewsTheFirstOpenStepOfTheCurrentTask() {
+        val open = JSONObject().put("title", "Draft")
+        val steps = JSONArray().put(JSONObject().put("title", "Plan").put("done", true))
+            .put(open).put(JSONObject().put("title", "Send"))
+        val tasks = JSONArray().put(JSONObject().put("id", "other"))
+            .put(JSONObject().put("id", "current").put("subtasks", steps))
+        val plan = JSONObject().put("tasks", tasks)
+        val session = JSONObject().put("task", "current").put("resting", false)
+        assertEquals("Draft", nextStep(plan, session))
+        open.put("done", true)
+        assertEquals("Send", nextStep(plan, session))
+        assertNull(nextStep(plan, session.put("resting", true)))
+        steps.getJSONObject(2).put("done", true)
+        assertNull(nextStep(plan, session.put("resting", false)))
+        assertNull(nextStep(plan, session.put("task", "")))
+    }
+
     @Test
     fun textChipTracksDeadlineAcrossSleepAndTheLastMinute() {
         val app = RuntimeEnvironment.getApplication()
@@ -68,6 +87,8 @@ class TimerCardTest {
         session.put("preparing", false)
         val running = card()
         val halfway = running.render(running.timer.remaining(now = 738000))
+        assertNotNull(halfway.getLargeIcon())
+        assertNotNull(halfway.smallIcon)
         assertEquals(888000L, halfway.`when`)
         assertTrue(halfway.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
         assertTrue(halfway.extras.getString(Notification.EXTRA_TITLE)!!.startsWith("5 min break · Ends "))

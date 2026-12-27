@@ -735,8 +735,13 @@ struct Agenda: View {
                                 .frame(maxWidth: 570).padding(.horizontal)
                                 .frame(maxWidth: .infinity, minHeight: viewport.size.height)
                         #else
-                            TimerCard(store: store, session: session, expanded: true) { expanded = false }
-                                .frame(maxWidth: 570).padding()
+                            let wide = viewport.size.height < 480 && viewport.size.width >= 520
+                            let diameter = wide
+                                ? max(168, min(Design.mobileDialSize, viewport.size.height - 32, viewport.size.width - 352))
+                                : min(Design.mobileDialSize, max(270, viewport.size.height - 316), viewport.size.width - 32)
+                            TimerCard(store: store, session: session, expanded: true, dialSize: diameter,
+                                      sideBySide: wide) { expanded = false }
+                                .frame(maxWidth: wide ? 800 : 570).padding(16)
                                 .frame(maxWidth: .infinity, minHeight: viewport.size.height)
                         #endif
                     }

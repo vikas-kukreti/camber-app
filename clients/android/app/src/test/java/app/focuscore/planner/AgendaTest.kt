@@ -291,7 +291,11 @@ class AgendaTest {
         val now = System.currentTimeMillis()
         val session = JSONObject().put("task", "sample").put("resting", false)
             .put("start", now).put("end", now + 90 * 60000)
-        val timer = controller.get().focusScreen(JSONObject().put("offset", 0), session, reveal = false)
+        val steps = JSONArray().put(JSONObject().put("title", "Review notes"))
+        val tasks = JSONArray().put(JSONObject().put("id", "sample").put("subtasks", steps))
+        val state = JSONObject().put("offset", 0).put("tasks", tasks)
+        val timer = controller.get().focusScreen(state, session, reveal = false)
+        assertTrue(timer.tree().filterIsInstance<TextView>().any { it.text == "Next step · Review notes" })
         // Allow for a cutout, both bars and a two-line task name.
         timer.measure(View.MeasureSpec.makeMeasureSpec(598, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(210, View.MeasureSpec.EXACTLY))
