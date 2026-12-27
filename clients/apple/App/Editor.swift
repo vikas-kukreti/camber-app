@@ -24,9 +24,12 @@ struct Editor: View {
     @State private var item: Item
     @State private var duration: String
     @State private var detailsVisible = false
+    @State private var contentVisible: Bool
+    @ScaledMetric(relativeTo: .body) private var notesHeight: CGFloat = 76
     private var showDetails: Bool { detailsVisible || !original.id.isEmpty }
+    private var expanded: Bool { showDetails || contentVisible }
     let sourceDay: String
-    private enum Input { case title, minutes }
+    private enum Input: Hashable { case title, minutes, notes, subtask(UUID) }
     @FocusState private var input: Input?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -42,11 +45,12 @@ struct Editor: View {
         self.store = store
         original = item
         _item = State(initialValue: item)
+        _contentVisible = State(initialValue: !item.notes.isEmpty || !item.subtasks.isEmpty)
         _duration = State(initialValue: String(item.minutes))
         self.sourceDay = sourceDay
     }
 
-    private var dirty: Bool { item != original || minutes != original.minutes }
+    private var dirty: Bool { item.cleaned != original.cleaned || minutes != original.minutes }
     private var minutes: Int? { Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)) }
     private var invalidMinutes: Bool { !(1...1440).contains(minutes ?? 0) }
     private var recurring: Bool { original.repeat != "none" }
@@ -78,7 +82,14 @@ struct Editor: View {
     private var title: String { item.id.isEmpty ? Design.newTask : Design.editTask }
     private var canSave: Bool {
         !saving && !item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !invalidMinutes && !item.nameTooLong
+            && !invalidMinutes && !item.nameTooLong && item.contentError == nil
+    }
+    private var saveShortcut: KeyboardShortcut {
+        // Return inserts a newline in notes and advances through the checklist.
+        switch input {
+        case .notes, .subtask: return KeyboardShortcut(.return, modifiers: .command)
+        default: return .defaultAction
+        }
     }
     private var hasTime: Binding<Bool> {
         Binding(
@@ -208,7 +219,7 @@ struct Editor: View {
                 Spacer()
             #endif
             Button("Save", action: save).formAction(primary: true)
-                .keyboardShortcut(.defaultAction).disabled(!canSave)
+                .keyboardShortcut(saveShortcut).disabled(!canSave)
         }
     }
     var body: some View {
@@ -224,6 +235,7 @@ struct Editor: View {
                     #endif
                     .submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
+                taskContent
                 if showDetails {
                     durationFields
                 } else {
@@ -246,9 +258,7 @@ struct Editor: View {
                 #endif
             }.listRowBackground(Design.surface(scheme))
             if showDetails { schedule }
-            #if os(macOS)
-                actions.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
-            #else
+            #if os(iOS)
                 deleteTask.listRowBackground(Design.surface(scheme))
             #endif
         }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
@@ -266,13 +276,17 @@ struct Editor: View {
             .animation(reduced ? nil : Design.arrivalMotion, value: item.minute == nil)
             .animation(reduced ? nil : Design.arrivalMotion, value: item.day.isEmpty)
             #if os(macOS)
-                .frame(width: 460, height: showDetails ? 460 : 240)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    actions.buttonStyle(.bordered).disabled(saving)
+                        .padding(.horizontal, 20).padding(.vertical, 12).background(Design.surface(scheme))
+                }
+                .frame(width: 460, height: expanded ? 460 : 290)
             #else
-                .presentationDetents(showDetails || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                .presentationDetents(expanded || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
-                        if input == .minutes {
+                        if input != nil && input != .title {
                             Spacer()
                             Button("Done") { input = nil }
                         }
@@ -283,6 +297,100 @@ struct Editor: View {
                         .background(Design.surface(scheme))
                 }
             #endif
+    }
+
+    @ViewBuilder private var taskContent: some View {
+        Button {
+            input = nil
+            contentVisible.toggle()
+        } label: {
+            HStack {
+                Image(systemName: "checklist").controlSymbol()
+                Text("Notes and subtasks").multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: contentVisible ? "chevron.up" : "chevron.down").controlSymbol()
+            }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
+            .accessibilityValue(contentVisible ? "Expanded" : "Collapsed")
+
+        if contentVisible {
+            TextEditor(text: $item.notes)
+                .focused($input, equals: .notes)
+                .font(.body).scrollContentBackground(.hidden)
+                .frame(height: notesHeight)
+                .accessibilityLabel("Notes")
+                .overlay(alignment: .topLeading) {
+                    if item.notes.isEmpty {
+                        Text("Notes").foregroundStyle(Design.muted(scheme)).padding(.leading, 5)
+                            #if os(iOS)
+                                .padding(.top, 8)
+                            #endif
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+            if item.notesTooLong { Text(Item.shortenNotes).foregroundStyle(Design.danger(scheme)) }
+            ForEach($item.subtasks) { row in
+                subtaskRow(row)
+            }
+            if item.subtasks.count < Item.subtaskLimit {
+                Button(action: addSubtask) {
+                    Label("Add subtask", systemImage: "plus")
+                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
+            } else {
+                Text(Item.subtaskCountHint).font(.subheadline).foregroundStyle(Design.muted(scheme))
+            }
+        } else if let error = item.contentError {
+            Text(error).foregroundStyle(Design.danger(scheme))
+        }
+    }
+
+    private func addSubtask() {
+        if let empty = item.subtasks.last, empty.trimmedTitle.isEmpty {
+            input = .subtask(empty.id)
+            return
+        }
+        guard item.subtasks.count < Item.subtaskLimit else { input = nil; return }
+        let row = Subtask()
+        item.subtasks.append(row)
+        input = .subtask(row.id)
+    }
+
+    private func subtaskRow(_ row: Binding<Subtask>) -> some View {
+        let subtask = row.wrappedValue
+        let name = subtask.trimmedTitle.isEmpty ? "subtask" : subtask.title
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Button { row.wrappedValue.done.toggle() } label: {
+                    Image(systemName: subtask.done ? "checkmark.circle" : "circle")
+                        .font(.title3).controlSymbol()
+                        .foregroundStyle(subtask.done ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
+                }.buttonStyle(Press()).accessibilityLabel((subtask.done ? "Reopen " : "Complete ") + name)
+                    .accessibilityValue(subtask.done ? "Completed" : "Open")
+                TextField("Subtask", text: row.title, prompt: Text("Subtask"))
+                    .textFieldStyle(.plain).labelsHidden().accessibilityLabel("Subtask")
+                    .focused($input, equals: .subtask(subtask.id))
+                    .foregroundStyle(subtask.done ? Design.muted(scheme) : Design.ink(scheme))
+                    .frame(maxWidth: .infinity, minHeight: Design.controlTarget).help(name)
+                    .submitLabel(.next)
+                    .onSubmit {
+                        guard let index = item.subtasks.firstIndex(where: { $0.id == subtask.id }) else { return }
+                        if index + 1 < item.subtasks.count { input = .subtask(item.subtasks[index + 1].id) }
+                        else if item.subtasks[index].trimmedTitle.isEmpty { input = nil }
+                        else { addSubtask() }
+                    }
+                Button {
+                    if input == .subtask(subtask.id) { input = nil }
+                    item.subtasks.removeAll { $0.id == subtask.id }
+                } label: {
+                    Image(systemName: "minus.circle").controlSymbol().foregroundStyle(Design.muted(scheme))
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
+                }.buttonStyle(Press()).accessibilityLabel("Remove " + name).help("Remove subtask")
+            }
+            if subtask.nameTooLong { Text(Item.shortenSubtask).foregroundStyle(Design.danger(scheme)) }
+        }
     }
 
     @ViewBuilder private var durationFields: some View {

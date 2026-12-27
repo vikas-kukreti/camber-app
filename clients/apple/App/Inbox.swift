@@ -25,7 +25,7 @@ struct TaskSearch: View {
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let tasks = store.plan.tasks.filter { !$0.done }
-        let results = term.isEmpty ? tasks : tasks.filter { $0.title.localizedCaseInsensitiveContains(term) }
+        let results = term.isEmpty ? tasks : tasks.filter { $0.matches(term) }
         let summary = Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
             "\(Design.searchScope) · \(results.count)")
             .font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -51,8 +51,9 @@ struct TaskSearch: View {
                 }
                 HStack {
                     Image(systemName: "magnifyingglass").controlSymbol().accessibilityHidden(true)
-                    TextField(Design.searchHint, text: $query).textFieldStyle(.plain).focused($focused)
-                        .accessibilityLabel(Design.searchTasks)
+                    TextField(largeText ? "Search" : Design.searchHint, text: $query)
+                        .textFieldStyle(.plain).focused($focused)
+                        .accessibilityLabel(Design.searchTasks).accessibilityHint("Search titles, notes and subtasks")
                         .autocorrectionDisabled().submitLabel(.search)
                         .onChange(of: query) { selection = nil }
                         .onKeyPress(keys: [.upArrow, .downArrow]) { key in
@@ -132,6 +133,7 @@ struct InboxList: View {
     let foundID: String?
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var target: String {
         Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
     }
@@ -142,12 +144,14 @@ struct InboxList: View {
         let done = items.filter(\.done)
         LazyVStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Design.inbox).font(Design.pageHeading)
-                Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
+                Text(Design.inbox).font(Design.pageHeading).accessibilityAddTraits(.isHeader)
+                if !items.isEmpty {
+                    Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
+                }
             }.padding(.leading, 6)
             if items.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(Design.emptyInbox).font(Design.sectionHeading)
+                    Label(Design.emptyInbox, systemImage: "tray").font(Design.sectionHeading)
                     Text(Design.inboxHint).foregroundStyle(Design.muted(scheme))
                 }.fixedSize(horizontal: false, vertical: true).padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,29 +181,33 @@ struct InboxList: View {
 
     private func row(_ task: Item) -> some View {
         let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
-        return HStack(spacing: 4) {
+        let stacked = typeSize >= .xxLarge
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        let metadata = task.done ? task.contentSummary : task.details
+        return HStack(alignment: stacked ? .top : .center, spacing: 4) {
             Button { toggle(task) } label: {
                 Image(systemName: task.done ? "checkmark.circle" : "circle")
                     .font(.title3).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
-            Button { edit(task) } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(task.title).font(Design.taskHeading).strikethrough(task.done)
-                        .lineLimit(4).multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !task.done {
-                        Text("\(task.minutes) min").font(.subheadline).foregroundStyle(Design.muted(scheme))
-                    }
-                }.frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
-            }.help(task.title)
-            if !task.done {
-                Button { schedule(task) } label: {
-                    Label(target, systemImage: "calendar.badge.plus")
-                        .font(Design.actionLabel).padding(.horizontal, 10)
-                        .frame(minHeight: Design.controlTarget)
-                        .controlCapsule(Design.selection(scheme), scheme: scheme)
-                }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
+            layout {
+                Button { edit(task) } label: {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(task.title).font(Design.taskHeading).strikethrough(task.done).lineLimit(4)
+                        if !metadata.isEmpty {
+                            Text(metadata).font(.subheadline).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                        }
+                    }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+                }.help(task.title).accessibilityHint("Edit task")
+                if !task.done {
+                    Button { schedule(task) } label: {
+                        Label(target, systemImage: "calendar.badge.plus")
+                            .font(Design.actionLabel).padding(.horizontal, 10)
+                            .frame(minHeight: Design.controlTarget)
+                            .controlCapsule(Design.selection(scheme), scheme: scheme)
+                    }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
+                }
             }
         }.buttonStyle(Press()).padding(7)
             .background(active ? store.plan.session?.style.field(scheme) ?? Design.selection(scheme) : background,

@@ -46,6 +46,11 @@ fun Agenda.taskDetails(task: JSONObject, showDay: Boolean): String {
     parts += "$minutes min"
     if (task.getString("repeat") != "none")
         parts += task.getString("repeat").replaceFirstChar(Char::uppercase)
+    task.optJSONArray("subtasks")?.takeIf { it.length() > 0 }?.let { steps ->
+        val done = (0 until steps.length()).count { steps.getJSONObject(it).optBoolean("done") }
+        parts += "$done/${steps.length()} " + if (steps.length() == 1) "subtask" else "subtasks"
+    }
+    if (task.optString("notes").isNotBlank()) parts += "Notes"
     return parts.joinToString(" · ")
 }
 
@@ -332,24 +337,27 @@ fun Agenda.taskEditor(
     }
     refresh()
     val validation = validationFor(title)
+    val content = TaskContent(this, task, saved?.getBundle("content"))
     val body =
         column().apply {
             add(title)
             add(validation, gap = 6)
-            add(summary, gap = 10)
-            add(details, gap = 10)
+            add(content.view)
+            add(summary, gap = 4)
+            add(details, gap = 4)
         }
     fun dirty() =
         title.text.toString() != (task?.getString("title") ?: "") ||
             day != (task?.getString("day") ?: selected) ||
             minute != (task?.optInt("minute", -1) ?: -1) ||
             duration != (task?.getInt("minutes") ?: Design.defaultMinutes) ||
-            rules[repeat] != (task?.getString("repeat") ?: "none")
+            rules[repeat] != (task?.getString("repeat") ?: "none") || content.dirty()
     fun stale() = task != null &&
         app.view?.tasks()?.find { it.getString("id") == task.getString("id") }?.getString("version") !=
             task.getString("version")
     val custom = saved?.getBundle("custom")
-    val focus = title.takeIf { custom == null && (saved?.getBoolean("focused") ?: (task == null)) }
+    val focus = if (custom != null) null else content.restoredFocus ?:
+        title.takeIf { saved?.getBoolean("focused") ?: (task == null) }
     val error = submissionError()
     val page =
         formPage(if (task == null) Design.newTask else Design.editTask, body, dismissed, ::dirty, focus,
@@ -366,6 +374,8 @@ fun Agenda.taskEditor(
                 title.beginEditing()
                 return@formPage
             }
+            error.visibility = View.GONE
+            if (!content.validate(error)) return@formPage
             fun submit(copy: Boolean) {
                 val item = (if (copy || task == null) JSONObject() else JSONObject(task.toString()))
                     .put("title", name)
@@ -373,6 +383,7 @@ fun Agenda.taskEditor(
                     .put("minute", if (minute < 0) JSONObject.NULL else minute)
                     .put("minutes", duration)
                     .put("repeat", rules[repeat])
+                content.writeTo(item)
                 if (!form.beginWrite()) return
                 app.send(command("save").put("task", item), failure = { error.rejected(form, it) }) {
                     form.dismiss()
@@ -387,6 +398,7 @@ fun Agenda.taskEditor(
                     .present()
             else submit(false)
         }
+    page.inputTransfer = content.actions
     if (task != null)
         body.add(
             button("Delete task", card, danger) {
@@ -424,6 +436,7 @@ fun Agenda.taskEditor(
             putInt("duration", duration)
             putInt("repeat", repeat)
             putBoolean("details", details.visibility == View.VISIBLE)
+            putBundle("content", content.draft())
             durationSheet?.takeIf { it.isShowing && !it.closing }?.let { sheet ->
                 putBundle("custom", sheet.retainInputs?.invoke())
             }

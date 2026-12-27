@@ -33,11 +33,12 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Inbox | Open items and count | all | Unscheduled items stay out of the selected day |
 | Inbox | Completed items | all | Toggle history without affecting the day list |
 | Inbox | Schedule and Undo | all | Uses selected date; Undo returns the original item |
+| Inbox | Multiple tasks | Android | Align check and date around the whole row. Stay in Inbox after scheduling until no open tasks remain. Undo preserves notes and checks |
 | Inbox | Back to day | all | Restore selected day, including after search |
 | Inbox | Desktop | desktop | Escape restores the day. Search and the new task shortcut respect the visible list |
 | Search | No open tasks | all | Explain how to add work |
 | Search | All open tasks | all | Show scope and count, date or Inbox, duration and recurrence |
-| Search | Filtered results | all | Ignore case, trim whitespace and omit completed tasks |
+| Search | Filtered results | all | Match titles, notes and subtasks. Ignore case, trim whitespace and omit completed tasks |
 | Search | No matches | all | Recovery hint, clear and keyboard focus |
 | Search | Reveal result | all | Scroll to and distinguish the actual row |
 | Search | Cancel or clear | all | Clear keeps editing; cancel preserves the previous plan |
@@ -46,6 +47,8 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Editor | New dated task | all | Name focused, submit directly or reveal date, time, duration and repeat from the date and duration summary |
 | Editor | New Inbox task | all | No date, time or repeat by default |
 | Editor | Edit existing task | all | Preserve title, date, slot, repeat and duration |
+| Editor | Notes and subtasks | all | Add multiline notes, rename, check and remove steps. Save and reopen, or clear all. Verify discard and save-copy include the checklist |
+| Editor | Repeat checklist | all | Keep notes and reset checks on the next occurrence. Undo restores prior progress |
 | Editor | Date or Inbox choice | all | Moving to Inbox clears time and recurrence |
 | Editor | Time slot picker | all | Choose, change or clear start without losing other input |
 | Editor | Repeat picker | all | None, daily, weekdays, weekly, monthly and yearly |

@@ -310,6 +310,79 @@ class AgendaTest {
     }
 
     @Test
+    fun taskNotesAndChecklistSurviveRotationSaveAndClear() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        fun root() = controller.get().window.decorView
+        fun page() = controller.get().currentPage!!
+        fun editorFields() = page().tree().filterIsInstance<EditText>().toList()
+        fun tap(text: String) {
+            page().tree().first {
+                it.contentDescription == text || (it is TextView && it.text.toString() == text)
+            }.performClick()
+        }
+        val title = "Travel checklist"
+        fun trip() = controller.get().app.view?.tasks()?.firstOrNull { it.getString("title") == title }
+        until { root().tree().any { it.contentDescription == Design.addTask } }
+        root().tree().first { it.contentDescription == Design.addTask }.performClick()
+        editorFields().single().setText(title)
+        tap("Add notes")
+        editorFields().last().setText("é".repeat(8193))
+        tap("Save")
+        val warning = page().tree().filterIsInstance<TextView>().first { it.text.startsWith("Shorten the notes") }
+        assertTrue(warning.isShown)
+        editorFields().last().setText("Room 12\nAsk for a receipt")
+        assertEquals(View.GONE, warning.visibility)
+        tap("Add subtask")
+        editorFields().last().setText("é".repeat(513))
+        tap("Save")
+        assertTrue(warning.isShown && warning.text.startsWith("Shorten this subtask"))
+        editorFields().last().setText("Pack charger")
+        editorFields().last().onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)
+        tap("Subtask: Pack charger")
+        editorFields().last().apply {
+            setText("Find passport")
+            requestFocus()
+            setSelection(5, 9)
+        }
+        controller.recreate()
+        until { controller.get().currentPage != null }
+        val fields = editorFields()
+        assertEquals(listOf(title, "Room 12\nAsk for a receipt", "Pack charger", "Find passport"),
+            fields.map { it.text.toString() })
+        assertTrue(fields.last().isFocused)
+        assertEquals(5, fields.last().selectionStart)
+        assertEquals(9, fields.last().selectionEnd)
+        assertEquals(listOf(true, false), page().tree().filterIsInstance<android.widget.CheckBox>().map { it.isChecked }.toList())
+        tap("Save")
+        until { controller.get().currentPage == null && trip() != null }
+        assertTrue(trip()!!.getJSONArray("subtasks").getJSONObject(0).getBoolean("done"))
+        assertEquals("Room 12\nAsk for a receipt", trip()!!.getString("notes"))
+        root().tree().first { it.contentDescription == Design.searchTasks }.performClick()
+        val results = page().tree().filterIsInstance<android.widget.ListView>().single()
+        for (query in listOf("RECEIPT", " passport ")) {
+            editorFields().single().setText(query)
+            assertEquals(1, results.count)
+            assertEquals(title, (results.adapter.getItem(0) as JSONObject).getString("title"))
+        }
+        page().dismiss()
+        until { controller.get().currentPage == null }
+        (root().tree().filterIsInstance<TextView>().first { it.text.toString() == title }.parent as View).performClick()
+        tap("Remove Pack charger")
+        tap("Remove Find passport")
+        editorFields()[1].text.clear()
+        tap("Cancel")
+        ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).performClick()
+        tap("Save")
+        until { controller.get().currentPage == null && trip()?.optString("notes") == "" }
+        val updated = trip()!!
+        assertEquals(0, updated.optJSONArray("subtasks")?.length() ?: 0)
+        controller.get().app.send(command("delete").put("target", updated.getString("id"))
+            .put("version", updated.getString("version")))
+        until { trip() == null }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun rotationPreservesNestedInputsAndBackReturnsOneLevel() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView

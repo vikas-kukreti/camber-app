@@ -26,8 +26,14 @@ you finish. The illustration stays still with Reduce Motion enabled.
 - **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the
   top of the plan and choose the date on a task to schedule it. Use the back
   arrow on Android or **Back to day** on desktop to return to your plan.
+  On Android you can schedule several tasks in a row. After the last open
+  task moves, Camber returns to the day you chose.
+- **Notes and subtasks.** Open a task to write notes or add a checklist.
+  Check off steps and press **Save** to update the progress shown in the
+  list. Finishing the task and checking off its steps are independent.
+  Repeats keep the notes and start each occurrence with a fresh checklist.
 - **Search.** Tap the magnifying glass or press **Command-F** on Mac or
-  **Ctrl-F** on Windows. Type part of a task name to search all dates and
+  **Ctrl-F** on Windows. Search titles, notes and subtasks across all dates and
   Inbox. Use the arrow keys to choose a result and press Enter to see it in
   your plan.
 - **Repeating tasks.** Choose **Repeat** in the task details. Camber fills in
@@ -129,8 +135,12 @@ from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag
 
 ## Pair devices
 
-Already using sync? Update your relay first. Keep the same `DAY_FILE` and
-`DAY_TOKEN`. Undo for repeats requires the new relay. Once someone edits,
+Already using sync? Update your relay to **0.10.17 or later** before adding
+notes or subtasks. Keep the same `DAY_FILE` and `DAY_TOKEN`. If the relay is
+too old, Camber saves your changes locally and pauses sync until you upgrade.
+Update the apps on each device to see the new fields.
+
+Undo for repeats requires a compatible relay. Once someone edits,
 starts, or completes the next occurrence, Camber keeps that change.
 
 Run the sync server (the relay) on a machine your devices can reach.

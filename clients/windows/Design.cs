@@ -71,9 +71,9 @@ static class Design
     public const string Paused = "Paused";
     public const string OnBreak = "Break";
     public const string SkipBreak = "Skip break";
-    public const string SearchHint = "Task name";
+    public const string SearchHint = "Title, notes or subtasks";
     public const string SearchScope = "All dates and Inbox";
-    public const string NoMatches = "No matches. Try a shorter name.";
+    public const string NoMatches = "No matches. Try a shorter search.";
     public const string NoOpenTasks = "No open tasks. Add a task to get started.";
     public const string DiscardChanges = "Discard changes?";
     public const string KeepEditing = "Keep editing";

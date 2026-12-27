@@ -881,6 +881,7 @@ sealed partial class Agenda : Window
             edit.Padding = new Thickness(6, 2, 6, 2);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             System.Windows.Automation.AutomationProperties.SetName(edit, (preview ? "View " : "Edit ") + title.Text);
+            System.Windows.Automation.AutomationProperties.SetHelpText(edit, meta);
             var row = ReadingRow(edit, check, edit, trailing);
             if (groupRows.Children.Count > 0 && !next &&
                 groupRows.Children[^1] is Border previous && previous.Background != TaskField)
@@ -1009,9 +1010,9 @@ sealed partial class Agenda : Window
         }
         description += $"{minutes} min";
         var rule = task["repeat"]!.ToString();
-        return rule == "none" ? description : description + " · " + RepeatName(rule);
+        if (rule != "none") description += " · " + RepeatName(rule);
+        return TaskContent.Describe(task, description);
     }
-    static bool NameTooLong(string name) => System.Text.Encoding.UTF8.GetByteCount(name.Trim()) > 1024;
 
     void Editor(JsonNode? t, bool capture = false)
     {
@@ -1019,9 +1020,43 @@ sealed partial class Agenda : Window
         var actions = new DockPanel();
         var footer = new StackPanel();
         var dialog = Sheet(t == null ? Design.NewTask : Design.EditTask, body, this, footer, animate: true);
+        static Rect WorkArea(Window window)
+        {
+            var area = Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(window);
+            return new Rect(area.Left / dpi.DpiScaleX, area.Top / dpi.DpiScaleY,
+                area.Width / dpi.DpiScaleX, area.Height / dpi.DpiScaleY);
+        }
+        dialog.MaxHeight = WorkArea(this).Height * .92;
+        void Reveal(Control field)
+        {
+            var area = WorkArea(dialog);
+            dialog.MaxHeight = area.Height * .92;
+            dialog.UpdateLayout();
+            dialog.Top = Math.Max(area.Top, Math.Min(dialog.Top, area.Bottom - dialog.ActualHeight));
+            field.Focus();
+            field.BringIntoView();
+        }
+        var error = Text("", 14, Danger);
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(error, System.Windows.Automation.AutomationLiveSetting.Polite);
+        Control? invalidField = null;
+        void Invalid(Control field, string message)
+        {
+            invalidField = field;
+            error.Text = message;
+            Reveal(field);
+        }
+        void ClearError(object? sender)
+        {
+            if (sender != invalidField) return;
+            invalidField = null;
+            error.Text = "";
+        }
+        void ClearValidation(object? sender, RoutedEventArgs _) => ClearError(sender);
         var title = new TextBox { Text = t?["title"]?.ToString() ?? "",
             FontFamily = Body, FontWeight = FontWeights.Normal, FontSize = Design.TaskTitle };
         Field(body, "Task", title);
+        var fields = new TaskFields(body, t, Reveal, ClearError);
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         var details = new StackPanel();
@@ -1037,10 +1072,7 @@ sealed partial class Agenda : Window
             {
                 summary.Visibility = Visibility.Collapsed;
                 details.Visibility = Visibility.Visible;
-                dialog.UpdateLayout();
-                dialog.Top = Math.Max(SystemParameters.WorkArea.Top,
-                    Math.Min(dialog.Top, SystemParameters.WorkArea.Bottom - dialog.ActualHeight));
-                date.Focus();
+                Reveal(date);
             };
             body.Children.Add(summary);
         }
@@ -1084,21 +1116,6 @@ sealed partial class Agenda : Window
             if (date.SelectedDate == null) { repeat.SelectedIndex = 0; start.Clear(); }
         };
         Field(details, "Repeat", repeat);
-        var error = Text("", 14, Danger);
-        System.Windows.Automation.AutomationProperties.SetLiveSetting(error, System.Windows.Automation.AutomationLiveSetting.Polite);
-        Control? invalidField = null;
-        void Invalid(Control field, string message)
-        {
-            invalidField = field;
-            error.Text = message;
-            field.Focus();
-        }
-        void ClearValidation(object? sender, RoutedEventArgs _)
-        {
-            if (sender != invalidField) return;
-            invalidField = null;
-            error.Text = "";
-        }
         title.TextChanged += ClearValidation;
         start.TextChanged += ClearValidation;
         duration.TextChanged += ClearValidation;
@@ -1107,12 +1124,14 @@ sealed partial class Agenda : Window
         footer.Children.Add(actions);
         bool submitting = false;
         bool committed = false;
-        var original = (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue);
+        var original = (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue, fields.Notes);
+        var originalSubtasks = fields.Subtasks;
         dialog.Closing += (_, e) =>
         {
             if (committed) return;
             if (submitting) { e.Cancel = true; return; }
-            if (original != (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue))
+            if (original != (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue, fields.Notes)
+                || !originalSubtasks.SequenceEqual(fields.Subtasks))
                 e.Cancel = !Confirm(dialog, Design.DiscardChanges, "", "Discard", Design.KeepEditing, true);
         };
         async Task<bool> Commit(object request)
@@ -1137,7 +1156,8 @@ sealed partial class Agenda : Window
         {
             if (submitting) return;
             if (string.IsNullOrWhiteSpace(title.Text)) { Invalid(title, "Enter a task name."); return; }
-            if (NameTooLong(title.Text)) { Invalid(title, Design.ShortenTitle); return; }
+            if (TaskContent.NameTooLong(title.Text)) { Invalid(title, Design.ShortenTitle); return; }
+            if (!fields.Validate(Invalid)) return;
             int? minute = null;
             if (start.Text.Trim() != "")
             {
@@ -1154,7 +1174,9 @@ sealed partial class Agenda : Window
             {
                 id = copy ? "" : t?["id"]?.ToString() ?? "",
                 version = copy ? "" : t?["version"]?.ToString() ?? "",
-                title = title.Text,
+                title = title.Text.Trim(),
+                notes = fields.Notes,
+                subtasks = fields.Subtasks,
                 day = date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
                 minute,
                 minutes,
@@ -1180,6 +1202,15 @@ sealed partial class Agenda : Window
         cancel.IsCancel = true;
         Docked(actions, cancel, Dock.Left);
         save.IsDefault = true;
+        save.ToolTip = "Save (Ctrl+Enter)";
+        System.Windows.Automation.AutomationProperties.SetAcceleratorKey(save, "Ctrl+Enter");
+        dialog.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.Control ||
+                e.OriginalSource is not TextBox || date.IsKeyboardFocusWithin) return;
+            e.Handled = true;
+            if (save.IsEnabled && !e.IsRepeat) save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
         actions.Children.Add(save);
         dialog.Loaded += (_, _) => title.Focus(); dialog.ShowDialog();
     }

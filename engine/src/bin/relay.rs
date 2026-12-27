@@ -51,15 +51,12 @@ impl Relay {
             let mut next = data.clone();
             if let Some(seed) = initial {
                 next.board.advance(clock);
-                next.board.history.import(&seed.history, &next.undone);
+                conflict |= next.board.history.import(&seed.history, &next.undone);
                 for (key, task) in &seed.tasks {
                     if !task.valid() || task.id != *key || key.is_empty() || key.len() > 64 {
                         return Err(StatusCode::BAD_REQUEST);
                     }
-                    next.board
-                        .tasks
-                        .entry(key.clone())
-                        .or_insert_with(|| task.clone());
+                    conflict |= next.board.import_task(task, &seed.history);
                 }
                 if let Some(session) = &seed.session {
                     if session.start < 0
@@ -99,7 +96,8 @@ impl Relay {
                 next.ack.insert(req.device.clone(), ack);
             }
             next.revision = id();
-            persist(&self.path, &next).map_err(|err| {
+            let file = SyncEnvelope::new(&next, next.board.has_details());
+            persist(&self.path, &file).map_err(|err| {
                 eprintln!("Save: {err}");
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
@@ -109,6 +107,7 @@ impl Relay {
         Ok(Some(Reply {
             history_sync: true,
             repeat_undo: true,
+            task_details: true,
             revision: data.revision.clone(),
             board: data.board.clone(),
             ack,
@@ -121,11 +120,12 @@ impl Relay {
 async fn sync(
     State(relay): State<Arc<Relay>>,
     headers: HeaderMap,
-    Json(req): Json<Request>,
+    Json(req): Json<SyncEnvelope<Request>>,
 ) -> Result<Json<Reply>, StatusCode> {
     if headers.get("Authorization").map(|h| h.as_bytes()) != Some(relay.authorization.as_bytes()) {
         return Err(StatusCode::UNAUTHORIZED);
     }
+    let req = req.into_inner();
     if req.device.is_empty() || req.device.len() > 64 {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -154,7 +154,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("DAY_TOKEN must have at least 24 characters".into());
     }
     let data = if path.try_exists()? {
-        serde_json::from_slice(&fs::read(&path)?)?
+        serde_json::from_slice::<SyncEnvelope<Database>>(&fs::read(&path)?)?.into_inner()
     } else {
         Database {
             revision: id(),
@@ -169,7 +169,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let app = Router::new()
         .route("/sync", post(sync))
-        .layer(DefaultBodyLimit::max(8 << 20))
+        .layer(DefaultBodyLimit::max(SYNC_LIMIT))
         .with_state(relay);
     let listener =
         tokio::net::TcpListener::bind(env::var("DAY_BIND").unwrap_or("127.0.0.1:5123".into()))
@@ -177,4 +177,30 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Listening on {}", listener.local_addr()?);
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn database_reads_old_plans_and_prevents_destructive_downgrades() {
+        let old = br#"{"board":{"tasks":{},"session":null},"revision":"v1","ack":{"phone":2}}"#;
+        let mut db = serde_json::from_slice::<SyncEnvelope<Database>>(old)
+            .unwrap()
+            .into_inner();
+        let item = serde_json::from_str(
+            r#"{"title":"Check","notes":"Hi","subtasks":[{"title":"A","done":true}]}"#,
+        )
+        .unwrap();
+        db.board.tasks.insert("task".into(), item);
+        let file = serde_json::to_vec(&SyncEnvelope::new(&db, db.board.has_details())).unwrap();
+        assert!(serde_json::from_slice::<Database>(&file).is_err());
+        let loaded = serde_json::from_slice::<SyncEnvelope<Database>>(&file)
+            .unwrap()
+            .into_inner();
+        assert_eq!(loaded.ack["phone"], 2);
+        assert_eq!(loaded.board.tasks["task"].notes, "Hi");
+        assert!(loaded.board.tasks["task"].subtasks[0].done);
+    }
 }

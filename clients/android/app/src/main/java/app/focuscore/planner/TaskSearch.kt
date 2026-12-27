@@ -15,7 +15,9 @@ internal class TaskSearch(
     private val open: (JSONObject) -> Unit,
 ) : PlannerPage(agenda, Presentation.ExpandedSheet) {
     private val compact = agenda.compactHeight
-    private val field = agenda.field(Design.searchHint)
+    private val field = agenda.field(agenda.resources.configuration.run {
+        if (screenWidthDp < 340 || fontScale > 1.3f) "Search" else Design.searchHint
+    })
     private val query get() = this.field.text.toString()
     private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, android.graphics.Color.TRANSPARENT, agenda.muted) {
         field.text.clear()
@@ -132,7 +134,15 @@ internal class TaskSearch(
         clear.visibility = if (field.text.isEmpty()) View.GONE else View.VISIBLE
         create.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
         val term = query.trim()
-        matches = if (term.isEmpty()) tasks else tasks.filter { it.getString("title").contains(term, ignoreCase = true) }
+        matches = if (term.isEmpty()) tasks else tasks.filter { task ->
+            task.getString("title").contains(term, ignoreCase = true) ||
+                task.optString("notes").contains(term, ignoreCase = true) ||
+                task.optJSONArray("subtasks")?.let { steps ->
+                    (0 until steps.length()).any {
+                        steps.getJSONObject(it).getString("title").contains(term, ignoreCase = true)
+                    }
+                } == true
+        }
         status.text = when {
             tasks.isEmpty() -> Design.noOpenTasks
             matches.isEmpty() -> Design.noMatches

@@ -97,11 +97,74 @@ pub(crate) fn occurrences(day: &str, tasks: &[Item]) -> Result<serde_json::Value
     Ok(serde_json::json!({"ids": ids, "busy": busy}))
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Subtask {
+    pub title: String,
+    #[serde(default)]
+    pub done: bool,
+}
+
+fn trim(text: &mut String) {
+    let trimmed = text.trim();
+    if trimmed.len() != text.len() {
+        *text = trimmed.into();
+    }
+}
+
+fn check_notes(text: &str) -> Result<(), &'static str> {
+    if text.len() > 16_384 {
+        return Err("Notes cannot exceed 16384 UTF-8 bytes.");
+    }
+    Ok(())
+}
+
+fn trim_subtasks(rows: &mut Vec<Subtask>) {
+    rows.retain_mut(|row| {
+        trim(&mut row.title);
+        !row.title.is_empty()
+    });
+}
+
+fn check_subtasks(rows: &[Subtask]) -> Result<(), &'static str> {
+    if rows.len() > 64 {
+        return Err("A task can have up to 64 subtasks.");
+    }
+    if rows.iter().any(|row| row.title.len() > 1024) {
+        return Err("Subtask titles cannot exceed 1024 UTF-8 bytes.");
+    }
+    Ok(())
+}
+
+fn notes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let mut text =
+        String::deserialize(d).map_err(|_| serde::de::Error::custom("Notes must be text."))?;
+    trim(&mut text);
+    check_notes(&text).map_err(serde::de::Error::custom)?;
+    Ok(text)
+}
+
+fn subtasks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Subtask>, D::Error> {
+    let mut rows = Vec::<Subtask>::deserialize(d).map_err(|_| {
+        serde::de::Error::custom("Subtasks must be a list with text titles and boolean checkmarks.")
+    })?;
+    trim_subtasks(&mut rows);
+    check_subtasks(&rows).map_err(serde::de::Error::custom)?;
+    Ok(rows)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Item {
     pub id: String,
     pub title: String,
+    #[serde(deserialize_with = "notes")]
+    pub notes: String,
+    #[serde(deserialize_with = "subtasks")]
+    pub subtasks: Vec<Subtask>,
+    #[serde(skip)]
+    omitted_notes: bool,
+    #[serde(skip)]
+    omitted_subtasks: bool,
     pub day: String, // local YYYY-MM-DD; empty = inbox
     pub minute: Option<u16>,
     pub minutes: u16,
@@ -116,10 +179,28 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn has_details(&self) -> bool {
+        !self.notes.is_empty() || !self.subtasks.is_empty()
+    }
+
+    fn details_conflict(&self, stored: &Self) -> bool {
+        self.has_details() && (self.notes != stored.notes || self.subtasks != stored.subtasks)
+    }
+
     pub fn valid(&self) -> bool {
-        !self.title.trim().is_empty()
-            && self.title.len() <= 1024
-            && (1..=1440).contains(&self.minutes)
+        self.validate().is_ok()
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        check_notes(&self.notes)?;
+        check_subtasks(&self.subtasks)?;
+        if self.title.trim().is_empty() {
+            return Err("Enter a task title.");
+        }
+        if self.title.len() > 1024 {
+            return Err("Task titles cannot exceed 1024 UTF-8 bytes.");
+        }
+        if (1..=1440).contains(&self.minutes)
             && self.minute.is_none_or(|m| m < 1440)
             && matches!(
                 self.repeat.as_str(),
@@ -127,6 +208,11 @@ impl Item {
             )
             && (date(&self.day).is_some()
                 || (self.day.is_empty() && self.minute.is_none() && self.repeat == "none"))
+        {
+            Ok(())
+        } else {
+            Err("Check the date, start time and duration. Repeats need a date.")
+        }
     }
 
     fn complete(&mut self, today: &str, version: &str) {
@@ -177,6 +263,9 @@ impl Item {
             }
         }
         self.day = d.to_string();
+        for row in &mut self.subtasks {
+            row.done = false;
+        }
     }
 }
 
@@ -254,7 +343,8 @@ impl History {
             .collect()
     }
 
-    pub fn import(&mut self, other: &Self, undone: &BTreeSet<String>) {
+    pub fn import(&mut self, other: &Self, undone: &BTreeSet<String>) -> bool {
+        let mut conflict = false;
         for (key, span) in &other.spans {
             self.spans
                 .entry(key.clone())
@@ -264,10 +354,13 @@ impl History {
             if undone.contains(key) {
                 continue;
             }
-            self.completed
+            let stored = self
+                .completed
                 .entry(key.clone())
                 .or_insert_with(|| item.clone());
+            conflict |= item.details_conflict(stored);
         }
+        conflict
     }
 
     fn record(&mut self, s: &Session, at: i64, key: &str) {
@@ -309,10 +402,50 @@ impl History {
     }
 }
 
+// A save from an older editor can omit either field. Keep that distinction
+// through pending-event persistence and replay, but always return both fields
+// on the board (including tasks loaded from older files).
+mod save_task {
+    use super::*;
+    use serde_json::Value;
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Item>, D::Error> {
+        let Some(value) = Option::<Value>::deserialize(d)? else {
+            return Ok(None);
+        };
+        let omitted_notes = value.get("notes").is_none();
+        let omitted_subtasks = value.get("subtasks").is_none();
+        let mut task: Item = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
+        task.omitted_notes = omitted_notes;
+        task.omitted_subtasks = omitted_subtasks;
+        Ok(Some(task))
+    }
+
+    pub fn serialize<S: serde::Serializer>(task: &Option<Item>, s: S) -> Result<S::Ok, S::Error> {
+        let Some(t) = task
+            .as_ref()
+            .filter(|t| t.omitted_notes || t.omitted_subtasks)
+        else {
+            return task.serialize(s);
+        };
+        let mut value = serde_json::to_value(t).map_err(serde::ser::Error::custom)?;
+        if let Value::Object(fields) = &mut value {
+            if t.omitted_notes {
+                fields.remove("notes");
+            }
+            if t.omitted_subtasks {
+                fields.remove("subtasks");
+            }
+        }
+        value.serialize(s)
+    }
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Command {
     pub op: String,
+    #[serde(with = "save_task")]
     pub task: Option<Item>,
     pub target: String,
     pub version: String,
@@ -344,6 +477,35 @@ struct FocusTotal {
 }
 
 impl Board {
+    pub fn has_details(&self) -> bool {
+        self.tasks
+            .values()
+            .chain(self.history.completed.values())
+            .any(Item::has_details)
+    }
+
+    // Only a newly imported series can bring its undo record. A backup must
+    // never make an already edited successor reversible again.
+    pub fn import_task(&mut self, task: &Item, history: &History) -> bool {
+        if let Some(stored) = self.tasks.get(&task.id) {
+            return task.details_conflict(stored);
+        }
+        if let Some(prior) = history.reversible.get(&task.id) {
+            if self
+                .history
+                .completed
+                .get(&task.version)
+                .is_some_and(|snapshot| snapshot.series.as_ref() == Some(&task.id))
+            {
+                self.history
+                    .reversible
+                    .insert(task.id.clone(), prior.clone());
+            }
+        }
+        self.tasks.insert(task.id.clone(), task.clone());
+        false
+    }
+
     // The client supplies consecutive local midnights (including 23/25-hour days).
     // Only send this day's totals and completed repeats across the native bridge.
     pub fn day_log(&self, day: &str, from: i64, to: i64, now: i64) -> serde_json::Value {
@@ -481,12 +643,10 @@ impl Board {
             "save" => {
                 let mut item = c.task.clone().ok_or("Missing task")?;
                 item.series = None;
-                item.title = item.title.trim().into();
-                if !item.valid() {
-                    return Err(
-                        "Check the title, date, start time and duration. Repeats need a date.",
-                    );
-                }
+                trim(&mut item.title);
+                trim(&mut item.notes);
+                trim_subtasks(&mut item.subtasks);
+                item.validate()?;
                 if item.id.is_empty() {
                     item.completed_on = None;
                     item.id = e.key.clone();
@@ -499,6 +659,12 @@ impl Board {
                     if old.version != item.version {
                         return Err(stale);
                     }
+                    if item.omitted_notes {
+                        item.notes.clone_from(&old.notes);
+                    }
+                    if item.omitted_subtasks {
+                        item.subtasks.clone_from(&old.subtasks);
+                    }
                     item.done = old.done;
                     item.completed_on = old.completed_on.clone().filter(|_| item.day == old.day);
                     if old.day == item.day {
@@ -507,6 +673,8 @@ impl Board {
                         item.anchor = 0
                     }
                 }
+                item.omitted_notes = false;
+                item.omitted_subtasks = false;
                 if item.anchor == 0 || item.anchor > 31 {
                     item.anchor = date(&item.day).map(|d| d.day()).unwrap_or(1);
                 }
@@ -521,7 +689,6 @@ impl Board {
                 let t = self.tasks.get_mut(&c.target).ok_or(stale)?;
                 let prior = self.history.reversible.get(&c.target).ok_or(stale)?;
                 if t.version != c.version
-                    || !self.history.completed.contains_key(&t.version)
                     || self
                         .session
                         .as_ref()
@@ -530,9 +697,11 @@ impl Board {
                     return Err(stale);
                 }
                 // Retract exactly this completion. Never unwind time already worked.
+                let snapshot = self.history.completed.remove(&t.version).ok_or(stale)?;
                 t.day.clone_from(&prior.day);
                 t.done = false;
-                self.history.completed.remove(&t.version);
+                t.notes = snapshot.notes;
+                t.subtasks = snapshot.subtasks;
                 self.history.reversible.remove(&c.target);
                 t.version.clone_from(&e.key);
             }
@@ -636,12 +805,44 @@ pub struct Request {
     pub seed: Option<Board>,
 }
 
+// A capability flag alone would be ignored by older relays. The envelope
+// makes them reject a protected request before importing a seed or advancing
+// the event acknowledgement. It also stops a downgraded relay from rewriting
+// a database containing details. Ordinary plans keep the original format.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SyncEnvelope<T> {
+    WithDetails { task_details: T },
+    Plain(T),
+}
+
+impl<T> SyncEnvelope<T> {
+    pub fn new(data: T, protected: bool) -> Self {
+        if protected {
+            Self::WithDetails { task_details: data }
+        } else {
+            Self::Plain(data)
+        }
+    }
+
+    pub fn into_inner(self) -> T {
+        match self {
+            Self::WithDetails { task_details } => task_details,
+            Self::Plain(data) => data,
+        }
+    }
+}
+
+pub const SYNC_LIMIT: usize = 8 << 20;
+
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
     #[serde(default)]
     pub history_sync: bool,
     #[serde(default)]
     pub repeat_undo: bool,
+    #[serde(default)]
+    pub task_details: bool,
     pub revision: String,
     pub board: Board,
     pub ack: u64,

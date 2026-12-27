@@ -10,9 +10,31 @@ import UserNotifications
 @_silgen_name("day_call") private func dayCall(_ json: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>
 @_silgen_name("day_free") private func dayFree(_ ptr: UnsafeMutablePointer<CChar>)
 
+struct Subtask: Codable, Identifiable, Equatable {
+    // Keep focus on the same draft row when another row is removed. Only the
+    // ordered title/check pairs belong to the saved task.
+    let id = UUID()
+    var title = ""
+    var done = false
+    private enum CodingKeys: String, CodingKey { case title, done }
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.title == rhs.title && lhs.done == rhs.done
+    }
+    var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var nameTooLong: Bool { trimmedTitle.utf8.count > Item.titleLimit }
+}
+
 struct Item: Codable, Identifiable, Equatable {
+    static let titleLimit = 1024
+    static let notesLimit = 16_384
+    static let subtaskLimit = 64
+    static let shortenNotes = "Shorten the notes to 16 KB or less."
+    static let shortenSubtask = "Shorten the subtask name to 1 KB or less."
+    static let subtaskCountHint = "Use up to \(subtaskLimit) subtasks."
     var id = ""
     var title = ""
+    var notes = ""
+    var subtasks = [Subtask]()
     var day = ""
     var minute: Int?
     var minutes = Design.defaultMinutes
@@ -22,7 +44,39 @@ struct Item: Codable, Identifiable, Equatable {
     var anchor: Int?
     var series: String?
     var archived: Bool { id.hasPrefix("history:") }
-    var nameTooLong: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > 1024 }
+    var nameTooLong: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > Self.titleLimit }
+    var notesTooLong: Bool { notes.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > Self.notesLimit }
+    var contentError: String? {
+        if notesTooLong { return Self.shortenNotes }
+        if subtasks.count > Self.subtaskLimit { return Self.subtaskCountHint }
+        if subtasks.contains(where: \.nameTooLong) { return Self.shortenSubtask }
+        return nil
+    }
+    var cleaned: Item {
+        var result = self
+        result.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.subtasks = subtasks.compactMap { row in
+            var subtask = row
+            subtask.title = row.trimmedTitle
+            return subtask.title.isEmpty ? nil : subtask
+        }
+        return result
+    }
+
+    func matches(_ term: String) -> Bool {
+        title.localizedCaseInsensitiveContains(term) || notes.localizedCaseInsensitiveContains(term)
+            || subtasks.contains { $0.title.localizedCaseInsensitiveContains(term) }
+    }
+
+    var contentSummary: String {
+        var parts = [String]()
+        if !subtasks.isEmpty {
+            let done = subtasks.filter(\.done).count
+            parts.append("\(done)/\(subtasks.count) " + (subtasks.count == 1 ? "subtask" : "subtasks"))
+        }
+        if !notes.isEmpty { parts.append("Notes") }
+        return parts.joined(separator: "  ·  ")
+    }
     var dateLabel: String {
         guard let date = Date.localDay.date(from: day) else { return Design.inbox }
         return Calendar.current.isDateInToday(date) ? "Today" : date.formatted(date: .abbreviated, time: .omitted)
@@ -37,7 +91,29 @@ struct Item: Codable, Identifiable, Equatable {
         }
         parts.append("\(minutes) min")
         if self.repeat != "none" { parts.append(self.repeat.capitalized) }
+        let summary = contentSummary
+        if !summary.isEmpty { parts.append(summary) }
         return parts.joined(separator: "  ·  ")
+    }
+}
+
+extension Item {
+    // Older plans may omit content. Keep both properties nonoptional so
+    // synthesized encoding also sends explicit clears for edits and copies.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        title = try values.decode(String.self, forKey: .title)
+        notes = try values.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        subtasks = try values.decodeIfPresent([Subtask].self, forKey: .subtasks) ?? []
+        day = try values.decode(String.self, forKey: .day)
+        minute = try values.decodeIfPresent(Int.self, forKey: .minute)
+        minutes = try values.decode(Int.self, forKey: .minutes)
+        self.repeat = try values.decode(String.self, forKey: .repeat)
+        done = try values.decode(Bool.self, forKey: .done)
+        version = try values.decode(String.self, forKey: .version)
+        anchor = try values.decodeIfPresent(Int.self, forKey: .anchor)
+        series = try values.decodeIfPresent(String.self, forKey: .series)
     }
 }
 
@@ -348,7 +424,9 @@ final class Store: ObservableObject {
         func failed(_ message: String) {
             if let failure { failure(message) } else { self.error = message }
         }
+        let task = task.cleaned
         guard !task.nameTooLong else { return failed(Design.shortenTitle) }
+        if let message = task.contentError { return failed(message) }
         do {
             let item = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task))
             send("save", ["task": item], success: done, failure: failed)

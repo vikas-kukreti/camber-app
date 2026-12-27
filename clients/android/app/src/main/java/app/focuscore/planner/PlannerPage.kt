@@ -29,7 +29,7 @@ internal open class PlannerPage(
     private var pendingBlur: Runnable? = null
     private var initialField: EditText? = null
     internal var fieldAction: View? = null
-    protected var inputTransfer: View? = null
+    internal var inputTransfer: View? = null
     private val pendingControls = mutableListOf<View>()
     var showProgress: (String?) -> Unit = {}
     private var pendingLabel = "Saving…"
@@ -147,7 +147,7 @@ internal open class PlannerPage(
     }
 
     fun back() {
-        if (keyboardVisible) blur() else cancel()
+        if (keyboardVisible) endEditing() else cancel()
         if (!closing) slide.restore()
     }
 
@@ -156,7 +156,7 @@ internal open class PlannerPage(
     fun dismiss(keepKeyboard: Boolean = false) {
         if (host.currentPage !== this || closing) return
         panel.removeCallbacks(showPending)
-        if (!keepKeyboard && (keyboardVisible || currentFocus is EditText)) blur()
+        if (!keepKeyboard && (keyboardVisible || currentFocus is EditText)) endEditing()
         slide.exit { host.popPage(this) }
     }
 
@@ -169,7 +169,7 @@ internal open class PlannerPage(
         super.onDetachedFromWindow()
     }
 
-    private fun blur() {
+    internal fun endEditing() {
         if (Build.VERSION.SDK_INT >= 30) windowInsetsController?.hide(WindowInsets.Type.ime())
         else host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         requestFocus()
@@ -201,7 +201,7 @@ internal open class PlannerPage(
             }
             MotionEvent.ACTION_UP -> {
                 if (tappedOutside && !inside(panel)) {
-                    if (keyboardVisible) blur() else cancel()
+                    if (keyboardVisible) endEditing() else cancel()
                     return true
                 }
                 // Wait for the tap to land before moving its target. Transferring focus
@@ -209,7 +209,7 @@ internal open class PlannerPage(
                 val previous = touchedField
                 touchedField = null
                 super.dispatchTouchEvent(event)
-                if (!closing && previous != null && previous.hasFocus() && host.currentPage === this) blur()
+                if (!closing && previous != null && previous.hasFocus() && host.currentPage === this) endEditing()
                 return true
             }
         }

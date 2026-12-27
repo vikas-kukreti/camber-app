@@ -269,6 +269,8 @@
             let start = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
             let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start)!.day
             var task = Item(title: "DSA", day: start.day, minutes: 60, repeat: "daily")
+            task.notes = "  Review\ncomplexity  "
+            task.subtasks = [Subtask(title: " Read ", done: true), Subtask(title: "Practice"), Subtask()]
             task.moveToInbox()
             precondition(task.repeat == "none" && task.day.isEmpty)
             task.setRepeat("daily", defaultDay: start.day)
@@ -276,8 +278,13 @@
             await waitFor { store.plan.tasks.count == 2 }
             let saved = store.plan.tasks.first { $0.title == "DSA" }!
             precondition(saved.day == start.day && saved.minutes == 60 && saved.repeat == "daily")
+            precondition(saved.notes == "Review\ncomplexity" && saved.matches("COMPLEXITY"))
+            precondition(saved.subtasks == task.cleaned.subtasks && saved.matches("practice"))
             store.act("done", saved)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == nextDay && !$0.done } }
+            let following = store.plan.tasks.first { $0.id == saved.id }!
+            precondition(following.notes == saved.notes && following.subtasks.map(\.title) == ["Read", "Practice"])
+            precondition(!following.subtasks.contains(where: \.done))
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
             store.act("undoRepeat", store.notice!.undo!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
@@ -286,6 +293,7 @@
             store.act("start", original)
             await waitFor { store.plan.session?.task == original.id }
             let next = store.plan.tasks.first { $0.id == saved.id }!
+            precondition(next.subtasks == saved.subtasks)
             prompt(next)
             await TimerAccessibility.pressSwitchButton(task: next.title, confirm: true)
             await waitFor { store.plan.session?.task == next.id }

@@ -10,7 +10,12 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.RotateDrawable
 import android.os.*
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.ImageSpan
+import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.*
 import android.widget.*
@@ -589,16 +594,16 @@ class Agenda : Surfaces() {
         val fill = if (primary) actionFill else secondary
         val tint = if (primary) Color.WHITE else ink
         actions.removeAllViews()
-        actions.pad(Design.mobileGutter, 10)
+        val gutter = if (inbox) maxOf(Design.mobileGutter, (minOf(resources.configuration.screenWidthDp, 680) - 380) / 2)
+            else Design.mobileGutter
+        actions.pad(gutter, 10)
         if (!inbox) {
             actions.add(barButton(Design.quickFocus, R.drawable.clock, card, ink, ::startPomodoro).apply {
                 contentDescription = Design.pomodoro
                 tooltipText = Design.pomodoro
             }, 1f)
-        } else {
-            actions.add(Space(this), 1f)
         }
-        actions.add(barButton(addLabel, R.drawable.add, fill, tint) { edit() }, if (inbox) 0f else 1f, 10)
+        actions.add(barButton(addLabel, R.drawable.add, fill, tint) { edit() }, 1f, if (inbox) 0 else 10)
         // A wrapped caption on a narrow phone should grow both pills equally.
         for (i in 0 until actions.childCount) actions.getChildAt(i).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
@@ -637,8 +642,14 @@ class Agenda : Surfaces() {
         val toolMargin = Design.mobileGutter - toolInset
         if (inbox) {
             surface.scroll.strip = null
-            toolbar.add(pageHeader(Design.inbox, searchButton(), ::back))
-            if (count > 0) headingArea.add(label("Unscheduled · $count open", 15, muted).apply { pad(Design.mobileGutter, 0) }, gap = 12)
+            val title = SpannableStringBuilder(Design.inbox)
+            if (count > 0) {
+                val start = title.length
+                title.append("   $count open")
+                title.setSpan(RelativeSizeSpan(.62f), start, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                title.setSpan(ForegroundColorSpan(muted), start, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            toolbar.add(pageHeader(title, searchButton(), ::back))
             return
         }
         val otherYear = value.year != today.year
@@ -1053,7 +1064,13 @@ class Agenda : Surfaces() {
             list.add(
                 column().apply {
                     pad(0, 16)
-                    add(label(Design.emptyInbox, Design.emptyTitle).apply { gravity = Gravity.CENTER })
+                    square(ImageView(this@Agenda).apply {
+                        setImageDrawable(icon(R.drawable.inbox, muted))
+                        background = shape(card, 32)
+                        pad(14)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    }, 62)
+                    add(label(Design.emptyInbox, Design.emptyTitle).apply { gravity = Gravity.CENTER }, gap = 16)
                     add(label(Design.inboxHint, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
                 },
                 gap = 12,
@@ -1245,33 +1262,24 @@ class Agenda : Surfaces() {
                         }
                     )
                     val showDay = !inbox && !preview && t.getString("day") < selected.toString()
-                    val details = label(taskDetails(t, showDay), Design.metadata, muted)
-                    if (inbox && !done) {
-                        val day = selected
-                        val target =
-                            if (day == LocalDate.now()) "Today"
-                            else day.format(DateTimeFormatter.ofPattern("MMM d"))
-                        add(
-                            row().apply {
-                                add(details, 1f)
-                                add(
-                                    button(target) { schedule(t, day) }
-                                        .apply {
-                                            leading(R.drawable.calendar, accent, 5)
-                                            contentDescription = "Schedule $title for $target"
-                                            pad(12, 4)
-                                        }
-                                )
-                            },
-                            gap = 4,
-                        )
-                    } else if (!done) add(details, gap = 5)
+                    if (!done) add(taskMetadata(t, showDay), gap = 5)
                     if (work != null) add(work, gap = 4)
                 },
                 1f,
                 gap = 4,
             )
-            if (preview)
+            if (inbox && !done) {
+                val target = if (selected == LocalDate.now()) "Today"
+                    else selected.format(DateTimeFormatter.ofPattern("MMM d"))
+                add(button(target, Color.TRANSPARENT, accent) { schedule(t, selected) }.apply {
+                    textSize = Design.metadata.toFloat()
+                    contentDescription = "Schedule $title for $target"
+                    tooltipText = contentDescription
+                    if (resources.configuration.run { screenWidthDp >= 350 && fontScale <= 1.3f })
+                        leading(R.drawable.calendar, accent, 5)
+                    pad(5, 6)
+                }, gap = 6)
+            } else if (preview)
                 add(button(Design.viewTask, Color.TRANSPARENT, accent, ::viewSeries).apply { pad(8, 6) })
             else if (!done && !inbox && !active)
                 square(
@@ -1295,6 +1303,23 @@ class Agenda : Surfaces() {
                 )
         }
         return TaskRow(view, title, play, work)
+    }
+
+    private fun taskMetadata(task: JSONObject, showDay: Boolean): TextView {
+        val summary = taskDetails(task, showDay)
+        return label(summary, Design.metadata, muted).apply {
+            if (task.optString("notes").isNotBlank()) {
+                // Leave the full word in the accessibility label and use a compact note glyph in the row.
+                contentDescription = summary
+                val note = icon(R.drawable.note, muted)
+                val size = textSize.toInt() + dp(2)
+                note.setBounds(0, 0, size, size)
+                val align = if (Build.VERSION.SDK_INT >= 29) ImageSpan.ALIGN_CENTER else ImageSpan.ALIGN_BOTTOM
+                text = SpannableStringBuilder(summary).apply {
+                    setSpan(ImageSpan(note, align), length - "Notes".length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
     }
 
     private fun requestAlerts() {
@@ -1322,13 +1347,15 @@ class Agenda : Surfaces() {
                     updated.getString("repeat") != "none"
             )
                 return@send
-            showInbox(false)
+            // Let people schedule several tasks without bouncing back to the day after each tap.
+            if (inbox && app.view?.tasks()?.none { it.getString("day").isEmpty() && !it.getBoolean("done") } == true)
+                showInbox(false)
             val label =
                 if (target == LocalDate.now()) "Today"
                 else target.format(DateTimeFormatter.ofPattern("MMM d"))
             val original = JSONObject(updated.toString()).put("day", "")
             notice("Added to $label", "Undo") {
-                app.send(command("save").put("task", original)) { showInbox(true) }
+                app.send(command("save").put("task", original)) { if (!inbox) showInbox(true) }
             }
         }
     }

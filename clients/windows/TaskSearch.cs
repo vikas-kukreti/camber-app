@@ -60,7 +60,7 @@ sealed partial class Agenda
             clear.Visibility = query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             var term = query.Text.Trim();
             var matches = state["tasks"]!.AsArray().OfType<JsonNode>()
-                .Where(t => !(bool)t["done"]! && t["title"]!.ToString().Contains(term, StringComparison.CurrentCultureIgnoreCase))
+                .Where(t => !(bool)t["done"]! && TaskContent.Matches(t, term))
                 .Select(t => new Match(t)).ToArray();
             results.ItemsSource = matches;
             // Preserve the dialog's height while typing, without presenting an

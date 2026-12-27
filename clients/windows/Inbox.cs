@@ -79,7 +79,8 @@ sealed partial class Agenda
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var body = new StackPanel();
         body.Children.Add(label);
-        if (!done) body.Children.Add(Text($"{task["minutes"]} min", Design.Metadata, Muted));
+        var meta = TaskContent.Describe(task, done ? "" : $"{task["minutes"]} min");
+        if (meta.Length != 0) body.Children.Add(Text(meta, Design.Metadata, Muted));
         var edit = Btn(body, () => Editor(task), Brushes.Transparent);
         TrackTask(edit, task);
         if (foundId == task["id"]!.ToString()) foundRow = edit;
@@ -87,6 +88,7 @@ sealed partial class Agenda
         edit.Padding = new Thickness(0);
         edit.ToolTip = title;
         AutomationProperties.SetName(edit, "Edit " + title);
+        AutomationProperties.SetHelpText(edit, meta);
         if (!done)
         {
             string target = selected == DateTime.Today ? "Today" : selected.ToString("MMM d");

@@ -1,5 +1,6 @@
 """Exercise the actual C boundary in separate processes against a disposable relay."""
 import ctypes
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,9 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from urllib.request import Request, urlopen
 
 target = Path(__file__).resolve().parents[1] / "target/debug"
 
@@ -36,6 +39,14 @@ def expect(client, test):
             return state
         time.sleep(.03)
     raise AssertionError(state)
+
+class OldRelay(BaseHTTPRequestHandler):
+    # The previous /sync extractor requires a top-level device and events.
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.received.append(request)
+        self.send_response_only(422 if "device" not in request else 204)
+        self.end_headers()
 
 with tempfile.TemporaryDirectory() as folder:
     token = secrets.token_hex(24)
@@ -73,16 +84,54 @@ with tempfile.TemporaryDirectory() as folder:
             wake.terminate()
             wake.wait()
         url = "http://" + relay.stdout.readline().split()[-1]
-        send(a, "save", task=dict(title="Before pairing", day="", minutes=10, repeat="none"))
+        rows = [dict(title="Read", done=True), dict(title="Reply", done=False)]
+        local = send(a, "save", task=dict(title="Before pairing", day="", minutes=10,
+                                         repeat="none", notes="Seed", subtasks=rows))["tasks"][0]
+        with HTTPServer(("127.0.0.1", 0), OldRelay) as old:
+            old.received = []
+            worker = threading.Thread(target=old.serve_forever, daemon=True)
+            worker.start()
+            send(a, "connect", url=f"http://127.0.0.1:{old.server_port}", token=token)
+            expect(a, lambda s: "Update your sync relay" in s["issue"])
+            send(a, "visible", value=False)
+            send(a, "save", task=dict(local, notes="Offline"))
+            a.terminate()
+            a.wait()
+            a = launch("a")
+            state = expect(a, lambda s: "Update your sync relay" in s["issue"])
+            assert state["status"] == "Offline" and state["tasks"][0]["notes"] == "Offline"
+            saved = json.loads(Path(folder, "a.json").read_text())
+            assert saved["seed"]["tasks"][local["id"]]["notes"] == "Seed"
+            assert saved["pending"][0]["command"]["task"]["notes"] == "Offline"
+            assert all("device" not in req for req in old.received)
+            send(a, "connect", url="", token="")
+            old.shutdown()
+            worker.join()
         for device in [a, b]:
             send(device, "connect", url=url, token=token)
             expect(device, lambda s: s["status"] == "Live")
         for incomplete in (dict(url="", token=token), dict(url=url, token=""), dict(url="/", token="")):
             assert "pairing token" in send(a, "connect", reject=True, **incomplete)["error"]
             assert send(a)["url"] == url
-        assert expect(b, lambda s: len(s["tasks"]) == 1)["tasks"][0]["title"] == "Before pairing"
-        send(a, "save", task=dict(title="Review", day="2026-12-13", minutes=12, minute=550, repeat="daily"))
+        synced = expect(b, lambda s: len(s["tasks"]) == 1)["tasks"][0]
+        assert synced["title"] == "Before pairing" and synced["notes"] == "Offline" and synced["subtasks"] == rows
+        # Send the legacy protocol directly to the upgraded relay.
+        legacy = {k:v for k,v in synced.items() if k not in ("notes", "subtasks")}
+        legacy["minutes"] = 15
+        event = dict(seq=1, key="legacy", at=int(time.time()*1000), command=dict(op="save", task=legacy))
+        request = Request(url + "/sync", json.dumps(dict(device="older", revision="", events=[event])).encode(),
+                          headers={"Authorization":"Bearer " + token, "Content-Type":"application/json"})
+        with urlopen(request, timeout=5) as response:
+            assert json.load(response)["ack"] == 1
+        for device in (a,b):
+            edited = expect(device, lambda s: s["tasks"][0]["version"] == "legacy")["tasks"][0]
+            assert edited["notes"] == "Offline" and edited["subtasks"] == rows
+        send(a, "save", task=dict(edited, notes="", subtasks=[]))
+        expect(b, lambda s: s["tasks"][0]["notes"] == "" and s["tasks"][0]["subtasks"] == [])
+        send(a, "save", task=dict(title="Review", day="2026-12-13", minutes=12, minute=550,
+                                  repeat="daily", notes="  First\nsecond ", subtasks=rows))
         task = expect(b, lambda s: len(s["tasks"]) == 2)["tasks"][0]
+        assert task["notes"] == "First\nsecond" and task["subtasks"] == rows
         for device in (a, b):
             state = send(device)
             future = send(device, "occurrences", day="2031-01-01", tasks=state["tasks"])
@@ -134,12 +183,15 @@ with tempfile.TemporaryDirectory() as folder:
         bounds = dict(day=task["day"], **{"from":now-60000, "to":now+60000})
         log = send(a, "dayLog", **bounds)
         assert log["completed"][0]["title"] == "Review" and log["total"] > 0
+        assert log["completed"][0]["subtasks"] == rows and log["completed"][0]["notes"] == task["notes"]
         assert log == dict(send(b, "dayLog", **bounds), asOf=log["asOf"], until=log["until"])
         successor = send(b)["tasks"][0]
+        assert successor["subtasks"] == [dict(row, done=False) for row in rows] and successor["notes"] == task["notes"]
         assert send(b)["repeatUndo"][task["id"]] == task["version"]
         backup = json.loads(Path(folder, "a.json").read_text())["board"]
         send(b, "undoRepeat", target=task["id"], version=successor["version"])
         restored = expect(a, lambda s: s["tasks"][0]["day"] == task["day"])["tasks"][0]
+        assert restored["subtasks"] == rows and restored["notes"] == task["notes"]
         # Pair an old local backup under a new device ID. Its focus spans
         # still count once, but the retracted completion must stay gone.
         Path(folder, "backup.json").write_text(json.dumps(dict(
@@ -180,7 +232,7 @@ with tempfile.TemporaryDirectory() as folder:
             result = send(device, "dayLog", **bounds)
             assert any(r["free"] and r["title"] == "Other" and r["ms"] > 0 for r in result["entries"])
             assert len(send(device)["tasks"]) == 2
-        print("Two devices: timers, offline repeat + restart, undo, overdue recovery and stale edit protection passed")
+        print("Two devices: notes, subtasks, relay upgrade, timers, offline restart, repeats and undo passed")
     finally:
         for p in (a, b, relay):
             p.terminate()

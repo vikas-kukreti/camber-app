@@ -1,4 +1,5 @@
 use planner_engine::*;
+use serde_json::json;
 
 fn action(board: &mut Board, op: &str, at: i64, target: &str) -> Result<(), &'static str> {
     let command = Command {
@@ -40,6 +41,125 @@ fn plan(repeat: &str) -> Board {
     .unwrap();
     action(&mut b, "start", 1000, "write").unwrap();
     b
+}
+
+#[test]
+fn legacy_board_and_queued_edits_distinguish_omissions_from_clears() {
+    let mut board: Board = serde_json::from_value(json!({
+        "session":null, "tasks":{"a":{"id":"a","title":"Old","version":"v1","minutes":5,"repeat":"none"}}
+    })).unwrap();
+    let loaded = serde_json::to_value(&board.tasks["a"]).unwrap();
+    assert_eq!(loaded["notes"], "");
+    assert_eq!(loaded["subtasks"], json!([]));
+
+    let rows = json!([{"title":"First","done":true},{"title":"Second","done":false}]);
+    for (fields, notes, subtasks) in [
+        (
+            json!({"notes":" \nα\n β\t","subtasks":[
+                {"title":" First ","done":true},{"title":"\t "},{"title":"Second"}
+            ]}),
+            "α\n β",
+            rows.clone(),
+        ),
+        (json!({}), "α\n β", rows.clone()),
+        (json!({"notes":""}), "", rows),
+        (json!({"notes":"text","subtasks":[]}), "text", json!([])),
+        (json!({"notes":"","subtasks":[]}), "", json!([])),
+    ] {
+        let mut task = json!({"id":"a","version":board.tasks["a"].version,
+                              "title":" Scheduled ","day":"2026-01-31","minutes":10,"repeat":"none"});
+        task.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        let command: Command = serde_json::from_value(json!({"op":"save","task":task})).unwrap();
+        let queued = serde_json::to_vec(&command).unwrap();
+        board
+            .apply(&Event {
+                seq: 1,
+                key: id(),
+                at: 1,
+                command: serde_json::from_slice(&queued).unwrap(),
+            })
+            .unwrap();
+        board = serde_json::from_slice(&serde_json::to_vec(&board).unwrap()).unwrap();
+        let item = serde_json::to_value(&board.tasks["a"]).unwrap();
+        assert_eq!(item["title"], "Scheduled");
+        assert_eq!(item["notes"], notes);
+        assert_eq!(item["subtasks"], subtasks);
+    }
+}
+
+#[test]
+fn task_limits_count_utf8_bytes_and_nonempty_rows_after_trimming() {
+    let notes = "🪶".repeat(4096);
+    let title = "é".repeat(512);
+    let mut rows = vec![json!({"title":format!(" {title} "),"done":false}); 64];
+    rows.push(json!({"title":"\n "}));
+    let item: Item =
+        serde_json::from_value(json!({"notes":format!("\n{notes} "),"subtasks":rows})).unwrap();
+    assert_eq!(item.notes.len(), 16384);
+    assert_eq!(item.subtasks.len(), 64);
+    assert_eq!(item.subtasks[0].title.len(), 1024);
+    rows.push(json!({"title":"one more"}));
+    for (fields, message) in [
+        (json!({"notes":format!("{notes}x")}), "16384"),
+        (json!({"subtasks":[{"title":format!("{title}x")}]}), "1024"),
+        (json!({"subtasks":rows}), "64"),
+        (json!({"notes":null}), "Notes"),
+        (json!({"subtasks":[{"title":"x","done":"yes"}]}), "Subtasks"),
+    ] {
+        let err =
+            serde_json::from_value::<Command>(json!({"op":"save","task":fields})).unwrap_err();
+        assert!(err.to_string().contains(message), "{err}");
+    }
+}
+
+#[test]
+fn timed_repeat_preserves_details_in_history_and_undo_restores_checks() {
+    let mut board = plan("daily");
+    let mut task = board.tasks["write"].clone();
+    task.notes = "Draft\nthen review".into();
+    task.subtasks = vec![
+        Subtask {
+            title: "Draft".into(),
+            done: true,
+        },
+        Subtask {
+            title: "Review".into(),
+            done: false,
+        },
+    ];
+    board
+        .apply(&Event {
+            seq: 2,
+            key: id(),
+            at: 2000,
+            command: Command {
+                op: "save".into(),
+                task: Some(task.clone()),
+                ..Default::default()
+            },
+        })
+        .unwrap();
+    assert!(board.advance(2_000_000));
+    let seed: Board = serde_json::from_slice(&serde_json::to_vec(&board).unwrap()).unwrap();
+    let mut board = Board::default();
+    assert!(!board.history.import(&seed.history, &Default::default()));
+    assert!(!board.import_task(&seed.tasks["write"], &seed.history));
+    let snapshot = &board.day_log(&task.day, 0, 86_400_000, 2_001_000)["completed"][0];
+    assert_eq!(snapshot["notes"], task.notes);
+    assert_eq!(snapshot["subtasks"], json!(task.subtasks));
+    let next = &board.tasks["write"];
+    assert_eq!(next.notes, task.notes);
+    assert_eq!(
+        json!(next.subtasks),
+        json!([
+            {"title":"Draft","done":false},{"title":"Review","done":false}
+        ])
+    );
+    action(&mut board, "undoRepeat", 2_001_000, "write").unwrap();
+    assert_eq!(board.tasks["write"].subtasks, task.subtasks);
+    assert_eq!(board.tasks["write"].notes, task.notes);
 }
 
 #[test]

@@ -841,6 +841,8 @@ struct TaskRow: View {
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
         let primary = next && session == nil
+        let details = task.done && !showCompletedDetails ? task.contentSummary :
+            (overdue ? task.dateLabel + "   ·   " : "") + task.details
         let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
                            : primary ? Design.taskField(scheme) : Design.selection(scheme)
         HStack(spacing: 5) {
@@ -860,9 +862,10 @@ struct TaskRow: View {
                     Text(task.title).font(Design.taskHeading).lineSpacing(2)
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                    if !task.done || showCompletedDetails {
-                        Text((overdue ? task.dateLabel + "   ·   " : "") + task.details)
+                    if !details.isEmpty {
+                        Text(details)
                             .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     worked
                 }.multilineTextAlignment(.leading).frame(

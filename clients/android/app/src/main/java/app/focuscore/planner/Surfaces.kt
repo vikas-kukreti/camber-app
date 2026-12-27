@@ -340,9 +340,10 @@ abstract class Surfaces : Activity() {
         add(action, gap = 8)
     }
 
-    fun pageHeader(title: String, action: View? = null, back: () -> Unit) = row().apply {
+    fun pageHeader(title: CharSequence, action: View? = null, back: () -> Unit) = row().apply {
         square(pageBack(back), Design.mobileTarget)
-        add(label(title, 24).apply {
+        add(label("", 24).apply {
+            text = title
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             maxLines = 2
             setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)

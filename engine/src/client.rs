@@ -10,6 +10,9 @@ use std::{
     time::Duration,
 };
 
+const UPDATE_RELAY: &str =
+    "Update your sync relay to sync notes and subtasks. Your changes are saved on this device.";
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Disk {
     device: String,
@@ -48,6 +51,15 @@ struct Client {
 }
 
 impl Disk {
+    fn needs_details(&self) -> bool {
+        self.board.has_details()
+            || self.seed.as_ref().is_some_and(Board::has_details)
+            || self
+                .pending
+                .iter()
+                .any(|e| e.command.task.as_ref().is_some_and(Item::has_details))
+    }
+
     fn can_undo_repeat(&self) -> bool {
         !self.paired || self.repeat_undo
     }
@@ -232,10 +244,15 @@ impl Runtime {
             }
         }
         self.commit(d)?;
-        self.issue.clear();
+        if self.issue != UPDATE_RELAY || self.disk.url.is_empty() || !self.disk.needs_details() {
+            self.issue.clear();
+        }
         Ok(())
     }
     fn merge(&mut self, reply: Reply) -> Result<(), String> {
+        if !reply.task_details && self.disk.needs_details() {
+            return Err(UPDATE_RELAY.into());
+        }
         let mut d = self.disk.clone();
         if reply.ack < d.seq - d.pending.len() as u64 || reply.ack > d.seq {
             return Err("Relay history does not match this device".into());
@@ -262,10 +279,28 @@ impl Runtime {
         }
         d.board.advance(reply.now);
         self.commit(d)?;
+        if self.issue == UPDATE_RELAY {
+            self.issue.clear();
+        }
         if reply.conflict {
             self.issue = "An action conflicted with a more recent change. Review your plan.".into()
         }
         Ok(())
+    }
+}
+
+fn request_body(mut req: Request, protected: bool) -> Result<Vec<u8>, String> {
+    // A batch of 200 full checklists can exceed the relay body limit.
+    loop {
+        let payload = SyncEnvelope::new(&req, protected);
+        let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+        if bytes.len() <= SYNC_LIMIT {
+            return Ok(bytes);
+        }
+        if req.events.is_empty() || (req.seed.is_none() && req.events.len() == 1) {
+            return Err("This plan exceeds the sync relay's size limit.".into());
+        }
+        req.events.truncate(req.events.len() / 2);
     }
 }
 
@@ -290,6 +325,7 @@ fn network(client: &Client, writer: bool) {
         let d = &rt.disk;
         let (url, token) = (d.url.clone(), d.token.clone());
         let revision = d.revision.clone();
+        let protected = d.needs_details();
         let req = Request {
             device: d.device.clone(),
             revision: if rt.online {
@@ -302,11 +338,16 @@ fn network(client: &Client, writer: bool) {
         };
         drop(rt);
         let exchange = || -> Result<Option<Reply>, String> {
+            let body = request_body(req, protected)?;
             let res = agent
                 .post(format!("{url}/sync"))
                 .header("Authorization", format!("Bearer {token}"))
-                .send_json(&req)
-                .map_err(|e| e.to_string())?;
+                .header("Content-Type", "application/json")
+                .send(&body)
+                .map_err(|e| match e {
+                    ureq::Error::StatusCode(422) if protected => UPDATE_RELAY.into(),
+                    _ => e.to_string(),
+                })?;
             if res.status() == 204 {
                 return Ok(None);
             }
@@ -334,6 +375,10 @@ fn network(client: &Client, writer: bool) {
                 Ok(())
             }
         });
+        if matches!(&result, Err(e) if e == UPDATE_RELAY) && rt.issue != UPDATE_RELAY {
+            rt.issue = UPDATE_RELAY.into();
+            rt.serial += 1;
+        }
         if rt.online != result.is_ok() {
             rt.online = result.is_ok();
             rt.serial += 1
@@ -487,4 +532,62 @@ pub extern "system" fn Java_app_focuscore_planner_Engine_call(
 ) -> jni::sys::jstring {
     let text: String = env.get_string(&input).unwrap().into();
     env.new_string(call(&text)).unwrap().into_raw()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_details_stay_protected_even_after_the_task_is_deleted() {
+        let mut disk = Disk {
+            paired: true,
+            ..Default::default()
+        };
+        let save = serde_json::from_value(json!({
+            "op":"save","task":{"title":"A","minutes":1,"repeat":"none","notes":"Keep"}
+        }))
+        .unwrap();
+        disk.apply(save, 1).unwrap();
+        let key = disk.pending[0].key.clone();
+        disk.apply(
+            Command {
+                op: "delete".into(),
+                target: key.clone(),
+                version: key,
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        assert!(!disk.board.has_details());
+        let disk: Disk = serde_json::from_slice(&serde_json::to_vec(&disk).unwrap()).unwrap();
+        let request = Request {
+            device: "phone".into(),
+            revision: String::new(),
+            events: disk.pending.clone(),
+            seed: None,
+        };
+        let body = request_body(request, disk.needs_details()).unwrap();
+        assert!(serde_json::from_slice::<Request>(&body).is_err());
+        let sync = serde_json::from_slice::<SyncEnvelope<Request>>(&body).unwrap();
+        assert_eq!(sync.into_inner().events.len(), 2);
+
+        let mut runtime = Runtime {
+            path: PathBuf::new(),
+            disk,
+            visible: true,
+            online: false,
+            issue: String::new(),
+            serial: 0,
+            break_prompt: None,
+        };
+        let old_reply = serde_json::from_value(json!({
+            "history_sync":true,"repeat_undo":true,"revision":"old","ack":2,
+            "board":{"tasks":{},"session":null},"now":3,"conflict":false
+        }))
+        .unwrap();
+        assert_eq!(runtime.merge(old_reply).unwrap_err(), UPDATE_RELAY);
+        assert_eq!(runtime.disk.pending.len(), 2);
+    }
 }
