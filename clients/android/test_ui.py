@@ -26,7 +26,8 @@ def capture(name):
     (out / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
 
 
-def find(label, fields=("text", "content-desc"), owner=package, *, top=None, max_bottom=None, focused=None, role=None):
+def find(label, fields=("text", "content-desc"), owner=package, *, top=None, max_bottom=None, focused=None, role=None,
+         search_result=False):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         try:
@@ -42,6 +43,10 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None, max
                 device(resourceId="android:id/aerr_close").click(timeout=3)
                 time.sleep(1)
                 continue
+            # UiAutomator may include the dimmed agenda with the very same task title.
+            if search_result:
+                nodes = [item for view in nodes if view.get("class") == "android.widget.ListView"
+                         and view.get("package") == owner for item in view.iter("node")]
             # A nested duration sheet also has Cancel on its parent task sheet.
             for elem in reversed(nodes) if label == "Cancel" else nodes:
                 if elem.get("package") != owner:
@@ -60,8 +65,8 @@ def find(label, fields=("text", "content-desc"), owner=package, *, top=None, max
     raise AssertionError("Missing control: " + label + (f" at y={top}" if top is not None else ""))
 
 
-def tap(label, owner=package):
-    left, top, right, bottom = find(label, owner=owner)
+def tap(label, owner=package, *, search_result=False):
+    left, top, right, bottom = find(label, owner=owner, search_result=search_result)
     print("Tap:", label, left, top, right, bottom, flush=True)
     shell("input", "tap", (left + right) // 2, (top + bottom) // 2)
     time.sleep(.45)
@@ -257,7 +262,7 @@ def keyboard_and_back():
     edge_back()
     expect_field(False)
     find("project", ("text",), focused=False, role="android.widget.EditText")
-    find("Write project brief")
+    find("Write project brief", search_result=True)
     capture("search-keyboard-closed")
     check_sheet("search-keyboard-closed", "Search open tasks", "Cancel")
     cancel_back("Cancel", 1, "back-search")
@@ -786,10 +791,10 @@ def inbox_details():
     tap("Search open tasks")
     type_title("headphones")
     find("All dates and Inbox · 1")
-    find("Pack a bag")
+    find("Pack a bag", search_result=True)
     type_title("passport")
     find("All dates and Inbox · 1")
-    tap("Pack a bag")
+    tap("Pack a bag", search_result=True)
     tap("Schedule Pack a bag for Today")
     find("Added to Today")
     find("Complete Plan summer trip")
@@ -1027,7 +1032,7 @@ def scenario():
     type_title("TRIP")
     find("Inbox · 25 min")
     capture("09-search")
-    tap("Plan summer trip")
+    tap("Plan summer trip", search_result=True)
     find("Complete Plan summer trip")
     capture("09-search-result")
     tap("Schedule Plan summer trip for Today")
