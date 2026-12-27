@@ -285,6 +285,26 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun narrowDialKeepsTimingLabelsClearOfTheMarks() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("task", "").put("resting", false).put("rest", 15)
+            .put("start", now).put("end", now + 90 * 60000)
+        val state = JSONObject().put("offset", 0)
+        for (paused in listOf(false, true)) {
+            if (paused) session.put("pause", now)
+            val timer = controller.get().focusScreen(state, session, reveal = false)
+            val ring = timer.tree().filterIsInstance<ProgressRing>().single()
+            assertTrue(ring.tree().filterIsInstance<TextView>().single() is SessionClock)
+            val labels = timer.tree().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+            assertTrue(session.phase() in labels)
+            assertTrue(if (paused) "90 min focus" in labels else labels.any { it.startsWith("15 min break at ") })
+        }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     @Config(qualifiers = "w640dp-h320dp-land-mdpi")
     fun landscapeTimerFitsBesideItsControlsBelowTheSheetHeader() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()

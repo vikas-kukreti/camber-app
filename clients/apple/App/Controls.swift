@@ -838,7 +838,7 @@ struct TimerCard: View {
     }
     private var labelsOutside: Bool {
         #if os(iOS)
-            sideBySide || typeSize >= .xxLarge || (dialSize < 310 && typeSize >= .xLarge)
+            sideBySide || dialSize < 310 || typeSize >= .xxLarge || (dialSize < 336 && typeSize >= .xLarge)
         #else
             typeSize.isAccessibilitySize
         #endif
@@ -902,7 +902,13 @@ struct TimerCard: View {
                 }.foregroundStyle(Design.muted(scheme))
             }
             if labelsOutside { phaseBadge }
-            if !sideBySide { clockFace.padding(.vertical, 14) }
+            if !sideBySide {
+                #if os(iOS)
+                    clockFace.padding(.vertical, labelsOutside ? 0 : 14)
+                #else
+                    clockFace.padding(.vertical, 14)
+                #endif
+            }
             if labelsOutside { phaseDetail }
             controls
             if !session.resting && !session.task.isEmpty {

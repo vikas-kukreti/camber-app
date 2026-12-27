@@ -434,7 +434,10 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                 } else minOf(config.screenWidthDp - Design.mobileGutter * 2,
                     (config.screenHeightDp - 336).coerceAtLeast(270))
                 val size = available.coerceIn(156, Design.mobileDialSize)
-                val outside = landscape || size < 270 || config.fontScale > 1.3f
+                // Reserve the narrower chord above and below the digits for the longest time label.
+                // Keep both labels in the same place across Pause, Resume and the five-second countdown.
+                val outside = landscape || size < 112 + 184 * config.fontScale.coerceAtLeast(1f) ||
+                    config.fontScale > 1.3f
                 val badge = row().apply {
                     gravity = Gravity.CENTER
                     add(label(s.phase(), Design.phaseLabel, color).apply {
@@ -460,7 +463,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                         ellipsize = TextUtils.TruncateAt.END
                     }
                 }
-                if (outside) add(badge, gap = if (landscape) 0 else 14)
+                if (outside) add(badge, gap = if (!landscape && (step != null || s.getBoolean("resting"))) 8 else 0)
                 ring.addView(
                     column().apply {
                         gravity = Gravity.CENTER
@@ -484,10 +487,10 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                         gravity = Gravity.CENTER
                         square(ring, size)
                     },
-                    gap = 22,
+                    gap = if (outside) 4 else 22,
                 )
-                if (outside) add(detail, gap = if (landscape) 6 else 12)
-                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(22), 1f))
+                if (outside) add(detail, gap = 6)
+                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(if (outside) 12 else 22), 1f))
                 add(controls(state, s), gap = if (landscape) 12 else 0)
                 if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
                     add(
