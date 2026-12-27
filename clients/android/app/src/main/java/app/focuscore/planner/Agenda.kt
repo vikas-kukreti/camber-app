@@ -97,8 +97,9 @@ class Agenda : Surfaces() {
         var clock: SessionClock? = null
         val toolbar = column()
         val skyline = panorama(activeTrail.header, if (compactHeight) 12 else 30)
+        val tools = column().apply { add(toolbar) }
         val masthead = column().apply {
-            add(toolbar)
+            add(tools)
             addView(skyline)
             clipToOutline = true
         }
@@ -106,6 +107,7 @@ class Agenda : Surfaces() {
         val headingArea = column()
         var header: Header? = null
         val actions = row()
+        val footer = column().apply { add(player); add(actions) }
         val scroll = CalendarScroll(this@Agenda)
         val day = Day()
         val undo = row().apply { visibility = View.GONE }
@@ -137,14 +139,14 @@ class Agenda : Surfaces() {
             closed()
         }
         navigation.addView(page)
-        if (immersive) systemBars()
+        systemBars()
         updateBack()
     }
 
     internal fun popPage(page: PlannerPage) {
         if (page !== currentPage) return
         navigation.removeView(page)
-        if (immersive) systemBars()
+        systemBars()
         page.onClosed()
         updateBack()
     }
@@ -157,7 +159,15 @@ class Agenda : Surfaces() {
     private val focusLayer by lazy {
         PullFrame(this).apply {
             addView(focusPanel)
-            plannerInsets(focusPanel)
+            plannerInsets { left, top, right, bottom ->
+                if (showingTrail) {
+                    setPadding(0, 0, 0, 0)
+                    focusPanel.setPadding(left, top, right, bottom)
+                } else {
+                    setPadding(left, top, right, 0)
+                    focusPanel.setPadding(0, 0, 0, bottom)
+                }
+            }
             isClickable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             pull = {
@@ -278,21 +288,24 @@ class Agenda : Surfaces() {
 
     @Suppress("DEPRECATION")
     private fun systemBars() {
-        val trail = activeTrail.takeIf { showingTrail && currentPage == null }
-        val lightSky = if (trail == null) !dark else trail != Trail.Aurora
-        val lightBottom = trail == null && !dark
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = trail == null
+        // A sheet dims the underlying sky but supplies its own light or dark bottom surface.
+        val themed = app.view != null && (!immersive || showingTrail)
+        val sky = themed && (1 until navigation.childCount).all { (navigation.getChildAt(it) as PlannerPage).modal }
+        val ground = themed && currentPage == null
+        val lightSky = if (sky) activeTrail != Trail.Aurora && (showingTrail || !dark) else !dark
+        val lightBottom = !ground && !dark
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !ground
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
             window.navigationBarColor = when {
-                trail == null -> paper
+                !ground -> paper
                 Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
-                else -> trail.ground
+                else -> activeTrail.ground
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = if (trail != null) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    layoutInDisplayCutoutMode = if (ground) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                         else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
                 }
             }
@@ -453,8 +466,7 @@ class Agenda : Surfaces() {
     internal fun pageGutter(width: Int, left: Int, right: Int, modal: Boolean = false) =
         maxOf(0, (width - left - right - dp(if (modal) 580 else 680)) / 2)
 
-    private fun View.plannerInsets(sheet: View? = null) {
-        if (sheet == null) setBackgroundColor(paper)
+    private fun View.plannerInsets(apply: (Int, Int, Int, Int) -> Unit) {
         // Insets can arrive before the first measure, especially in multi-window mode.
         addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
             if (r - l != oldR - oldL && maxOf(r - l, oldR - oldL) > dp(680)) view.requestApplyInsets()
@@ -463,14 +475,7 @@ class Agenda : Surfaces() {
             val width = v.width.takeIf { it > 0 } ?: dp(resources.configuration.screenWidthDp)
             fun applySafeArea(left: Int, top: Int, right: Int, bottom: Int) {
                 val gutter = pageGutter(width, left, right)
-                if (sheet != null && showingTrail) {
-                    // The backdrop covers the whole window. Only the controls need safe margins.
-                    v.setPadding(0, 0, 0, 0)
-                    sheet.setPadding(gutter + left, top, gutter + right, bottom)
-                } else {
-                    v.setPadding(gutter + left, top, gutter + right, if (sheet == null) bottom else 0)
-                    sheet?.setPadding(0, 0, 0, bottom)
-                }
+                apply(gutter + left, top, gutter + right, bottom)
             }
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT >= 30) {
@@ -483,7 +488,7 @@ class Agenda : Surfaces() {
 
     private fun planner(plan: Plan) =
         column().apply {
-            plannerInsets()
+            setBackgroundColor(paper)
             add(plan.masthead)
             plan.scroll.isVerticalScrollBarEnabled = false
             plan.scroll.isFillViewport = true
@@ -496,16 +501,21 @@ class Agenda : Surfaces() {
                     add(plan.day.list.apply { pad(Design.mobileGutter, 0) }, 1f)
                 }
             )
-            addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(
-                plan.undo,
-                LinearLayout.LayoutParams(-1, -2).apply {
+            val body = column().apply {
+                addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(plan.undo, LinearLayout.LayoutParams(-1, -2).apply {
                     setMargins(dp(12), dp(4), dp(12), dp(8))
-                },
-            )
+                })
+            }
+            addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(plan.ridge)
-            add(plan.player)
-            add(plan.actions)
+            add(plan.footer)
+            // Extend both panoramas to the window edges, including behind cutouts and system bars.
+            plannerInsets { left, top, right, bottom ->
+                plan.tools.setPadding(left, top, right, 0)
+                body.setPadding(left, 0, right, 0)
+                plan.footer.setPadding(left, 0, right, bottom)
+            }
         }
 
     private fun showInbox(open: Boolean) {
@@ -664,7 +674,11 @@ class Agenda : Surfaces() {
         surface.day.list.findViewWithTag<Desk>(Desk::class.java)?.applyTrail(activeTrail)
         val dim = dark && activeTrail != Trail.Aurora
         val tint = if (dim) activeTrail.accent else activeTrail.ink
-        surface.masthead.background = shape(if (dim) activeTrail.ground else activeTrail.sky, Design.bannerRadius)
+        val radius = dp(Design.bannerRadius).toFloat()
+        surface.masthead.background = shape(if (dim) activeTrail.ground else activeTrail.sky, 0).apply {
+            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
+        }
+        surface.footer.setBackgroundColor(activeTrail.ground)
         surface.skyline.setImageResource(activeTrail.header)
         surface.skyline.alpha = if (dim) .72f else 1f
         surface.ridge.setImageResource(activeTrail.ridge)
@@ -761,7 +775,8 @@ class Agenda : Surfaces() {
 
     private fun draw() {
         val state = app.view ?: return
-        val previousTrail = activeTrail.takeIf { showingTrail }
+        val previousTrail = activeTrail
+        val wasShowingTrail = showingTrail
         activeTrail = Trail.at()
         val s = state.optJSONObject("session")
         if (requestedTimer != null && requestedTimer == s?.getString("id") && draft == null)
@@ -789,7 +804,7 @@ class Agenda : Surfaces() {
         if (s == null) immersive = prompt != null
         updateBack()
         val switching = immersive != (focusLayer.parent != null)
-        if (switching || previousTrail != activeTrail.takeIf { showingTrail }) {
+        if (switching || previousTrail != activeTrail || wasShowingTrail != showingTrail || !immersive && plan.header == null) {
             systemBars()
             if (immersive) focusLayer.requestApplyInsets()
         }

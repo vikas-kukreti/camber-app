@@ -671,8 +671,31 @@ def calendar_pull(predictive=False):
         assert check("date-today", 7) == (chosen, bounds)
 
 
+TRAIL_COLORS = {
+    (255, 237, 229): (72, 40, 61),
+    (244, 241, 220): (25, 56, 44),
+    (11, 17, 43): (9, 23, 44),
+}
+
+
+def agenda_sky(sky, dark):
+    return TRAIL_COLORS[sky] if dark and sky != (11, 17, 43) else sky
+
+
+def check_bars(image, night):
+    image = image.convert("RGB")
+    sky = image.getpixel((image.width // 3, 4))
+    ground = image.getpixel((image.width // 3, image.height - 4))
+    assert (sky, ground) in [(agenda_sky(s, night), g) for s, g in TRAIL_COLORS.items()], (sky, ground)
+    # There must be no unpainted strip or upper corner between the bars and controls.
+    assert image.getpixel((1, image.height // 15)) == sky
+    assert image.getpixel((1, image.height - image.height // 15)) == ground
+
+
 def check_canvas(name, channel):
     with Image.open(out / f"{name}.png") as image:
+        if name in ("01-empty", "10-night"):
+            check_bars(image, channel == 0)
         # The left gutter remains clear when the calendar and task list are visible.
         gutter = image.crop((0, image.height // 4, 8, image.height * 3 // 4)).convert("RGB")
         assert gutter.getextrema() == ((channel, channel),) * 3, (name, gutter.getextrema())
@@ -686,7 +709,7 @@ def check_page(name, channel, header):
         for x in (0, image.width - 8):
             edge = image.crop((x, image.height // 5, x + 8, image.height // 3)).convert("RGB")
             assert edge.getextrema() == ((channel, channel),) * 3, (name, edge.getextrema())
-        assert image.convert("RGB").getpixel((image.width // 3, 4)) == (channel,) * 3
+        check_bars(image, channel == 0)
 
 
 def check_sheet(name, title, action, night=False):
@@ -704,8 +727,7 @@ def check_sheet(name, title, action, night=False):
         x = image.width // 3
         if trail:
             surface = image.getpixel((x, heading[1] - 2))
-            ground = {(255, 237, 229): (72, 40, 61), (244, 241, 220): (25, 56, 44),
-                      (11, 17, 43): (9, 23, 44)}[surface]
+            ground = TRAIL_COLORS[surface]
             # Only the content is inset; both system bars are part of the scene.
             assert image.getpixel((x, 4)) == surface and button[1] > 20
             assert image.getpixel((x, image.height - 4)) == ground
@@ -713,7 +735,8 @@ def check_sheet(name, title, action, night=False):
         top = next(y for y in range(button[1]) if image.getpixel((x, y)) == surface)
         assert top > 20, (name, top)
         shade = image.getpixel((x, 4))
-        assert shade in ([(0, 0, 0)] if night else [(168, 168, 168), (169, 169, 169)]), (name, shade)
+        assert any(all(abs(value - bg * 168 / 255) <= 2
+                       for value, bg in zip(shade, agenda_sky(sky, night))) for sky in TRAIL_COLORS), (name, shade)
         for edge in (1, image.width - 2):
             assert image.getpixel((edge, top + 2)) == shade, (name, "status bar seam")
             assert image.getpixel((edge, button[3])) == surface, (name, "sheet edge")
@@ -907,6 +930,8 @@ def scenario():
     tap("Back to plan")
     find("Expand timer")
     capture("05-timer")
+    with Image.open(out / "05-timer.png") as image:
+        check_bars(image, False)
     timer_notification("05-notification")
     standard_notification("05-shade")
     tap("Expand timer")

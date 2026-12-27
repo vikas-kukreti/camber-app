@@ -15,7 +15,7 @@ internal open class PlannerPage(
     private val host: Agenda,
     private val presentation: Presentation = Presentation.Page,
 ) : PullFrame(host) {
-    private val modal get() = presentation != Presentation.Page
+    internal val modal get() = presentation != Presentation.Page
     var previewParent: (Boolean) -> Unit = {}
     lateinit var slide: Slide
         private set

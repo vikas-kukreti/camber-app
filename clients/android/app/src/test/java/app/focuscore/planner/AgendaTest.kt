@@ -98,6 +98,19 @@ class AgendaTest {
         until { action(Design.addTask) != null }
         fun checkBar(vararg buttons: ViewGroup) {
             val bar = buttons.first().parent as ViewGroup
+            val footer = bar.parent as ViewGroup
+            val page = footer.parent as ViewGroup
+            page.dispatchApplyWindowInsets(WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())
+            val sky = page.getChildAt(0) as ViewGroup
+            assertEquals(0, page.paddingTop + page.paddingBottom)
+            assertEquals(40, sky.getChildAt(0).paddingTop)
+            assertEquals(24, footer.paddingBottom)
+            val trail = Trail.at()
+            assertEquals(trail.ground, (footer.background as android.graphics.drawable.ColorDrawable).color)
+            assertEquals(if (activity.dark && trail != Trail.Aurora) trail.ground else trail.sky,
+                (sky.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor)
             for (width in listOf(320, 412, 680)) {
                 bar.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(width), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(activity.dp(720), View.MeasureSpec.AT_MOST))
@@ -649,7 +662,7 @@ class AgendaTest {
         assertTrue(control("Timer view") == null)
         assertTrue(!activity.window.isNavigationBarContrastEnforced)
         control(Design.backToPlan)!!.navigateBack()
-        assertTrue(activity.window.isNavigationBarContrastEnforced)
+        assertTrue(!activity.window.isNavigationBarContrastEnforced)
         control("Resume")!!.performClick()
         until { control("Pause") != null }
         verifyNotificationRestore()

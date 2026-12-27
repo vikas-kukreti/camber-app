@@ -332,15 +332,52 @@ private struct NextTaskChoice: View {
 }
 
 #if os(iOS)
+// The window's preferred scheme controls the status icons. Keep the user's
+// actual appearance for the task list even under a dark sky in light mode.
+private struct SceneAppearance: UIViewRepresentable {
+    @Binding var scheme: ColorScheme?
+
+    final class Reader: UIView {
+        var changed: ((ColorScheme) -> Void)?
+        private weak var observed: UIWindowScene?
+        private var registration: (any UITraitChangeRegistration)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let registration { observed?.unregisterForTraitChanges(registration) }
+            observed = window?.windowScene
+            guard let observed else { return }
+            registration = observed.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIWindowScene, _: UITraitCollection) in
+                self?.update()
+            }
+            update()
+        }
+
+        private func update() {
+            DispatchQueue.main.async { [weak self] in
+                guard let scene = self?.observed else { return }
+                self?.changed?(scene.traitCollection.userInterfaceStyle == .dark ? .dark : .light)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Reader { Reader() }
+    func updateUIView(_ view: Reader, context: Context) { view.changed = { scheme = $0 } }
+}
+
 private struct MobileAgenda: View {
     let store: Store
     @Environment(\.timeZone) private var zone
+    @Environment(\.colorScheme) private var scheme
+    @State private var appearance: ColorScheme?
 
     var body: some View {
         // The session uses its synced deadline; only scenery follows local wall time.
         TimelineView(.everyMinute) { tick in
             Agenda(store: store).environment(\.mobileTrail, Trail.at(tick.date, zone: zone))
+                .environment(\.colorScheme, appearance ?? scheme)
         }
+        .background { SceneAppearance(scheme: $appearance).allowsHitTesting(false) }
     }
 }
 #endif
@@ -356,6 +393,12 @@ struct Agenda: View {
             expanded && store.plan.session != nil && store.plan.breakPrompt == nil && !settings
         }
         private var dimSky: Bool { scheme == .dark && trail != .aurora }
+        private var agendaSky: Color { dimSky ? trail.ground : trail.sky }
+        private var showsAgenda: Bool { !settings && store.plan.serial > 0 && store.plan.breakPrompt == nil }
+        private var statusScheme: ColorScheme? {
+            if showingTrail { return trail == .aurora ? .dark : .light }
+            return showsAgenda && trail == .aurora ? .dark : nil
+        }
         private var headingInk: Color { dimSky ? trail.accent : trail.ink }
     #else
         private var headingInk: Color { Design.ink(scheme) }
@@ -507,15 +550,15 @@ struct Agenda: View {
                 workspace
                     // Keep scrolling rows behind an opaque status bar with the toolbar hidden.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        let sky = showingTrail ? trail.sky : Design.canvas(scheme)
+                        let sky = showingTrail ? trail.sky : showsAgenda ? agendaSky : Design.canvas(scheme)
                         sky.frame(height: 1)
-                            .background(sky, ignoresSafeAreaEdges: .top)
+                            .background(sky, ignoresSafeAreaEdges: [.top, .horizontal])
                             .accessibilityHidden(true)
                     }
                     .navigationTitle("Plan")
                     .toolbar(.hidden, for: .navigationBar)
             }.tint(accent)
-                .preferredColorScheme(showingTrail ? (trail == .aurora ? .dark : .light) : nil)
+                .preferredColorScheme(statusScheme)
         #else
             workspace
                 #if FOCUS_SMOKE_TEST
@@ -843,6 +886,7 @@ struct Agenda: View {
         VStack(spacing: 0) {
             Image("trail_\(trail.name)_ridge").resizable()
                 .frame(height: verticalSize == .compact ? 7 : 16).accessibilityHidden(true)
+                .ignoresSafeArea(.container, edges: .horizontal)
             VStack(spacing: 0) {
                 if let session = store.plan.session {
                     if typeSize.isAccessibilitySize {
@@ -867,8 +911,11 @@ struct Agenda: View {
                     captureActions.padding(.horizontal, Design.mobileGutter)
                         .padding(.vertical, verticalSize == .compact ? 2 : 8)
                 }
-            }.foregroundStyle(Trail.footerInk).background(trail.ground.ignoresSafeArea(edges: .bottom))
-        }.frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
+            }.foregroundStyle(Trail.footerInk)
+                .frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
+                .frame(maxWidth: .infinity)
+                .background(trail.ground, ignoresSafeAreaEdges: [.bottom, .horizontal])
+        }
     }
     #endif
 
@@ -1035,18 +1082,21 @@ struct Agenda: View {
             }
         }
         #if os(iOS)
-            let gutter = desktop ? Design.desktopGutter : Design.mobileGutter
-            VStack(spacing: 0) {
-                content.foregroundStyle(headingInk).padding(.horizontal, gutter)
-                    .padding(.top, verticalSize == .compact ? 4 : 12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Image("trail_\(trail.name)_header").resizable()
-                    .frame(height: verticalSize == .compact ? 12 : 30)
-                    .opacity(dimSky ? 0.72 : 1).accessibilityHidden(true)
-            }
-            .background(dimSky ? trail.ground : trail.sky)
-            .clipShape(RoundedRectangle(cornerRadius: Design.bannerRadius))
-            .padding(.horizontal, -gutter)
+            let skyline: CGFloat = verticalSize == .compact ? 12 : 30
+            content.foregroundStyle(headingInk)
+                .padding(.top, verticalSize == .compact ? 4 : 12)
+                .padding(.bottom, skyline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    agendaSky.overlay(alignment: .bottom) {
+                        Image("trail_\(trail.name)_header").resizable().frame(height: skyline)
+                            .opacity(dimSky ? 0.72 : 1).accessibilityHidden(true)
+                    }
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Design.bannerRadius,
+                                                       bottomTrailingRadius: Design.bannerRadius))
+                    .containerRelativeFrame(.horizontal)
+                    .ignoresSafeArea(.container, edges: .horizontal)
+                }
         #else
             content
         #endif
