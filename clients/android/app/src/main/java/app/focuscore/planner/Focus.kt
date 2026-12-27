@@ -34,7 +34,7 @@ internal fun durationText(minutes: Int) =
         else -> "${minutes / 60} hr ${minutes % 60} min"
     }
 
-private fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
+internal fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
     if (!s.isNull("pause") || s.optBoolean("preparing"))
         return "$duration min " + if (s.getBoolean("resting")) "break" else "focus"
@@ -75,7 +75,7 @@ private fun JSONObject.finishLabel() =
         else -> Design.finishTask
     }
 
-private fun Agenda.stopSession(s: JSONObject) {
+internal fun Agenda.stopSession(s: JSONObject) {
     app.send(command("stop").put("target", s.getString("id"))) {
         if (!s.getBoolean("resting") && app.view?.isNull("session") == true)
             notice(if (s.getString("task").isEmpty()) Design.freeEnded else Design.sessionEnded)
@@ -108,7 +108,7 @@ internal fun nextStep(state: JSONObject, session: JSONObject): String? {
     return null
 }
 
-internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add }
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Style }
 
 private fun View.emphasizePhase() {
     if (!ValueAnimator.areAnimatorsEnabled()) return
@@ -118,34 +118,24 @@ private fun View.emphasizePhase() {
         .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
 }
 
-private fun Agenda.controls(state: JSONObject, s: JSONObject) =
+internal fun Agenda.controls(state: JSONObject, s: JSONObject, trail: Trail? = null) =
     row().apply {
         val running = s.isNull("pause")
-        fun act(op: String) {
+        fun toggle() {
+            val op = if (running) "pause" else "resume"
             app.send(command(op).put("target", s.getString("id")))
         }
-        add(
-            button(if (running) "Pause" else "Resume", signal(s), sessionField(s)) {
-                    act(if (running) "pause" else "resume")
-                }
-                .apply {
-                    tag = TimerAction.Toggle
-                    pad(10, 8)
-                },
-            1f,
-        )
-        add(
-            button(
-                    s.finishLabel(),
-                    sessionField(s),
-                    signal(s),
-                ) {
-                    finishSession(state, s)
-                }
-                .apply { tag = TimerAction.Finish; pad(8, 8) },
-            1f,
-            10,
-        )
+        fun finish() = finishSession(state, s)
+        val title = if (running) "Pause" else "Resume"
+        val pause = if (trail == null) button(title, signal(s), sessionField(s), ::toggle).apply { pad(10, 8) }
+            else barButton(title, if (running) R.drawable.pause else R.drawable.play,
+                trail.accent, trail.ground, outlined = false, action = ::toggle)
+        val end = if (trail == null) button(s.finishLabel(), sessionField(s), signal(s), ::finish).apply { pad(8, 8) }
+            else barButton(s.finishLabel(),
+                if (s.getBoolean("resting") || s.getString("task").isEmpty()) R.drawable.stop else R.drawable.check,
+                Color.TRANSPARENT, Trail.footerInk, outlined = false, action = ::finish)
+        add(pause.apply { tag = TimerAction.Toggle }, 1f)
+        add(end.apply { tag = TimerAction.Finish }, 1f, 10)
     }
 
 /** One visible tick updates the countdown, arc and optional daily total in the same frame. */

@@ -42,7 +42,9 @@ class Agenda : Surfaces() {
     private var pendingPreferences: Bundle? = null
     private val dayChanged =
         object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) = draw()
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action != Intent.ACTION_TIME_TICK || (activeTrail != null && activeTrail != currentTrail())) draw()
+            }
         }
     private var inbox = false
     private var monthOpen = false
@@ -137,6 +139,7 @@ class Agenda : Surfaces() {
 
     private val inboxSlide by lazy { Slide(plan.root) }
     private val focusPanel by lazy { column() }
+    private var activeTrail: Trail? = null
     private var focusScroll: ScrollView? = null
     private val focusLayer by lazy {
         PullFrame(this).apply {
@@ -383,6 +386,7 @@ class Agenda : Surfaces() {
             IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIME_TICK)
             },
         )
         app.listener = observe
@@ -568,10 +572,10 @@ class Agenda : Surfaces() {
     fun startPomodoro() = startTimer(command("free").put("minutes", Design.defaultMinutes), "")
 
     // Center the icon and caption as one group inside the full-width touch target.
-    private fun barButton(title: String, symbol: Int, fill: Int, tint: Int, action: () -> Unit) =
+    internal fun barButton(title: String, symbol: Int, fill: Int, tint: Int, outlined: Boolean = fill != actionFill, action: () -> Unit) =
         row().apply {
             gravity = Gravity.CENTER
-            controlSurface(fill, outlined = fill != actionFill, compact = true)
+            controlSurface(fill, outlined = outlined, compact = true)
             pad(if (title == Design.addToInbox) 14 else 6, 8)
             minimumHeight = dp(Design.mobileTarget)
             accessibilityDelegate = buttonRole
@@ -598,7 +602,7 @@ class Agenda : Surfaces() {
             else Design.mobileGutter
         actions.pad(gutter, 10)
         if (!inbox) {
-            actions.add(barButton(Design.quickFocus, R.drawable.clock, card, ink, ::startPomodoro).apply {
+            actions.add(barButton(Design.quickFocus, R.drawable.clock, card, ink, action = ::startPomodoro).apply {
                 contentDescription = Design.pomodoro
                 tooltipText = Design.pomodoro
             }, 1f)
@@ -772,16 +776,24 @@ class Agenda : Surfaces() {
         }
         focusPanel.removeAllViews()
         focusScroll = null
+        val trail = if (immersive && prompt == null) currentTrail() else null
+        activeTrail = trail
         if (immersive) {
             val title = when {
                 prompt != null -> Design.whatsNext
                 checkNotNull(s).getBoolean("resting") -> Design.breakTitle
                 else -> s.getString("title")
             }
-            val back = sheetAction(Design.backToPlan, ::back).apply { tag = TimerAction.Back }
-            focusPanel.add(sheetHeader(title, back).apply {
-                setPadding(dp(Design.mobileGutter), dp(if (compactHeight) 6 else 14), dp(Design.mobileGutter), 0)
-            })
+            // Initialize the rounded sheet before tinting its bottom safe area.
+            val slide = focusSlide
+            (focusPanel.background as android.graphics.drawable.GradientDrawable).setColor(trail?.ground ?: card)
+            if (trail == null) {
+                val back = sheetAction(Design.backToPlan, ::back).apply { tag = TimerAction.Back }
+                focusPanel.add(sheetHeader(title, back).apply {
+                    if (prompt == null) square(timerMenu(ink, ::draw), Design.mobileTarget)
+                    setPadding(dp(Design.mobileGutter), dp(if (compactHeight) 6 else 14), dp(Design.mobileGutter), 0)
+                })
+            }
             val content = if (prompt != null)
                 nextTask(state, ::startFocus) {
                     app.send(command("dismissBreak").put("target", prompt)) {
@@ -790,13 +802,14 @@ class Agenda : Surfaces() {
                         edit()
                     }
                 }
+            else if (trail != null) trailScreen(state, checkNotNull(s), trail, title, ::back, ::draw)
             else focusScreen(state, checkNotNull(s), switching || phaseChanged || changed)
             focusScroll = content
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
             if (switching) {
-                if (pages.isLaidOut) focusSlide.enter(::clearPreview) else {
-                    focusSlide.reset()
+                if (pages.isLaidOut) slide.enter(::clearPreview) else {
+                    slide.reset()
                     clearPreview()
                 }
             } else if (changed) content.arrive()

@@ -128,6 +128,12 @@ enum Design {
     static let taskOptions = "Date, time, duration and repeat"
     static let quickFocus = "Focus 25 min"
     static let expandTimer = "Expand timer"
+    static let timerView = "Timer view"
+    static let timerDial = "Dial"
+    static let autoTrail = "Automatic trails"
+    static let summitTrail = "Summit Trail"
+    static let blossomSteps = "Blossom Steps"
+    static let auroraCamp = "Aurora Camp"
     static let startFocus = "Start focus"
     static let breakTitle = "Time for a break"
     static let breakHint = "Stretch or rest your eyes."
@@ -159,6 +165,9 @@ enum Design {
     static let emptyInbox = "Your inbox is clear"
     static let dayHint = "Add a task or start a 25-minute timer."
     static let inboxHint = "Keep tasks here until you’re ready to pick a day."
+    static let blossomHour = 6
+    static let summitHour = 11
+    static let auroraHour = 18
     static let defaultMinutes = 25
     static let presets = [15, 25, 45, 60]
 }

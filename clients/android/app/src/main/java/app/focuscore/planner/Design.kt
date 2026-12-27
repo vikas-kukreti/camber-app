@@ -94,6 +94,12 @@ object Design {
     const val taskOptions = "Date, time, duration and repeat"
     const val quickFocus = "Focus 25 min"
     const val expandTimer = "Expand timer"
+    const val timerView = "Timer view"
+    const val timerDial = "Dial"
+    const val autoTrail = "Automatic trails"
+    const val summitTrail = "Summit Trail"
+    const val blossomSteps = "Blossom Steps"
+    const val auroraCamp = "Aurora Camp"
     const val startFocus = "Start focus"
     const val breakTitle = "Time for a break"
     const val breakHint = "Stretch or rest your eyes."
@@ -125,6 +131,9 @@ object Design {
     const val emptyInbox = "Your inbox is clear"
     const val dayHint = "Add a task or start a 25-minute timer."
     const val inboxHint = "Keep tasks here until you’re ready to pick a day."
+    const val blossomHour = 6
+    const val summitHour = 11
+    const val auroraHour = 18
     const val defaultMinutes = 25
     val presets = listOf(15, 25, 45, 60)
 }

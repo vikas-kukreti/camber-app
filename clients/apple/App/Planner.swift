@@ -332,6 +332,9 @@ private struct NextTaskChoice: View {
 }
 
 struct Agenda: View {
+    #if os(iOS)
+        @AppStorage("timerView") private var timerView = TimerViewChoice.dial
+    #endif
     #if FOCUS_SMOKE_TEST
         @Environment(\.openWindow) private var openWindow
     #endif
@@ -739,10 +742,19 @@ struct Agenda: View {
                             let diameter = wide
                                 ? max(168, min(Design.mobileDialSize, viewport.size.height - 32, viewport.size.width - 352))
                                 : min(Design.mobileDialSize, max(270, viewport.size.height - 316), viewport.size.width - 32)
-                            TimerCard(store: store, session: session, expanded: true, dialSize: diameter,
-                                      sideBySide: wide) { expanded = false }
-                                .frame(maxWidth: wide ? 800 : 570).padding(16)
-                                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                            let card = TimerCard(store: store, session: session, expanded: true, dialSize: diameter,
+                                                 sideBySide: wide) { expanded = false }
+                            if timerView == .dial {
+                                card.frame(maxWidth: wide ? 800 : 570).padding(16)
+                                    .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+                            } else if timerView == .auto {
+                                // Local wall time selects scenery independently of the session deadline.
+                                TimelineView(.everyMinute) { tick in
+                                    card.trailTimer(timerView.trail(at: tick.date), viewport: viewport.size)
+                                }
+                            } else {
+                                card.trailTimer(timerView.trail(at: .now), viewport: viewport.size)
+                            }
                         #endif
                     }
                     .onGeometryChange(for: Bool.self) { proxy in

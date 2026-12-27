@@ -900,6 +900,13 @@ def scenario():
     tap("Pause")
     find("Resume")
     capture("06-paused")
+    for choice, name in [("Blossom Steps", "blossom"), ("Summit Trail", "summit"),
+                         ("Aurora Camp", "aurora"), ("Automatic trails", "auto"), ("Dial", "dial")]:
+        tap("Timer view")
+        tap(choice)
+        find("Resume")
+        find("Write project brief")
+        capture("trail-" + name)
     timer_notification("06-notification", paused=True)
     standard_notification("06-paused-shade")
     # The system shade collapses asynchronously and can steal the first pull.

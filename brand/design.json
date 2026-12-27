@@ -98,6 +98,12 @@
     "taskOptions": "Date, time, duration and repeat",
     "quickFocus": "Focus 25 min",
     "expandTimer": "Expand timer",
+    "timerView": "Timer view",
+    "timerDial": "Dial",
+    "autoTrail": "Automatic trails",
+    "summitTrail": "Summit Trail",
+    "blossomSteps": "Blossom Steps",
+    "auroraCamp": "Aurora Camp",
     "startFocus": "Start focus",
     "breakTitle": "Time for a break",
     "breakHint": "Stretch or rest your eyes.",
@@ -131,6 +137,9 @@
     "inboxHint": "Keep tasks here until you’re ready to pick a day."
   },
   "focus": {
+    "blossomHour": 6,
+    "summitHour": 11,
+    "auroraHour": 18,
     "defaultMinutes": 25,
     "presets": [15, 25, 45, 60]
   }

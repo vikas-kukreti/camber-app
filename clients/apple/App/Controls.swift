@@ -628,7 +628,7 @@ struct DayProgress: View {
 }
 
 // Keep the one-second refresh local to the clock or progress indicator. No ticks while paused.
-private struct SessionTime<Content: View>: View {
+struct SessionTime<Content: View>: View {
     let session: Session
     let end: Date
     @ViewBuilder let content: (TimeInterval) -> Content
@@ -853,6 +853,14 @@ struct TimerCard: View {
             }.padding(.horizontal, 34)
         }.aspectRatio(1, contentMode: .fit).frame(maxWidth: dialSize)
     }
+    #if os(iOS)
+    func trailTimer(_ trail: Trail, viewport: CGSize) -> some View {
+        TrailTimer(session: session, plan: store.plan, trail: trail, viewport: viewport, detail: detail,
+                   finishLabel: finishLabel, collapse: { expand?() }, toggle: {
+                       store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
+                   }, finish: finish, stop: { store.stop(session) })
+    }
+    #endif
     var body: some View {
         Group {
             if expanded {
@@ -873,6 +881,7 @@ struct TimerCard: View {
                 HStack {
                     BackToPlan { expand?() }
                     Spacer()
+                    TimerViewMenu().tint(Design.ink(scheme))
                 }
             #endif
             Text(session.displayTitle)
