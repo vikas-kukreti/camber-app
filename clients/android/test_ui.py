@@ -692,15 +692,17 @@ AGENDA_COLORS = {
 
 def check_bars(image, night):
     image = image.convert("RGB")
-    sky = image.getpixel((image.width // 3, 4))
-    ground = image.getpixel((image.width // 3, image.height - 4))
+    sample = image.width // 3
+    sky = image.getpixel((sample, 4))
+    ground = image.getpixel((sample, image.height - 4))
     assert sky in AGENDA_COLORS[night] and ground == sky, (sky, ground)
-    # Check the entire outer edges of both safe areas. The gradient above the
-    # gesture handle starts lower than it does with three-button navigation.
+    # Sample between the status icons and clear of the gesture handle. The
+    # system clock can reach the left edge on the three-button emulator.
     inset = min(image.width // 16, image.height // 24)
-    for x in (1, image.width - 2):
-        for y in (0, image.height - inset):
-            assert image.crop((x, y, x + 1, y + inset)).getcolors(1) == [(inset, sky)], (x, y, sky)
+    for y in (0, image.height - inset):
+        assert image.crop((sample, y, sample + 1, y + inset)).getcolors(1) == [(inset, sky)], (y, sky)
+    for x in (0, image.width - 1):
+        assert image.getpixel((x, 0)) == sky and image.getpixel((x, image.height - 1)) == ground
 
 
 def check_canvas(name, channel):
