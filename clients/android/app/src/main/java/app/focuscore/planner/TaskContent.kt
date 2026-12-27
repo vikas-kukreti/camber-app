@@ -161,17 +161,23 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) { describe(); refresh() }
         })
-        input.setOnEditorActionListener { _, action, event ->
-            if (action != EditorInfo.IME_ACTION_NEXT && event?.keyCode != KeyEvent.KEYCODE_ENTER) false
-            else {
-                if (event == null || event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                    val next = steps.getOrNull(steps.indexOf(step) + 1)
-                    if (next != null) next.input.beginEditing()
-                    else if (input.text.isNotBlank() && steps.size < MAX_STEPS) append()
-                    else currentPage?.endEditing()
-                }
-                true
-            }
+        fun advance() {
+            val next = steps.getOrNull(steps.indexOf(step) + 1)
+            if (next != null) next.input.beginEditing()
+            else if (input.text.isNotBlank() && steps.size < MAX_STEPS) append()
+            else currentPage?.endEditing()
+        }
+        // Keep both halves of Enter on the same field. Otherwise the new field can
+        // receive a stray key-up and move focus again to the Add subtask button.
+        input.setOnKeyListener { _, key, event ->
+            if (key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_NUMPAD_ENTER) return@setOnKeyListener false
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) advance()
+            true
+        }
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_NEXT) return@setOnEditorActionListener false
+            advance()
+            true
         }
         steps.add(step)
         line.square(check, Design.mobileTarget)

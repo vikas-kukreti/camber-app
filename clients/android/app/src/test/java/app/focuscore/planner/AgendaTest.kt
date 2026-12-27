@@ -8,6 +8,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.VectorDrawable
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -374,8 +375,20 @@ class AgendaTest {
         editorFields().last().setText("é".repeat(513))
         tap("Save")
         assertTrue(warning.isShown && warning.text.startsWith("Shorten this subtask"))
-        editorFields().last().setText("Pack charger")
-        editorFields().last().onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)
+        val first = editorFields().last()
+        first.setText("Pack charger")
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(Duration.ofMillis(350))
+        controller.get().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+        main.idleFor(Duration.ofMillis(32))
+        controller.get().dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        main.idleFor(Duration.ofMillis(350))
+        assertEquals(4, editorFields().size)
+        val second = editorFields().last()
+        assertTrue(second.isFocused)
+        first.requestFocus()
+        first.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_NEXT)
+        assertTrue(second.isFocused)
         tap("Subtask: Pack charger")
         editorFields().last().apply {
             setText("Find passport")
