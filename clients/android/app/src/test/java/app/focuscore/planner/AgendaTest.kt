@@ -748,6 +748,15 @@ class AgendaTest {
         main.idleFor(Duration.ofMillis(Design.pressMs.toLong() + 120))
         assertTrue(!field.isFocused)
         assertEquals("Review draft", field.text.toString())
+        // A slow restart can finish the old keyboard's hide before the new
+        // keyboard starts animating. Keep the cursor in the transferred draft.
+        content.dispatchApplyWindowInsets(keyboard(400))
+        assertTrue(field.isFocused)
+        assertEquals(3, field.selectionStart)
+        content.endEditing()
+        content.dispatchApplyWindowInsets(keyboard(0))
+        content.dispatchApplyWindowInsets(keyboard(400))
+        assertTrue(!field.isFocused)
     }
 
     private fun verifyNotificationRestore() {

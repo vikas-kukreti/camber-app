@@ -27,6 +27,7 @@ internal open class PlannerPage(
     internal val closing get() = slide.closing
     private var keyboardVisible = false
     private var pendingBlur: Runnable? = null
+    private var interruptedInput: EditText? = null
     private var initialField: EditText? = null
     internal var fieldAction: View? = null
     internal var inputTransfer: View? = null
@@ -170,6 +171,8 @@ internal open class PlannerPage(
     }
 
     internal fun endEditing() {
+        interruptedInput = null
+        cancelPendingBlur()
         if (Build.VERSION.SDK_INT >= 30) windowInsetsController?.hide(WindowInsets.Type.ime())
         else host.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(windowToken, 0)
         requestFocus()
@@ -181,6 +184,7 @@ internal open class PlannerPage(
             bounds.contains(event.rawX.toInt(), event.rawY.toInt())
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                interruptedInput = null
                 cancelPendingBlur()
                 downX = event.x
                 downY = event.y
@@ -223,14 +227,27 @@ internal open class PlannerPage(
     }
 
     private fun keyboardChanged(visible: Boolean) {
-        if (visible) cancelPendingBlur()
+        if (visible) {
+            cancelPendingBlur()
+            // Android can finish hiding Search's IME after New task requests it.
+            // Restore only a system-interrupted input, never one the user left.
+            val interrupted = interruptedInput
+            interruptedInput = null
+            if (interrupted != null && currentFocus === this && interrupted.isShown &&
+                hasWindowFocus() && !closing && host.currentPage === this) {
+                interrupted.requestFocus()
+            }
+        }
         val field = currentFocus
         if (keyboardVisible && !visible && hasWindowFocus() && field is EditText) {
             // A keyboard restart can briefly report hidden insets between two
             // visible layouts. Don't strand the reopened IME on the neutral frame.
             val blur = Runnable {
                 pendingBlur = null
-                if (!keyboardVisible && hasWindowFocus() && field.isFocused) requestFocus()
+                if (!keyboardVisible && hasWindowFocus() && field.isFocused && !closing && host.currentPage === this) {
+                    interruptedInput = field
+                    requestFocus()
+                }
             }
             pendingBlur = blur
             postDelayed(blur, Design.pressMs.toLong())
