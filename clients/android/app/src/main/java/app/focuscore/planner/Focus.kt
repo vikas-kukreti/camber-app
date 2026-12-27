@@ -13,6 +13,20 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
 
+fun Agenda.sessionField(s: JSONObject) =
+    when {
+        !s.isNull("pause") -> Design.pauseField(dark)
+        s.getBoolean("resting") -> Design.breakField(dark)
+        else -> Design.focusField(dark)
+    }
+
+fun Agenda.signal(s: JSONObject) =
+    when {
+        !s.isNull("pause") -> Design.pauseSignal(dark)
+        s.getBoolean("resting") -> Design.breakSignal(dark)
+        else -> Design.focusSignal(dark)
+    }
+
 internal fun durationText(minutes: Int) =
     when {
         minutes < 60 -> "$minutes min"
@@ -181,15 +195,14 @@ internal fun Agenda.timer(
     state: JSONObject,
     s: JSONObject,
     clock: SessionClock,
-    trail: Trail,
     addLabel: String,
     phaseChanged: Boolean,
     capture: () -> Unit,
     expand: () -> Unit,
 ) =
     column().apply {
-        val palette = trail.agenda(dark)
-        val color = palette.accent
+        divider(opacity = .55f)
+        val color = signal(s)
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
         val title = if (rest) Design.breakTitle else s.getString("title")
@@ -200,16 +213,9 @@ internal fun Agenda.timer(
         add(
             row().apply {
                 pad(10, if (compactHeight) 4 else 10)
-                square(ImageButton(this@timer).apply {
-                    controlSurface(Color.TRANSPARENT)
-                    setImageResource(if (rest || !running) trail.rest else trail.focus)
-                    if (phaseChanged) emphasizePhase()
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    pad(0)
-                    contentDescription = Design.expandTimer
+                square(iconButton(R.drawable.chevron, Design.expandTimer, Color.TRANSPARENT, ink, expand).apply {
+                    rotation = 180f
                     tag = TimerAction.Expand
-                    buttonFocus(color)
-                    setOnClickListener { expand() }
                 }, Design.mobileTarget)
                 add(
                     column().apply {
@@ -252,22 +258,22 @@ internal fun Agenda.timer(
                         if (rest || s.getString("task").isEmpty()) R.drawable.stop
                         else R.drawable.check,
                         s.finishLabel(),
-                        palette.soft,
-                        color,
+                        secondary,
+                        ink,
                     ) {
                         finishSession(state, s)
                     }.apply { tag = TimerAction.Finish },
                     48,
                     4,
                 )
-                square(iconButton(R.drawable.add, addLabel, palette.soft, color, capture).apply {
+                square(iconButton(R.drawable.add, addLabel, secondary, ink, capture).apply {
                     tag = TimerAction.Add
                 }, 48, 8)
             }
         )
         // The daily total also uses this clock; keep its callback independent.
         val track = FrameLayout(this@timer).apply {
-            background = shape(palette.soft, 2)
+            background = shape(secondary, 2)
             clipToOutline = true
             val fill = View(this@timer).apply {
                 setBackgroundColor(color)

@@ -38,33 +38,6 @@ enum Design {
     static func focusSignal(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 138/255, green: 180/255, blue: 255/255) : Color(red: 25/255, green: 86/255, blue: 175/255)
     }
-    static func blossomSky(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 33/255, green: 22/255, blue: 29/255) : Color(red: 255/255, green: 242/255, blue: 244/255)
-    }
-    static func blossomSoft(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 67/255, green: 38/255, blue: 53/255) : Color(red: 249/255, green: 221/255, blue: 229/255)
-    }
-    static func blossomAccent(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 255/255, green: 173/255, blue: 198/255) : Color(red: 163/255, green: 57/255, blue: 92/255)
-    }
-    static func summitSky(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 16/255, green: 31/255, blue: 27/255) : Color(red: 237/255, green: 248/255, blue: 242/255)
-    }
-    static func summitSoft(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 29/255, green: 59/255, blue: 51/255) : Color(red: 212/255, green: 238/255, blue: 226/255)
-    }
-    static func summitAccent(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 134/255, green: 219/255, blue: 187/255) : Color(red: 24/255, green: 99/255, blue: 79/255)
-    }
-    static func auroraSky(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 20/255, green: 26/255, blue: 43/255) : Color(red: 239/255, green: 243/255, blue: 255/255)
-    }
-    static func auroraSoft(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 40/255, green: 54/255, blue: 86/255) : Color(red: 220/255, green: 229/255, blue: 255/255)
-    }
-    static func auroraAccent(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 173/255, green: 196/255, blue: 255/255) : Color(red: 64/255, green: 92/255, blue: 169/255)
-    }
     static func pauseField(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 48/255, green: 34/255, blue: 24/255) : Color(red: 255/255, green: 241/255, blue: 218/255)
     }

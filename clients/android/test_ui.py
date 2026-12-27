@@ -635,11 +635,10 @@ def calendar_pull(predictive=False):
         assert len(days) == count, (name, len(days))
         chosen, = [node for node in days if node.get("selected") == "true"]
         bounds = [int(v) for v in re.findall(r"\d+", chosen.get("bounds"))]
-        # The selected date and actions follow the same trail as the sky.
+        # The selected date always uses the standard blue action color.
         with Image.open(out / f"{name}.png") as image:
-            accent = AGENDA_COLORS[False][image.convert("RGB").getpixel((image.width // 3, 4))]
             colors = image.crop(bounds).convert("RGB").getcolors(10000)
-        assert any(color == accent and n > 500 for n, color in colors), name
+        assert any(color == (35, 104, 215) and n > 500 for n, color in colors), name
         return chosen.get("content-desc"), bounds
 
     chosen, bounds = check("date-week", 7)
@@ -684,25 +683,17 @@ TRAIL_COLORS = {
 }
 
 
-AGENDA_COLORS = {
-    False: {(255, 242, 244): (163, 57, 92), (237, 248, 242): (24, 99, 79), (239, 243, 255): (64, 92, 169)},
-    True: {(33, 22, 29): (255, 173, 198), (16, 31, 27): (134, 219, 187), (20, 26, 43): (173, 196, 255)},
-}
-
-
 def check_bars(image, night):
     image = image.convert("RGB")
     sample = image.width // 3
-    sky = image.getpixel((sample, 4))
-    ground = image.getpixel((sample, image.height - 4))
-    assert sky in AGENDA_COLORS[night] and ground == sky, (sky, ground)
+    canvas = (0, 0, 0) if night else (255, 255, 255)
     # Sample between the status icons and clear of the gesture handle. The
     # system clock can reach the left edge on the three-button emulator.
     inset = min(image.width // 16, image.height // 24)
     for y in (0, image.height - inset):
-        assert image.crop((sample, y, sample + 1, y + inset)).getcolors(1) == [(inset, sky)], (y, sky)
+        assert image.crop((sample, y, sample + 1, y + inset)).getcolors(1) == [(inset, canvas)], (y, canvas)
     for x in (0, image.width - 1):
-        assert image.getpixel((x, 0)) == sky and image.getpixel((x, image.height - 1)) == ground
+        assert image.getpixel((x, 0)) == canvas and image.getpixel((x, image.height - 1)) == canvas
 
 
 def check_canvas(name, channel):
@@ -748,8 +739,7 @@ def check_sheet(name, title, action, night=False):
         top = next(y for y in range(button[1]) if image.getpixel((x, y)) == surface)
         assert top > 20, (name, top)
         shade = image.getpixel((x, 4))
-        assert any(all(abs(value - bg * 168 / 255) <= 2
-                       for value, bg in zip(shade, sky)) for sky in AGENDA_COLORS[night]), (name, shade)
+        assert shade in ([(0, 0, 0)] if night else [(168, 168, 168), (169, 169, 169)]), (name, shade)
         for edge in (1, image.width - 2):
             assert image.getpixel((edge, top + 2)) == shade, (name, "status bar seam")
             assert image.getpixel((edge, button[3])) == surface, (name, "sheet edge")
@@ -828,8 +818,7 @@ def check_agenda(name):
         canvas = image.getpixel((0, image.height // 2))
         # Compare the visible sliders to the title, excluding touch padding.
         icon = image.crop(settings).convert("L")
-        sky = icon.getpixel((0, icon.height // 2))
-        ink = icon.point(lambda v: 255 if abs(v - sky) > 100 else 0).getbbox()
+        ink = icon.point(lambda v: 255 if abs(v - canvas[0]) > 100 else 0).getbbox()
         assert ink, name
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)

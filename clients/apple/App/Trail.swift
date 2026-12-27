@@ -1,17 +1,6 @@
 #if os(iOS)
 import SwiftUI
 
-private struct MobileTrailKey: EnvironmentKey {
-    static let defaultValue = Trail.summit
-}
-
-extension EnvironmentValues {
-    var mobileTrail: Trail {
-        get { self[MobileTrailKey.self] }
-        set { self[MobileTrailKey.self] = newValue }
-    }
-}
-
 private func rgb(_ value: Int) -> Color {
     Color(red: Double(value >> 16) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
 }
@@ -38,24 +27,6 @@ struct Trail: Equatable {
                               accent: rgb(0xe1f09e), line: rgb(0xda612d))
     static let aurora = Trail(name: "aurora", sky: rgb(0x0b112b), ink: rgb(0xfff8e5), ground: rgb(0x09172c),
                               accent: rgb(0xffcf84), line: rgb(0xffbf62))
-
-    struct AgendaColors {
-        let sky, soft, accent: Color
-    }
-
-    func agenda(_ scheme: ColorScheme) -> AgendaColors {
-        switch self {
-        case .blossom:
-            return AgendaColors(sky: Design.blossomSky(scheme), soft: Design.blossomSoft(scheme),
-                                accent: Design.blossomAccent(scheme))
-        case .aurora:
-            return AgendaColors(sky: Design.auroraSky(scheme), soft: Design.auroraSoft(scheme),
-                                accent: Design.auroraAccent(scheme))
-        default:
-            return AgendaColors(sky: Design.summitSky(scheme), soft: Design.summitSoft(scheme),
-                                accent: Design.summitAccent(scheme))
-        }
-    }
 
     private static let routes: [String: [CGPoint]] = {
         guard let url = Bundle.main.url(forResource: "trails", withExtension: "json"),

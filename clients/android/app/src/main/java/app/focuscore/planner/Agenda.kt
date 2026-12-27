@@ -44,7 +44,7 @@ class Agenda : Surfaces() {
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action != Intent.ACTION_TIME_TICK || activeTrail != Trail.at()) draw()
+                if (intent.action != Intent.ACTION_TIME_TICK || (activeTrail != null && activeTrail != Trail.at())) draw()
             }
         }
     private var inbox = false
@@ -69,11 +69,9 @@ class Agenda : Surfaces() {
         val inboxCount: Int,
         val status: String,
         val busy: Set<String>,
-        val trail: Trail,
     )
 
     private data class ListLayout(
-        val trail: Trail,
         val day: String,
         val selected: LocalDate,
         val today: LocalDate,
@@ -97,21 +95,9 @@ class Agenda : Surfaces() {
         val player = FrameLayout(this@Agenda)
         var clock: SessionClock? = null
         val toolbar = column()
-        val skyline = ImageView(this@Agenda).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            alpha = if (dark) .22f else .19f
-        }
-        val tools = column().apply { add(toolbar) }
-        val masthead = column().apply {
-            add(tools)
-            addView(skyline, LinearLayout.LayoutParams(-1, dp(if (compactHeight) 16 else 32)))
-            clipToOutline = true
-        }
         val headingArea = column()
         var header: Header? = null
         val actions = row()
-        val footer = column().apply { add(player); add(actions) }
         val scroll = CalendarScroll(this@Agenda)
         val day = Day()
         val undo = row().apply { visibility = View.GONE }
@@ -157,15 +143,13 @@ class Agenda : Surfaces() {
 
     private val inboxSlide by lazy { Slide(plan.root) }
     private val focusPanel by lazy { column() }
-    private var activeTrail = Trail.at()
-    internal val colors get() = activeTrail.agenda(dark)
-    private val showingTrail get() = immersive && lastSession != null && lastPrompt == null
+    private var activeTrail: Trail? = null
     private var focusScroll: ScrollView? = null
     private val focusLayer by lazy {
         PullFrame(this).apply {
             addView(focusPanel)
             plannerInsets { left, top, right, bottom ->
-                if (showingTrail) {
+                if (activeTrail != null) {
                     setPadding(0, 0, 0, 0)
                     focusPanel.setPadding(left, top, right, bottom)
                 } else {
@@ -293,24 +277,23 @@ class Agenda : Surfaces() {
 
     @Suppress("DEPRECATION")
     private fun systemBars() {
-        // A sheet dims the underlying sky but supplies its own light or dark bottom surface.
-        val themed = app.view != null && (!immersive || showingTrail)
-        val sky = themed && (1 until navigation.childCount).all { (navigation.getChildAt(it) as PlannerPage).modal }
-        val ground = themed && currentPage == null
-        val lightSky = if (sky && showingTrail) activeTrail != Trail.Aurora else !dark
-        val lightBottom = !(ground && showingTrail) && !dark
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !ground
+        val trail = activeTrail
+        val edgeToEdge = app.view != null && (!immersive || trail != null) && currentPage == null
+        val sky = trail != null && (1 until navigation.childCount).all { (navigation.getChildAt(it) as PlannerPage).modal }
+        val lightSky = if (sky) trail != Trail.Aurora else !dark
+        val lightBottom = !(edgeToEdge && trail != null) && !dark
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !edgeToEdge
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
             window.navigationBarColor = when {
-                !ground -> paper
+                !edgeToEdge -> paper
                 Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
-                else -> if (showingTrail) activeTrail.ground else colors.sky
+                else -> trail?.ground ?: paper
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = if (ground) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    layoutInDisplayCutoutMode = if (edgeToEdge) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                         else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
                 }
             }
@@ -494,7 +477,8 @@ class Agenda : Surfaces() {
     private fun planner(plan: Plan) =
         column().apply {
             setBackgroundColor(paper)
-            add(plan.masthead)
+            plannerInsets(::setPadding)
+            add(plan.toolbar)
             plan.scroll.isVerticalScrollBarEnabled = false
             plan.scroll.isFillViewport = true
             plan.scroll.addView(
@@ -506,20 +490,15 @@ class Agenda : Surfaces() {
                     add(plan.day.list.apply { pad(Design.mobileGutter, 0) }, 1f)
                 }
             )
-            val body = column().apply {
-                addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-                addView(plan.undo, LinearLayout.LayoutParams(-1, -2).apply {
+            addView(plan.scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(
+                plan.undo,
+                LinearLayout.LayoutParams(-1, -2).apply {
                     setMargins(dp(12), dp(4), dp(12), dp(8))
-                })
-            }
-            addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-            add(plan.footer)
-            // Only controls are inset; the gradients extend behind the system bars.
-            plannerInsets { left, top, right, bottom ->
-                plan.tools.setPadding(left, top, right, 0)
-                body.setPadding(left, 0, right, 0)
-                plan.footer.setPadding(left, 0, right, bottom)
-            }
+                },
+            )
+            add(plan.player)
+            add(plan.actions)
         }
 
     private fun showInbox(open: Boolean) {
@@ -583,7 +562,7 @@ class Agenda : Surfaces() {
         page.show()
     }
 
-    private fun searchButton(tint: Int) = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, tint) {
+    private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, ink) {
         findTask()
     }
 
@@ -594,9 +573,9 @@ class Agenda : Surfaces() {
         page.show()
     }
 
-    private fun inboxButton(count: Int, tint: Int) = FrameLayout(this).apply {
+    private fun inboxButton(count: Int) = FrameLayout(this).apply {
         val name = if (count > 0) "Inbox · $count" else Design.inbox
-        addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, tint) { showInbox(true) })
+        addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, ink) { showInbox(true) })
         if (count > 0) {
             val badge = label(if (count > 99) "99+" else "$count", 11, paper).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -604,7 +583,7 @@ class Agenda : Surfaces() {
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
                 minWidth = dp(17)
                 pad(3, 0)
-                background = shape(colors.accent, 10)
+                background = shape(accent, 10, paper)
             }
             addView(badge, FrameLayout.LayoutParams(-2, dp(17), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(3)
@@ -618,7 +597,7 @@ class Agenda : Surfaces() {
     internal fun barButton(title: String, symbol: Int, fill: Int, tint: Int, action: () -> Unit) =
         row().apply {
             gravity = Gravity.CENTER
-            controlSurface(fill, outlined = false, compact = true)
+            controlSurface(fill, outlined = fill == card || fill == secondary, compact = true)
             pad(if (title == Design.addToInbox) 14 else 6, 8)
             minimumHeight = dp(Design.mobileTarget)
             accessibilityDelegate = buttonRole
@@ -636,19 +615,21 @@ class Agenda : Surfaces() {
             }, gap = 5)
         }
 
-    private fun actionBar(actions: LinearLayout, inbox: Boolean) {
+    private fun actionBar(actions: LinearLayout, inbox: Boolean, primary: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
+        val fill = if (primary) actionFill else secondary
+        val tint = if (primary) Color.WHITE else ink
         actions.removeAllViews()
         val gutter = if (inbox) maxOf(Design.mobileGutter, (minOf(resources.configuration.screenWidthDp, 680) - 380) / 2)
             else Design.mobileGutter
         actions.pad(gutter, if (compactHeight) 2 else 8)
         if (!inbox) {
-            actions.add(barButton(Design.quickFocus, R.drawable.clock, colors.soft, colors.accent, ::startPomodoro).apply {
+            actions.add(barButton(Design.quickFocus, R.drawable.clock, card, ink, action = ::startPomodoro).apply {
                 contentDescription = Design.pomodoro
                 tooltipText = Design.pomodoro
             }, 1f)
         }
-        actions.add(barButton(addLabel, R.drawable.add, colors.accent, paper) { edit() }, 1f, if (inbox) 0 else 10)
+        actions.add(barButton(addLabel, R.drawable.add, fill, tint) { edit() }, 1f, if (inbox) 0 else 10)
         // A wrapped caption on a narrow phone should grow both pills equally.
         for (i in 0 until actions.childCount) actions.getChildAt(i).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
@@ -671,19 +652,9 @@ class Agenda : Surfaces() {
         }
         // Retain week controls and keyboard focus across timer changes. The
         // predictive Back destination owns a different header from the live plan.
-        val header = Header(inbox, value, today, count, state.getString("status"), busy, activeTrail)
+        val header = Header(inbox, value, today, count, state.getString("status"), busy)
         if (surface.header == header) return
         surface.header = header
-        surface.day.list.findViewWithTag<Desk>(Desk::class.java)?.applyTrail(activeTrail)
-        val tint = ink
-        val radius = dp(Design.bannerRadius).toFloat()
-        val gradient = intArrayOf(colors.sky, colors.sky, paper)
-        surface.masthead.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradient).apply {
-            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
-        }
-        surface.footer.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, gradient)
-        surface.skyline.setImageResource(activeTrail.header)
-        surface.skyline.setColorFilter(colors.accent)
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         val toolbar = surface.toolbar
@@ -702,9 +673,9 @@ class Agenda : Surfaces() {
                 val start = title.length
                 title.append("   $count open")
                 title.setSpan(RelativeSizeSpan(.62f), start, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                title.setSpan(ForegroundColorSpan(tint), start, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                title.setSpan(ForegroundColorSpan(muted), start, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            toolbar.add(pageHeader(title, searchButton(tint), tint, ::back))
+            toolbar.add(pageHeader(title, searchButton(), ::back))
             return
         }
         val otherYear = value.year != today.year
@@ -713,13 +684,13 @@ class Agenda : Surfaces() {
         val compact = resources.configuration.screenWidthDp < 350
         val jumpWidth = if (compact) 52 else 58
         val arrow = RotateDrawable().apply {
-            drawable = icon(R.drawable.chevron, tint)
+            drawable = icon(R.drawable.chevron, muted)
             toDegrees = 180f
         }
-        val month = label(title, 24, tint).apply {
+        val month = label(title, 24).apply {
             isFocusable = true
             accessibilityDelegate = buttonRole
-            buttonFocus(tint, 12)
+            buttonFocus(accent, 12)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
@@ -739,21 +710,21 @@ class Agenda : Surfaces() {
                     addView(month, FrameLayout.LayoutParams(-2, dp(Design.mobileTarget)))
                 }, 1f)
                 if (value != today) {
-                    val jump = button("Today", Color.TRANSPARENT, colors.accent) { select(LocalDate.now()) }.apply {
+                    val jump = button("Today", Color.TRANSPARENT) { select(LocalDate.now()) }.apply {
                         pad(4, 0)
                         maxLines = 1
                         setAutoSizeTextTypeUniformWithConfiguration(13, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
                     }
                     addView(jump, LinearLayout.LayoutParams(dp(jumpWidth), dp(Design.mobileTarget)))
                 }
-                square(searchButton(tint), Design.mobileTarget)
-                square(inboxButton(count, tint), Design.mobileTarget)
+                square(searchButton(), Design.mobileTarget)
+                square(inboxButton(count), Design.mobileTarget)
                 square(
                     iconButton(
                         R.drawable.settings,
                         "Settings · ${state.getString("status")}",
                         Color.TRANSPARENT,
-                        tint,
+                        ink,
                         ::openSettings,
                     ),
                     Design.mobileTarget,
@@ -778,8 +749,6 @@ class Agenda : Surfaces() {
     private fun draw() {
         val state = app.view ?: return
         val previousTrail = activeTrail
-        val wasShowingTrail = showingTrail
-        activeTrail = Trail.at()
         val s = state.optJSONObject("session")
         if (requestedTimer != null && requestedTimer == s?.getString("id") && draft == null)
             immersive = true
@@ -804,9 +773,11 @@ class Agenda : Surfaces() {
             nextChoices = false
         }
         if (s == null) immersive = prompt != null
+        val trail = if (immersive && prompt == null) Trail.at() else null
+        activeTrail = trail
         updateBack()
         val switching = immersive != (focusLayer.parent != null)
-        if (switching || previousTrail != activeTrail || wasShowingTrail != showingTrail || !immersive && plan.header == null) {
+        if (switching || previousTrail != trail || !immersive && plan.header == null) {
             systemBars()
             if (immersive) focusLayer.requestApplyInsets()
         }
@@ -840,9 +811,9 @@ class Agenda : Surfaces() {
                 else -> s.getString("title")
             }
             val slide = focusSlide
-            focusPanel.background = if (prompt == null) {
-                val sky = activeTrail.sky
-                val ground = activeTrail.ground
+            focusPanel.background = if (trail != null) {
+                val sky = trail.sky
+                val ground = trail.ground
                 GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(sky, sky, ground, ground))
             } else {
                 val radius = dp(Design.bannerRadius).toFloat()
@@ -862,7 +833,7 @@ class Agenda : Surfaces() {
                         edit()
                     }
                 }
-            else trailScreen(state, checkNotNull(s), activeTrail, title, phaseChanged && !switching && !changed, ::back)
+            else trailScreen(state, checkNotNull(s), checkNotNull(trail), title, phaseChanged && !switching && !changed, ::back)
             focusScroll = content
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
@@ -915,7 +886,7 @@ class Agenda : Surfaces() {
             val clock = SessionClock(this, state, s)
             surface.clock = clock
             val entering = switching || changed
-            surface.player.addView(timer(state, s, clock, activeTrail, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
+            surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
             if (changed && !switching) surface.player.arrive()
         }
         renderDay(surface, state, inbox, value, !moved && !switching && !changed)
@@ -970,7 +941,10 @@ class Agenda : Surfaces() {
             if (completed == null || completed.length() == 0) tasks
             else tasks + List(completed.length()) { completed.getJSONObject(it) }
         header(surface, inbox, state, value, all, projected("busy"))
-        if (s == null) actionBar(surface.actions, inbox)
+        if (s == null) {
+            val primary = inbox || tasks.none { !it.getBoolean("done") && it.getString("id") !in previews }
+            actionBar(surface.actions, inbox, primary)
+        }
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         if (empty) {
             content.list.gravity = Gravity.CENTER_VERTICAL
@@ -989,8 +963,7 @@ class Agenda : Surfaces() {
         column().apply {
             gravity = Gravity.CENTER
             pad(0, if (finishedMinutes == null) 22 else 10)
-            addView(Desk(this@Agenda, finishedMinutes != null).apply { tag = Desk::class.java },
-                LinearLayout.LayoutParams(-2, -2))
+            addView(Desk(this@Agenda, finishedMinutes != null), LinearLayout.LayoutParams(-2, -2))
             val title = if (finishedMinutes == null) Design.emptyDay else Design.allDone
             add(label(title, Design.emptyTitle).apply { gravity = Gravity.CENTER }, gap = 16)
             if (finishedMinutes == null) {
@@ -1085,7 +1058,7 @@ class Agenda : Surfaces() {
         // Task versions change with every edit. A timer-only update needs
         // neither new section headers nor a detach/attach of every other row.
         val done = tasks.size - open.size
-        val layout = ListLayout(activeTrail, day, selected, LocalDate.now(), collapsed, allDone, done, finishedMinutes, previews,
+        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, allDone, done, finishedMinutes, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
         if (rebuild) {
@@ -1097,7 +1070,7 @@ class Agenda : Surfaces() {
                 if (finishedMinutes != null) list.add(dayState(finishedMinutes), gap = 16)
             }
             surface.sections.clear()
-            if (previous?.today != layout.today || previous.trail != layout.trail) rowCache.clear()
+            if (surface.layout?.today != layout.today) rowCache.clear()
             surface.layout = layout
         }
         if (rebuild && !inbox && tasks.size > 1 && !allDone) {
@@ -1112,8 +1085,8 @@ class Agenda : Surfaces() {
                     if (done > 0) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
-                            progressTintList = android.content.res.ColorStateList.valueOf(colors.accent)
-                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(colors.soft)
+                            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(stroke)
                             if (animate && previous != null && previous.day == day && previous.tasks.size == max &&
                                 previous.done != done && ValueAnimator.areAnimatorsEnabled()) {
                                 progress = previous.done
@@ -1276,7 +1249,6 @@ class Agenda : Surfaces() {
 
     private fun taskRow(t: JSONObject, s: JSONObject?, active: Boolean, preview: Boolean,
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
-        val accent = colors.accent
         val title = t.getString("title")
         var play: ImageButton? = null
         val work = if (worked) label("", Design.metadata, muted) else null
@@ -1285,7 +1257,7 @@ class Agenda : Surfaces() {
             val done = t.getBoolean("done")
             val archived = t.getString("id").startsWith("history:")
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
-            if (active) setBackgroundColor(colors.sky)
+            if (active) setBackgroundColor(sessionField(s!!))
             pad(4, 8)
             val toggle =
                 if (preview)
@@ -1369,8 +1341,8 @@ class Agenda : Surfaces() {
                     iconButton(
                         if (s!!.isNull("pause")) R.drawable.clock else R.drawable.pause,
                         "${s.phase()} · $title",
-                        Color.TRANSPARENT,
-                        accent,
+                        sessionField(s),
+                        signal(s),
                     ) {
                         expandTimer()
                     },

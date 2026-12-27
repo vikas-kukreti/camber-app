@@ -367,17 +367,13 @@ private struct SceneAppearance: UIViewRepresentable {
 
 private struct MobileAgenda: View {
     let store: Store
-    @Environment(\.timeZone) private var zone
     @Environment(\.colorScheme) private var scheme
     @State private var appearance: ColorScheme?
 
     var body: some View {
-        // The session uses its synced deadline; only scenery follows local wall time.
-        TimelineView(.everyMinute) { tick in
-            Agenda(store: store).environment(\.mobileTrail, Trail.at(tick.date, zone: zone))
-                .environment(\.colorScheme, appearance ?? scheme)
-        }
-        .background { SceneAppearance(scheme: $appearance).allowsHitTesting(false) }
+        Agenda(store: store)
+            .environment(\.colorScheme, appearance ?? scheme)
+            .background { SceneAppearance(scheme: $appearance).allowsHitTesting(false) }
     }
 }
 #endif
@@ -388,18 +384,8 @@ struct Agenda: View {
     #endif
     @ObservedObject var store: Store
     #if os(iOS)
-        @Environment(\.mobileTrail) private var trail
-        private var showingTrail: Bool {
-            expanded && store.plan.session != nil && store.plan.breakPrompt == nil && !settings
-        }
-        private var colors: Trail.AgendaColors { trail.agenda(scheme) }
-        private var showsAgenda: Bool { !settings && store.plan.serial > 0 && store.plan.breakPrompt == nil }
-        private var statusScheme: ColorScheme? {
-            if showingTrail { return trail == .aurora ? .dark : .light }
-            return nil
-        }
+        @Environment(\.timeZone) private var zone
     #endif
-    private var headingInk: Color { Design.ink(scheme) }
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -547,15 +533,15 @@ struct Agenda: View {
                 workspace
                     // Keep scrolling rows behind an opaque status bar with the toolbar hidden.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        let sky = showingTrail ? trail.sky : showsAgenda ? colors.sky : Design.canvas(scheme)
-                        sky.frame(height: 1)
-                            .background(sky, ignoresSafeAreaEdges: [.top, .horizontal])
-                            .accessibilityHidden(true)
+                        if !expanded || store.plan.session == nil || store.plan.breakPrompt != nil || settings {
+                            Design.canvas(scheme).frame(height: 1)
+                                .background(Design.canvas(scheme), ignoresSafeAreaEdges: [.top, .horizontal])
+                                .accessibilityHidden(true)
+                        }
                     }
                     .navigationTitle("Plan")
                     .toolbar(.hidden, for: .navigationBar)
             }.tint(accent)
-                .preferredColorScheme(statusScheme)
         #else
             workspace
                 #if FOCUS_SMOKE_TEST
@@ -656,7 +642,7 @@ struct Agenda: View {
                     #endif
                     #if os(iOS)
                         if let notice = store.notice { feedback(notice) }
-                        trailBar
+                        mobileBar
                     #else
                         if let session = store.plan.session {
                             HStack(spacing: 0) {
@@ -672,20 +658,12 @@ struct Agenda: View {
                                 .padding(.horizontal, Design.desktopGutter).padding(.vertical, 18)
                         }
                     #endif
-                }.tint(agendaAccent).foregroundStyle(Design.ink(scheme))
+                }.tint(accent).foregroundStyle(Design.ink(scheme))
                     .disabled(expanded).accessibilityHidden(expanded)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
             if expanded, let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
-                    .background {
-                        #if os(iOS)
-                            LinearGradient(colors: [trail.sky, trail.sky, trail.ground, trail.ground],
-                                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                        #else
-                            Design.canvas(scheme).ignoresSafeArea()
-                        #endif
-                    }
                     .modifier(PagePull(expanded: $expanded, preview: $previewPlan, atTop: timerAtTop))
                     .transition(reduceMotion ? .identity : .move(edge: .bottom))
                     .zIndex(1)
@@ -783,6 +761,32 @@ struct Agenda: View {
     }
 
     private func expandedTimer(_ session: Session) -> some View {
+        #if os(iOS)
+            // Only the fullscreen scenery follows wall time. The session keeps its synced deadline.
+            TimelineView(.everyMinute) { tick in
+                let trail = Trail.at(tick.date, zone: zone)
+                timerViewport { size in
+                    TimerCard(store: store, session: session, trail: trail, viewport: size) { expanded = false }
+                        .frame(maxWidth: .infinity)
+                }
+                .background {
+                    LinearGradient(colors: [trail.sky, trail.sky, trail.ground, trail.ground],
+                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                }
+                .preferredColorScheme(settings ? nil : (trail == .aurora ? .dark : .light))
+            }
+        #else
+            timerViewport { size in
+                // Leave room for the title and actions even in a short window.
+                let diameter = min(420, max(240, size.height - 220))
+                TimerCard(store: store, session: session, expanded: true, dialSize: diameter)
+                    .frame(maxWidth: 570).padding(.horizontal)
+                    .frame(maxWidth: .infinity, minHeight: size.height)
+            }.background { Design.canvas(scheme).ignoresSafeArea() }
+        #endif
+    }
+
+    private func timerViewport<Content: View>(@ViewBuilder content: @escaping (CGSize) -> Content) -> some View {
         VStack(spacing: 0) {
             #if os(macOS)
                 BackToPlan { expanded = false }
@@ -792,17 +796,7 @@ struct Agenda: View {
             GeometryReader { viewport in
                 ScrollView {
                     VStack(spacing: 0) {
-                        #if os(macOS)
-                            // Leave room for the title and actions even in a short window.
-                            let diameter = min(420, max(240, viewport.size.height - 220))
-                            TimerCard(store: store, session: session, expanded: true, dialSize: diameter)
-                                .frame(maxWidth: 570).padding(.horizontal)
-                                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
-                        #else
-                            TimerCard(store: store, session: session, expanded: true,
-                                      viewport: viewport.size) { expanded = false }
-                                .frame(maxWidth: .infinity)
-                        #endif
+                        content(viewport.size)
                     }
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.frame(in: .scrollView).minY >= -1
@@ -878,27 +872,20 @@ struct Agenda: View {
             edit: editTask, schedule: schedule, toggle: toggle, foundID: navigating ? highlighted : found?.id)
     }
 
-    private var agendaAccent: Color {
-        #if os(iOS)
-            colors.accent
-        #else
-            accent
-        #endif
-    }
-
     #if os(iOS)
-    private var trailBar: some View {
+    private var mobileBar: some View {
         VStack(spacing: 0) {
             if let session = store.plan.session {
+                Design.divider(scheme).opacity(0.55).frame(height: 1)
                 HStack(spacing: 0) {
-                    TimerCard(store: store, session: session, expanded: false) { expanded = true }
+                    TimerCard(store: store, session: session) { expanded = true }
                     addTask.padding(.trailing, 10)
                 }
                 SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                     let duration = max(1, Double(session.end - session.start) / 1000)
                     let elapsed = session.preparing ? 0 : max(0, 1 - remaining / duration)
-                    colors.accent.scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
-                }.frame(height: 3).background(colors.soft).clipShape(Capsule())
+                    session.style.signal(scheme).scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
+                }.frame(height: 3).background(Design.selection(scheme)).clipShape(Capsule())
                     .padding(.horizontal, Design.mobileGutter).padding(.bottom, 6).accessibilityHidden(true)
             } else {
                 captureActions.padding(.horizontal, Design.mobileGutter)
@@ -906,11 +893,7 @@ struct Agenda: View {
             }
         }.frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
         .frame(maxWidth: .infinity)
-        .background {
-            LinearGradient(colors: [Design.canvas(scheme), colors.sky, colors.sky],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
-        }
+        .background(Design.canvas(scheme), ignoresSafeAreaEdges: [.bottom, .horizontal])
     }
     #endif
 
@@ -925,11 +908,9 @@ struct Agenda: View {
     private var addTask: some View {
         let label = inboxOpen ? Design.addToInbox : Design.addTask
         let compact = store.plan.session != nil
-        #if os(macOS)
-            let primary = inboxOpen || (!compact && !store.plan.tasks.contains {
-                !$0.done && !$0.day.isEmpty && ($0.day == day || (today && $0.day < day))
-            })
-        #endif
+        let primary = (inboxOpen && (desktop || !compact)) || (!compact && !store.plan.tasks.contains {
+            !$0.done && !$0.day.isEmpty && ($0.day == day || (today && $0.day < day))
+        })
         return Button {
             returnToAdd = addFocused
             editing = Item(day: inboxOpen ? "" : day)
@@ -939,10 +920,10 @@ struct Agenda: View {
                 if !compact { Text(label) }
             }.font(Design.actionLabel)
                 #if os(iOS)
-                    .foregroundStyle(compact ? colors.accent : Design.canvas(scheme))
+                    .foregroundStyle(primary ? Color.white : Design.ink(scheme))
                     .frame(minWidth: Design.mobileTarget, maxWidth: compact ? Design.mobileTarget : .infinity,
                            minHeight: compact ? Design.mobileTarget : 42)
-                    .background(compact ? colors.soft : colors.accent, in: Capsule())
+                    .controlCapsule(primary ? actionFill : Design.selection(scheme), scheme: scheme, primary: primary)
                     .frame(minHeight: Design.mobileTarget)
                 #else
                     .foregroundStyle(primary ? Color.white : Design.ink(scheme)).padding(.horizontal, compact ? 0 : 13)
@@ -968,8 +949,8 @@ struct Agenda: View {
         Button(action: startPomodoro) {
             Label(Design.quickFocus, systemImage: "clock").font(Design.actionLabel)
                 #if os(iOS)
-                    .foregroundStyle(colors.accent).frame(maxWidth: .infinity, minHeight: 42)
-                    .background(colors.soft, in: Capsule()).frame(minHeight: Design.mobileTarget)
+                    .foregroundStyle(Design.ink(scheme)).frame(maxWidth: .infinity, minHeight: 42)
+                    .controlCapsule(Design.surface(scheme), scheme: scheme).frame(minHeight: Design.mobileTarget)
                 #else
                     .foregroundStyle(Design.ink(scheme)).padding(.horizontal, 16).frame(minHeight: 38)
                     .controlCapsule(Design.surface(scheme), scheme: scheme).frame(minHeight: Design.controlTarget)
@@ -982,14 +963,14 @@ struct Agenda: View {
         Button { found = nil; searching = true } label: {
             Image(systemName: "magnifyingglass").font(.title3).controlSymbol()
                 .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                .foregroundStyle(headingInk)
+                .foregroundStyle(Design.ink(scheme))
         }.buttonStyle(Press()).accessibilityLabel(Design.searchTasks)
             .help(Design.searchTasks).keyboardShortcut("f")
     }
 
     private var returnToday: some View {
         Button { choose(.now) } label: {
-            Text("Today").font(Design.actionLabel).foregroundStyle(agendaAccent)
+            Text("Today").font(Design.actionLabel).foregroundStyle(accent)
                 .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
                 .controlCapsule(Design.selection(scheme), scheme: scheme)
                 .frame(minHeight: Design.controlTarget)
@@ -1010,7 +991,7 @@ struct Agenda: View {
                         Text(title).font(Design.pageHeading).lineLimit(1).minimumScaleFactor(0.6)
                         if today {
                             Text(selected.formatted(.dateTime.weekday().month().day())).font(.subheadline)
-                                .foregroundStyle(headingDetail)
+                                .foregroundStyle(muted)
                         }
                     }
                     Image(systemName: "chevron.down").font(.body).controlSymbol()
@@ -1036,8 +1017,8 @@ struct Agenda: View {
                         Image(systemName: "tray").controlSymbol()
                         if desktop { Text(Design.inbox).font(Design.actionLabel) }
                         let count = inbox.filter { !$0.done }.count
-                        if count > 0 { Text("\(count)").font(.subheadline).monospacedDigit().foregroundStyle(headingDetail) }
-                    }.font(.title3).foregroundStyle(headingInk).padding(.horizontal, 10)
+                        if count > 0 { Text("\(count)").font(.subheadline).monospacedDigit().foregroundStyle(muted) }
+                    }.font(.title3).foregroundStyle(Design.ink(scheme)).padding(.horizontal, 10)
                         .frame(minWidth: Design.mobileTarget, minHeight: Design.mobileTarget)
                 }.buttonStyle(Press()).accessibilityLabel(Design.inbox)
                     .accessibilityValue("\(inbox.filter { !$0.done }.count) open")
@@ -1046,57 +1027,10 @@ struct Agenda: View {
             Button { settings = true } label: {
                 Image(systemName: "slider.horizontal.3").font(.title3).controlSymbol()
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    .foregroundStyle(headingInk)
+                    .foregroundStyle(Design.ink(scheme))
             }.accessibilityLabel("Settings, \(store.plan.status)").buttonStyle(Press())
                 .help("Settings · \(store.plan.status)").keyboardShortcut(",")
         }
-    }
-
-    private var headingDetail: Color {
-        #if os(iOS)
-            headingInk.opacity(0.82)
-        #else
-            muted
-        #endif
-    }
-
-    @ViewBuilder private func agendaHeading(companions: Bool) -> some View {
-        let content = Group {
-            if inboxOpen {
-                HStack {
-                    Button { inboxOpen = false } label: {
-                        Label(Design.backToDay, systemImage: "chevron.backward")
-                            .font(Design.actionLabel).foregroundStyle(desktop ? accent : headingInk)
-                            .frame(minHeight: Design.mobileTarget)
-                    }.buttonStyle(Press())
-                    Spacer()
-                    headingActions
-                }
-            } else {
-                heading(showCompanions: companions)
-            }
-        }
-        #if os(iOS)
-            let skyline: CGFloat = verticalSize == .compact ? 16 : 32
-            content.foregroundStyle(headingInk)
-                .padding(.top, verticalSize == .compact ? 4 : 12)
-                .padding(.bottom, skyline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    LinearGradient(colors: [colors.sky, colors.sky, Design.canvas(scheme)], startPoint: .top, endPoint: .bottom)
-                        .overlay(alignment: .bottom) {
-                            Image("trail_\(trail.name)_header").renderingMode(.template).resizable().scaledToFill()
-                                .frame(height: skyline).clipped().foregroundStyle(colors.accent)
-                                .opacity(scheme == .dark ? 0.22 : 0.19).accessibilityHidden(true)
-                        }
-                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Design.bannerRadius,
-                                                       bottomTrailingRadius: Design.bannerRadius))
-                    .containerRelativeFrame(.horizontal)
-                    .ignoresSafeArea(.container, edges: .horizontal)
-                }
-        #else
-            content
-        #endif
     }
 
     private var agenda: some View {
@@ -1143,10 +1077,18 @@ struct Agenda: View {
         return ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: desktop ? 20 : 15) {
-                    agendaHeading(companions: desktop && !open.isEmpty && store.plan.session == nil && today)
                     if inboxOpen {
+                        HStack {
+                            Button { inboxOpen = false } label: {
+                                Label(Design.backToDay, systemImage: "chevron.backward")
+                                    .font(Design.actionLabel).foregroundStyle(accent).frame(minHeight: Design.mobileTarget)
+                            }.buttonStyle(Press())
+                            Spacer()
+                            headingActions
+                        }
                         inboxList
                     } else {
+                        heading(showCompanions: desktop && !open.isEmpty && store.plan.session == nil && today)
                         WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
                         if welcome || celebrate {
                             OpenDay(completed: count, focused: focusedMinutes, showTasks: summaryOnly ? { folded = false } : nil)
@@ -1162,7 +1104,7 @@ struct Agenda: View {
                         }
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
-                    .top, desktop ? 26 : 0
+                    .top, desktop ? 26 : 16
                 ).padding(
                     .bottom, 12
                 ).frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)

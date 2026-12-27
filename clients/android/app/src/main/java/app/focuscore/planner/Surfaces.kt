@@ -340,9 +340,9 @@ abstract class Surfaces : Activity() {
         add(action, gap = 8)
     }
 
-    fun pageHeader(title: CharSequence, action: View? = null, tint: Int = ink, back: () -> Unit) = row().apply {
-        square(iconButton(R.drawable.back, "Back", Color.TRANSPARENT, tint, back), Design.mobileTarget)
-        add(label("", 24, tint).apply {
+    fun pageHeader(title: CharSequence, action: View? = null, back: () -> Unit) = row().apply {
+        square(pageBack(back), Design.mobileTarget)
+        add(label("", 24).apply {
             text = title
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             maxLines = 2
@@ -414,7 +414,7 @@ internal fun Agenda.formPage(
                 else add(label(name, Design.taskTitle).apply { gravity = Gravity.CENTER }, 1f)
                 if (done != null) add(done)
             })
-        } else add(pageHeader(name, done, back = page::cancel))
+        } else add(pageHeader(name, done, page::cancel))
         // Leave submission errors visible with the keyboard open.
         if (error != null) add(error.apply { pad(Design.mobileGutter, 0) }, gap = 6)
         addView(

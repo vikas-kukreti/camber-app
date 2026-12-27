@@ -99,20 +99,14 @@ class AgendaTest {
         until { action(Design.addTask) != null }
         fun checkBar(vararg buttons: ViewGroup) {
             val bar = buttons.first().parent as ViewGroup
-            val footer = bar.parent as ViewGroup
-            val page = footer.parent as ViewGroup
+            val page = bar.parent as ViewGroup
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
                 .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())
-            val sky = page.getChildAt(0) as ViewGroup
-            assertEquals(0, page.paddingTop + page.paddingBottom)
-            assertEquals(40, sky.getChildAt(0).paddingTop)
-            assertEquals(24, footer.paddingBottom)
-            for (edge in listOf(sky, footer)) {
-                val gradient = edge.background as android.graphics.drawable.GradientDrawable
-                assertEquals(activity.colors.sky, gradient.colors!!.first())
-                assertEquals(activity.paper, gradient.colors!!.last())
-            }
+            assertEquals(40, page.paddingTop)
+            assertEquals(24, page.paddingBottom)
+            assertEquals(activity.paper, (page.background as android.graphics.drawable.ColorDrawable).color)
+            assertTrue(page.getChildAt(0).background == null && bar.background == null)
             for (width in listOf(320, 412, 680)) {
                 bar.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(width), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(activity.dp(720), View.MeasureSpec.AT_MOST))

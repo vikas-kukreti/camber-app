@@ -250,9 +250,6 @@ struct WeekStrip: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var direction
-    #if os(iOS)
-        @Environment(\.mobileTrail) private var trail
-    #endif
     private let calendar = Calendar.current
     private func shift(_ step: Int) {
         let unit: Calendar.Component = pull.expanded ? .month : .weekOfYear
@@ -266,31 +263,21 @@ struct WeekStrip: View {
         let active = calendar.isDate(date, inSameDayAs: value)
         let today = calendar.isDateInToday(value)
         let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
+        let accent = Design.focusSignal(scheme)
         let ink = local ? Design.ink(scheme) : Design.calendarMuted(scheme)
-        #if os(iOS)
-            let accent = trail.agenda(scheme).accent
-            let dayInk = active ? Design.canvas(scheme) : today ? accent : ink
-            let fill = active ? accent : Color.clear
-            let dot = today || local ? accent : Design.calendarMuted(scheme)
-        #else
-            let accent = Design.focusSignal(scheme)
-            let dayInk = active ? Color.white : today ? Design.canvas(scheme) : ink
-            let fill = active ? actionFill : today ? accent : Color.clear
-            let dot = today ? Design.canvas(scheme) : local ? accent : Design.calendarMuted(scheme)
-        #endif
         return Button {
             if active { pull.toggle(reduced: reduced) } else { choose(value) }
         } label: {
             Text(value, format: .dateTime.day())
                 .font(.system(size: Design.dayNumber).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .foregroundStyle(dayInk)
+                .foregroundStyle(active ? Color.white : today ? Design.canvas(scheme) : ink)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
-                .background(fill, in: Circle())
+                .background(active ? actionFill : today ? accent : .clear, in: Circle())
                 .overlay {
                     if today && !active { Circle().strokeBorder(accent) }
                     if busy && !active {
-                        Circle().fill(dot)
+                        Circle().fill(today ? Design.canvas(scheme) : local ? accent : Design.calendarMuted(scheme))
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }
@@ -388,18 +375,18 @@ struct WeekStrip: View {
 struct Companions: View {
     var finished = false
     var compact = false
-    #if os(iOS)
-        @Environment(\.mobileTrail) private var trail
-    #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appeared = false
 
-    #if os(macOS)
     // These shared PNGs are loose bundle resources, outside the asset catalog.
     private static func layer(_ name: String) -> Image {
         if let url = Bundle.main.url(forResource: "companion_" + name, withExtension: "png") {
-            if let image = NSImage(contentsOf: url) { return Image(nsImage: image) }
+            #if os(macOS)
+                if let image = NSImage(contentsOf: url) { return Image(nsImage: image) }
+            #else
+                if let image = UIImage(contentsOfFile: url.path) { return Image(uiImage: image) }
+            #endif
         }
         return Image(systemName: "book")
     }
@@ -407,15 +394,9 @@ struct Companions: View {
         ["desk", "plan", "done", "open", "closed", "check", "rays", "header"].flatMap { name in
             [name, name + "_dark"].map { ($0, layer($0)) }
         })
-    #endif
     private func image(_ name: String) -> some View {
-        let key = name + (scheme == .dark ? "_dark" : "")
-        #if os(iOS)
-            let layer = Image(name == "header" ? "companion_" + key : "trail_\(trail.name)_pip_\(key)")
-        #else
-            let layer = Self.artwork[key]!
-        #endif
-        return layer.renderingMode(.original).resizable().scaledToFit()
+        Self.artwork[name + (scheme == .dark ? "_dark" : "")]!
+            .renderingMode(.original).resizable().scaledToFit()
     }
 
     var body: some View {
@@ -599,24 +580,20 @@ struct SessionTime<Content: View>: View {
 struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
-    let expanded: Bool
     #if os(macOS)
+        let expanded: Bool
         var dialSize: CGFloat = Design.dialSize
     #else
-        @Environment(\.mobileTrail) private var trail
+        var trail: Trail? = nil
+        private var expanded: Bool { trail != nil }
         var viewport: CGSize = .zero
     #endif
     var expand: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
-    #if os(macOS)
-        private var signal: Color { session.style.signal(scheme) }
-        private var field: Color { session.style.field(scheme) }
-    #else
-        private var colors: Trail.AgendaColors { trail.agenda(scheme) }
-        private var signal: Color { colors.accent }
-    #endif
+    private var signal: Color { session.style.signal(scheme) }
+    private var field: Color { session.style.field(scheme) }
     private var detail: String {
         if session.pause != nil || session.preparing {
             return "\(Int(duration / 60)) min " + (session.resting ? "break" : "focus")
@@ -719,11 +696,8 @@ struct TimerCard: View {
                         progress.frame(width: 44, height: 44)
                             .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal))
                     #else
-                        Image("trail_\(trail.name)_\(session.resting || session.pause != nil ? "rest" : "focus")")
-                            .resizable().scaledToFit()
+                        Image(systemName: "chevron.up").controlSymbol().foregroundStyle(Design.ink(scheme))
                             .frame(width: 44, height: 44).accessibilityHidden(true)
-                            .scaleEffect(session.pause == nil || reduced ? 1 : 0.93, anchor: .bottom)
-                            .animation(reduced ? nil : .spring(duration: 0.32, bounce: 0.18), value: session.pause != nil)
                     #endif
                     VStack(alignment: .leading, spacing: 2) {
                         #if os(iOS)
@@ -753,8 +727,8 @@ struct TimerCard: View {
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
                         .controlSymbol()
-                        .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .background(colors.soft, in: Circle())
+                        .foregroundStyle(Design.ink(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                        .controlCapsule(Design.selection(scheme), scheme: scheme)
                 }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
             #endif
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
@@ -807,7 +781,7 @@ struct TimerCard: View {
                 if expanded { sessionDetails } else { strip }
             }.foregroundStyle(Design.ink(scheme))
         #else
-            if expanded {
+            if let trail {
                 TrailTimer(session: session, plan: store.plan, trail: trail, viewport: viewport, detail: detail,
                            finishLabel: finishLabel, collapse: { expand?() }, toggle: {
                                store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
@@ -866,29 +840,13 @@ struct TaskRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
-    #if os(iOS)
-        @Environment(\.mobileTrail) private var trail
-    #endif
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
         let primary = next && session == nil
         let details = task.done && !showCompletedDetails ? task.contentSummary :
             (overdue ? task.dateLabel + "   ·   " : "") + task.details
-        #if os(iOS)
-            let colors = trail.agenda(scheme)
-            let field = active || primary ? colors.sky : Design.selection(scheme)
-            let accent = colors.accent
-            let primaryFill = accent
-            let primaryInk = Design.canvas(scheme)
-            let signal = accent
-        #else
-            let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
-                               : primary ? Design.taskField(scheme) : Design.selection(scheme)
-            let accent = Design.focusSignal(scheme)
-            let primaryFill = actionFill
-            let primaryInk = Color.white
-            let signal = session?.style.signal(scheme) ?? accent
-        #endif
+        let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
+                           : primary ? Design.taskField(scheme) : Design.selection(scheme)
         HStack(spacing: 5) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
@@ -898,7 +856,7 @@ struct TaskRow: View {
                     act("done")
                 } label: {
                     Image(systemName: task.done ? "checkmark.circle" : "circle")
-                        .font(.title2).controlSymbol().foregroundStyle(task.done ? accent : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
+                        .font(.title2).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
@@ -932,15 +890,15 @@ struct TaskRow: View {
                             Text(Design.startFocus).font(Design.actionLabel).fixedSize()
                         }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
-                        .background(primary ? primaryFill : Color.clear, in: Capsule())
-                        .foregroundStyle(primary ? primaryInk : session == nil ? Design.ink(scheme) : Design.muted(scheme))
+                        .background(primary ? actionFill : Color.clear, in: Capsule())
+                        .foregroundStyle(primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme))
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active, let session {
                 Button { act("expand") } label: {
-                    Image(systemName: session.style.symbol).controlSymbol().foregroundStyle(signal)
+                    Image(systemName: session.style.symbol).controlSymbol().foregroundStyle(session.style.signal(scheme))
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }

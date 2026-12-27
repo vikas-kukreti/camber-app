@@ -47,7 +47,6 @@ def sample(d):
 
 routes = {}
 for scene, sky in (("blossom", "#FFEDE5"), ("summit", "#F4F1DC"), ("aurora", "#0B112B")):
-    render(ET.parse(source / f"{scene}_header.svg").getroot(), f"{scene}_header")
     svg = ET.parse(source / f"{scene}.svg").getroot()
     route = svg.find("*[@id='route']")
     routes[scene] = sample(route.get("d"))

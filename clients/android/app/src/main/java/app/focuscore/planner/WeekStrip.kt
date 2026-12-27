@@ -2,6 +2,7 @@ package app.focuscore.planner
 
 import android.animation.ValueAnimator
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
@@ -35,7 +36,6 @@ internal class WeekStrip(
     private val anchor = (date.toEpochDay() - first.toEpochDay()).toInt() / 7
     private val today = LocalDate.now()
     private val calendarMuted = Design.calendarMuted(host.dark)
-    private val accent = host.colors.accent
     private val full = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
     private val rowHeight = host.dp(Design.mobileTarget)
     val travel = rowHeight * 5
@@ -93,8 +93,8 @@ internal class WeekStrip(
             maxLines = 1
             setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(when {
-                selectedDay -> host.paper
-                current -> accent
+                selectedDay -> Color.WHITE
+                current -> host.paper
                 !inMonth -> calendarMuted
                 else -> host.ink
             })
@@ -104,7 +104,7 @@ internal class WeekStrip(
             isFocusable = true
             defaultFocusHighlightEnabled = false
             setOnFocusChangeListener { view, focused ->
-                view.foreground = if (focused) host.focusOutline(accent, Design.dayRadius) else null
+                view.foreground = if (focused) host.focusOutline(host.accent, Design.dayRadius) else null
             }
             contentDescription = day.format(full)
             if (Build.VERSION.SDK_INT >= 30 && marked) stateDescription = "Has open tasks"
@@ -123,18 +123,20 @@ internal class WeekStrip(
             val x = width / 2f
             val y = height / 2f
             val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
-            marker.color = accent
-            if (selectedDay) {
+            if (selectedDay || current) {
+                marker.color = if (selectedDay) host.actionFill else host.accent
                 canvas.drawCircle(x, y, radius, marker)
-            } else if (current) {
-                marker.style = Paint.Style.STROKE
-                marker.strokeWidth = host.dp(1).toFloat()
-                canvas.drawCircle(x, y, radius - marker.strokeWidth / 2, marker)
-                marker.style = Paint.Style.FILL
+                if (current && !selectedDay) {
+                    marker.style = Paint.Style.STROKE
+                    marker.strokeWidth = host.dp(1).toFloat()
+                    marker.color = host.accent
+                    canvas.drawCircle(x, y, radius - marker.strokeWidth / 2, marker)
+                    marker.style = Paint.Style.FILL
+                }
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                marker.color = if (current || inMonth) accent else calendarMuted
+                marker.color = if (current) host.paper else if (inMonth) host.accent else calendarMuted
                 canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }

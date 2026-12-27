@@ -40,12 +40,6 @@ def validate(colors, palette, focus):
         check(accent, palette["selection"][mode])
         check(palette["ink"][mode], palette["selection"][mode])
         check(palette["muted"][mode], palette["selection"][mode])
-        for trail in ("blossom", "summit", "aurora"):
-            signal = palette[trail + "Accent"][mode]
-            check(signal, palette["canvas"][mode])
-            check(signal, palette[trail + "Soft"][mode])
-            for role in ("ink", "muted", trail + "Accent"):
-                check(palette[role][mode], palette[trail + "Sky"][mode])
         for phase in ("focus", "pause", "break"):
             field = palette[phase + "Field"][mode]
             for backdrop in ("surface", "canvas"):

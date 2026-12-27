@@ -13,30 +13,19 @@ import java.time.LocalTime
 import kotlin.math.min
 import kotlin.math.sin
 
-internal data class AgendaColors(val sky: Int, val soft: Int, val accent: Int)
-
 internal enum class Trail(
-    val key: String, val header: Int, val sky: Int, val ink: Int, val ground: Int,
+    val key: String, val sky: Int, val ink: Int, val ground: Int,
     val accent: Int, val line: Int, val art: Int, val focus: Int, val rest: Int, val done: Int,
 ) {
-    Blossom("blossom", R.drawable.trail_blossom_header,
-        0xffffede5.toInt(), 0xff54273a.toInt(), 0xff48283d.toInt(),
+    Blossom("blossom", 0xffffede5.toInt(), 0xff54273a.toInt(), 0xff48283d.toInt(),
         0xffffd4cc.toInt(), 0xffbb253f.toInt(), R.drawable.trail_blossom, R.drawable.trail_blossom_focus,
         R.drawable.trail_blossom_rest, R.drawable.trail_blossom_done),
-    Summit("summit", R.drawable.trail_summit_header,
-        0xfff4f1dc.toInt(), 0xff19382c.toInt(), 0xff19382c.toInt(),
+    Summit("summit", 0xfff4f1dc.toInt(), 0xff19382c.toInt(), 0xff19382c.toInt(),
         0xffe1f09e.toInt(), 0xffda612d.toInt(), R.drawable.trail_summit, R.drawable.trail_summit_focus,
         R.drawable.trail_summit_rest, R.drawable.trail_summit_done),
-    Aurora("aurora", R.drawable.trail_aurora_header,
-        0xff0b112b.toInt(), 0xfffff8e5.toInt(), 0xff09172c.toInt(),
+    Aurora("aurora", 0xff0b112b.toInt(), 0xfffff8e5.toInt(), 0xff09172c.toInt(),
         0xffffcf84.toInt(), 0xffffbf62.toInt(), R.drawable.trail_aurora, R.drawable.trail_aurora_focus,
         R.drawable.trail_aurora_rest, R.drawable.trail_aurora_done);
-
-    fun agenda(dark: Boolean) = when (this) {
-        Blossom -> AgendaColors(Design.blossomSky(dark), Design.blossomSoft(dark), Design.blossomAccent(dark))
-        Summit -> AgendaColors(Design.summitSky(dark), Design.summitSoft(dark), Design.summitAccent(dark))
-        Aurora -> AgendaColors(Design.auroraSky(dark), Design.auroraSoft(dark), Design.auroraAccent(dark))
-    }
 
     companion object {
         val footerInk = 0xfffff5e5.toInt()
