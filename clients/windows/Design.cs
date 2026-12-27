@@ -15,6 +15,15 @@ static class Design
     public static string ActionFill(bool dark) => dark ? "#2368D7" : "#2368D7";
     public static string FocusField(bool dark) => dark ? "#101F3C" : "#ECF2FF";
     public static string FocusSignal(bool dark) => dark ? "#8AB4FF" : "#1956AF";
+    public static string BlossomSky(bool dark) => dark ? "#21161D" : "#FFF2F4";
+    public static string BlossomSoft(bool dark) => dark ? "#432635" : "#F9DDE5";
+    public static string BlossomAccent(bool dark) => dark ? "#FFADC6" : "#A3395C";
+    public static string SummitSky(bool dark) => dark ? "#101F1B" : "#EDF8F2";
+    public static string SummitSoft(bool dark) => dark ? "#1D3B33" : "#D4EEE2";
+    public static string SummitAccent(bool dark) => dark ? "#86DBBB" : "#18634F";
+    public static string AuroraSky(bool dark) => dark ? "#141A2B" : "#EFF3FF";
+    public static string AuroraSoft(bool dark) => dark ? "#283656" : "#DCE5FF";
+    public static string AuroraAccent(bool dark) => dark ? "#ADC4FF" : "#405CA9";
     public static string PauseField(bool dark) => dark ? "#302218" : "#FFF1DA";
     public static string PauseSignal(bool dark) => dark ? "#FFD69B" : "#89450F";
     public static string BreakField(bool dark) => dark ? "#102A26" : "#E1F8F2";

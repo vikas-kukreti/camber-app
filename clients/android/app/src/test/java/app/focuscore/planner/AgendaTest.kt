@@ -108,10 +108,11 @@ class AgendaTest {
             assertEquals(0, page.paddingTop + page.paddingBottom)
             assertEquals(40, sky.getChildAt(0).paddingTop)
             assertEquals(24, footer.paddingBottom)
-            val trail = Trail.at()
-            assertEquals(trail.ground, (footer.background as android.graphics.drawable.ColorDrawable).color)
-            assertEquals(if (activity.dark && trail != Trail.Aurora) trail.ground else trail.sky,
-                (sky.background as android.graphics.drawable.GradientDrawable).color!!.defaultColor)
+            for (edge in listOf(sky, footer)) {
+                val gradient = edge.background as android.graphics.drawable.GradientDrawable
+                assertEquals(activity.colors.sky, gradient.colors!!.first())
+                assertEquals(activity.paper, gradient.colors!!.last())
+            }
             for (width in listOf(320, 412, 680)) {
                 bar.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(width), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(activity.dp(720), View.MeasureSpec.AT_MOST))
@@ -148,7 +149,7 @@ class AgendaTest {
         for (cell in labels.drop(7)) {
             val value = LocalDate.parse(cell.contentDescription, full)
             val expected = when {
-                value == date -> android.graphics.Color.WHITE
+                value == date -> activity.paper
                 value.month == date.month -> activity.ink
                 else -> muted
             }
@@ -557,7 +558,6 @@ class AgendaTest {
         assertEquals("1:00:00", hour.text.toString())
         val belowHour = SessionClock(activity, state, session.put("pause", now + 1000))
         assertEquals("59:59", belowHour.text.toString())
-        assertTrue(hour.reservesHours && belowHour.reservesHours)
         controller.pause().stop().destroy()
     }
 

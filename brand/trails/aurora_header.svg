@@ -1,26 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 32">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-390 0 1170 36">
   <defs>
-    <linearGradient id="light" x2="0" y2="1">
-      <stop stop-color="#76ffe0" stop-opacity="0"/>
-      <stop offset=".7" stop-color="#59d2bd" stop-opacity=".68"/>
-      <stop offset="1" stop-color="#66cdf4" stop-opacity=".22"/>
-    </linearGradient>
-    <path id="fir" d="M-6 0l4-7h-3l4-6h-2l3-7 4 7H2l4 6H3l4 7Z"/>
+    <path id="pine" d="m-5 0 4-7h-3l4-9 4 9H1L5 0Z"/>
+    <path id="star" d="M0-4Q0 0 4 0 0 0 0 4 0 0-4 0 0 0 0-4"/>
   </defs>
-  <path d="M0 0H390V15Q345 31 283 16T165 21 0 13Z" fill="url(#light)"/>
-  <path d="M0 0H390V21Q330 10 252 24T113 14 0 20Z" fill="url(#light)" opacity=".6"/>
-  <path d="M247 1a11 11 0 1 0 13 13A11 11 0 0 1 247 1Z" fill="#ffdf99"/>
-  <path d="M0 21 56 9 94 21 130 15 180 22 208 12 254 24 316 10 390 21V32H0Z" fill="#314972"/>
-  <path d="M0 17Q26 16 105 24T219 23T302 21T390 14V32H0Z" fill="#1b3055"/>
-  <g fill="#09172c" xmlns:xlink="http://www.w3.org/1999/xlink">
-    <path d="M0 20Q57 32 117 25T216 28T319 26T390 20V32H0Z"/>
-    <use xlink:href="#fir" x="17" y="24"/><use xlink:href="#fir" x="29" y="28"/>
-    <use xlink:href="#fir" x="126" y="28"/><use xlink:href="#fir" x="137" y="31"/>
-    <use xlink:href="#fir" x="337" y="29"/><use xlink:href="#fir" x="367" y="23"/>
-    <use xlink:href="#fir" x="377" y="25"/>
-  </g>
-  <g fill="#fff8e5">
-    <circle cx="72" cy="4" r="1"/><circle cx="193" cy="6" r=".9"/><circle cx="303" cy="4" r="1"/>
-    <path d="m99 3 1 3 3 1-3 1-1 3-1-3-3-1 3-1zm180 3 1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+  <path d="M268 2a11 11 0 1 0 13 13A12 12 0 0 1 268 2Z"/>
+  <use xlink:href="#star" x="235" y="10"/><use xlink:href="#star" x="298" y="8"/>
+  <use xlink:href="#star" x="82" y="12"/><use xlink:href="#star" x="-110" y="9"/>
+  <use xlink:href="#star" x="481" y="13"/>
+  <path opacity=".32" d="M-390 18C-270 4-242 26-161 21S-51 6 47 20 143 20 193 14 262 29 340 11 480 23 559 17 687 6 780 19V36H-390Z"/>
+  <path opacity=".51" d="M-390 27C-330 14-275 24-230 23S-61 10 46 25 168 16 205 20 248 32 340 20 477 26 583 20 705 10 780 18V36H-390Z"/>
+  <g opacity=".76">
+    <path d="M-390 28C-270 17-219 27-186 29S-63 17 33 24 127 35 204 29 271 33 350 24 510 35 630 30 699 19 780 22V36H-390Z"/>
+    <use xlink:href="#pine" x="33" y="26"/><use xlink:href="#pine" transform="translate(43 27) scale(.7)"/>
+    <use xlink:href="#pine" x="344" y="26"/><use xlink:href="#pine" transform="translate(357 25) scale(1.25)"/>
+    <use xlink:href="#pine" transform="translate(335 28) scale(.6)"/>
+    <use xlink:href="#pine" x="-110" y="32"/><use xlink:href="#pine" x="466" y="30"/>
   </g>
 </svg>

@@ -133,6 +133,9 @@ struct InboxList: View {
     let foundID: String?
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
+    #if os(iOS)
+        @Environment(\.mobileTrail) private var trail
+    #endif
     @Environment(\.dynamicTypeSize) private var typeSize
     private var target: String {
         Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
@@ -181,13 +184,20 @@ struct InboxList: View {
 
     private func row(_ task: Item) -> some View {
         let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
+        #if os(iOS)
+            let accent = trail.agenda(scheme).accent
+            let field = trail.agenda(scheme).sky
+        #else
+            let accent = Design.focusSignal(scheme)
+            let field = store.plan.session?.style.field(scheme) ?? Design.selection(scheme)
+        #endif
         let stacked = typeSize >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         let metadata = task.done ? task.contentSummary : task.details
         return HStack(alignment: stacked ? .top : .center, spacing: 4) {
             Button { toggle(task) } label: {
                 Image(systemName: task.done ? "checkmark.circle" : "circle")
-                    .font(.title3).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
+                    .font(.title3).controlSymbol().foregroundStyle(task.done ? accent : Design.muted(scheme))
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             layout {
@@ -210,7 +220,7 @@ struct InboxList: View {
                 }
             }
         }.buttonStyle(Press()).padding(7)
-            .background(active ? store.plan.session?.style.field(scheme) ?? Design.selection(scheme) : background,
+            .background(active ? field : background,
                         in: RoundedRectangle(cornerRadius: Design.dayRadius))
     }
 }

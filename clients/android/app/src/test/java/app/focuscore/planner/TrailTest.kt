@@ -52,6 +52,15 @@ class TrailTest {
         val session = JSONObject().put("task", "a").put("resting", false).put("pause", now)
             .put("start", now - 3600000).put("end", now + 3600000)
         for (trail in Trail.entries) {
+            session.put("title", "Write project brief")
+            val timer = host.timer(state, session, SessionClock(host, state, session), trail, "Add task", false, {}, {})
+            timer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            timer.layout(0, 0, width, timer.measuredHeight)
+            val lines = timer.nodes().filterIsInstance<TextView>().toList()
+            assertEquals(listOf("1:00:00", "Paused"), lines.map { it.text.toString() })
+            assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
+            assertEquals(trail.agenda(host.dark).accent, lines.first().currentTextColor)
             val view = host.trailScreen(state, session, trail, "Write project brief") {}
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))

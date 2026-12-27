@@ -13,20 +13,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
 
-fun Agenda.sessionField(s: JSONObject) =
-    when {
-        !s.isNull("pause") -> Design.pauseField(dark)
-        s.getBoolean("resting") -> Design.breakField(dark)
-        else -> Design.focusField(dark)
-    }
-
-fun Agenda.signal(s: JSONObject) =
-    when {
-        !s.isNull("pause") -> Design.pauseSignal(dark)
-        s.getBoolean("resting") -> Design.breakSignal(dark)
-        else -> Design.focusSignal(dark)
-    }
-
 internal fun durationText(minutes: Int) =
     when {
         minutes < 60 -> "$minutes min"
@@ -150,8 +136,6 @@ internal class SessionClock(
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
-    // Keep the same row layout when Pause rebuilds the timer below 1:00:00.
-    val reservesHours = duration >= 3_600_000L
     var progress = 0f
         private set
     var onProgress: ((Float) -> Unit)? = null
@@ -204,16 +188,18 @@ internal fun Agenda.timer(
     expand: () -> Unit,
 ) =
     column().apply {
-        val color = trail.accent
+        val palette = trail.agenda(dark)
+        val color = palette.accent
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
+        val title = if (rest) Design.breakTitle else s.getString("title")
+        val caption = if (running && !rest && !s.optBoolean("preparing")) title else s.phase()
         fun act(op: String) {
             app.send(command(op).put("target", s.getString("id")))
         }
         add(
             row().apply {
-                setBackgroundColor(trail.ground)
-                pad(10, 7)
+                pad(10, if (compactHeight) 4 else 10)
                 square(ImageButton(this@timer).apply {
                     controlSurface(Color.TRANSPARENT)
                     setImageResource(if (rest || !running) trail.rest else trail.focus)
@@ -231,41 +217,20 @@ internal fun Agenda.timer(
                         buttonFocus(color, 10)
                         accessibilityDelegate = buttonRole
                         setOnClickListener { expand() }
-                        add(
-                            (if (
-                                    resources.configuration.screenWidthDp < 380 ||
-                                        clock.reservesHours ||
-                                        resources.configuration.fontScale > 1.1f
-                                )
-                                    column()
-                                else textRow())
-                                .apply {
-                                    add(
-                                        clock.apply {
-                                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                                            textSize = 21f
-                                            setAutoSizeTextTypeUniformWithConfiguration(
-                                                dp(12), dp(24), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
-                                            )
-                                            setTextColor(color)
-                                        }
-                                    )
-                                    add(
-                                        label(s.phase(), 14, color).apply {
-                                            if (phaseChanged) emphasizePhase()
-                                        },
-                                        gap = if (orientation == LinearLayout.VERTICAL) 0 else 6,
-                                    )
-                                }
-                        )
-                        add(
-                            label(if (rest) Design.breakTitle else s.getString("title"), 14, Trail.footerInk)
-                                .apply {
-                                    maxLines = 1
-                                    ellipsize = TextUtils.TruncateAt.END
-                                },
-                            gap = 2,
-                        )
+                        // Reserve a full line before autosizing long hour counts.
+                        addView(clock.apply {
+                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                            setAutoSizeTextTypeUniformWithConfiguration(
+                                dp(12), dp(23), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
+                            )
+                            setTextColor(color)
+                        }, LinearLayout.LayoutParams(-1, dp(29)))
+                        add(label(caption, Design.metadata, ink).apply {
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            contentDescription = "${s.phase()} · $title"
+                            if (phaseChanged) emphasizePhase()
+                        }, gap = 2)
                     },
                     1f,
                     8,
@@ -274,8 +239,8 @@ internal fun Agenda.timer(
                     iconButton(
                         if (running) R.drawable.pause else R.drawable.play,
                         if (running) "Pause" else "Resume",
-                        trail.accent,
-                        trail.ground,
+                        color,
+                        paper,
                     ) {
                         act(if (running) "pause" else "resume")
                     }.apply { tag = TimerAction.Toggle },
@@ -287,31 +252,34 @@ internal fun Agenda.timer(
                         if (rest || s.getString("task").isEmpty()) R.drawable.stop
                         else R.drawable.check,
                         s.finishLabel(),
-                        Trail.secondary,
-                        Trail.footerInk,
+                        palette.soft,
+                        color,
                     ) {
                         finishSession(state, s)
                     }.apply { tag = TimerAction.Finish },
                     48,
                     4,
                 )
-                square(iconButton(R.drawable.add, addLabel, Trail.secondary, Trail.footerInk, capture).apply {
+                square(iconButton(R.drawable.add, addLabel, palette.soft, color, capture).apply {
                     tag = TimerAction.Add
                 }, 48, 8)
             }
         )
         // The daily total also uses this clock; keep its callback independent.
         val track = FrameLayout(this@timer).apply {
-            setBackgroundColor(trail.ground)
+            background = shape(palette.soft, 2)
+            clipToOutline = true
             val fill = View(this@timer).apply {
-                setBackgroundColor(trail.accent)
+                setBackgroundColor(color)
                 pivotX = 0f
                 scaleX = clock.progress
             }
             addView(fill, FrameLayout.LayoutParams(-1, dp(3)))
             clock.onProgress = { fill.scaleX = it }
         }
-        add(track)
+        addView(track, LinearLayout.LayoutParams(-1, dp(3)).apply {
+            setMargins(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(6))
+        })
     }
 
 fun Agenda.nextTask(

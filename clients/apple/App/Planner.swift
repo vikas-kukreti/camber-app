@@ -392,17 +392,14 @@ struct Agenda: View {
         private var showingTrail: Bool {
             expanded && store.plan.session != nil && store.plan.breakPrompt == nil && !settings
         }
-        private var dimSky: Bool { scheme == .dark && trail != .aurora }
-        private var agendaSky: Color { dimSky ? trail.ground : trail.sky }
+        private var colors: Trail.AgendaColors { trail.agenda(scheme) }
         private var showsAgenda: Bool { !settings && store.plan.serial > 0 && store.plan.breakPrompt == nil }
         private var statusScheme: ColorScheme? {
             if showingTrail { return trail == .aurora ? .dark : .light }
-            return showsAgenda && trail == .aurora ? .dark : nil
+            return nil
         }
-        private var headingInk: Color { dimSky ? trail.accent : trail.ink }
-    #else
-        private var headingInk: Color { Design.ink(scheme) }
     #endif
+    private var headingInk: Color { Design.ink(scheme) }
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -550,7 +547,7 @@ struct Agenda: View {
                 workspace
                     // Keep scrolling rows behind an opaque status bar with the toolbar hidden.
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        let sky = showingTrail ? trail.sky : showsAgenda ? agendaSky : Design.canvas(scheme)
+                        let sky = showingTrail ? trail.sky : showsAgenda ? colors.sky : Design.canvas(scheme)
                         sky.frame(height: 1)
                             .background(sky, ignoresSafeAreaEdges: [.top, .horizontal])
                             .accessibilityHidden(true)
@@ -675,7 +672,7 @@ struct Agenda: View {
                                 .padding(.horizontal, Design.desktopGutter).padding(.vertical, 18)
                         }
                     #endif
-                }.tint(accent).foregroundStyle(Design.ink(scheme))
+                }.tint(agendaAccent).foregroundStyle(Design.ink(scheme))
                     .disabled(expanded).accessibilityHidden(expanded)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
@@ -881,40 +878,38 @@ struct Agenda: View {
             edit: editTask, schedule: schedule, toggle: toggle, foundID: navigating ? highlighted : found?.id)
     }
 
+    private var agendaAccent: Color {
+        #if os(iOS)
+            colors.accent
+        #else
+            accent
+        #endif
+    }
+
     #if os(iOS)
     private var trailBar: some View {
         VStack(spacing: 0) {
-            Image("trail_\(trail.name)_ridge").resizable()
-                .frame(height: verticalSize == .compact ? 7 : 16).accessibilityHidden(true)
-                .ignoresSafeArea(.container, edges: .horizontal)
-            VStack(spacing: 0) {
-                if let session = store.plan.session {
-                    if typeSize.isAccessibilitySize {
-                        Button { expanded = true } label: {
-                            Text(session.displayTitle).font(.subheadline)
-                                .multilineTextAlignment(.leading)
-                                .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
-                        }.buttonStyle(Press()).accessibilityHint(Design.expandTimer)
-                            .timerTitleLines(verticalSize == .compact ? 1 : 2, for: session)
-                            .padding(.horizontal, Design.mobileGutter).padding(.top, 8)
-                    }
-                    HStack(spacing: 0) {
-                        TimerCard(store: store, session: session, expanded: false) { expanded = true }
-                        addTask.padding(.trailing, 10)
-                    }
-                    SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                        let duration = max(1, Double(session.end - session.start) / 1000)
-                        let elapsed = session.preparing ? 0 : max(0, 1 - remaining / duration)
-                        trail.accent.scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
-                    }.frame(height: 3).accessibilityHidden(true)
-                } else {
-                    captureActions.padding(.horizontal, Design.mobileGutter)
-                        .padding(.vertical, verticalSize == .compact ? 2 : 8)
+            if let session = store.plan.session {
+                HStack(spacing: 0) {
+                    TimerCard(store: store, session: session, expanded: false) { expanded = true }
+                    addTask.padding(.trailing, 10)
                 }
-            }.foregroundStyle(Trail.footerInk)
-                .frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
-                .frame(maxWidth: .infinity)
-                .background(trail.ground, ignoresSafeAreaEdges: [.bottom, .horizontal])
+                SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
+                    let duration = max(1, Double(session.end - session.start) / 1000)
+                    let elapsed = session.preparing ? 0 : max(0, 1 - remaining / duration)
+                    colors.accent.scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
+                }.frame(height: 3).background(colors.soft).clipShape(Capsule())
+                    .padding(.horizontal, Design.mobileGutter).padding(.bottom, 6).accessibilityHidden(true)
+            } else {
+                captureActions.padding(.horizontal, Design.mobileGutter)
+                    .padding(.vertical, verticalSize == .compact ? 2 : 8)
+            }
+        }.frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
+        .frame(maxWidth: .infinity)
+        .background {
+            LinearGradient(colors: [Design.canvas(scheme), colors.sky, colors.sky],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(.container, edges: [.bottom, .horizontal])
         }
     }
     #endif
@@ -944,10 +939,10 @@ struct Agenda: View {
                 if !compact { Text(label) }
             }.font(Design.actionLabel)
                 #if os(iOS)
-                    .foregroundStyle(compact ? Trail.footerInk : trail.ground)
+                    .foregroundStyle(compact ? colors.accent : Design.canvas(scheme))
                     .frame(minWidth: Design.mobileTarget, maxWidth: compact ? Design.mobileTarget : .infinity,
                            minHeight: compact ? Design.mobileTarget : 42)
-                    .background(compact ? Trail.secondary : trail.accent, in: Capsule())
+                    .background(compact ? colors.soft : colors.accent, in: Capsule())
                     .frame(minHeight: Design.mobileTarget)
                 #else
                     .foregroundStyle(primary ? Color.white : Design.ink(scheme)).padding(.horizontal, compact ? 0 : 13)
@@ -973,8 +968,8 @@ struct Agenda: View {
         Button(action: startPomodoro) {
             Label(Design.quickFocus, systemImage: "clock").font(Design.actionLabel)
                 #if os(iOS)
-                    .foregroundStyle(Trail.footerInk).frame(maxWidth: .infinity, minHeight: 42)
-                    .background(Trail.secondary, in: Capsule()).frame(minHeight: Design.mobileTarget)
+                    .foregroundStyle(colors.accent).frame(maxWidth: .infinity, minHeight: 42)
+                    .background(colors.soft, in: Capsule()).frame(minHeight: Design.mobileTarget)
                 #else
                     .foregroundStyle(Design.ink(scheme)).padding(.horizontal, 16).frame(minHeight: 38)
                     .controlCapsule(Design.surface(scheme), scheme: scheme).frame(minHeight: Design.controlTarget)
@@ -994,7 +989,7 @@ struct Agenda: View {
 
     private var returnToday: some View {
         Button { choose(.now) } label: {
-            Text("Today").font(Design.actionLabel).foregroundStyle(accent)
+            Text("Today").font(Design.actionLabel).foregroundStyle(agendaAccent)
                 .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
                 .controlCapsule(Design.selection(scheme), scheme: scheme)
                 .frame(minHeight: Design.controlTarget)
@@ -1082,16 +1077,18 @@ struct Agenda: View {
             }
         }
         #if os(iOS)
-            let skyline: CGFloat = verticalSize == .compact ? 12 : 30
+            let skyline: CGFloat = verticalSize == .compact ? 16 : 32
             content.foregroundStyle(headingInk)
                 .padding(.top, verticalSize == .compact ? 4 : 12)
                 .padding(.bottom, skyline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
-                    agendaSky.overlay(alignment: .bottom) {
-                        Image("trail_\(trail.name)_header").resizable().frame(height: skyline)
-                            .opacity(dimSky ? 0.72 : 1).accessibilityHidden(true)
-                    }
+                    LinearGradient(colors: [colors.sky, colors.sky, Design.canvas(scheme)], startPoint: .top, endPoint: .bottom)
+                        .overlay(alignment: .bottom) {
+                            Image("trail_\(trail.name)_header").renderingMode(.template).resizable().scaledToFill()
+                                .frame(height: skyline).clipped().foregroundStyle(colors.accent)
+                                .opacity(scheme == .dark ? 0.22 : 0.19).accessibilityHidden(true)
+                        }
                     .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: Design.bannerRadius,
                                                        bottomTrailingRadius: Design.bannerRadius))
                     .containerRelativeFrame(.horizontal)

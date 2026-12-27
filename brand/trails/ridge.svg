@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 16">
-  <path d="M0 5Q42 -3 93 5T202 6 298 6 390 3V16H0Z" fill="mid"/>
-  <path d="M0 8Q38 16 88 8T186 9 280 6 390 10V16H0Z" fill="near"/>
-  <path d="M0 10Q54 6 104 11T219 10 319 11 390 9V16H0Z" fill="ground"/>
-</svg>

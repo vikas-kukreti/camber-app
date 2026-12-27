@@ -250,6 +250,9 @@ struct WeekStrip: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var direction
+    #if os(iOS)
+        @Environment(\.mobileTrail) private var trail
+    #endif
     private let calendar = Calendar.current
     private func shift(_ step: Int) {
         let unit: Calendar.Component = pull.expanded ? .month : .weekOfYear
@@ -263,21 +266,31 @@ struct WeekStrip: View {
         let active = calendar.isDate(date, inSameDayAs: value)
         let today = calendar.isDateInToday(value)
         let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
-        let accent = Design.focusSignal(scheme)
         let ink = local ? Design.ink(scheme) : Design.calendarMuted(scheme)
+        #if os(iOS)
+            let accent = trail.agenda(scheme).accent
+            let dayInk = active ? Design.canvas(scheme) : today ? accent : ink
+            let fill = active ? accent : Color.clear
+            let dot = today || local ? accent : Design.calendarMuted(scheme)
+        #else
+            let accent = Design.focusSignal(scheme)
+            let dayInk = active ? Color.white : today ? Design.canvas(scheme) : ink
+            let fill = active ? actionFill : today ? accent : Color.clear
+            let dot = today ? Design.canvas(scheme) : local ? accent : Design.calendarMuted(scheme)
+        #endif
         return Button {
             if active { pull.toggle(reduced: reduced) } else { choose(value) }
         } label: {
             Text(value, format: .dateTime.day())
                 .font(.system(size: Design.dayNumber).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .foregroundStyle(active ? Color.white : today ? Design.canvas(scheme) : ink)
+                .foregroundStyle(dayInk)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
-                .background(active ? actionFill : today ? accent : .clear, in: Circle())
+                .background(fill, in: Circle())
                 .overlay {
                     if today && !active { Circle().strokeBorder(accent) }
                     if busy && !active {
-                        Circle().fill(today ? Design.canvas(scheme) : local ? accent : Design.calendarMuted(scheme))
+                        Circle().fill(dot)
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }
@@ -601,7 +614,8 @@ struct TimerCard: View {
         private var signal: Color { session.style.signal(scheme) }
         private var field: Color { session.style.field(scheme) }
     #else
-        private var signal: Color { trail.accent }
+        private var colors: Trail.AgendaColors { trail.agenda(scheme) }
+        private var signal: Color { colors.accent }
     #endif
     private var detail: String {
         if session.pause != nil || session.preparing {
@@ -680,45 +694,23 @@ struct TimerCard: View {
             Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase).transition(.identity)
         }
     }
-    #endif
-    private func inlineTime(_ digits: some View) -> some View {
+    private var compactTime: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            digits
-            compactPhase.font(Design.actionLabel).fixedSize()
+            clock
+            Text(session.phase).foregroundStyle(signal).contentTransition(.identity)
+                .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
+                .font(Design.actionLabel).fixedSize()
         }
     }
-    @ViewBuilder private var compactPhase: some View {
-        let phase = Text(session.phase).foregroundStyle(signal).contentTransition(.identity)
+    #else
+    private var stripCaption: some View {
+        let focusing = !session.preparing && !session.resting && session.pause == nil
+        return Text(focusing ? session.title : session.phase)
+            .font(.subheadline).lineLimit(1).foregroundStyle(Design.ink(scheme))
+            .accessibilityLabel("\(session.phase) · \(session.displayTitle)")
             .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
-        #if os(iOS)
-            // Keep the controls and scroll viewport still through Pause and Resume.
-            ZStack(alignment: .leading) {
-                Text(Design.focusing).lineLimit(1).hidden()
-                phase.lineLimit(1).minimumScaleFactor(0.4)
-            }
-        #else
-            phase
-        #endif
     }
-    @ViewBuilder private var compactTime: some View {
-        #if os(macOS)
-            // The minimum window width fits this row. Probing alternate layouts
-            // remeasures the live clock many times before the menu bar can draw.
-            inlineTime(clock)
-        #else
-            // Measure both layouts with one snapshot instead of two live clocks.
-            SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                let time = digits(remaining)
-                ViewThatFits(in: .horizontal) {
-                    inlineTime(time).fixedSize()
-                    VStack(alignment: .leading, spacing: 1) {
-                        time
-                        compactPhase.font(.caption)
-                    }
-                }
-            }
-        #endif
-    }
+    #endif
     private var strip: some View {
         HStack(spacing: 8) {
             Button { expand?() } label: {
@@ -734,11 +726,13 @@ struct TimerCard: View {
                             .animation(reduced ? nil : .spring(duration: 0.32, bounce: 0.18), value: session.pause != nil)
                     #endif
                     VStack(alignment: .leading, spacing: 2) {
-                        compactTime.foregroundStyle(signal)
                         #if os(iOS)
-                            if !typeSize.isAccessibilitySize { stripTitle.foregroundStyle(Trail.footerInk) }
+                            clock.foregroundStyle(signal)
+                            stripCaption
                         #else
-                            stripTitle
+                            compactTime.foregroundStyle(signal)
+                            Text(session.displayTitle)
+                                .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
                         #endif
                     }
                 }.frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
@@ -753,21 +747,17 @@ struct TimerCard: View {
                 } label: {
                     Image(systemName: running ? "pause" : "play")
                         .controlSymbol()
-                        .foregroundStyle(trail.ground).frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .background(trail.accent, in: Circle())
+                        .foregroundStyle(Design.canvas(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                        .background(signal, in: Circle())
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
                         .controlSymbol()
-                        .foregroundStyle(Trail.footerInk).frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .background(Trail.secondary, in: Circle())
+                        .foregroundStyle(signal).frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                        .background(colors.soft, in: Circle())
                 }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
             #endif
         }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
-    }
-    private var stripTitle: some View {
-        Text(session.displayTitle)
-            .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
     }
     #if os(macOS)
     private var labelsOutside: Bool { typeSize.isAccessibilitySize }
@@ -876,13 +866,29 @@ struct TaskRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    #if os(iOS)
+        @Environment(\.mobileTrail) private var trail
+    #endif
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
         let primary = next && session == nil
         let details = task.done && !showCompletedDetails ? task.contentSummary :
             (overdue ? task.dateLabel + "   ·   " : "") + task.details
-        let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
-                           : primary ? Design.taskField(scheme) : Design.selection(scheme)
+        #if os(iOS)
+            let colors = trail.agenda(scheme)
+            let field = active || primary ? colors.sky : Design.selection(scheme)
+            let accent = colors.accent
+            let primaryFill = accent
+            let primaryInk = Design.canvas(scheme)
+            let signal = accent
+        #else
+            let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
+                               : primary ? Design.taskField(scheme) : Design.selection(scheme)
+            let accent = Design.focusSignal(scheme)
+            let primaryFill = actionFill
+            let primaryInk = Color.white
+            let signal = session?.style.signal(scheme) ?? accent
+        #endif
         HStack(spacing: 5) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
@@ -892,7 +898,7 @@ struct TaskRow: View {
                     act("done")
                 } label: {
                     Image(systemName: task.done ? "checkmark.circle" : "circle")
-                        .font(.title2).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
+                        .font(.title2).controlSymbol().foregroundStyle(task.done ? accent : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
@@ -926,15 +932,15 @@ struct TaskRow: View {
                             Text(Design.startFocus).font(Design.actionLabel).fixedSize()
                         }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
-                        .background(primary ? actionFill : Color.clear, in: Capsule())
-                        .foregroundStyle(primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme))
+                        .background(primary ? primaryFill : Color.clear, in: Capsule())
+                        .foregroundStyle(primary ? primaryInk : session == nil ? Design.ink(scheme) : Design.muted(scheme))
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active, let session {
                 Button { act("expand") } label: {
-                    Image(systemName: session.style.symbol).controlSymbol().foregroundStyle(session.style.signal(scheme))
+                    Image(systemName: session.style.symbol).controlSymbol().foregroundStyle(signal)
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }

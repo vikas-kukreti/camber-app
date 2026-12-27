@@ -73,6 +73,7 @@ class Agenda : Surfaces() {
     )
 
     private data class ListLayout(
+        val trail: Trail,
         val day: String,
         val selected: LocalDate,
         val today: LocalDate,
@@ -96,14 +97,17 @@ class Agenda : Surfaces() {
         val player = FrameLayout(this@Agenda)
         var clock: SessionClock? = null
         val toolbar = column()
-        val skyline = panorama(activeTrail.header, if (compactHeight) 12 else 30)
+        val skyline = ImageView(this@Agenda).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            alpha = if (dark) .22f else .19f
+        }
         val tools = column().apply { add(toolbar) }
         val masthead = column().apply {
             add(tools)
-            addView(skyline)
+            addView(skyline, LinearLayout.LayoutParams(-1, dp(if (compactHeight) 16 else 32)))
             clipToOutline = true
         }
-        val ridge = panorama(activeTrail.ridge, if (compactHeight) 7 else 16)
         val headingArea = column()
         var header: Header? = null
         val actions = row()
@@ -154,6 +158,7 @@ class Agenda : Surfaces() {
     private val inboxSlide by lazy { Slide(plan.root) }
     private val focusPanel by lazy { column() }
     private var activeTrail = Trail.at()
+    internal val colors get() = activeTrail.agenda(dark)
     private val showingTrail get() = immersive && lastSession != null && lastPrompt == null
     private var focusScroll: ScrollView? = null
     private val focusLayer by lazy {
@@ -292,8 +297,8 @@ class Agenda : Surfaces() {
         val themed = app.view != null && (!immersive || showingTrail)
         val sky = themed && (1 until navigation.childCount).all { (navigation.getChildAt(it) as PlannerPage).modal }
         val ground = themed && currentPage == null
-        val lightSky = if (sky) activeTrail != Trail.Aurora && (showingTrail || !dark) else !dark
-        val lightBottom = !ground && !dark
+        val lightSky = if (sky && showingTrail) activeTrail != Trail.Aurora else !dark
+        val lightBottom = !(ground && showingTrail) && !dark
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !ground
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
@@ -301,7 +306,7 @@ class Agenda : Surfaces() {
             window.navigationBarColor = when {
                 !ground -> paper
                 Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
-                else -> activeTrail.ground
+                else -> if (showingTrail) activeTrail.ground else colors.sky
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 window.attributes = window.attributes.apply {
@@ -508,9 +513,8 @@ class Agenda : Surfaces() {
                 })
             }
             addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(plan.ridge)
             add(plan.footer)
-            // Extend both panoramas to the window edges, including behind cutouts and system bars.
+            // Only controls are inset; the gradients extend behind the system bars.
             plannerInsets { left, top, right, bottom ->
                 plan.tools.setPadding(left, top, right, 0)
                 body.setPadding(left, 0, right, 0)
@@ -594,13 +598,13 @@ class Agenda : Surfaces() {
         val name = if (count > 0) "Inbox · $count" else Design.inbox
         addView(iconButton(R.drawable.inbox, name, Color.TRANSPARENT, tint) { showInbox(true) })
         if (count > 0) {
-            val badge = label(if (count > 99) "99+" else "$count", 11, activeTrail.ground).apply {
+            val badge = label(if (count > 99) "99+" else "$count", 11, paper).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f)
                 minWidth = dp(17)
                 pad(3, 0)
-                background = shape(activeTrail.accent, 10, activeTrail.ground)
+                background = shape(colors.accent, 10)
             }
             addView(badge, FrameLayout.LayoutParams(-2, dp(17), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(3)
@@ -634,18 +638,17 @@ class Agenda : Surfaces() {
 
     private fun actionBar(actions: LinearLayout, inbox: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
-        actions.setBackgroundColor(activeTrail.ground)
         actions.removeAllViews()
         val gutter = if (inbox) maxOf(Design.mobileGutter, (minOf(resources.configuration.screenWidthDp, 680) - 380) / 2)
             else Design.mobileGutter
         actions.pad(gutter, if (compactHeight) 2 else 8)
         if (!inbox) {
-            actions.add(barButton(Design.quickFocus, R.drawable.clock, Trail.secondary, Trail.footerInk, ::startPomodoro).apply {
+            actions.add(barButton(Design.quickFocus, R.drawable.clock, colors.soft, colors.accent, ::startPomodoro).apply {
                 contentDescription = Design.pomodoro
                 tooltipText = Design.pomodoro
             }, 1f)
         }
-        actions.add(barButton(addLabel, R.drawable.add, activeTrail.accent, activeTrail.ground) { edit() }, 1f, if (inbox) 0 else 10)
+        actions.add(barButton(addLabel, R.drawable.add, colors.accent, paper) { edit() }, 1f, if (inbox) 0 else 10)
         // A wrapped caption on a narrow phone should grow both pills equally.
         for (i in 0 until actions.childCount) actions.getChildAt(i).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
@@ -672,16 +675,15 @@ class Agenda : Surfaces() {
         if (surface.header == header) return
         surface.header = header
         surface.day.list.findViewWithTag<Desk>(Desk::class.java)?.applyTrail(activeTrail)
-        val dim = dark && activeTrail != Trail.Aurora
-        val tint = if (dim) activeTrail.accent else activeTrail.ink
+        val tint = ink
         val radius = dp(Design.bannerRadius).toFloat()
-        surface.masthead.background = shape(if (dim) activeTrail.ground else activeTrail.sky, 0).apply {
+        val gradient = intArrayOf(colors.sky, colors.sky, paper)
+        surface.masthead.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, gradient).apply {
             cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, radius, radius, radius, radius)
         }
-        surface.footer.setBackgroundColor(activeTrail.ground)
+        surface.footer.background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, gradient)
         surface.skyline.setImageResource(activeTrail.header)
-        surface.skyline.alpha = if (dim) .72f else 1f
-        surface.ridge.setImageResource(activeTrail.ridge)
+        surface.skyline.setColorFilter(colors.accent)
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         val toolbar = surface.toolbar
@@ -737,7 +739,7 @@ class Agenda : Surfaces() {
                     addView(month, FrameLayout.LayoutParams(-2, dp(Design.mobileTarget)))
                 }, 1f)
                 if (value != today) {
-                    val jump = button("Today", Color.TRANSPARENT, tint) { select(LocalDate.now()) }.apply {
+                    val jump = button("Today", Color.TRANSPARENT, colors.accent) { select(LocalDate.now()) }.apply {
                         pad(4, 0)
                         maxLines = 1
                         setAutoSizeTextTypeUniformWithConfiguration(13, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
@@ -1083,7 +1085,7 @@ class Agenda : Surfaces() {
         // Task versions change with every edit. A timer-only update needs
         // neither new section headers nor a detach/attach of every other row.
         val done = tasks.size - open.size
-        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, allDone, done, finishedMinutes, previews,
+        val layout = ListLayout(activeTrail, day, selected, LocalDate.now(), collapsed, allDone, done, finishedMinutes, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
         if (rebuild) {
@@ -1095,7 +1097,7 @@ class Agenda : Surfaces() {
                 if (finishedMinutes != null) list.add(dayState(finishedMinutes), gap = 16)
             }
             surface.sections.clear()
-            if (surface.layout?.today != layout.today) rowCache.clear()
+            if (previous?.today != layout.today || previous.trail != layout.trail) rowCache.clear()
             surface.layout = layout
         }
         if (rebuild && !inbox && tasks.size > 1 && !allDone) {
@@ -1110,8 +1112,8 @@ class Agenda : Surfaces() {
                     if (done > 0) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
-                            progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(stroke)
+                            progressTintList = android.content.res.ColorStateList.valueOf(colors.accent)
+                            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(colors.soft)
                             if (animate && previous != null && previous.day == day && previous.tasks.size == max &&
                                 previous.done != done && ValueAnimator.areAnimatorsEnabled()) {
                                 progress = previous.done
@@ -1274,6 +1276,7 @@ class Agenda : Surfaces() {
 
     private fun taskRow(t: JSONObject, s: JSONObject?, active: Boolean, preview: Boolean,
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
+        val accent = colors.accent
         val title = t.getString("title")
         var play: ImageButton? = null
         val work = if (worked) label("", Design.metadata, muted) else null
@@ -1282,7 +1285,7 @@ class Agenda : Surfaces() {
             val done = t.getBoolean("done")
             val archived = t.getString("id").startsWith("history:")
             fun viewSeries() = select(LocalDate.parse(t.getString("day")))
-            if (active) setBackgroundColor(sessionField(s!!))
+            if (active) setBackgroundColor(colors.sky)
             pad(4, 8)
             val toggle =
                 if (preview)
@@ -1366,8 +1369,8 @@ class Agenda : Surfaces() {
                     iconButton(
                         if (s!!.isNull("pause")) R.drawable.clock else R.drawable.pause,
                         "${s.phase()} · $title",
-                        sessionField(s),
-                        signal(s),
+                        Color.TRANSPARENT,
+                        accent,
                     ) {
                         expandTimer()
                     },

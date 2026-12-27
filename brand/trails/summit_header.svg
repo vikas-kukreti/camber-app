@@ -1,11 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 32">
-  <circle cx="254" cy="17" r="15" fill="#ffc36b"/>
-  <path d="M9 12q2-5 7-4 7-11 14 0 5-1 7 4zm250-3q3-5 8-4 6-10 14 0 6-2 8 4z" fill="#fffef0"/>
-  <path d="M0 21 60 7 96 20 123 12 158 24 205 4 250 21 306 10 350 21 390 5V32H0Z" fill="#92b5a0"/>
-  <path d="M0 29 43 19 77 23 137 4 197 26 240 13 281 26 336 5 390 23V32H0Z" fill="#639483"/>
-  <path d="m112 12 25-8 25 9-18-3-6 3-7-4zm70 2 23-10 21 8-17-3-4 3-6-3zm135-2 19-7 20 7-14-3-7 3-4-3z" fill="#fffce9"/>
-  <path d="M0 17Q49 13 120 25T273 21T390 18V32H0Z" fill="#a1c282"/>
-  <path d="M0 24Q33 32 131 22T280 26T390 20V32H0Z" fill="#689054"/>
-  <path d="M0 25Q57 18 118 27T230 26T321 25T390 21V32H0Z" fill="#436750"/>
-  <path d="m27 26 4-7h-3l5-10 5 10h-3l4 7zm17 1 4-8 4 8zm271 1 4-7h-2l4-8 4 8h-2l4 7zm42-4 4-7h-2l4-9 5 9h-3l4 7z" fill="#19382c"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-390 0 1170 36">
+  <defs>
+    <path id="pine" d="M0 0l-5 0 4-7h-2.5l3.5-8 3.5 8H1L5 0Z"/>
+  </defs>
+  <circle cx="247" cy="17" r="12" opacity=".66"/>
+  <path opacity=".35" d="M-390 12l60 9 45-13 90 18 65-16 80 13L21 12 64 24 116 10 165 25 205 16 232 22 293 4 337 19 370 13 450 25 520 7 590 25 659 12 780 24V36H-390Z"/>
+  <path opacity=".48" d="M-390 26Q-300 6-205 26T-30 23L38 16 112 29 162 18 192 23 219 16 284 30 343 10 432 26Q500 10 580 26T780 20V36H-390Z"/>
+  <g opacity=".78">
+    <path d="M-390 28Q-290 17-193 29T-12 24Q36 21 94 29T213 30 333 29 460 23 630 28 780 24V36H-390Z"/>
+    <use xlink:href="#pine" x="45" y="25"/><use xlink:href="#pine" transform="translate(57 27) scale(.7)"/>
+    <use xlink:href="#pine" x="356" y="29"/><use xlink:href="#pine" transform="translate(344 30) scale(.65)"/>
+    <use xlink:href="#pine" x="-205" y="30"/><use xlink:href="#pine" x="483" y="27"/>
+  </g>
 </svg>

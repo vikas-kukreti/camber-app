@@ -635,10 +635,11 @@ def calendar_pull(predictive=False):
         assert len(days) == count, (name, len(days))
         chosen, = [node for node in days if node.get("selected") == "true"]
         bounds = [int(v) for v in re.findall(r"\d+", chosen.get("bounds"))]
-        # Confirm the selected date actually has a visible blue circle.
+        # The selected date and actions follow the same trail as the sky.
         with Image.open(out / f"{name}.png") as image:
+            accent = AGENDA_COLORS[False][image.convert("RGB").getpixel((image.width // 3, 4))]
             colors = image.crop(bounds).convert("RGB").getcolors(10000)
-        assert any(b > g + 60 and g > r + 40 and n > 500 for n, (r, g, b) in colors), name
+        assert any(color == accent and n > 500 for n, color in colors), name
         return chosen.get("content-desc"), bounds
 
     chosen, bounds = check("date-week", 7)
@@ -683,18 +684,20 @@ TRAIL_COLORS = {
 }
 
 
-def agenda_sky(sky, dark):
-    return TRAIL_COLORS[sky] if dark and sky != (11, 17, 43) else sky
+AGENDA_COLORS = {
+    False: {(255, 242, 244): (163, 57, 92), (237, 248, 242): (24, 99, 79), (239, 243, 255): (64, 92, 169)},
+    True: {(33, 22, 29): (255, 173, 198), (16, 31, 27): (134, 219, 187), (20, 26, 43): (173, 196, 255)},
+}
 
 
 def check_bars(image, night):
     image = image.convert("RGB")
     sky = image.getpixel((image.width // 3, 4))
     ground = image.getpixel((image.width // 3, image.height - 4))
-    assert (sky, ground) in [(agenda_sky(s, night), g) for s, g in TRAIL_COLORS.items()], (sky, ground)
+    assert sky in AGENDA_COLORS[night] and ground == sky, (sky, ground)
     # There must be no unpainted strip or upper corner between the bars and controls.
-    assert image.getpixel((1, image.height // 15)) == sky
-    assert image.getpixel((1, image.height - image.height // 15)) == ground
+    assert image.getpixel((1, image.height // 20)) == sky
+    assert image.getpixel((1, image.height - image.height // 20)) == ground
 
 
 def check_canvas(name, channel):
@@ -741,7 +744,7 @@ def check_sheet(name, title, action, night=False):
         assert top > 20, (name, top)
         shade = image.getpixel((x, 4))
         assert any(all(abs(value - bg * 168 / 255) <= 2
-                       for value, bg in zip(shade, agenda_sky(sky, night))) for sky in TRAIL_COLORS), (name, shade)
+                       for value, bg in zip(shade, sky)) for sky in AGENDA_COLORS[night]), (name, shade)
         for edge in (1, image.width - 2):
             assert image.getpixel((edge, top + 2)) == shade, (name, "status bar seam")
             assert image.getpixel((edge, button[3])) == surface, (name, "sheet edge")
