@@ -695,9 +695,12 @@ def check_bars(image, night):
     sky = image.getpixel((image.width // 3, 4))
     ground = image.getpixel((image.width // 3, image.height - 4))
     assert sky in AGENDA_COLORS[night] and ground == sky, (sky, ground)
-    # There must be no unpainted strip or upper corner between the bars and controls.
-    assert image.getpixel((1, image.height // 20)) == sky
-    assert image.getpixel((1, image.height - image.height // 20)) == ground
+    # Check the entire outer edges of both safe areas. The gradient above the
+    # gesture handle starts lower than it does with three-button navigation.
+    inset = min(image.width // 16, image.height // 24)
+    for x in (1, image.width - 2):
+        for y in (0, image.height - inset):
+            assert image.crop((x, y, x + 1, y + inset)).getcolors(1) == [(inset, sky)], (x, y, sky)
 
 
 def check_canvas(name, channel):
