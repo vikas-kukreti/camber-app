@@ -29,6 +29,7 @@ internal open class PlannerPage(
     private var pendingBlur: Runnable? = null
     private var initialField: EditText? = null
     internal var fieldAction: View? = null
+    protected var inputTransfer: View? = null
     private val pendingControls = mutableListOf<View>()
     var showProgress: (String?) -> Unit = {}
     private var pendingLabel = "Saving…"
@@ -152,10 +153,10 @@ internal open class PlannerPage(
 
     open fun cancel() = dismiss()
 
-    fun dismiss() {
+    fun dismiss(keepKeyboard: Boolean = false) {
         if (host.currentPage !== this || closing) return
         panel.removeCallbacks(showPending)
-        if (keyboardVisible || currentFocus is EditText) blur()
+        if (!keepKeyboard && (keyboardVisible || currentFocus is EditText)) blur()
         slide.exit { host.popPage(this) }
     }
 
@@ -185,7 +186,7 @@ internal open class PlannerPage(
                 downY = event.y
                 tappedOutside = modal && !inside(panel)
                 touchedField = (currentFocus as? EditText)?.takeUnless {
-                    inside(it) || fieldAction?.let(::inside) == true
+                    inside(it) || fieldAction?.let(::inside) == true || inputTransfer?.let(::inside) == true
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -208,7 +209,7 @@ internal open class PlannerPage(
                 val previous = touchedField
                 touchedField = null
                 super.dispatchTouchEvent(event)
-                if (previous != null && previous.hasFocus() && host.currentPage === this) blur()
+                if (!closing && previous != null && previous.hasFocus() && host.currentPage === this) blur()
                 return true
             }
         }

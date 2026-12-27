@@ -26,7 +26,9 @@ internal class TaskSearch(
         private set
     private val create = agenda.button(addLabel) {
         newTaskName = query.trim()
-        dismiss()
+        // The editor takes focus on the same frame Search detaches. Hiding the IME here
+        // can deliver a late hide to the new field after it has already begun editing.
+        dismiss(keepKeyboard = true)
     }
     private val status = agenda.label("", Design.metadata, agenda.muted)
     private var tasks = emptyList<JSONObject>()
@@ -56,6 +58,7 @@ internal class TaskSearch(
 
     init {
         fieldAction = clear
+        inputTransfer = create
         results.adapter = rows
         results.divider = android.graphics.drawable.ColorDrawable(agenda.stroke)
         results.dividerHeight = agenda.dp(1)

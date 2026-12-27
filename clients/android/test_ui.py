@@ -761,6 +761,7 @@ def scenario():
         find("No open tasks.*")
         capture("search-empty")
         check_sheet("search-empty", "Search open tasks", "Cancel")
+        type_title("Write project")
     # Empty Search offers the same quick capture as the agenda.
     tap("Add task")
     find("Save", role="android.widget.Button")
@@ -768,6 +769,8 @@ def scenario():
     assert not device(text="45m").exists
     capture("02-editor")
     assert find("Save")[1] > date_bounds[3], "Task editor covered the date"
+    if int(shell("getprop", "ro.build.version.sdk")) == 34:
+        find("Write project", ("text",), focused=True, role="android.widget.EditText")
     type_title("Write project brief")
     capture("03-keyboard")
     tap("Today · 25 min")
