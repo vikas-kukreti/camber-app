@@ -285,6 +285,31 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun landscapeTimerFitsBesideItsControlsBelowTheSheetHeader() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("task", "sample").put("resting", false)
+            .put("start", now).put("end", now + 90 * 60000)
+        val timer = controller.get().focusScreen(JSONObject().put("offset", 0), session, reveal = false)
+        // Allow for a cutout, both bars and a two-line task name.
+        timer.measure(View.MeasureSpec.makeMeasureSpec(598, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(210, View.MeasureSpec.EXACTLY))
+        timer.layout(0, 0, 598, 210)
+        fun bounds(view: View) = android.graphics.Rect(0, 0, view.width, view.height).also {
+            timer.offsetDescendantRectToMyCoords(view, it)
+        }
+        val ring = bounds(timer.tree().filterIsInstance<ProgressRing>().single())
+        assertTrue(ring.width() == ring.height() && ring.top >= 0 && ring.bottom <= timer.height)
+        for (action in listOf(TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop)) {
+            val button = bounds(timer.findViewWithTag(action))
+            assertTrue(button.left > ring.right && button.right <= timer.width)
+            assertTrue(button.height() >= Design.mobileTarget && button.top >= 0 && button.bottom <= timer.height)
+        }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun rotationPreservesNestedInputsAndBackReturnsOneLevel() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView

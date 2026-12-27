@@ -377,11 +377,15 @@ fun Agenda.nextTask(
 fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
     ScrollView(this).apply {
         isFillViewport = true
-        addView(
-            column().apply {
+        val config = resources.configuration
+        val landscape = compactHeight && config.screenWidthDp >= 520
+        val body = if (landscape) row() else column()
+        addView(body.apply {
+            pad(Design.mobileGutter, if (compactHeight) 4 else 14)
+            val stack = if (landscape) column() else body
+            with(stack) {
                 gravity = Gravity.CENTER
-                pad(Design.mobileGutter, if (compactHeight) 4 else 14)
-                addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
+                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
                 if (s.getBoolean("resting")) {
                     add(
                         label(Design.breakHint, 16, muted).apply {
@@ -404,9 +408,13 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                 val clock = SessionClock(this@focusScreen, state, s, expanded = true)
                 val ring = clock.ring
                 if (reveal) ring.revealPhase()
-                val size = (resources.configuration.screenWidthDp - Design.mobileGutter * 2)
-                    .coerceIn(156, Design.dialSize)
-                val outside = size < 270 || resources.configuration.fontScale > 1.3f
+                // In short windows keep the clock and primary controls visible together.
+                val available = if (landscape) {
+                    // Reserve the header and system bars above/below, and room for both actions beside the dial.
+                    minOf(config.screenHeightDp - 124, config.screenWidthDp - 344)
+                } else config.screenWidthDp - Design.mobileGutter * 2
+                val size = available.coerceIn(156, Design.dialSize)
+                val outside = landscape || size < 270 || config.fontScale > 1.3f
                 val badge = row().apply {
                     gravity = Gravity.CENTER
                     add(label(s.phase(), Design.phaseLabel, color).apply {
@@ -426,7 +434,7 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                 val detail = label(phaseDetail(state, s), Design.metadata, muted).apply {
                     gravity = Gravity.CENTER
                 }
-                if (outside) add(badge, gap = 14)
+                if (outside) add(badge, gap = if (landscape) 0 else 14)
                 ring.addView(
                     column().apply {
                         gravity = Gravity.CENTER
@@ -444,24 +452,26 @@ fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
                     },
                     FrameLayout.LayoutParams(-1, -1),
                 )
-                add(
+                if (landscape) body.square(ring, size)
+                else add(
                     row().apply {
                         gravity = Gravity.CENTER
                         square(ring, size)
                     },
                     gap = 22,
                 )
-                if (outside) add(detail, gap = 12)
-                addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
-                add(controls(state, s))
+                if (outside) add(detail, gap = if (landscape) 6 else 12)
+                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(32), 1f))
+                add(controls(state, s), gap = if (landscape) 12 else 0)
                 if (!s.getBoolean("resting") && s.getString("task").isNotEmpty()) {
                     add(
                         button(Design.endSession, Color.TRANSPARENT, muted) { stopSession(s) }
                             .apply { tag = TimerAction.Stop },
-                        gap = 10,
+                        gap = if (landscape) 2 else 10,
                     )
                 }
-                addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(24)))
+                if (!landscape) addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(24)))
             }
-        )
+            if (landscape) add(stack, 1f, gap = Design.mobileGutter)
+        })
     }
