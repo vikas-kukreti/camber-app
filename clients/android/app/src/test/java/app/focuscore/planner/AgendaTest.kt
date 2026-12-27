@@ -31,6 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowAlertDialog
 import org.robolectric.shadows.ShadowChoreographer
@@ -286,7 +287,7 @@ class AgendaTest {
 
     @Test
     @Config(qualifiers = "w320dp-h640dp-mdpi")
-    fun narrowDialKeepsTimingLabelsClearOfTheMarks() {
+    fun narrowTrailKeepsTimingLabels() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val now = System.currentTimeMillis()
         val session = JSONObject().put("task", "").put("resting", false).put("rest", 15)
@@ -294,9 +295,8 @@ class AgendaTest {
         val state = JSONObject().put("offset", 0)
         for (paused in listOf(false, true)) {
             if (paused) session.put("pause", now)
-            val timer = controller.get().focusScreen(state, session, reveal = false)
-            val ring = timer.tree().filterIsInstance<ProgressRing>().single()
-            assertTrue(ring.tree().filterIsInstance<TextView>().single() is SessionClock)
+            val timer = controller.get().trailScreen(state, session, Trail.at(), "Sample") {}
+            assertTrue(timer.tree().filterIsInstance<SessionClock>().single().text.isNotBlank())
             val labels = timer.tree().filterIsInstance<TextView>().map { it.text.toString() }.toList()
             assertTrue(session.phase() in labels)
             assertTrue(if (paused) "90 min focus" in labels else labels.any { it.startsWith("15 min break at ") })
@@ -306,7 +306,8 @@ class AgendaTest {
 
     @Test
     @Config(qualifiers = "w640dp-h320dp-land-mdpi")
-    fun landscapeTimerFitsBesideItsControlsBelowTheSheetHeader() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun landscapeTrailFitsBesideItsControls() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val now = System.currentTimeMillis()
         val session = JSONObject().put("task", "sample").put("resting", false)
@@ -314,20 +315,20 @@ class AgendaTest {
         val steps = JSONArray().put(JSONObject().put("title", "Review notes"))
         val tasks = JSONArray().put(JSONObject().put("id", "sample").put("subtasks", steps))
         val state = JSONObject().put("offset", 0).put("tasks", tasks)
-        val timer = controller.get().focusScreen(state, session, reveal = false)
+        val timer = controller.get().trailScreen(state, session, Trail.at(), "Sample") {}
         assertTrue(timer.tree().filterIsInstance<TextView>().any { it.text == "Next step · Review notes" })
-        // Allow for a cutout, both bars and a two-line task name.
+        // Allow for a cutout and both system bars.
         timer.measure(View.MeasureSpec.makeMeasureSpec(598, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(210, View.MeasureSpec.EXACTLY))
-        timer.layout(0, 0, 598, 210)
+            View.MeasureSpec.makeMeasureSpec(270, View.MeasureSpec.EXACTLY))
+        timer.layout(0, 0, 598, 270)
         fun bounds(view: View) = android.graphics.Rect(0, 0, view.width, view.height).also {
             timer.offsetDescendantRectToMyCoords(view, it)
         }
-        val ring = bounds(timer.tree().filterIsInstance<ProgressRing>().single())
-        assertTrue(ring.width() == ring.height() && ring.top >= 0 && ring.bottom <= timer.height)
+        val scene = bounds(timer.tree().filterIsInstance<TrailView>().single())
+        assertTrue("Trail bounds: $scene", scene.width() > 0 && scene.top >= 0 && scene.bottom <= timer.height)
         for (action in listOf(TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop)) {
             val button = bounds(timer.findViewWithTag(action))
-            assertTrue(button.left > ring.right && button.right <= timer.width)
+            assertTrue(button.left > scene.right && button.right <= timer.width)
             assertTrue(button.height() >= Design.mobileTarget && button.top >= 0 && button.bottom <= timer.height)
         }
         controller.pause().stop().destroy()
@@ -537,7 +538,6 @@ class AgendaTest {
     private fun verifyPauseAndSwitch(activity: Agenda) {
         val root = activity.window.decorView
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
-        fun button(name: String) = root.tree().filterIsInstance<TextView>().first { it.text.toString() == name }
         until { activity.currentPage == null && action("Add task") != null }
         for (name in listOf("Outline", "Draft", "Research")) {
             action("Add task")!!.performClick()
@@ -557,10 +557,10 @@ class AgendaTest {
             assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
         }
         start.performClick()
-        until { root.tree().any { it is TextView && it.text == Design.backToPlan } }
+        until { action(Design.backToPlan) != null }
         // Entering focus shouldn't replace all controls in the hidden agenda.
         assertTrue(start === action("Start Outline"))
-        button(Design.backToPlan).navigateBack()
+        action(Design.backToPlan)!!.navigateBack()
         assertTrue(search === action(Design.searchTasks))
         // All other actions change tint and accessible name in place.
         for ((title, view) in idle) {
@@ -568,6 +568,12 @@ class AgendaTest {
         }
         val switch = action("Switch focus to Draft")!!
         val section = (switch.parent as View).parent
+        val divider = (section as ViewGroup).getChildAt(1)
+        val params = divider.layoutParams as ViewGroup.MarginLayoutParams
+        assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.width)
+        assertEquals(0, params.marginStart)
+        assertEquals(0, params.marginEnd)
+        assertEquals(.55f, divider.alpha, .001f)
         val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" left") }
         assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
@@ -623,22 +629,33 @@ class AgendaTest {
         assertTrue(text("0 of 1 done") == null)
         quiet(control("Start Review")!!)
         control("Start Review")!!.performClick()
-        until { text("Back to plan") != null }
+        until { control(Design.backToPlan) != null }
         assertTrue(text("Focus in") != null)
-        text("Back to plan")!!.navigateBack()
+        control(Design.backToPlan)!!.navigateBack()
         quiet(control("Pause")!!)
         control("Pause")!!.performClick()
         until { control("Resume") != null }
-        assertTrue(text("Paused") != null && text("Back to plan") == null)
+        assertTrue(text("Paused") != null && control(Design.backToPlan) == null)
         control("Expand timer")!!.performClick()
         assertTrue(text("Paused") != null)
-        text("Back to plan")!!.navigateBack()
+        val timer = root.tree().filterIsInstance<PullFrame>().single { it.tree().any { child -> child is TrailView } }
+        timer.dispatchApplyWindowInsets(WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
+            .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())
+        val panel = timer.getChildAt(0)
+        assertEquals(0, timer.paddingTop + timer.paddingBottom)
+        assertEquals(40, panel.paddingTop)
+        assertEquals(24, panel.paddingBottom)
+        assertTrue(control("Timer view") == null)
+        assertTrue(!activity.window.isNavigationBarContrastEnforced)
+        control(Design.backToPlan)!!.navigateBack()
+        assertTrue(activity.window.isNavigationBarContrastEnforced)
         control("Resume")!!.performClick()
         until { control("Pause") != null }
         verifyNotificationRestore()
         control("Expand timer")!!.performClick()
         text("End session")!!.performClick()
-        until { text("Back to plan") == null && control("Start Review") != null }
+        until { control(Design.backToPlan) == null && control("Start Review") != null }
         assertTrue(text("Review") != null)
         control("Inbox")!!.performClick()
         control("Add to Inbox")!!.performClick()
@@ -696,8 +713,8 @@ class AgendaTest {
         confirm.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         until { control("Start Review") != null }
         control("Start Review")!!.performClick()
-        until { text("Back to plan") != null }
-        text("Finish task")!!.performClick()
+        until { control(Design.backToPlan) != null }
+        control(Design.finishTask)!!.performClick()
         until { text(Design.allDone) != null && text("Pause") == null }
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
@@ -876,7 +893,7 @@ class AgendaTest {
         // The selected day stays put while consulting the Inbox during a session.
         root().button("Today").performClick()
         root().button("Start Review").performClick()
-        until { root().tree().any { it is TextView && it.text == "Back to plan" } }
+        until { root().tree().any { it.contentDescription == Design.backToPlan } }
         root().button("Back to plan").navigateBack()
         val session = app.view!!.getJSONObject("session").getString("id")
         root().button("Inbox · 1").performClick()

@@ -43,9 +43,6 @@ static class Design
     public const int DialSize = 310;
     public const int DialStroke = 5;
     public const int DialInset = 11;
-    public const int MobileDialSize = 356;
-    public const int MobileDialStroke = 7;
-    public const int MobileTimerDigits = 68;
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
@@ -95,12 +92,6 @@ static class Design
     public const string TaskOptions = "Date, time, duration and repeat";
     public const string QuickFocus = "Focus 25 min";
     public const string ExpandTimer = "Expand timer";
-    public const string TimerView = "Timer view";
-    public const string TimerDial = "Dial";
-    public const string AutoTrail = "Automatic trails";
-    public const string SummitTrail = "Summit Trail";
-    public const string BlossomSteps = "Blossom Steps";
-    public const string AuroraCamp = "Aurora Camp";
     public const string StartFocus = "Start focus";
     public const string BreakTitle = "Time for a break";
     public const string BreakHint = "Stretch or rest your eyes.";

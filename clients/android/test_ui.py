@@ -679,24 +679,37 @@ def check_canvas(name, channel):
 
 
 def check_page(name, channel, header):
-    # No rounded sheet or scrim between the status bar and the page header.
+    # Inbox shares the agenda header. Its list starts on the unshaded canvas.
     back = find("Back", role="android.widget.ImageButton")
     assert back == header, (name, back, header)
     with Image.open(out / f"{name}.png") as image:
         for x in (0, image.width - 8):
-            edge = image.crop((x, back[1] // 2, x + 8, image.height // 3)).convert("RGB")
+            edge = image.crop((x, image.height // 5, x + 8, image.height // 3)).convert("RGB")
             assert edge.getextrema() == ((channel, channel),) * 3, (name, edge.getextrema())
+        assert image.convert("RGB").getpixel((image.width // 3, 4)) == (channel,) * 3
 
 
 def check_sheet(name, title, action, night=False):
     heading = find(title, ("text",))
-    button = find(action, role="android.widget.Button")
-    assert heading[2] <= button[0] and heading[1] < button[3] and button[1] < heading[3], (heading, button)
+    trail = action == "Back to plan"
+    button = find(action, role="android.widget.ImageButton" if trail else "android.widget.Button")
+    if trail:
+        assert heading[1] >= button[3] and not device(description="Timer view").exists
+    else:
+        assert heading[2] <= button[0] and heading[1] < button[3] and button[1] < heading[3], (heading, button)
     with Image.open(out / f"{name}.png") as image:
         image = image.convert("RGB")
         surface = (29, 29, 30) if night else (246, 246, 247)
         # Locate the sheet between the system icons and the first control.
         x = image.width // 3
+        if trail:
+            surface = image.getpixel((x, heading[1] - 2))
+            ground = {(255, 237, 229): (72, 40, 61), (244, 241, 220): (25, 56, 44),
+                      (11, 17, 43): (9, 23, 44)}[surface]
+            # Only the content is inset; both system bars are part of the scene.
+            assert image.getpixel((x, 4)) == surface and button[1] > 20
+            assert image.getpixel((x, image.height - 4)) == ground
+            return
         top = next(y for y in range(button[1]) if image.getpixel((x, y)) == surface)
         assert top > 20, (name, top)
         shade = image.getpixel((x, 4))
@@ -779,7 +792,8 @@ def check_agenda(name):
         canvas = image.getpixel((0, image.height // 2))
         # Compare the visible sliders to the title, excluding touch padding.
         icon = image.crop(settings).convert("L")
-        ink = icon.point(lambda v: 255 if abs(v - canvas[0]) > 100 else 0).getbbox()
+        sky = icon.getpixel((0, icon.height // 2))
+        ink = icon.point(lambda v: 255 if abs(v - sky) > 100 else 0).getbbox()
         assert ink, name
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)
@@ -900,13 +914,7 @@ def scenario():
     tap("Pause")
     find("Resume")
     capture("06-paused")
-    for choice, name in [("Blossom Steps", "blossom"), ("Summit Trail", "summit"),
-                         ("Aurora Camp", "aurora"), ("Automatic trails", "auto"), ("Dial", "dial")]:
-        tap("Timer view")
-        tap(choice)
-        find("Resume")
-        find("Write project brief")
-        capture("trail-" + name)
+    check_sheet("06-paused", "Write project brief", "Back to plan")
     timer_notification("06-notification", paused=True)
     standard_notification("06-paused-shade")
     # The system shade collapses asynchronously and can steal the first pull.

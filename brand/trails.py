@@ -46,7 +46,17 @@ def sample(d):
 
 
 routes = {}
+ridge_colors = {
+    "blossom": ("#df9bac", "#794660", "#48283d"),
+    "summit": ("#92b574", "#436750", "#19382c"),
+    "aurora": ("#536e99", "#203a5a", "#09172c"),
+}
 for scene, sky in (("blossom", "#FFEDE5"), ("summit", "#F4F1DC"), ("aurora", "#0B112B")):
+    render(ET.parse(source / f"{scene}_header.svg").getroot(), f"{scene}_header")
+    ridge = ET.parse(source / "ridge.svg").getroot()
+    for hill, color in zip(ridge, ridge_colors[scene], strict=True):
+        hill.set("fill", color)
+    render(ridge, f"{scene}_ridge")
     svg = ET.parse(source / f"{scene}.svg").getroot()
     route = svg.find("*[@id='route']")
     routes[scene] = sample(route.get("d"))

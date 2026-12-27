@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 32">
+  <circle cx="244" cy="17" r="15" fill="#ffab93"/>
+  <path d="M0 21 76 9 120 22 173 5 223 23 278 11 332 21 390 5V32H0Z" fill="#dfb0bd"/>
+  <path d="M146 14 173 5 203 16 181 12 174 15 166 11Z" fill="#fffcf1"/>
+  <path d="M0 15Q40 13 129 23T236 23T304 20T390 13V32H0Z" fill="#b77d93"/>
+  <path d="M0 23Q62 30 123 24T225 28T332 24T390 21V32H0Z" fill="#76445e"/>
+  <g xmlns:xlink="http://www.w3.org/1999/xlink">
+    <defs>
+      <g id="tree">
+        <path d="M-1 0v-5l-7-6 8 4 8-6-7 8 1 5Z" fill="#48283d"/>
+        <path d="M-11-9a5 5 0 0 1 1-10q7-10 16-2 10-2 10 7 0 7-9 6-5-4-11 0Z" fill="#ee839b"/>
+        <path d="M-16-14q-1-6 7-6 6-10 16-2 9 0 8 7-5-4-11 0-6-5-12 0Z" fill="#ffb2bd"/>
+      </g>
+    </defs>
+    <use xlink:href="#tree" x="16" y="26"/><use xlink:href="#tree" transform="translate(39 28) scale(.75)"/>
+    <use xlink:href="#tree" transform="translate(94 29) scale(.6)"/>
+    <use xlink:href="#tree" transform="translate(337 27) scale(.8)"/><use xlink:href="#tree" x="368" y="25"/>
+  </g>
+  <path d="M277 27V9h3v18zm17 0V9h3v18zM273 14h28v2h-28z" fill="#bc354f"/>
+  <path d="M269 6q18 4 36 0l-2 4h-32Z" fill="#54273a"/>
+</svg>

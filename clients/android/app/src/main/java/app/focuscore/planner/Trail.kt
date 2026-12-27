@@ -5,64 +5,47 @@ import android.content.Context
 import android.graphics.*
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ScrollView
 import org.json.JSONObject
 import java.time.LocalTime
 import kotlin.math.min
 
 internal enum class Trail(
-    val key: String, val title: String, val sky: Int, val ink: Int, val ground: Int,
+    val key: String, val header: Int, val ridge: Int, val sky: Int, val ink: Int, val ground: Int,
     val accent: Int, val line: Int, val art: Int, val focus: Int, val rest: Int, val done: Int,
 ) {
-    Blossom("blossom", Design.blossomSteps, 0xffffede5.toInt(), 0xff54273a.toInt(), 0xff48283d.toInt(),
+    Blossom("blossom", R.drawable.trail_blossom_header, R.drawable.trail_blossom_ridge,
+        0xffffede5.toInt(), 0xff54273a.toInt(), 0xff48283d.toInt(),
         0xffffd4cc.toInt(), 0xffbb253f.toInt(), R.drawable.trail_blossom, R.drawable.trail_blossom_focus,
         R.drawable.trail_blossom_rest, R.drawable.trail_blossom_done),
-    Summit("summit", Design.summitTrail, 0xfff4f1dc.toInt(), 0xff19382c.toInt(), 0xff19382c.toInt(),
+    Summit("summit", R.drawable.trail_summit_header, R.drawable.trail_summit_ridge,
+        0xfff4f1dc.toInt(), 0xff19382c.toInt(), 0xff19382c.toInt(),
         0xffe1f09e.toInt(), 0xffda612d.toInt(), R.drawable.trail_summit, R.drawable.trail_summit_focus,
         R.drawable.trail_summit_rest, R.drawable.trail_summit_done),
-    Aurora("aurora", Design.auroraCamp, 0xff0b112b.toInt(), 0xfffff8e5.toInt(), 0xff09172c.toInt(),
+    Aurora("aurora", R.drawable.trail_aurora_header, R.drawable.trail_aurora_ridge,
+        0xff0b112b.toInt(), 0xfffff8e5.toInt(), 0xff09172c.toInt(),
         0xffffcf84.toInt(), 0xffffbf62.toInt(), R.drawable.trail_aurora, R.drawable.trail_aurora_focus,
         R.drawable.trail_aurora_rest, R.drawable.trail_aurora_done);
 
     companion object {
         val footerInk = 0xfffff5e5.toInt()
-        fun resolve(choice: String, hour: Int): Trail? =
-            if (choice != "auto") entries.find { it.key == choice }
-            else when (hour) {
-                in Design.blossomHour until Design.summitHour -> Blossom
-                in Design.summitHour until Design.auroraHour -> Summit
-                else -> Aurora
-            }
+        const val secondary = 0x20ffffff
+        fun at(hour: Int = LocalTime.now().hour) = when (hour) {
+            in Design.blossomHour until Design.summitHour -> Blossom
+            in Design.summitHour until Design.auroraHour -> Summit
+            else -> Aurora
+        }
     }
 }
 
-private const val timerKey = "timerView"
-private val Agenda.timerChoice get() = getPreferences(Context.MODE_PRIVATE).getString(timerKey, "dial") ?: "dial"
-internal fun Agenda.currentTrail() = Trail.resolve(timerChoice, LocalTime.now().hour)
-
-internal fun Agenda.timerMenu(color: Int, redraw: () -> Unit) =
-    iconButton(R.drawable.trails, Design.timerView, Color.TRANSPARENT, color) {}.apply {
-        tag = TimerAction.Style
-        setOnClickListener { anchor ->
-            val choices = listOf("dial" to Design.timerDial, "auto" to Design.autoTrail) +
-                Trail.entries.map { it.key to it.title }
-            val selected = timerChoice
-            PopupMenu(this@timerMenu, anchor).apply {
-                choices.forEachIndexed { i, (key, title) ->
-                    menu.add(1, i + 1, i, title).apply { isCheckable = true; isChecked = key == selected }
-                }
-                menu.setGroupCheckable(1, true, true)
-                setOnMenuItemClickListener {
-                    getPreferences(Context.MODE_PRIVATE).edit().putString(timerKey, choices[it.itemId - 1].first).apply()
-                    redraw()
-                    true
-                }
-                show()
-            }
-        }
-    }
+internal fun Agenda.panorama(image: Int, height: Int) = ImageView(this).apply {
+    scaleType = ImageView.ScaleType.FIT_XY
+    setImageResource(image)
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    layoutParams = LinearLayout.LayoutParams(-1, dp(height))
+}
 
 /** Routes are sampled at equal distances in the background's 390 × 460 coordinate space. */
 internal class TrailView(context: Context, private val trail: Trail, private val resting: Boolean) : View(context) {
@@ -167,18 +150,17 @@ internal class TrailView(context: Context, private val trail: Trail, private val
 }
 
 internal fun Agenda.trailScreen(
-    state: JSONObject, session: JSONObject, trail: Trail, title: String, back: () -> Unit, redraw: () -> Unit,
+    state: JSONObject, session: JSONObject, trail: Trail, title: String, back: () -> Unit,
 ): ScrollView {
     val config = resources.configuration
     val wide = compactHeight && config.screenWidthDp >= 520
     val rest = session.getBoolean("resting")
     val scene = TrailView(this, trail, rest)
-    val clock = SessionClock(this, state, session, expanded = true).apply {
+    val clock = SessionClock(this, state, session).apply {
         setTextColor(trail.ink)
-        setAutoSizeTextTypeUniformWithConfiguration(dp(16), dp(if (wide) 50 else 76), 1, android.util.TypedValue.COMPLEX_UNIT_PX)
-        fun advance() = scene.update(if (session.optBoolean("preparing")) 0f else 1f - ring.fraction)
-        advance()
-        onTick = { advance() }
+        setAutoSizeTextTypeUniformWithConfiguration(dp(16), dp(if (wide) 42 else 76), 1, android.util.TypedValue.COMPLEX_UNIT_PX)
+        scene.update(progress)
+        onProgress = scene::update
     }
     val info = column().apply {
         setBackgroundColor(trail.sky)
@@ -186,8 +168,19 @@ internal fun Agenda.trailScreen(
         add(row().apply {
             square(iconButton(R.drawable.chevron, Design.backToPlan, Color.TRANSPARENT, trail.ink, back)
                 .apply { tag = TimerAction.Back }, Design.mobileTarget)
-            add(label(session.phase(), 16, trail.ink).apply { gravity = Gravity.CENTER }, 1f)
-            square(timerMenu(trail.ink, redraw), Design.mobileTarget)
+            add(row().apply {
+                gravity = Gravity.CENTER
+                add(label(session.phase(), Design.phaseLabel, trail.ink).apply {
+                    leading(when {
+                        !session.isNull("pause") -> R.drawable.pause
+                        rest -> R.drawable.sun
+                        else -> R.drawable.clock
+                    }, trail.ink, 6)
+                    background = shape((trail.ink and 0xffffff) or 0x16000000, 22)
+                    pad(14, 6)
+                })
+            }, 1f)
+            square(android.widget.Space(this@trailScreen), Design.mobileTarget)
         })
         add(label(title, if (wide) 21 else 28, trail.ink).apply {
             gravity = Gravity.CENTER
@@ -200,8 +193,8 @@ internal fun Agenda.trailScreen(
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-        }, gap = 4)
-        addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 58 else 88)))
+        }, gap = if (wide) 0 else 4)
+        addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 46 else 88)))
     }
     val footer = column().apply {
         setBackgroundColor(trail.ground)

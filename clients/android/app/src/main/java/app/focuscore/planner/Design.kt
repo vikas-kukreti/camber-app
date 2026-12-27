@@ -42,9 +42,6 @@ object Design {
     const val dialSize = 310
     const val dialStroke = 5
     const val dialInset = 11
-    const val mobileDialSize = 356
-    const val mobileDialStroke = 7
-    const val mobileTimerDigits = 68
     const val timerTitle = 28
     const val timerDigits = 60
     const val phaseLabel = 16
@@ -94,12 +91,6 @@ object Design {
     const val taskOptions = "Date, time, duration and repeat"
     const val quickFocus = "Focus 25 min"
     const val expandTimer = "Expand timer"
-    const val timerView = "Timer view"
-    const val timerDial = "Dial"
-    const val autoTrail = "Automatic trails"
-    const val summitTrail = "Summit Trail"
-    const val blossomSteps = "Blossom Steps"
-    const val auroraCamp = "Aurora Camp"
     const val startFocus = "Start focus"
     const val breakTitle = "Time for a break"
     const val breakHint = "Stretch or rest your eyes."

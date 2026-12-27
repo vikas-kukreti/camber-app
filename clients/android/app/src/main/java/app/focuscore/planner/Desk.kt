@@ -12,21 +12,59 @@ internal class Desk(host: Agenda, private val finished: Boolean) : FrameLayout(h
     private val limit = host.dp(480)
     private val dark = host.dark
     private val motion = mutableListOf<ObjectAnimator>()
-    private fun layer(light: Int, night: Int) = ImageView(context).also {
-        it.setImageResource(if (dark) night else light)
+    private fun layer() = ImageView(context).also {
         addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
+    private val desk = layer()
+    private val head = layer()
+    private val book = layer()
+    private val accent = layer()
+    private var current: Trail? = null
+
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        layer(R.drawable.companion_desk, R.drawable.companion_desk_dark)
+        applyTrail(Trail.at())
     }
-    private val head = if (finished) layer(R.drawable.companion_done, R.drawable.companion_done_dark)
-        else layer(R.drawable.companion_plan, R.drawable.companion_plan_dark)
-    private val book = if (finished) layer(R.drawable.companion_closed, R.drawable.companion_closed_dark)
-        else layer(R.drawable.companion_open, R.drawable.companion_open_dark)
-    private val accent = if (finished) layer(R.drawable.companion_check, R.drawable.companion_check_dark)
-        else layer(R.drawable.companion_rays, R.drawable.companion_rays_dark)
+
+    fun applyTrail(trail: Trail) {
+        if (trail == current) return
+        current = trail
+        // Change layers in place so a sunrise or sunset never replays the animation.
+        val art = when (trail) {
+            Trail.Blossom -> if (dark) intArrayOf(
+                R.drawable.trail_blossom_pip_desk_dark, R.drawable.trail_blossom_pip_plan_dark,
+                R.drawable.trail_blossom_pip_open_dark, R.drawable.trail_blossom_pip_rays_dark,
+                R.drawable.trail_blossom_pip_done_dark, R.drawable.trail_blossom_pip_closed_dark, R.drawable.trail_blossom_pip_check_dark,
+            ) else intArrayOf(
+                R.drawable.trail_blossom_pip_desk, R.drawable.trail_blossom_pip_plan,
+                R.drawable.trail_blossom_pip_open, R.drawable.trail_blossom_pip_rays,
+                R.drawable.trail_blossom_pip_done, R.drawable.trail_blossom_pip_closed, R.drawable.trail_blossom_pip_check,
+            )
+            Trail.Summit -> if (dark) intArrayOf(
+                R.drawable.trail_summit_pip_desk_dark, R.drawable.trail_summit_pip_plan_dark,
+                R.drawable.trail_summit_pip_open_dark, R.drawable.trail_summit_pip_rays_dark,
+                R.drawable.trail_summit_pip_done_dark, R.drawable.trail_summit_pip_closed_dark, R.drawable.trail_summit_pip_check_dark,
+            ) else intArrayOf(
+                R.drawable.trail_summit_pip_desk, R.drawable.trail_summit_pip_plan,
+                R.drawable.trail_summit_pip_open, R.drawable.trail_summit_pip_rays,
+                R.drawable.trail_summit_pip_done, R.drawable.trail_summit_pip_closed, R.drawable.trail_summit_pip_check,
+            )
+            Trail.Aurora -> if (dark) intArrayOf(
+                R.drawable.trail_aurora_pip_desk_dark, R.drawable.trail_aurora_pip_plan_dark,
+                R.drawable.trail_aurora_pip_open_dark, R.drawable.trail_aurora_pip_rays_dark,
+                R.drawable.trail_aurora_pip_done_dark, R.drawable.trail_aurora_pip_closed_dark, R.drawable.trail_aurora_pip_check_dark,
+            ) else intArrayOf(
+                R.drawable.trail_aurora_pip_desk, R.drawable.trail_aurora_pip_plan,
+                R.drawable.trail_aurora_pip_open, R.drawable.trail_aurora_pip_rays,
+                R.drawable.trail_aurora_pip_done, R.drawable.trail_aurora_pip_closed, R.drawable.trail_aurora_pip_check,
+            )
+        }
+        desk.setImageResource(art[0])
+        head.setImageResource(art[if (finished) 4 else 1])
+        book.setImageResource(art[if (finished) 5 else 2])
+        accent.setImageResource(art[if (finished) 6 else 3])
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = resolveSize(limit, widthMeasureSpec)

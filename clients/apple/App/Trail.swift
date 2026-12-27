@@ -1,49 +1,14 @@
 #if os(iOS)
 import SwiftUI
 
-enum TimerViewChoice: String, CaseIterable {
-    case dial, auto, blossom, summit, aurora
-
-    var label: String {
-        switch self {
-        case .dial: Design.timerDial
-        case .auto: Design.autoTrail
-        case .blossom: Design.blossomSteps
-        case .summit: Design.summitTrail
-        case .aurora: Design.auroraCamp
-        }
-    }
-
-    func trail(at date: Date) -> Trail {
-        switch self {
-        case .auto:
-            switch Calendar.autoupdatingCurrent.component(.hour, from: date) {
-            case Design.blossomHour..<Design.summitHour: return .blossom
-            case Design.summitHour..<Design.auroraHour: return .summit
-            default: return .aurora
-            }
-        case .blossom: return .blossom
-        case .aurora: return .aurora
-        default: return .summit
-        }
-    }
+private struct MobileTrailKey: EnvironmentKey {
+    static let defaultValue = Trail.summit
 }
 
-struct TimerViewMenu: View {
-    @AppStorage("timerView") private var choice = TimerViewChoice.dial
-
-    var body: some View {
-        Menu {
-            Picker(Design.timerView, selection: $choice) {
-                ForEach(TimerViewChoice.allCases, id: \.self) { option in
-                    Text(option.label).tag(option)
-                }
-            }
-        } label: {
-            Image(systemName: "mountain.2").controlSymbol()
-                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-        }
-        .accessibilityLabel(Design.timerView).accessibilityValue(choice.label)
+extension EnvironmentValues {
+    var mobileTrail: Trail {
+        get { self[MobileTrailKey.self] }
+        set { self[MobileTrailKey.self] = newValue }
     }
 }
 
@@ -51,7 +16,20 @@ private func rgb(_ value: Int) -> Color {
     Color(red: Double(value >> 16) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
 }
 
-struct Trail {
+struct Trail: Equatable {
+    static func at(_ date: Date, zone: TimeZone) -> Trail {
+        var calendar = Calendar.autoupdatingCurrent
+        calendar.timeZone = zone
+        switch calendar.component(.hour, from: date) {
+        case Design.blossomHour..<Design.summitHour: return .blossom
+        case Design.summitHour..<Design.auroraHour: return .summit
+        default: return .aurora
+        }
+    }
+
+    static let footerInk = rgb(0xfff5e5)
+    static let secondary = Color.white.opacity(0.125)
+
     let name: String
     let sky, ink, ground, accent, line: Color
     static let blossom = Trail(name: "blossom", sky: rgb(0xffede5), ink: rgb(0x54273a), ground: rgb(0x48283d),
@@ -150,9 +128,11 @@ struct TrailTimer: View {
                         .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                 }.accessibilityLabel(Design.backToPlan)
                 Spacer()
-                Text(session.phase).font(Design.sectionHeading)
+                Label(session.phase, systemImage: session.style.symbol).font(Design.sectionHeading)
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(trail.ink.opacity(0.09), in: Capsule())
                 Spacer()
-                TimerViewMenu()
+                Color.clear.frame(width: Design.mobileTarget, height: Design.mobileTarget)
             }.buttonStyle(Press()).tint(trail.ink)
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", size: wide ? 21 : 28, relativeTo: .title))
@@ -194,18 +174,19 @@ struct TrailTimer: View {
             layout {
                 Button(action: toggle) {
                     Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
-                        .padding(.horizontal, 18).frame(minHeight: Design.mobileTarget)
+                        .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
                         .foregroundStyle(trail.ground).background(trail.accent, in: Capsule())
                 }
                 Button(action: finish) {
                     Label(finishLabel, systemImage: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
-                        .padding(.horizontal, 8).frame(minHeight: Design.mobileTarget)
+                        .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
+                        .background(Trail.secondary, in: Capsule())
                 }
             }
             if !session.resting && !session.task.isEmpty {
                 Button(action: stop) { Text(Design.endSession).frame(minHeight: Design.mobileTarget) }
             }
-        }.buttonStyle(Press()).foregroundStyle(rgb(0xfff5e5)).font(Design.actionLabel)
+        }.buttonStyle(Press()).foregroundStyle(Trail.footerInk).font(Design.actionLabel)
             .padding(.horizontal, 12).padding(.vertical, wide ? 2 : 8)
             .frame(maxWidth: .infinity).background(trail.ground)
     }
@@ -226,8 +207,7 @@ struct TrailTimer: View {
             }
         }
         .frame(maxWidth: wide ? 800 : 680, minHeight: viewport.height)
-        .background(trail.ground.ignoresSafeArea(edges: .bottom))
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: Design.bannerRadius, topTrailingRadius: Design.bannerRadius))
+        .background(trail.ground)
     }
 }
 #endif

@@ -76,9 +76,6 @@ enum Design {
     static let dialSize: CGFloat = 310
     static let dialStroke: CGFloat = 5
     static let dialInset: CGFloat = 11
-    static let mobileDialSize: CGFloat = 356
-    static let mobileDialStroke: CGFloat = 7
-    static let mobileTimerDigits: CGFloat = 68
     static let timerTitle: CGFloat = 28
     static let timerDigits: CGFloat = 60
     static let phaseLabel: CGFloat = 16
@@ -128,12 +125,6 @@ enum Design {
     static let taskOptions = "Date, time, duration and repeat"
     static let quickFocus = "Focus 25 min"
     static let expandTimer = "Expand timer"
-    static let timerView = "Timer view"
-    static let timerDial = "Dial"
-    static let autoTrail = "Automatic trails"
-    static let summitTrail = "Summit Trail"
-    static let blossomSteps = "Blossom Steps"
-    static let auroraCamp = "Aurora Camp"
     static let startFocus = "Start focus"
     static let breakTitle = "Time for a break"
     static let breakHint = "Stretch or rest your eyes."

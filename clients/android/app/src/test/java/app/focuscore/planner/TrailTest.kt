@@ -22,9 +22,7 @@ class TrailTest {
                 in 11..17 -> Trail.Summit
                 else -> Trail.Aurora
             }
-            assertEquals(expected, Trail.resolve("auto", hour))
-            for (trail in Trail.entries) assertEquals(trail, Trail.resolve(trail.key, hour))
-            assertNull(Trail.resolve("dial", hour))
+            assertEquals(expected, Trail.at(hour))
         }
     }
 
@@ -44,7 +42,7 @@ class TrailTest {
         val session = JSONObject().put("task", "a").put("resting", false).put("pause", now)
             .put("start", now - 3600000).put("end", now + 3600000)
         for (trail in Trail.entries) {
-            val view = host.trailScreen(state, session, trail, "Write project brief", {}, {})
+            val view = host.trailScreen(state, session, trail, "Write project brief") {}
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, width, height)
@@ -52,9 +50,10 @@ class TrailTest {
             assertTrue(scene.width > 0 && scene.height > 0)
             val clock = view.nodes().filterIsInstance<SessionClock>().single()
             assertEquals("1:00:00", clock.text.toString())
+            assertEquals(.5f, clock.progress, 0f)
             assertTrue(clock.layout.getLineWidth(0) < clock.width + 1)
             assertTrue(view.nodes().filterIsInstance<TextView>().any { it.text == "Next step · Outline" })
-            for (action in listOf(TimerAction.Back, TimerAction.Style, TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop)) {
+            for (action in listOf(TimerAction.Back, TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop)) {
                 val button = view.findViewWithTag<View>(action)
                 assertTrue(button.height >= Design.mobileTarget && button.width >= Design.mobileTarget)
             }
