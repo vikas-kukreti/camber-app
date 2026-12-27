@@ -153,7 +153,7 @@ internal class SessionClock(
     // Keep the same row layout when Pause rebuilds the timer below 1:00:00.
     val reservesHours = duration >= 3_600_000L
     val ring = if (expanded)
-        ProgressRing(activity, activity.signal(session), Design.dialStroke, activity.paper)
+        ProgressRing(activity, activity.signal(session), Design.dialStroke, activity.card)
     else ProgressRing(activity, activity.signal(session), 3)
     var onTick: ((Long) -> Unit)? = null
 
@@ -304,7 +304,6 @@ internal fun Agenda.timer(
 fun Agenda.nextTask(
     state: JSONObject,
     start: (JSONObject) -> Unit,
-    back: () -> Unit,
     create: () -> Unit,
 ): ScrollView {
     val today = LocalDate.now().toString()
@@ -314,7 +313,7 @@ fun Agenda.nextTask(
         val details = taskDetails(task, task.getString("day") != today)
         return row().apply {
             pad(16, 12)
-            controlSurface(if (suggested) actionFill else card, Design.cardRadius)
+            controlSurface(if (suggested) actionFill else paper, Design.cardRadius)
             isFocusable = true
             accessibilityDelegate = buttonRole
             contentDescription =
@@ -341,21 +340,12 @@ fun Agenda.nextTask(
     return ScrollView(this).apply {
         addView(
             column().apply {
-                pad(Design.mobileGutter, 24)
-                add(
-                    button(Design.backToPlan, paper, muted, back).apply {
-                        leading(R.drawable.back, muted)
-                        gravity = Gravity.CENTER_VERTICAL
-                        pad(8, 8)
-                    }
-                )
+                pad(Design.mobileGutter, 14)
                 add(
                     label(Design.breakComplete, 15, Design.breakSignal(dark)).apply {
                         leading(R.drawable.sun, Design.breakSignal(dark))
                     },
-                    gap = 26,
                 )
-                add(label(Design.whatsNext, Design.pageTitle), gap = 6)
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
                 tasks.firstOrNull()?.let { add(choice(it, true), gap = 12) }
                 if (tasks.size > 1) {
@@ -384,35 +374,14 @@ fun Agenda.nextTask(
     }
 }
 
-internal fun Agenda.backToPlan(dismiss: () -> Unit) =
-    button(Design.backToPlan, Color.TRANSPARENT, muted, dismiss).apply {
-        leading(R.drawable.chevron, muted)
-        gravity = Gravity.CENTER_VERTICAL
-        pad(8, 8)
-    }
-
-fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean, dismiss: () -> Unit) =
+fun Agenda.focusScreen(state: JSONObject, s: JSONObject, reveal: Boolean) =
     ScrollView(this).apply {
         isFillViewport = true
         addView(
             column().apply {
                 gravity = Gravity.CENTER
-                pad(Design.mobileGutter, 16)
-                add(backToPlan(dismiss).apply { tag = TimerAction.Back })
+                pad(Design.mobileGutter, if (compactHeight) 4 else 14)
                 addView(Space(this@focusScreen), LinearLayout.LayoutParams(-1, dp(20), 1f))
-                add(
-                    label(
-                            if (s.getBoolean("resting")) Design.breakTitle
-                            else s.getString("title"),
-                            Design.timerTitle,
-                        )
-                        .apply {
-                            gravity = Gravity.CENTER
-                            val config = resources.configuration
-                            maxLines = if (config.screenHeightDp >= 800 && config.fontScale <= 1.1f) 5 else 3
-                            ellipsize = TextUtils.TruncateAt.END
-                        }
-                )
                 if (s.getBoolean("resting")) {
                     add(
                         label(Design.breakHint, 16, muted).apply {

@@ -1,18 +1,21 @@
 package app.focuscore.planner
 
 import android.annotation.TargetApi
-import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.FrameLayout
+
+internal enum class Presentation { Page, Sheet, ExpandedSheet }
 
 /** A destination in the agenda's activity. Only the top page owns focus and Back. */
-internal open class PlannerPage(private val host: Agenda, private val modal: Boolean = false) : FrameLayout(host) {
+internal open class PlannerPage(
+    private val host: Agenda,
+    private val presentation: Presentation = Presentation.Page,
+) : PullFrame(host) {
+    private val modal get() = presentation != Presentation.Page
     var previewParent: (Boolean) -> Unit = {}
     lateinit var slide: Slide
         private set
@@ -71,27 +74,35 @@ internal open class PlannerPage(private val host: Agenda, private val modal: Boo
     private var bottomInset = 0
     private var panelPadding = 0
 
-    fun install(content: ViewGroup, focus: EditText? = null) {
+    fun install(content: ViewGroup, focus: EditText? = null, scroll: View = content) {
         isFocusableInTouchMode = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         panel = content
         panelPadding = content.paddingBottom
         initialField = focus
         if (modal) {
-            val scrim = ColorDrawable(Color.BLACK).apply { alpha = 0 }
-            background = scrim
-            val radius = host.dp(Design.bannerRadius).toFloat()
-            content.background = host.shape(host.card, 0).apply {
-                cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+            slide = sheetMotion(host, content)
+            val expanded = presentation == Presentation.ExpandedSheet
+            if (expanded) {
+                pull = { slide.takeUnless { closing || scroll.canScrollVertically(-1) } }
+                released = { close -> if (close) cancel() else slide.restore() }
             }
-            slide = Slide(content, vertical = true) { visible -> scrim.alpha = (87 * visible).toInt() }
-            addView(content, LayoutParams(-1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+            addView(content, LayoutParams(-1, if (expanded) -1 else -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         } else {
             setBackgroundColor(host.paper)
             slide = Slide(this) { visible -> previewParent(visible < 1f) }
             addView(content, LayoutParams(-1, -1))
         }
         if (Build.VERSION.SDK_INT >= 30) followKeyboard()
+        else setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION")
+            val top = insets.systemWindowInsetTop
+            if (safe.top != top) {
+                safe.top = top
+                requestLayout()
+            }
+            insets
+        }
     }
 
     private val legacyKeyboard = ViewTreeObserver.OnGlobalLayoutListener {
@@ -100,8 +111,9 @@ internal open class PlannerPage(private val host: Agenda, private val modal: Boo
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val gutter = host.pageGutter(MeasureSpec.getSize(widthMeasureSpec), safe.left, safe.right, modal)
-        val top = safe.top + if (modal) host.dp(if (host.compactHeight) 6 else 20) else 0
+        val compactSheet = presentation == Presentation.Sheet
+        val gutter = host.pageGutter(MeasureSpec.getSize(widthMeasureSpec), safe.left, safe.right, compactSheet)
+        val top = safe.top + if (compactSheet) host.dp(if (host.compactHeight) 6 else 20) else 0
         setPadding(gutter + safe.left, top, gutter + safe.right, safe.bottom - bottomInset)
         if (modal) panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, panelPadding + bottomInset)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)

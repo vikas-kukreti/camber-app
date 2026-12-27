@@ -259,7 +259,8 @@ def keyboard_and_back():
     find("project", ("text",), focused=False, role="android.widget.EditText")
     find("Write project brief")
     capture("search-keyboard-closed")
-    cancel_back("Back", 0, "back-search")
+    check_sheet("search-keyboard-closed", "Search open tasks", "Cancel")
+    cancel_back("Cancel", 1, "back-search")
     find("project", ("text",), focused=False, role="android.widget.EditText")
     edge_back()
     find("Start Write project brief")
@@ -686,6 +687,24 @@ def check_page(name, channel, header):
             assert edge.getextrema() == ((channel, channel),) * 3, (name, edge.getextrema())
 
 
+def check_sheet(name, title, action, night=False):
+    heading = find(title, ("text",))
+    button = find(action, role="android.widget.Button")
+    assert heading[2] <= button[0] and heading[1] < button[3] and button[1] < heading[3], (heading, button)
+    with Image.open(out / f"{name}.png") as image:
+        image = image.convert("RGB")
+        surface = (29, 29, 30) if night else (246, 246, 247)
+        # Locate the sheet between the system icons and the first control.
+        x = image.width // 3
+        top = next(y for y in range(button[1]) if image.getpixel((x, y)) == surface)
+        assert top > 20, (name, top)
+        shade = image.getpixel((x, 4))
+        assert shade in ([(0, 0, 0)] if night else [(168, 168, 168), (169, 169, 169)]), (name, shade)
+        for edge in (1, image.width - 2):
+            assert image.getpixel((edge, top + 2)) == shade, (name, "status bar seam")
+            assert image.getpixel((edge, button[3])) == surface, (name, "sheet edge")
+
+
 def check_add_alignment(name, inbox=False):
     bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.Button")
     if not inbox:
@@ -741,8 +760,7 @@ def scenario():
         tap("Search open tasks")
         find("No open tasks.*")
         capture("search-empty")
-        page_back = find("Back", role="android.widget.ImageButton")
-        check_page("search-empty", 255, page_back)
+        check_sheet("search-empty", "Search open tasks", "Cancel")
     # Empty Search offers the same quick capture as the agenda.
     tap("Add task")
     find("Save", role="android.widget.Button")
@@ -819,6 +837,7 @@ def scenario():
     tap("Start Write project brief")
     find("Focusing")
     capture("06-fullscreen")
+    check_sheet("06-fullscreen", "Write project brief", "Back to plan")
     tap("Back to plan")
     find("Expand timer")
     capture("05-timer")
@@ -887,6 +906,7 @@ def scenario():
     tap("Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
+    page_back = find("Back", role="android.widget.ImageButton")
     check_page("09-inbox", 255, page_back)
     check_add_alignment("09-inbox", inbox=True)
     tap("Add to Inbox")
@@ -910,7 +930,7 @@ def scenario():
     expect_field(True)
     find("All dates and Inbox.*")
     capture("09-search-all")
-    check_page("09-search-all", 255, page_back)
+    check_sheet("09-search-all", "Search open tasks", "Cancel")
     type_title("TRIP")
     find("Inbox · 25 min")
     capture("09-search")
@@ -1001,8 +1021,8 @@ def scenario():
     tap("Search open tasks")
     wait_for_keyboard()
     capture("search-night")
-    check_page("search-night", 0, page_back)
-    tap("Back")
+    check_sheet("search-night", "Search open tasks", "Cancel", night=True)
+    tap("Cancel")
     find("Your inbox is clear")
     tap("Back")
     find("Start Review design notes")
@@ -1023,6 +1043,7 @@ def scenario():
     tap("Start Review design notes")
     find(r"1:\d\d:\d\d")
     capture("11-small-long-focus")
+    check_sheet("11-small-long-focus", "Review design notes", "Back to plan", night=True)
     tap("Back to plan")
     find("Expand timer")
     tap("Pause")

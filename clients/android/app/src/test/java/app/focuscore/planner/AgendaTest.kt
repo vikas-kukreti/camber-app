@@ -211,6 +211,55 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h780dp-mdpi")
+    fun searchKeepsItsBackdropFixedAcrossTheStatusBarAndKeyboard() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        @Suppress("DEPRECATION")
+        assertEquals(android.graphics.Color.TRANSPARENT, host.window.statusBarColor)
+        val search = TaskSearch(host, null, Design.addTask) {}
+        search.show()
+        val main = shadowOf(Looper.getMainLooper())
+        main.idleFor(Duration.ofMillis(500))
+        val panel = search.getChildAt(0)
+        val shade = search.background.alpha
+        assertTrue(shade in 1..254)
+        val header = search.tree().filterIsInstance<TextView>().first { it.text == Design.searchTasks }
+        val cancel = search.tree().filterIsInstance<TextView>().first { it.text == "Cancel" }
+        assertTrue(header.parent === cancel.parent && header.right <= cancel.left)
+        for (ime in listOf(320, 0)) {
+            search.dispatchApplyWindowInsets(WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24))
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, ime))
+                .setVisible(WindowInsets.Type.ime(), ime > 0).build())
+            search.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
+            search.layout(0, 0, 360, 780)
+            assertEquals(40, panel.top)
+            assertEquals(780 - ime, panel.bottom)
+            assertTrue(panel.paddingBottom >= if (ime == 0) 24 else 0)
+        }
+        // The title is not a button. A short pull here must still move the sheet and spring back.
+        fun touch(action: Int, y: Float) {
+            val event = MotionEvent.obtain(0, 0, action, 52f, y, 0)
+            search.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, 74f)
+        touch(MotionEvent.ACTION_MOVE, 120f)
+        touch(MotionEvent.ACTION_MOVE, 140f)
+        assertTrue(panel.translationY > 0f && panel.translationX == 0f && search.translationY == 0f)
+        assertTrue(search.background.alpha in 1 until shade)
+        touch(MotionEvent.ACTION_CANCEL, 140f)
+        main.idleFor(Duration.ofMillis(500))
+        assertEquals(shade, search.background.alpha)
+        assertEquals(0f, panel.translationY, 0f)
+        cancel.navigateBack()
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     @Config(qualifiers = "w640dp-h320dp-land-mdpi")
     fun landscapeKeyboardLeavesRoomForTheTaskNameAndSave() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
@@ -790,7 +839,7 @@ class AgendaTest {
                 .put("repeat", "none").put("done", false))
         val state = JSONObject().put("tasks", tasks)
         var started = ""
-        val view = activity.nextTask(state, { started = it.getString("title") }, {}, {})
+        val view = activity.nextTask(state, { started = it.getString("title") }, {})
         fun View.tree(): Sequence<View> = sequence {
             yield(this@tree)
             if (this@tree is android.view.ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).tree())

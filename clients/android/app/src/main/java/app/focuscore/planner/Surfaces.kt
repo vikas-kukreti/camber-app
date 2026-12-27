@@ -328,6 +328,18 @@ abstract class Surfaces : Activity() {
 
     fun pageBack(back: () -> Unit) = iconButton(R.drawable.back, "Back", Color.TRANSPARENT, ink, back)
 
+    fun sheetAction(action: String, close: () -> Unit) =
+        button(action, Color.TRANSPARENT, muted, close).apply { pad(6, 4) }
+
+    fun sheetHeader(title: String, action: View) = row().apply {
+        add(label(title, Design.summaryTitle).apply {
+            if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+            maxLines = if (compactHeight) 2 else 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }, 1f)
+        add(action, gap = 8)
+    }
+
     fun pageHeader(title: String, action: View? = null, back: () -> Unit) = row().apply {
         square(pageBack(back), Design.mobileTarget)
         add(label(title, 24).apply {
@@ -357,7 +369,7 @@ internal fun Agenda.formPage(
     modal: Boolean = false,
     save: ((PlannerPage) -> Unit)? = null,
 ): PlannerPage {
-    val page = object : PlannerPage(this, modal) {
+    val page = object : PlannerPage(this, if (modal) Presentation.Sheet else Presentation.Page) {
         override fun cancel() {
             if (fieldAction?.isEnabled == false) return
             if (confirmDiscard?.invoke() != true) return super.cancel()

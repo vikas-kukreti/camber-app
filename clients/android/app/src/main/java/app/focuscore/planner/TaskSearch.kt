@@ -13,7 +13,7 @@ internal class TaskSearch(
     saved: android.os.Bundle?,
     addLabel: String,
     private val open: (JSONObject) -> Unit,
-) : PlannerPage(agenda) {
+) : PlannerPage(agenda, Presentation.ExpandedSheet) {
     private val compact = agenda.compactHeight
     private val field = agenda.field(Design.searchHint)
     private val query get() = this.field.text.toString()
@@ -40,7 +40,7 @@ internal class TaskSearch(
         override fun getView(position: Int, reused: View?, parent: ViewGroup): View = with(agenda) {
             val row = reused as? LinearLayout ?: column().apply {
                 minimumHeight = dp(Design.mobileTarget)
-                pad(0, if (compact) 6 else 12)
+                pad(6, if (compact) 6 else 12)
                 add(label("", Design.taskTitle).apply {
                     maxLines = 3
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -57,6 +57,8 @@ internal class TaskSearch(
     init {
         fieldAction = clear
         results.adapter = rows
+        results.divider = android.graphics.drawable.ColorDrawable(agenda.stroke)
+        results.dividerHeight = agenda.dp(1)
         results.isSoundEffectsEnabled = false
         results.selector = agenda.shape(agenda.secondary, 12)
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
@@ -84,15 +86,11 @@ internal class TaskSearch(
         })
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
+            val cancel = sheetAction("Cancel", ::dismiss)
             val content = column().apply {
-                pad(0, headerInset)
-                if (!compact) add(pageHeader(Design.searchTasks, back = ::dismiss))
+                pad(Design.mobileGutter, if (compact) 6 else 14)
+                if (!compact) add(sheetHeader(Design.searchTasks, cancel))
                 add(row().apply {
-                    pad(Design.mobileGutter, 0)
-                    if (compact) {
-                        setPaddingRelative(0, 0, dp(Design.mobileGutter), 0)
-                        square(pageBack(::dismiss), Design.mobileTarget)
-                    }
                     // Keep the field and cursor in place when Clear appears.
                     val target = dp(Design.mobileTarget)
                     field.leading(R.drawable.search, muted)
@@ -104,20 +102,18 @@ internal class TaskSearch(
                     if (compact) {
                         status.maxWidth = dp(minOf(176, resources.configuration.screenWidthDp / 3))
                         add(status, gap = 8)
+                        add(cancel, gap = 8)
                     }
                 }, gap = if (compact) 0 else 8)
-                if (!compact) add(status.apply { pad(Design.mobileGutter, 0) }, gap = 12)
+                if (!compact) add(status, gap = 12)
                 addView(create, LinearLayout.LayoutParams(-2, -2).apply {
-                    marginStart = dp(Design.mobileGutter)
-                    topMargin = dp(12)
+                    topMargin = dp(if (compact) 2 else 12)
                 })
                 addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply {
                     topMargin = dp(if (compact) 2 else 6)
-                    leftMargin = dp(Design.mobileGutter)
-                    rightMargin = leftMargin
                 })
             }
-            install(content, focus = field.takeIf { saved?.getBoolean("focused") != false })
+            install(content, focus = field.takeIf { saved?.getBoolean("focused") != false }, scroll = results)
         }
         refresh()
     }
@@ -131,7 +127,7 @@ internal class TaskSearch(
 
     private fun filter() {
         clear.visibility = if (field.text.isEmpty()) View.GONE else View.VISIBLE
-        create.visibility = if (tasks.isEmpty() && !compact) View.VISIBLE else View.GONE
+        create.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
         val term = query.trim()
         matches = if (term.isEmpty()) tasks else tasks.filter { it.getString("title").contains(term, ignoreCase = true) }
         status.text = when {

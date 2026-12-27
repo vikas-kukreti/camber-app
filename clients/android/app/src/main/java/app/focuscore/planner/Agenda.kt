@@ -96,7 +96,7 @@ class Agenda : Surfaces() {
     }
     private val plan by lazy { Plan() }
     private val undo get() = plan.undo
-    private val pages by lazy { FrameLayout(this) }
+    private val pages by lazy { FrameLayout(this).apply { setBackgroundColor(paper) } }
     private val navigation by lazy { FrameLayout(this) }
     private val top get() = navigation.getChildAt(navigation.childCount - 1)
     internal val currentPage get() = top as? PlannerPage
@@ -131,11 +131,16 @@ class Agenda : Surfaces() {
     }
 
     private val inboxSlide by lazy { Slide(plan.root) }
+    private val focusPanel by lazy { column() }
+    private var focusScroll: ScrollView? = null
     private val focusLayer by lazy {
         PullFrame(this).apply {
-            plannerInsets()
+            addView(focusPanel)
+            plannerInsets(focusPanel)
+            isClickable = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             pull = {
-                if (!immersive || getChildAt(0).canScrollVertically(-1)) null
+                if (!immersive || focusScroll?.canScrollVertically(-1) == true) null
                 else {
                     previewPlan()
                     focusSlide
@@ -145,11 +150,7 @@ class Agenda : Surfaces() {
         }
     }
     private val focusSlide: Slide by lazy {
-        // The last part of the travel reveals the compact controls in the same space.
-        focusLayer.pageMotion {
-            val strip = if (plan.player.height > 0) plan.player else plan.actions
-            strip.top.takeIf { it > 0 } ?: pages.height
-        }
+        focusLayer.sheetMotion(this, focusPanel) { pages.height - focusPanel.top }
     }
     private val pageSlide get() = if (immersive) focusSlide else inboxSlide
     private val dismissUndo = Runnable { undo.visibility = View.GONE }
@@ -257,7 +258,8 @@ class Agenda : Surfaces() {
     @Suppress("DEPRECATION")
     private fun systemBars() {
         if (Build.VERSION.SDK_INT < 35) {
-            window.statusBarColor = paper
+            window.statusBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
             window.navigationBarColor = paper
         }
         if (Build.VERSION.SDK_INT >= 30) {
@@ -269,7 +271,8 @@ class Agenda : Surfaces() {
             val flags =
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             val decor = window.decorView
-            decor.systemUiVisibility = if (dark) decor.systemUiVisibility and flags.inv() else decor.systemUiVisibility or flags
+            val layout = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            decor.systemUiVisibility = if (dark) layout and flags.inv() else layout or flags
         }
     }
 
@@ -296,8 +299,7 @@ class Agenda : Surfaces() {
         if (page != null) {
             if (page.closing || (event.actionMasked == MotionEvent.ACTION_DOWN &&
                     (event.x < page.x || event.x >= page.x + page.width))) return true
-        } else if (pageSlide.closing || (immersive && event.actionMasked == MotionEvent.ACTION_DOWN &&
-                event.y < focusLayer.y)) return true
+        } else if (pageSlide.closing) return true
         return super.dispatchTouchEvent(event)
     }
 
@@ -414,8 +416,8 @@ class Agenda : Surfaces() {
     internal fun pageGutter(width: Int, left: Int, right: Int, modal: Boolean = false) =
         maxOf(0, (width - left - right - dp(if (modal) 580 else 680)) / 2)
 
-    private fun View.plannerInsets() {
-        setBackgroundColor(paper)
+    private fun View.plannerInsets(sheet: View? = null) {
+        if (sheet == null) setBackgroundColor(paper)
         // Insets can arrive before the first measure, especially in multi-window mode.
         addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
             if (r - l != oldR - oldL && maxOf(r - l, oldR - oldL) > dp(680)) view.requestApplyInsets()
@@ -425,7 +427,8 @@ class Agenda : Surfaces() {
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val gutter = pageGutter(width, safe.left, safe.right)
-                v.setPadding(gutter + safe.left, safe.top, gutter + safe.right, safe.bottom)
+                v.setPadding(gutter + safe.left, safe.top, gutter + safe.right, if (sheet == null) safe.bottom else 0)
+                sheet?.setPadding(0, 0, 0, safe.bottom)
                 return@setOnApplyWindowInsetsListener i
             }
             @Suppress("DEPRECATION")
@@ -756,21 +759,35 @@ class Agenda : Surfaces() {
                 plan.root.visibility = View.VISIBLE
             }
         }
-        focusLayer.removeAllViews()
+        focusPanel.removeAllViews()
+        focusScroll = null
         if (immersive) {
+            val title = when {
+                prompt != null -> Design.whatsNext
+                checkNotNull(s).getBoolean("resting") -> Design.breakTitle
+                else -> s.getString("title")
+            }
+            val back = sheetAction(Design.backToPlan, ::back).apply { tag = TimerAction.Back }
+            focusPanel.add(sheetHeader(title, back).apply {
+                setPadding(dp(Design.mobileGutter), dp(if (compactHeight) 6 else 14), dp(Design.mobileGutter), 0)
+            })
             val content = if (prompt != null)
-                nextTask(state, ::startFocus, ::back) {
+                nextTask(state, ::startFocus) {
                     app.send(command("dismissBreak").put("target", prompt)) {
                         inbox = false
                         select(LocalDate.now())
                         edit()
                     }
                 }
-            else focusScreen(state, checkNotNull(s), switching || phaseChanged || changed, ::back)
-            focusLayer.addView(content)
-            if (action != null) content.findViewWithTag<View>(action)?.requestFocus()
+            else focusScreen(state, checkNotNull(s), switching || phaseChanged || changed)
+            focusScroll = content
+            focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+            if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
             if (switching) {
-                if (pages.isLaidOut) focusSlide.enter(::clearPreview) else clearPreview()
+                if (pages.isLaidOut) focusSlide.enter(::clearPreview) else {
+                    focusSlide.reset()
+                    clearPreview()
+                }
             } else if (changed) content.arrive()
             return
         }

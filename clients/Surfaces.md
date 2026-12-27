@@ -115,7 +115,8 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | System | Hidden or minimized plan | desktop | No invisible plan redraw loop; visible timer controls stay live |
 | Interaction | Keyboard focus and dismissal | phone | Field-to-field transfer, accessible save and a tappable search result above the keyboard in landscape |
 | Interaction | Predictive Back | Android | Preview, reverse and commit month, editor, Search, Settings, Inbox and focus. Root Back leaves the selected date intact. Pages slide horizontally, sheets and the timer vertically. |
-| Interaction | Page navigation | Android | Search, Inbox, Settings and its subpages share Today’s background through the top corners and use the same Back arrow. Task and duration sheets follow the keyboard and keep the underlying plan visible. |
+| Interaction | Page navigation | Android | Inbox, Settings and its subpages share Today’s background through the top corners and use the same Back arrow. Task and duration sheets follow the keyboard and keep the underlying plan visible. |
+| Interaction | Expanded sheets | Android | Search and the timer share rounded upper corners, a title and a trailing Cancel or Back to plan. Pull down from the top to dismiss. On all sheets, verify continuous dimming behind readable status icons and content clear of cutouts. |
 | Interaction | Long lists and nested forms | Android | Keep navigation visible while scrolling. Rotate during custom duration and Sync; verify text, selection and return destination. Typing and clearing a search keeps the field in place. |
 | Interaction | Keyboard shortcuts | desktop | New, search, Settings, submit, Escape and focus restoration |
 | Interaction | Light and dark appearance | all | Readable status bars, sheet edges, badges and inactive text |
