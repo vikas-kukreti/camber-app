@@ -541,12 +541,13 @@ struct DayProgress: View {
             }.font(.subheadline).foregroundStyle(Design.muted(scheme))
             if count > 0 {
                 ProgressView(value: Double(count), total: Double(total))
-                    .animation(reduced ? nil : Design.phaseMotion, value: count)
+                    .transition(.scale(scale: 0, anchor: .leading))
                     .accessibilityLabel("Day progress")
             }
         }
+        .animation(reduced ? nil : Design.phaseMotion, value: count)
         #if os(iOS)
-            // Expose the whole summary instead of a separate four-point bar.
+        // Expose the whole summary instead of a separate four-point bar.
             .accessibilityRepresentation {
                 ProgressView("Day progress", value: Double(count), total: Double(total))
                     .accessibilityValue("\(summary), \(detail)")
@@ -726,8 +727,11 @@ struct TimerCard: View {
                         progress.frame(width: 44, height: 44)
                             .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal))
                     #else
-                        Image("trail_\(trail.name)_\(session.resting ? "rest" : "focus")").resizable().scaledToFit()
+                        Image("trail_\(trail.name)_\(session.resting || session.pause != nil ? "rest" : "focus")")
+                            .resizable().scaledToFit()
                             .frame(width: 44, height: 44).accessibilityHidden(true)
+                            .scaleEffect(session.pause == nil || reduced ? 1 : 0.93, anchor: .bottom)
+                            .animation(reduced ? nil : .spring(duration: 0.32, bounce: 0.18), value: session.pause != nil)
                     #endif
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)

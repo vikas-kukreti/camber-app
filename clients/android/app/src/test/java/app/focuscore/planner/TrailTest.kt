@@ -15,6 +15,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TrailTest {
+    @Test fun waypointReactionsOnlyOnLiveCrossings() {
+        for (quarter in listOf(.25f, .5f, .75f)) {
+            assertTrue(crossedWaypoint(quarter - 1f / 60, quarter, 60000))
+            assertFalse(crossedWaypoint(quarter, quarter + .001f, 60000))
+            assertFalse(crossedWaypoint(quarter, quarter - .001f, 60000))
+            assertFalse(crossedWaypoint(quarter - .002f, quarter, 1500000))
+        }
+        assertFalse(crossedWaypoint(.999f, 1f, 60000))
+    }
+
     @Test fun automaticFollowsLocalHoursOnly() {
         for (hour in 0..23) {
             val expected = when (hour) {

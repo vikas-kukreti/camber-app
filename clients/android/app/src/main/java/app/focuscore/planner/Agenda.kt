@@ -78,6 +78,7 @@ class Agenda : Surfaces() {
         val today: LocalDate,
         val collapsed: Boolean,
         val allDone: Boolean,
+        val done: Int,
         val finishedMinutes: Int?,
         val previews: Set<String>,
         val tasks: List<Pair<String, String>>,
@@ -844,7 +845,7 @@ class Agenda : Surfaces() {
                         edit()
                     }
                 }
-            else trailScreen(state, checkNotNull(s), activeTrail, title, ::back)
+            else trailScreen(state, checkNotNull(s), activeTrail, title, phaseChanged && !switching && !changed, ::back)
             focusScroll = content
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
@@ -1066,7 +1067,8 @@ class Agenda : Surfaces() {
         list.gravity = if (inbox && tasks.isEmpty()) Gravity.CENTER_VERTICAL else Gravity.TOP
         // Task versions change with every edit. A timer-only update needs
         // neither new section headers nor a detach/attach of every other row.
-        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, allDone, finishedMinutes, previews,
+        val done = tasks.size - open.size
+        val layout = ListLayout(day, selected, LocalDate.now(), collapsed, allDone, done, finishedMinutes, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
         if (rebuild) {
@@ -1086,16 +1088,20 @@ class Agenda : Surfaces() {
                 column().apply {
                     add(
                         textRow().apply {
-                            add(label("${tasks.size - open.size} of ${tasks.size} done", 14, muted), 1f)
+                            add(label("$done of ${tasks.size} done", 14, muted), 1f)
                             add(label("${durationText(open.sumOf { it.getInt("minutes") })} left", 14, muted))
                         }
                     )
-                    if (tasks.size > open.size) add(
+                    if (done > 0) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
                             progressTintList = android.content.res.ColorStateList.valueOf(accent)
                             progressBackgroundTintList = android.content.res.ColorStateList.valueOf(stroke)
-                            progress = tasks.size - open.size
+                            if (animate && previous != null && previous.day == day && previous.tasks.size == max &&
+                                previous.done != done && ValueAnimator.areAnimatorsEnabled()) {
+                                progress = previous.done
+                                setProgress(done, true)
+                            } else progress = done
                         },
                         gap = 4,
                     )

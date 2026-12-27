@@ -216,7 +216,8 @@ internal fun Agenda.timer(
                 pad(10, 7)
                 square(ImageButton(this@timer).apply {
                     controlSurface(Color.TRANSPARENT)
-                    setImageResource(if (rest) trail.rest else trail.focus)
+                    setImageResource(if (rest || !running) trail.rest else trail.focus)
+                    if (phaseChanged) emphasizePhase()
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     pad(0)
                     contentDescription = Design.expandTimer

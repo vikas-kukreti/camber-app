@@ -52,11 +52,31 @@ struct Trail: Equatable {
 /// Interpolate the filled trail and Pip together, using the same distance samples as Android.
 private struct TrailArt: View, Animatable {
     let trail: Trail
-    let resting: Bool
+    let settled: Bool
+    let waypoint: Bool
+    let beat: CGFloat
     var progress: CGFloat
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
+    }
+
+    private func drawPip(_ context: inout GraphicsContext) {
+        if waypoint && beat < 1 {
+            let rx = 14 + 31 * beat, ry = 5 + 9 * beat
+            let oval = CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2)
+            context.stroke(Path(ellipseIn: oval), with: .color(trail.accent.opacity(0.84 * Double(1 - beat))),
+                           lineWidth: 2.4)
+        }
+        let t = min(1, beat * (waypoint ? 1.6 : 1))
+        let stretch: CGFloat
+        if settled { stretch = -0.085 * sin(t * .pi) }
+        else if t < 0.25 { stretch = -0.06 * sin(t * 4 * .pi) }
+        else { stretch = 0.09 * sin((t - 0.25) / 0.75 * .pi) }
+        context.scaleBy(x: 1 - 0.55 * stretch, y: 1 + stretch)
+        let smiling = progress >= 1 || (waypoint && (0.12...0.78).contains(beat))
+        let pose = settled ? "rest" : smiling ? "done" : "focus"
+        context.draw(Image("trail_\(trail.name)_\(pose)"), in: CGRect(x: -34, y: -63, width: 68, height: 70))
     }
 
     var body: some View {
@@ -102,9 +122,9 @@ private struct TrailArt: View, Animatable {
                               with: .color(reached ? trail.accent : trail.sky))
                 }
             }
-            let pose = resting ? "rest" : progress >= 1 ? "done" : "focus"
-            context.draw(Image("\(image)_\(pose)"), in: CGRect(x: pip.x - 34 * unit, y: pip.y - 63 * unit,
-                                                               width: 68 * unit, height: 70 * unit))
+            context.translateBy(x: pip.x, y: pip.y)
+            context.scaleBy(x: unit, y: unit)
+            drawPip(&context)
         }.accessibilityHidden(true)
     }
 }
@@ -117,6 +137,9 @@ struct TrailTimer: View {
     let detail, finishLabel: String
     let collapse, toggle, finish, stop: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var waypoint = false
+    @State private var reaction = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     private var wide: Bool { viewport.height < 480 && viewport.width >= 520 }
 
@@ -156,14 +179,33 @@ struct TrailTimer: View {
             .frame(maxWidth: .infinity).background(trail.sky)
     }
 
+    private func react(checkpoint: Bool) {
+        guard !reduced, scenePhase == .active else { return }
+        waypoint = checkpoint
+        reaction += 1
+    }
+
     private var scenery: some View {
         SessionTime(session: session, end: plan.clockEnd(session)) { remaining in
             let duration = max(1, Double(session.end - session.start) / 1000)
             let elapsed = session.resting ? 1.0 : session.preparing ? 0.0 : max(0, 1 - remaining / duration)
-            TrailArt(trail: trail, resting: session.resting, progress: CGFloat(elapsed))
+            let still = reduced || scenePhase != .active
+            Color.clear.keyframeAnimator(initialValue: CGFloat(1), trigger: reaction) { _, beat in
+                TrailArt(trail: trail, settled: session.resting || session.pause != nil, waypoint: waypoint,
+                         beat: still ? 1 : beat, progress: CGFloat(elapsed))
+                    .animation(still || session.pause != nil ? nil : .easeInOut(duration: 0.32), value: elapsed)
+            } keyframes: { _ in
+                MoveKeyframe(CGFloat.zero)
+                LinearKeyframe(CGFloat(1), duration: waypoint ? 0.82 : 0.36)
+            }
+                .onChange(of: elapsed) { old, new in
+                    guard !session.resting, session.pause == nil, new < 1,
+                          (new - old) * duration <= 1.5, Int(old * 4) < Int(new * 4) else { return }
+                    react(checkpoint: true)
+                }
                 .id(session.id)
-                .animation(reduced || session.pause != nil ? nil : .easeInOut(duration: 0.32), value: elapsed)
         }
+        .onChange(of: session.phase) { react(checkpoint: false) }
     }
 
     private var footer: some View {
