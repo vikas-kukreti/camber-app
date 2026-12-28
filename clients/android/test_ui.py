@@ -648,8 +648,16 @@ def locked_timer():
 
     def lock():
         shell("input", "keyevent", "SLEEP")
-        time.sleep(2)
-        assert re.search(r"mWakefulness=(Asleep|Dozing)", shell("dumpsys", "power"))
+        # The emulators can spend several seconds in the doze transition before
+        # the display actually powers down and Android applies the secure lock.
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            power = shell("dumpsys", "power")
+            if "mWakefulness=Asleep" in power and "mWakefulnessChanging=false" in power:
+                break
+            time.sleep(.5)
+        assert re.search(r"mWakefulness=(Asleep|Dozing)", power)
+        (out / "asleep.txt").write_text(shell("dumpsys", "activity", "activities"))
         shell("input", "keyevent", "WAKEUP")
         find("Hide timer")
         find("Unlock")
@@ -677,12 +685,12 @@ def locked_timer():
     find("Next step · Private step")
     tap("End session")
     find("Start Private task")
-    restore_break(20, "Private task")
+    restore_break(36, "Private task")
     assert "set to" in shell("locksettings", "set-pin", pin).lower()
     try:
         lock()
         capture("locked-break")
-        deadline = time.monotonic() + 28
+        deadline = time.monotonic() + 42
         while time.monotonic() < deadline and timer_record():
             time.sleep(.5)
         time.sleep(1)

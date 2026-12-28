@@ -135,12 +135,17 @@ class DayApp : Application() {
         }
     }
 
-    fun open(timerId: String? = null) =
+    fun open(timerId: String? = null, showPlan: Boolean = false) =
         PendingIntent.getActivity(
             this,
-            if (timerId == null) 0 else 1,
+            when {
+                showPlan -> 2
+                timerId != null -> 1
+                else -> 0
+            },
             Intent(this, Agenda::class.java).apply {
                 if (timerId != null) putExtra("showTimer", timerId)
+                if (showPlan) putExtra("showPlan", true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -214,7 +219,7 @@ class DayApp : Application() {
             nextTask -> Triple(Design.breakComplete, "Ready for another focus session?", "Choose next")
             else -> Triple("Focus complete", "Your focus time was saved.", "View plan")
         }
-        val target = open(rest?.getString("id"))
+        val target = open(rest?.getString("id"), showPlan = rest == null && !nextTask)
         return Notification.Builder(this, "phase")
             .setSmallIcon(R.drawable.status_mark)
             .setCategory(Notification.CATEGORY_REMINDER)

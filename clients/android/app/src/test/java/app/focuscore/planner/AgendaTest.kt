@@ -201,7 +201,8 @@ class AgendaTest {
         val task = JSONObject().put("id", "id").put("title", "Private next").put("done", false)
             .put("day", LocalDate.now().toString())
             .put("subtasks", JSONArray().put(JSONObject().put("title", "Private checklist")))
-        val state = JSONObject().put("session", session).put("offset", 0).put("tasks", JSONArray().put(task))
+        val state = JSONObject(original.toString()).put("serial", Long.MAX_VALUE)
+            .put("session", session).put("offset", 0).put("tasks", JSONArray().put(task))
         app.view = state
         val intent = android.content.Intent(app, LockedTimer::class.java).putExtra("session", "test")
         val controller = Robolectric.buildActivity(LockedTimer::class.java, intent).setup()

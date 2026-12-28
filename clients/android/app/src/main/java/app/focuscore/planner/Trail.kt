@@ -272,7 +272,11 @@ internal fun Surfaces.trailLayout(
         setBackgroundColor(trail.ground)
         if (wide) addView(row().apply {
             addView(scene, LinearLayout.LayoutParams(0, -1, .9f))
-            add(column().apply { add(info); add(footer) }, 1f)
+            addView(column().apply {
+                info.gravity = Gravity.CENTER_VERTICAL
+                addView(info, LinearLayout.LayoutParams(-1, -2, 1f))
+                add(footer)
+            }, LinearLayout.LayoutParams(0, -1, 1f))
         }) else addView(column().apply {
             add(info)
             addView(scene, LinearLayout.LayoutParams(-1, dp(238), 1f))

@@ -2,6 +2,7 @@ package app.focuscore.planner
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RotateDrawable
+import android.hardware.display.DisplayManager
 import android.os.*
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -210,6 +212,11 @@ class Agenda : Surfaces() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("showPlan", false) && currentPage == null && app.view?.isNull("session") == true) {
+            inbox = false
+            select(LocalDate.now())
+            return
+        }
         requestedTimer = intent.getStringExtra("showTimer")
         if (requestedTimer != null) draw()
     }
@@ -395,6 +402,7 @@ class Agenda : Surfaces() {
             },
         )
         app.listener = observe
+        getSystemService(DisplayManager::class.java).registerDisplayListener(displayChanges, app.main)
         app.cue = cueHaptic
         app.reconcile()
         draw()
@@ -404,6 +412,18 @@ class Agenda : Surfaces() {
     private var resumed = false
     private var leaving = false
     private var covering = false
+    // A short press can wake the phone again before the screen-off broadcast or
+    // onPause is delivered. Watch the actual display hosting this window too.
+    private val displayChanges = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) {
+            val screen = window.decorView.display ?: return
+            if (resumed && screen.displayId == id &&
+                (screen.state == Display.STATE_OFF || screen.state == Display.STATE_DOZE ||
+                    screen.state == Display.STATE_DOZE_SUSPEND)) coverTimer()
+        }
+    }
 
     override fun onUserLeaveHint() {
         leaving = true
@@ -416,7 +436,8 @@ class Agenda : Surfaces() {
         val id = lastSession ?: return
         if (covering || leaving || isFinishing || isChangingConfigurations || isInMultiWindowMode ||
             activeTrail == null || currentPage != null || focusSlide.closing ||
-            getSystemService(PowerManager::class.java).isInteractive) return
+            (getSystemService(PowerManager::class.java).isInteractive &&
+                !getSystemService(KeyguardManager::class.java).isKeyguardLocked)) return
         covering = true
         startActivity(Intent(this, LockedTimer::class.java).putExtra("session", id)
             .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
@@ -446,6 +467,7 @@ class Agenda : Surfaces() {
     }
 
     override fun onStop() {
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayChanges)
         unregisterReceiver(dayChanged)
         lastSession = null
         if (app.listener === observe) app.listener = null
