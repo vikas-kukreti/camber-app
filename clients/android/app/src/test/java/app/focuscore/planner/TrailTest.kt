@@ -58,14 +58,14 @@ class TrailTest {
         val now = System.currentTimeMillis() + 25000
         val session = JSONObject().put("task", "a").put("resting", false).put("pause", now)
             .put("start", now - 3600000).put("end", now + 3600000)
-            .put("title", "Write")
-        val timer = host.timer(state, session, SessionClock(host, state, session), "Add task", false, {}, {})
+            .put("title", "Write project brief")
+        val timer = host.timer(state, session, SessionClock(host, state, session, compact = true), "Add task", false, {}, {})
         timer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
         timer.layout(0, 0, width, timer.measuredHeight)
         val lines = timer.nodes().filterIsInstance<TextView>().toList()
-        assertEquals(listOf("1:00:00", "Write"), lines.map { it.text.toString() })
-        assertEquals("Paused · Write", lines.last().contentDescription)
+        assertEquals(listOf("1:00:00", "Write project brief"), lines.map { it.text.toString() })
+        assertEquals("Paused · Write project brief", lines.last().contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
         assertEquals(Design.pauseSignal(host.dark), lines.first().currentTextColor)
         assertTrue(timer.nodes().none { it is TrailView })

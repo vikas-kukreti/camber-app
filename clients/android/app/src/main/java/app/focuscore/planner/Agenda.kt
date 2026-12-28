@@ -618,7 +618,7 @@ class Agenda : Surfaces() {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, Design.mobileIcon)
             add(label(title, 15, tint).apply {
-                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                if (Build.VERSION.SDK_INT >= 29) breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
                 gravity = Gravity.CENTER
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, gap = 5)
