@@ -6,6 +6,7 @@ object Design {
     fun surface(dark: Boolean) = if (dark) 0xff1D1D1E.toInt() else 0xffF6F6F7.toInt()
     fun ink(dark: Boolean) = if (dark) 0xffE3E3E3.toInt() else 0xff202124.toInt()
     fun muted(dark: Boolean) = if (dark) 0xffA0A0A5.toInt() else 0xff53565B.toInt()
+    fun taskDetail(dark: Boolean) = if (dark) 0xff95959B.toInt() else 0xff62656B.toInt()
     fun calendarMuted(dark: Boolean) = if (dark) 0xff85858B.toInt() else 0xff6E7075.toInt()
     fun divider(dark: Boolean) = if (dark) 0xff303034.toInt() else 0xffDADCE0.toInt()
     fun edge(dark: Boolean) = if (dark) 0xff353537.toInt() else 0xffE3E4E7.toInt()
@@ -24,6 +25,10 @@ object Design {
     const val summaryTitle = 20
     const val sectionTitle = 16
     const val taskTitle = 17
+    const val mobileTaskTitle = 18
+    const val mobileClock = 24
+    const val mobileIcon = 22
+    const val controlGap = 8
     const val metadata = 14
     const val weekday = 13
     const val weekdayHeight = 21

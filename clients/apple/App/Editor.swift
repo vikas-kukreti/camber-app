@@ -222,6 +222,21 @@ struct Editor: View {
                 .keyboardShortcut(saveShortcut).disabled(!canSave)
         }
     }
+    private var scheduleSummary: some View {
+        Button {
+            input = nil
+            detailsVisible = true
+        } label: {
+            HStack(spacing: Design.controlGap) {
+                Image(systemName: "calendar").controlSymbol()
+                Text("\(item.dateLabel) · \(item.minutes) min")
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "chevron.down").controlSymbol()
+            }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
+            .accessibilityHint(Design.taskOptions).help(Design.taskOptions)
+    }
     var body: some View {
         Form {
             Section {
@@ -229,29 +244,24 @@ struct Editor: View {
                     if typeSize.isAccessibilitySize { Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader) }
                 #endif
                 TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
-                    .labelsHidden().focused($input, equals: .title).font(Design.taskHeading)
+                    .labelsHidden().focused($input, equals: .title)
                     #if os(iOS)
+                        .font(Design.summaryHeading)
                         .accessibilityLabel("Task name")
+                        .textInputAutocapitalization(.sentences)
+                    #else
+                        .font(Design.taskHeading)
                     #endif
                     .submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
+                #if os(iOS)
+                    if !showDetails { scheduleSummary }
+                #endif
                 taskContent
-                if showDetails {
-                    durationFields
-                } else {
-                    Button {
-                        input = nil
-                        detailsVisible = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "calendar").controlSymbol()
-                            Text("\(item.dateLabel) · \(item.minutes) min")
-                            Spacer()
-                            Image(systemName: "chevron.down").controlSymbol()
-                        }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
-                        .accessibilityHint(Design.taskOptions).help(Design.taskOptions)
-                }
+                if showDetails { durationFields }
+                #if os(macOS)
+                    if !showDetails { scheduleSummary }
+                #endif
             } header: {
                 #if os(macOS)
                     Text(title).font(Design.sectionHeading)

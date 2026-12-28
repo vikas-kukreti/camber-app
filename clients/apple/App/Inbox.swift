@@ -158,7 +158,7 @@ struct InboxList: View {
                     .background(background, in: RoundedRectangle(cornerRadius: Design.dayRadius))
             }
             ForEach(open) { task in
-                row(task).id(task.id)
+                row(task, last: task.id == open.last?.id).id(task.id)
                     .overlay {
                         if task.id == foundID {
                             RoundedRectangle(cornerRadius: Design.dayRadius).strokeBorder(.tint, lineWidth: 2)
@@ -174,12 +174,12 @@ struct InboxList: View {
                         Image(systemName: completed ? "chevron.down" : "chevron.forward").controlSymbol()
                     }.frame(minHeight: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityValue(completed ? "Expanded" : "Collapsed")
-                if completed { ForEach(done) { row($0) } }
+                if completed { ForEach(done) { row($0, last: $0.id == done.last?.id) } }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ task: Item) -> some View {
+    private func row(_ task: Item, last: Bool) -> some View {
         let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
         let stacked = typeSize >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
@@ -187,15 +187,20 @@ struct InboxList: View {
         return HStack(alignment: stacked ? .top : .center, spacing: 4) {
             Button { toggle(task) } label: {
                 Image(systemName: task.done ? "checkmark.circle" : "circle")
-                    .font(.title3).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
+                    #if os(iOS)
+                        .font(.title2)
+                    #else
+                        .font(.title3)
+                    #endif
+                    .controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             layout {
                 Button { edit(task) } label: {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: Design.taskGap) {
                         Text(task.title).font(Design.taskHeading).strikethrough(task.done).lineLimit(4)
                         if !metadata.isEmpty {
-                            Text(metadata).font(.subheadline).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                            Text(metadata).font(.subheadline).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
                         }
                     }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
@@ -209,7 +214,15 @@ struct InboxList: View {
                     }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
                 }
             }
-        }.buttonStyle(Press()).padding(7)
+        }.buttonStyle(Press())
+            #if os(iOS)
+                .padding(.horizontal, Design.taskGap).padding(.vertical, Design.controlGap)
+                .overlay(alignment: .bottom) {
+                    if !last { Design.divider(scheme).opacity(0.55).frame(height: 1) }
+                }
+            #else
+                .padding(7)
+            #endif
             .background(active ? store.plan.session?.style.field(scheme) ?? Design.selection(scheme) : background,
                         in: RoundedRectangle(cornerRadius: Design.dayRadius))
     }

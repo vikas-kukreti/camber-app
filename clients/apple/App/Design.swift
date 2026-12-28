@@ -14,6 +14,9 @@ enum Design {
     static func muted(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 160/255, green: 160/255, blue: 165/255) : Color(red: 83/255, green: 86/255, blue: 91/255)
     }
+    static func taskDetail(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 149/255, green: 149/255, blue: 155/255) : Color(red: 98/255, green: 101/255, blue: 107/255)
+    }
     static func calendarMuted(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 133/255, green: 133/255, blue: 139/255) : Color(red: 110/255, green: 112/255, blue: 117/255)
     }
@@ -58,6 +61,10 @@ enum Design {
     static let summaryTitle: CGFloat = 20
     static let sectionTitle: CGFloat = 16
     static let taskTitle: CGFloat = 17
+    static let mobileTaskTitle: CGFloat = 18
+    static let mobileClock: CGFloat = 24
+    static let mobileIcon: CGFloat = 22
+    static let controlGap: CGFloat = 8
     static let metadata: CGFloat = 14
     static let weekday: CGFloat = 13
     static let weekdayHeight: CGFloat = 21

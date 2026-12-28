@@ -256,6 +256,7 @@ final class Store: ObservableObject {
         var undo: Item?
         var returnToInbox: Item?
         var destination: String?
+        var completed = false
     }
     @Published var notice: Notice?
     private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
@@ -397,7 +398,7 @@ final class Store: ObservableObject {
     func destination(_ day: String, recurring: Bool = false, undo: Item? = nil) {
         let date = Date.localDay.date(from: day)
         let label = date?.formatted(.dateTime.weekday().month().day()) ?? "Inbox"
-        show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, undo: undo, destination: day))
+        show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, undo: undo, destination: day, completed: recurring))
     }
 
     func stop(_ session: Session) {
@@ -416,7 +417,7 @@ final class Store: ObservableObject {
                 let reversible = self.plan.repeatUndo?[t.id] == t.version
                 self.destination(updated.day, recurring: true, undo: reversible ? updated : nil)
             } else if updated.done {
-                self.show(Notice(message: "Task completed", undo: updated))
+                self.show(Notice(message: "Task completed", undo: updated, completed: true))
             }
         }
     }

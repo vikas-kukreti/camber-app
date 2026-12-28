@@ -755,6 +755,7 @@ def check_add_alignment(name, inbox=False):
         # The center band crosses both arms of the plus and the label.
         # Ignore the button's rounded edge and the canvas outside it.
         w, h = button.size
+        assert sum(n for n, rgb in button.getcolors(w * h) if rgb == (35, 104, 215)) > w * h * .5, name
         fill = button.getpixel((3, h // 2))[0]
         xs = [x for x in range(3, w - 3)
               if any(abs(button.getpixel((x, y))[0] - fill) > 100 for y in range(h // 2 - 3, h // 2 + 4))]
@@ -828,6 +829,9 @@ def check_agenda(name):
             # No highlighted card or filled play button on the first task.
             background = sum(count for count, color in play.getcolors(play.width * play.height) if color == canvas)
             assert background > play.width * play.height * .8, (name, task)
+            if name == "04-plan":
+                blue = sum(n for n, (r, g, b) in play.convert("RGB").getcolors(play.width * play.height) if b > r + 75)
+                assert (blue > 30) == (task == "Review design notes"), (name, task, blue)
 
 
 def scenario():
@@ -868,7 +872,7 @@ def scenario():
     time.sleep(.5)
     tap("Save")
     find("Start Write project brief")
-    assert not device(text="0 of 1 done").exists
+    assert not device(text="1 task").exists
     if int(shell("getprop", "ro.build.version.sdk")) >= 36:
         calendar_pull(predictive=True)
         keyboard_and_back()
@@ -920,7 +924,8 @@ def scenario():
         type_title(title)
         shell("input", "keyevent", "ENTER")
         find("Start " + title)
-    find("1 hr 35 min left")
+    find("3 tasks")
+    find("1h 35m planned")
     capture("04-plan")
     check_add_alignment("04-plan")
     check_agenda("04-plan")
@@ -951,7 +956,8 @@ def scenario():
     find("Back to plan")
     shell("input", "swipe", 380, 530, 380, 1180, 400)
     find("Expand timer")
-    find("Paused")
+    find("Resume")
+    find("Paused · Write project brief", role="android.widget.TextView")
     capture("06-paused-card")
     tap("Resume")
     find("Pause")
@@ -971,6 +977,8 @@ def scenario():
     tap("Finish task")
     tap("Show completed tasks")
     find("Reopen Write project brief")
+    find("1 of 3 completed")
+    find("50m planned")
     capture("07-done")
     tap("Undo")
     find("Start Write project brief")
@@ -1142,7 +1150,8 @@ def scenario():
     tap("Back to plan")
     find("Expand timer")
     tap("Pause")
-    find("Paused")
+    find("Resume")
+    find("Paused · Review design notes", role="android.widget.TextView")
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
     tap("Expand timer")

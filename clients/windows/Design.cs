@@ -7,6 +7,7 @@ static class Design
     public static string Surface(bool dark) => dark ? "#1D1D1E" : "#F6F6F7";
     public static string Ink(bool dark) => dark ? "#E3E3E3" : "#202124";
     public static string Muted(bool dark) => dark ? "#A0A0A5" : "#53565B";
+    public static string TaskDetail(bool dark) => dark ? "#95959B" : "#62656B";
     public static string CalendarMuted(bool dark) => dark ? "#85858B" : "#6E7075";
     public static string Divider(bool dark) => dark ? "#303034" : "#DADCE0";
     public static string Edge(bool dark) => dark ? "#353537" : "#E3E4E7";
@@ -25,6 +26,10 @@ static class Design
     public const int SummaryTitle = 20;
     public const int SectionTitle = 16;
     public const int TaskTitle = 17;
+    public const int MobileTaskTitle = 18;
+    public const int MobileClock = 24;
+    public const int MobileIcon = 22;
+    public const int ControlGap = 8;
     public const int Metadata = 14;
     public const int Weekday = 13;
     public const int WeekdayHeight = 21;

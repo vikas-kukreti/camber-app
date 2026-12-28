@@ -34,7 +34,7 @@ def validate(colors, palette, focus):
             if contrast(calendar, backdrop) >= contrast(palette["muted"][mode], backdrop):
                 raise ValueError("Calendar labels must have lower contrast than other secondary text")
         for background in ("canvas", "surface", "taskField"):
-            for role in ("ink", "muted", "danger"):
+            for role in ("ink", "muted", "taskDetail", "danger"):
                 check(palette[role][mode], palette[background][mode])
             check(accent, palette[background][mode])
         check(accent, palette["selection"][mode])
@@ -46,6 +46,7 @@ def validate(colors, palette, focus):
                 check(palette[phase + "Signal"][mode], palette[backdrop][mode])
             check(palette[phase + "Signal"][mode], field)
             check(palette["muted"][mode], field)
+            check(palette["taskDetail"][mode], field)
     check("#FFFFFF", colors["primary"])
     check(colors["primary"], colors["highlight"])
     options = focus["presets"]

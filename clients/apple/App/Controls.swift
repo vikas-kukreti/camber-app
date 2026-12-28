@@ -44,9 +44,21 @@ extension Design {
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) hr" + (minutes % 60 == 0 ? "" : " \(minutes % 60) min")
     }
+    static func plannedDuration(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes)m" }
+        return "\(minutes / 60)h" + (minutes % 60 == 0 ? "" : " \(minutes % 60)m")
+    }
     static var pageHeading: Font { .custom("GoogleSans-Regular", size: pageTitle, relativeTo: .largeTitle) }
     static var sectionHeading: Font { .custom("GoogleSans-Regular", size: sectionTitle, relativeTo: .body) }
-    static var taskHeading: Font { .custom("GoogleSans-Regular", size: taskTitle, relativeTo: .body) }
+    #if os(iOS)
+        static var taskHeading: Font { .custom("GoogleSans-Regular", size: mobileTaskTitle, relativeTo: .body) }
+        static let taskGap: CGFloat = 4
+        static func detailInk(_ scheme: ColorScheme) -> Color { taskDetail(scheme) }
+    #else
+        static var taskHeading: Font { .custom("GoogleSans-Regular", size: taskTitle, relativeTo: .body) }
+        static let taskGap: CGFloat = 5
+        static func detailInk(_ scheme: ColorScheme) -> Color { muted(scheme) }
+    #endif
     static var summaryHeading: Font { .custom("GoogleSans-Regular", size: summaryTitle, relativeTo: .title3) }
     static var actionLabel: Font { .custom("GoogleSans-Regular", size: 15, relativeTo: .callout) }
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
@@ -523,16 +535,23 @@ struct DayProgress: View {
     let remaining: Int
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
-    private var summary: String { "\(count) of \(total) done" }
-    private var detail: String { "\(Design.durationText(remaining)) left" }
+    private var summary: String { count == 0 ? "\(total) tasks" : "\(count) of \(total) completed" }
+    private var detail: String { "\(Design.plannedDuration(remaining)) planned" }
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack {
-                Text(summary)
-                Spacer()
-                Text(detail)
-            }.font(.subheadline).foregroundStyle(Design.muted(scheme))
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(summary).fixedSize()
+                    Spacer(minLength: 12)
+                    Text(detail).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(summary)
+                    Text(detail)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
+                .foregroundStyle(Design.muted(scheme))
             if count > 0 {
                 ProgressView(value: Double(count), total: Double(total))
                     .transition(.scale(scale: 0, anchor: .leading))
@@ -544,7 +563,7 @@ struct DayProgress: View {
         // Expose the whole summary instead of a separate four-point bar.
             .accessibilityRepresentation {
                 ProgressView("Day progress", value: Double(count), total: Double(total))
-                    .accessibilityValue("\(summary), \(detail)")
+                    .accessibilityValue("\(summary), \(Design.durationText(remaining)) planned")
             }
         #endif
     }
@@ -644,9 +663,17 @@ struct TimerCard: View {
         #if FOCUS_SMOKE_TEST
             let _ = ClockRenderProbe.window(label, expanded: expanded)
         #endif
-        return Text(verbatim: label).monospacedDigit()
-            .font(.custom("GoogleSans-Regular", fixedSize: expanded ? Design.timerDigits : 21))
-            .lineLimit(1).minimumScaleFactor(0.56)
+        #if os(iOS)
+            let digits = session.preparing && session.pause == nil
+                ? "\(session.resting ? Design.breakIn : Design.focusIn) \(seconds)s" : label
+            let size = Design.mobileClock
+        #else
+            let digits = label
+            let size: CGFloat = expanded ? Design.timerDigits : 21
+        #endif
+        return Text(verbatim: digits).monospacedDigit()
+            .font(.custom("GoogleSans-Regular", fixedSize: size))
+            .lineLimit(1).minimumScaleFactor(0.5)
             .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
     }
     private var clock: some View {
@@ -681,23 +708,22 @@ struct TimerCard: View {
     }
     #else
     private var stripCaption: some View {
-        let focusing = !session.preparing && !session.resting && session.pause == nil
-        return Text(focusing ? session.title : session.phase)
-            .font(.subheadline).lineLimit(1).foregroundStyle(Design.ink(scheme))
+        Text(session.resting ? Design.onBreak : session.title)
+            .font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
+            .lineLimit(typeSize >= .xxxLarge ? 2 : 1).foregroundStyle(Design.ink(scheme))
             .accessibilityLabel("\(session.phase) · \(session.displayTitle)")
-            .animation(reduced ? nil : Design.phaseMotion, value: session.phase)
     }
     #endif
     private var strip: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Design.controlGap) {
             Button { expand?() } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: stripGap) {
                     #if os(macOS)
                         progress.frame(width: 44, height: 44)
                             .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal))
                     #else
                         Image(systemName: "chevron.up").controlSymbol().foregroundStyle(Design.ink(scheme))
-                            .frame(width: 44, height: 44).accessibilityHidden(true)
+                            .frame(width: Design.mobileTarget, height: Design.mobileTarget).accessibilityHidden(true)
                     #endif
                     VStack(alignment: .leading, spacing: 2) {
                         #if os(iOS)
@@ -720,18 +746,33 @@ struct TimerCard: View {
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
                     Image(systemName: running ? "pause" : "play")
-                        .controlSymbol()
+                        .font(.system(size: 18)).controlSymbol()
                         .foregroundStyle(Design.canvas(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .background(signal, in: Circle())
+                        .contentTransition(reduced ? .identity : .symbolEffect(.replace))
+                        .animation(reduced ? nil : Design.arrivalMotion, value: running)
                 }.accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
-                        .controlSymbol()
+                        .font(.system(size: 18)).controlSymbol()
                         .foregroundStyle(Design.ink(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .controlCapsule(Design.selection(scheme), scheme: scheme)
                 }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
             #endif
-        }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, 10)
+        }.buttonStyle(Press())
+            #if os(iOS)
+                .padding(.leading, 4).padding(.trailing, Design.controlGap)
+            #else
+                .padding(.horizontal, 10)
+            #endif
+            .padding(.vertical, 10)
+    }
+    private var stripGap: CGFloat {
+        #if os(iOS)
+            2
+        #else
+            Design.controlGap
+        #endif
     }
     #if os(macOS)
     private var labelsOutside: Bool { typeSize.isAccessibilitySize }
@@ -821,7 +862,7 @@ struct WorkedTime: View {
         let delta = date.map { max(0, min(Int64($0.timeIntervalSince1970 * 1000) + offset, log.until) - log.asOf) } ?? 0
         let seconds = Int((entry.displayMs + delta) / 1000)
         return Text(Design.focused + " " + TimerStyle.clockText(seconds))
-            .font(.subheadline).monospacedDigit().foregroundStyle(Design.muted(scheme))
+            .font(.subheadline).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
     }
 }
 
@@ -842,12 +883,18 @@ struct TaskRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         let active = !preview && session?.task == task.id && session?.resting == false
-        let primary = next && session == nil
+        #if os(iOS)
+            let primary = false
+            let playTint = session != nil ? Design.muted(scheme) : next ? Design.focusSignal(scheme) : Design.ink(scheme)
+        #else
+            let primary = next && session == nil
+            let playTint = primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme)
+        #endif
         let details = task.done && !showCompletedDetails ? task.contentSummary :
             (overdue ? task.dateLabel + "   ·   " : "") + task.details
         let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
                            : primary ? Design.taskField(scheme) : Design.selection(scheme)
-        HStack(spacing: 5) {
+        HStack(spacing: Design.taskGap) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
@@ -860,13 +907,13 @@ struct TaskRow: View {
                 }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
             Button(action: edit) {
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: Design.taskGap) {
                     Text(task.title).font(Design.taskHeading).lineSpacing(2)
                         .strikethrough(task.done)
                         .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                     if !details.isEmpty {
                         Text(details)
-                            .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                            .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     worked
@@ -886,12 +933,15 @@ struct TaskRow: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "play").controlSymbol()
+                            #if os(iOS)
+                                .font(.system(size: 18))
+                            #endif
                         if primary && typeSize < .xxxLarge {
                             Text(Design.startFocus).font(Design.actionLabel).fixedSize()
                         }
                     }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
                         .background(primary ? actionFill : Color.clear, in: Capsule())
-                        .foregroundStyle(primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme))
+                        .foregroundStyle(playTint)
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
@@ -902,7 +952,12 @@ struct TaskRow: View {
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }
-        }.buttonStyle(Press()).padding(.horizontal, 10).padding(.vertical, primary ? 14 : 10)
+        }.buttonStyle(Press())
+            #if os(iOS)
+                .padding(.horizontal, Design.taskGap).padding(.vertical, Design.controlGap)
+            #else
+                .padding(.horizontal, 10).padding(.vertical, primary ? 14 : 10)
+            #endif
             .background(
                 field.opacity(active || primary ? 1 : hovered ? 0.5 : 0),
                 in: RoundedRectangle(cornerRadius: Design.cardRadius)

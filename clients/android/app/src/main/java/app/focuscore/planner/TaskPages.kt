@@ -164,7 +164,7 @@ fun Agenda.taskEditor(
             .apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 typeface = regular
-                textSize = 19f
+                textSize = Design.summaryTitle.toFloat()
                 restoreInput(saved, task?.getString("title") ?: initialName)
             }
     var day = saved?.getString("day") ?: task?.getString("day") ?: selected
@@ -342,9 +342,9 @@ fun Agenda.taskEditor(
         column().apply {
             add(title)
             add(validation, gap = 6)
+            add(summary, gap = Design.controlGap)
             add(content.view)
-            add(summary, gap = 4)
-            add(details, gap = 4)
+            add(details, gap = Design.controlGap)
         }
     fun dirty() =
         title.text.toString() != (task?.getString("title") ?: "") ||

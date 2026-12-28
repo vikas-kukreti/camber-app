@@ -494,7 +494,7 @@ class Agenda : Surfaces() {
             addView(
                 plan.undo,
                 LinearLayout.LayoutParams(-1, -2).apply {
-                    setMargins(dp(12), dp(4), dp(12), dp(8))
+                    setMargins(dp(Design.mobileGutter), dp(4), dp(Design.mobileGutter), dp(if (compactHeight) 2 else 8))
                 },
             )
             add(plan.player)
@@ -512,7 +512,8 @@ class Agenda : Surfaces() {
     }
 
     private fun select(value: LocalDate) {
-        if (value != selected) {
+        val previous = selected
+        if (value != previous) {
             folded = true
             finishedFolded = false
         }
@@ -523,6 +524,13 @@ class Agenda : Surfaces() {
             undo.visibility = View.GONE
             plan.clock?.onTick = null
             renderDay(plan, state, false, value)
+            if (value != previous) plan.day.list.apply {
+                animate().cancel()
+                val direction = if ((value > previous) == (layoutDirection == View.LAYOUT_DIRECTION_LTR)) 1 else -1
+                translationX = if (ValueAnimator.areAnimatorsEnabled()) direction * dp(12).toFloat() else 0f
+                if (translationX != 0f) animate().translationX(0f).setDuration(Design.arrivalMs.toLong())
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
         } else draw()
         plan.scroll.scrollTo(0, 0)
     }
@@ -608,17 +616,16 @@ class Agenda : Surfaces() {
             square(ImageView(this@Agenda).apply {
                 setImageDrawable(icon(symbol, tint))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, if (symbol == R.drawable.add) 22 else 20)
+            }, Design.mobileIcon)
             add(label(title, 15, tint).apply {
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
                 gravity = Gravity.CENTER
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, gap = 5)
         }
 
-    private fun actionBar(actions: LinearLayout, inbox: Boolean, primary: Boolean) {
+    private fun actionBar(actions: LinearLayout, inbox: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
-        val fill = if (primary) actionFill else secondary
-        val tint = if (primary) Color.WHITE else ink
         actions.removeAllViews()
         val gutter = if (inbox) maxOf(Design.mobileGutter, (minOf(resources.configuration.screenWidthDp, 680) - 380) / 2)
             else Design.mobileGutter
@@ -629,7 +636,7 @@ class Agenda : Surfaces() {
                 tooltipText = Design.pomodoro
             }, 1f)
         }
-        actions.add(barButton(addLabel, R.drawable.add, fill, tint) { edit() }, 1f, if (inbox) 0 else 10)
+        actions.add(barButton(addLabel, R.drawable.add, actionFill, Color.WHITE) { edit() }, 1f, if (inbox) 0 else 12)
         // A wrapped caption on a narrow phone should grow both pills equally.
         for (i in 0 until actions.childCount) actions.getChildAt(i).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
@@ -742,7 +749,7 @@ class Agenda : Surfaces() {
             calendar.settle(!calendar.expanded)
         }
         surface.scroll.strip = calendar
-        headingArea.add(calendar, gap = 6, endGap = Design.mobileGutter)
+        headingArea.add(calendar, gap = if (compactHeight) 0 else 6, endGap = Design.mobileGutter)
         if (restoreDayFocus) calendar.focusSelection()
     }
 
@@ -883,7 +890,7 @@ class Agenda : Surfaces() {
         surface.actions.visibility = if (s == null) View.VISIBLE else View.GONE
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
         if (s != null) {
-            val clock = SessionClock(this, state, s)
+            val clock = SessionClock(this, state, s, compact = true)
             surface.clock = clock
             val entering = switching || changed
             surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
@@ -941,10 +948,7 @@ class Agenda : Surfaces() {
             if (completed == null || completed.length() == 0) tasks
             else tasks + List(completed.length()) { completed.getJSONObject(it) }
         header(surface, inbox, state, value, all, projected("busy"))
-        if (s == null) {
-            val primary = inbox || tasks.none { !it.getBoolean("done") && it.getString("id") !in previews }
-            actionBar(surface.actions, inbox, primary)
-        }
+        if (s == null) actionBar(surface.actions, inbox)
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         if (empty) {
             content.list.gravity = Gravity.CENTER_VERTICAL
@@ -1074,14 +1078,23 @@ class Agenda : Surfaces() {
             surface.layout = layout
         }
         if (rebuild && !inbox && tasks.size > 1 && !allDone) {
+            val minutes = open.sumOf { it.getInt("minutes") }
+            val count = if (done == 0) "${tasks.size} tasks" else "$done of ${tasks.size} completed"
+            val detail = label("${plannedDuration(minutes)} planned", Design.metadata, muted).apply {
+                contentDescription = "${durationText(minutes)} planned"
+            }
+            val total = label(count, Design.metadata, muted)
+            val available = dp(minOf(resources.configuration.screenWidthDp, 680) - Design.mobileGutter * 2)
+            val stack = total.paint.measureText(count) + detail.paint.measureText(detail.text.toString()) + dp(12) > available
             list.add(
                 column().apply {
-                    add(
-                        textRow().apply {
-                            add(label("$done of ${tasks.size} done", 14, muted), 1f)
-                            add(label("${durationText(open.sumOf { it.getInt("minutes") })} left", 14, muted))
-                        }
-                    )
+                    if (stack) {
+                        add(total)
+                        add(detail, gap = 4)
+                    } else add(textRow().apply {
+                        add(total, 1f)
+                        add(detail)
+                    })
                     if (done > 0) add(
                         ProgressBar(this@Agenda, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = tasks.size
@@ -1096,7 +1109,7 @@ class Agenda : Surfaces() {
                         gap = 4,
                     )
                 },
-                gap = 14,
+                gap = if (compactHeight) 4 else 14,
             )
         }
         val groups = tasks.groupBy {
@@ -1108,6 +1121,8 @@ class Agenda : Surfaces() {
                 else -> "Schedule"
             }
         }
+        val next = if (session == null && !inbox)
+            open.firstOrNull { it.getString("id") !in previews }?.getString("id") else null
         if (rebuild && inbox && groups.isEmpty()) {
             list.add(
                 column().apply {
@@ -1206,7 +1221,7 @@ class Agenda : Surfaces() {
                             if (animate && !active) it.view.arrive()
                         }
                     }
-                item.updatePlay(session != null)
+                item.updatePlay(session != null, id == next)
                 if (entry != null && log != null) item.work?.bindWork(entry, log, clock)
                 val position = index * 2 // Rows alternate with dividers.
                 if (group.getChildAt(position) === item.view) continue
@@ -1217,7 +1232,7 @@ class Agenda : Surfaces() {
                     group.addView(item.view, position, LinearLayout.LayoutParams(-1, -2))
                 }
             }
-            if (rebuild) list.add(group, gap = if (completed) 0 else 10)
+            if (rebuild) list.add(group, gap = if (completed) 0 else if (compactHeight) 2 else 10)
         }
         // Untitled work and work on tasks since removed or rescheduled still count.
         for (task in tasks) times.remove(task.getString("id"))
@@ -1236,14 +1251,16 @@ class Agenda : Surfaces() {
     }
 
     private inner class TaskRow(val view: View, val title: String, val play: ImageButton?, val work: TextView?) {
-        private var switching: Boolean? = null
-
-        fun updatePlay(switch: Boolean) {
-            if (play == null || switch == switching) return
-            switching = switch
+        fun updatePlay(switch: Boolean, next: Boolean) {
+            val tint = when {
+                switch -> muted
+                next -> accent
+                else -> ink
+            }
+            if (play == null || play.imageTintList?.defaultColor == tint) return
             play.contentDescription = if (switch) "Switch focus to $title" else "Start $title"
             play.tooltipText = play.contentDescription
-            play.setColorFilter(if (switch) muted else ink)
+            play.imageTintList = android.content.res.ColorStateList.valueOf(tint)
         }
     }
 
@@ -1251,7 +1268,7 @@ class Agenda : Surfaces() {
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
         val title = t.getString("title")
         var play: ImageButton? = null
-        val work = if (worked) label("", Design.metadata, muted) else null
+        val work = if (worked) label("", Design.metadata, Design.taskDetail(dark)) else null
         val view = row().apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
@@ -1278,14 +1295,14 @@ class Agenda : Surfaces() {
                                 background = shape(Color.TRANSPARENT, 14, if (done) accent else muted)
                                 if (done) setImageDrawable(icon(R.drawable.check, accent))
                             },
-                            FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER),
+                            FrameLayout.LayoutParams(dp(Design.mobileIcon), dp(Design.mobileIcon), Gravity.CENTER),
                         )
                         accessibilityDelegate = buttonRole
                         setOnClickListener {
                             if (done) confirmReopen(t) else complete(t)
                         }
                     }
-            square(toggle, 48)
+            square(toggle, Design.mobileTarget)
             add(
                 column().apply {
                     buttonFocus(accent, 12)
@@ -1300,7 +1317,7 @@ class Agenda : Surfaces() {
                         else series(t)?.let { edit(it) } ?: notice("This series is no longer available.")
                     }
                     add(
-                        label(title, Design.taskTitle, if (done) muted else ink).apply {
+                        label(title, Design.mobileTaskTitle, if (done) muted else ink).apply {
                             setLineSpacing(dp(2).toFloat(), 1f)
                             maxLines = 3
                             ellipsize = TextUtils.TruncateAt.END
@@ -1310,7 +1327,7 @@ class Agenda : Surfaces() {
                         }
                     )
                     val showDay = !inbox && !preview && t.getString("day") < selected.toString()
-                    if (!done) add(taskMetadata(t, showDay), gap = 5)
+                    if (!done) add(taskMetadata(t, showDay), gap = 4)
                     if (work != null) add(work, gap = 4)
                 },
                 1f,
@@ -1333,7 +1350,7 @@ class Agenda : Surfaces() {
                 square(
                     iconButton(R.drawable.play, "", Color.TRANSPARENT, ink) { startFocus(t) }
                         .apply { play = this },
-                    48,
+                    Design.mobileTarget,
                     4,
                 )
             else if (active)
@@ -1346,7 +1363,7 @@ class Agenda : Surfaces() {
                     ) {
                         expandTimer()
                     },
-                    48,
+                    Design.mobileTarget,
                     4,
                 )
         }
@@ -1355,11 +1372,11 @@ class Agenda : Surfaces() {
 
     private fun taskMetadata(task: JSONObject, showDay: Boolean): TextView {
         val summary = taskDetails(task, showDay)
-        return label(summary, Design.metadata, muted).apply {
+        return label(summary, Design.metadata, Design.taskDetail(dark)).apply {
             if (task.optString("notes").isNotBlank()) {
                 // Leave the full word in the accessibility label and use a compact note glyph in the row.
                 contentDescription = summary
-                val note = icon(R.drawable.note, muted)
+                val note = icon(R.drawable.note, currentTextColor)
                 val size = textSize.toInt() + dp(2)
                 note.setBounds(0, 0, size, size)
                 val align = if (Build.VERSION.SDK_INT >= 29) ImageSpan.ALIGN_CENTER else ImageSpan.ALIGN_BOTTOM
@@ -1432,15 +1449,20 @@ class Agenda : Surfaces() {
         undo.visibility = View.GONE
         val op = if (sessionId == null) "done" else "finish"
         taskAction(op, t, target = sessionId ?: t.getString("id")) {
-            if (done || immersive) return@taskAction
+            if (done || app.listener !== observe) return@taskAction
             val updated =
                 app.view?.tasks()?.find { it.getString("id") == t.getString("id") }
                     ?: return@taskAction
+            if (t.getString("repeat") == "none" && !updated.getBoolean("done")) return@taskAction
+            if (hasWindowFocus()) window.decorView.performHapticFeedback(
+                if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+            )
+            if (immersive) return@taskAction
             if (t.getString("repeat") != "none") {
                 val reversible = app.view?.optJSONObject("repeatUndo")?.optString(t.getString("id")) ==
                     t.getString("version")
                 showDestination(updated.getString("day"), true, updated.takeIf { reversible })
-            } else if (updated.getBoolean("done")) notice("Task completed", "Undo") { complete(updated) }
+            } else notice("Task completed", "Undo", completed = true) { complete(updated) }
         }
     }
 
@@ -1452,7 +1474,7 @@ class Agenda : Surfaces() {
                 LocalDate.now().plusDays(1).toString() -> "Tomorrow"
                 else -> LocalDate.parse(day).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
             }
-        notice(if (recurring) "Next: $target" else "Saved to $target", "View", undoRepeat) {
+        notice(if (recurring) "Next: $target" else "Saved to $target", "View", undoRepeat, completed = recurring) {
             if (day.isEmpty()) showInbox(true)
             else {
                 inbox = false
@@ -1465,18 +1487,37 @@ class Agenda : Surfaces() {
         message: String,
         action: String? = null,
         undoRepeat: JSONObject? = null,
+        completed: Boolean = false,
         click: () -> Unit = {},
     ) {
         undo.removeCallbacks(dismissUndo)
         undo.removeAllViews()
-        undo.background = shape(secondary, 18, edge)
+        undo.background = shape(secondary, Design.cardRadius, edge)
         val stacked = undoRepeat != null &&
             (resources.configuration.screenWidthDp < 360 || resources.configuration.fontScale > 1.15f)
         undo.orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         undo.setPadding(dp(16), dp(if (stacked) 12 else 4), dp(12), dp(4))
         undo.minimumHeight = dp(Design.mobileTarget)
         undo.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        undo.add(label(message, 15, ink), if (stacked) 0f else 1f)
+        val text = label(message, 15, ink)
+        if (completed) {
+            val mark = ImageView(this).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background = shape(accent, Design.mobileIcon / 2)
+                setImageDrawable(icon(R.drawable.check, paper))
+                pad(3)
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    scaleX = .55f
+                    scaleY = .55f
+                    animate().scaleX(1f).scaleY(1f).setDuration(Design.arrivalMs.toLong())
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).start()
+                }
+            }
+            undo.add(row().apply {
+                square(mark, Design.mobileIcon)
+                add(text, 1f, Design.controlGap)
+            }, if (stacked) 0f else 1f)
+        } else undo.add(text, if (stacked) 0f else 1f)
         val actions = if (stacked) row().apply { gravity = Gravity.END } else undo
         if (action != null) {
             actions.add(button(action, Color.TRANSPARENT, accent) {

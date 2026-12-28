@@ -569,6 +569,9 @@ class AgendaTest {
         val start = action("Start Outline")!!
         val search = action(Design.searchTasks)!!
         val idle = listOf("Draft", "Research").associateWith { action("Start $it")!! }
+        val plays = root.tree().filterIsInstance<ImageButton>().filter { it in idle.values || it === start }.toList()
+        assertEquals(activity.accent, plays.first().imageTintList!!.defaultColor)
+        assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == activity.ink })
         for (play in idle.values + start) {
             assertTrue(play is ImageButton)
             val row = play.parent as ViewGroup
@@ -594,7 +597,8 @@ class AgendaTest {
         assertEquals(0, params.marginStart)
         assertEquals(0, params.marginEnd)
         assertEquals(.55f, divider.alpha, .001f)
-        val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" left") }
+        val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" planned") }
+        assertEquals(activity.muted, (switch as ImageButton).imageTintList!!.defaultColor)
         assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
         until { action("Paused · Outline") != null }
@@ -655,7 +659,10 @@ class AgendaTest {
         quiet(control("Pause")!!)
         control("Pause")!!.performClick()
         until { control("Resume") != null }
-        assertTrue(text("Paused") != null && control(Design.backToPlan) == null)
+        assertTrue(control(Design.backToPlan) == null)
+        assertTrue(root.tree().filterIsInstance<TextView>().any {
+            it.contentDescription == "Paused · Review" && it.text == "Review"
+        })
         control("Expand timer")!!.performClick()
         assertTrue(text("Paused") != null)
         val timer = root.tree().filterIsInstance<PullFrame>().single { it.tree().any { child -> child is TrailView } }
@@ -934,7 +941,7 @@ class AgendaTest {
         app.send(command("save").put("task", overdue))
         until { root().tree().any { it.contentDescription == "Start Overdue task" } }
         root().button("Overdue")
-        root().button("1 hr left")
+        root().button("1h planned")
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
         root().button("45 min")

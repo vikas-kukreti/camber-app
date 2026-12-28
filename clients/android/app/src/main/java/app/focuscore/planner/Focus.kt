@@ -34,6 +34,12 @@ internal fun durationText(minutes: Int) =
         else -> "${minutes / 60} hr ${minutes % 60} min"
     }
 
+internal fun plannedDuration(minutes: Int) = when {
+    minutes < 60 -> "${minutes}m"
+    minutes % 60 == 0 -> "${minutes / 60}h"
+    else -> "${minutes / 60}h ${minutes % 60}m"
+}
+
 internal fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
     if (!s.isNull("pause") || s.optBoolean("preparing"))
@@ -143,10 +149,14 @@ internal class SessionClock(
     activity: Agenda,
     state: JSONObject,
     session: JSONObject,
+    compact: Boolean = false,
 ) : TextView(activity) {
     private val end = session.clockEnd
     private val duration = (session.getLong("end") - session.getLong("start")).coerceAtLeast(1)
     private val preparing = session.optBoolean("preparing")
+    private val leadIn = if (compact && preparing && session.isNull("pause")) {
+        if (session.getBoolean("resting")) Design.breakIn else Design.focusIn
+    } else null
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
@@ -171,7 +181,7 @@ internal class SessionClock(
         val remaining = (end - now).coerceAtLeast(0)
         // Chronometer rounds down, making the clock jump forward on pause and reach zero early.
         val seconds = (remaining + 999) / 1000
-        text = DateUtils.formatElapsedTime(seconds)
+        text = if (leadIn != null) "$leadIn ${seconds}s" else DateUtils.formatElapsedTime(seconds)
         progress = if (preparing) 0f else (1f - remaining.toFloat() / duration).coerceIn(0f, 1f)
         onProgress?.invoke(progress)
         onTick?.invoke(now)
@@ -206,13 +216,14 @@ internal fun Agenda.timer(
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
         val title = if (rest) Design.breakTitle else s.getString("title")
-        val caption = if (running && !rest && !s.optBoolean("preparing")) title else s.phase()
+        val caption = if (rest) Design.onBreak else title
         fun act(op: String) {
             app.send(command(op).put("target", s.getString("id")))
         }
         add(
             row().apply {
-                pad(10, if (compactHeight) 4 else 10)
+                val inset = dp(if (compactHeight) 2 else 10)
+                setPaddingRelative(dp(4), inset, dp(12), inset)
                 square(iconButton(R.drawable.chevron, Design.expandTimer, Color.TRANSPARENT, ink, expand).apply {
                     rotation = 180f
                     tag = TimerAction.Expand
@@ -227,19 +238,18 @@ internal fun Agenda.timer(
                         addView(clock.apply {
                             gravity = Gravity.START or Gravity.CENTER_VERTICAL
                             setAutoSizeTextTypeUniformWithConfiguration(
-                                dp(12), dp(23), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
+                                dp(12), dp(Design.mobileClock), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
                             )
                             setTextColor(color)
-                        }, LinearLayout.LayoutParams(-1, dp(29)))
+                        }, LinearLayout.LayoutParams(-1, dp(30)))
                         add(label(caption, Design.metadata, ink).apply {
-                            maxLines = 1
+                            maxLines = if (!compactHeight && resources.configuration.fontScale > 1.3f) 2 else 1
                             ellipsize = TextUtils.TruncateAt.END
                             contentDescription = "${s.phase()} · $title"
-                            if (phaseChanged) emphasizePhase()
                         }, gap = 2)
                     },
                     1f,
-                    8,
+                    2,
                 )
                 square(
                     iconButton(
@@ -249,9 +259,12 @@ internal fun Agenda.timer(
                         paper,
                     ) {
                         act(if (running) "pause" else "resume")
-                    }.apply { tag = TimerAction.Toggle },
-                    48,
-                    6,
+                    }.apply {
+                        tag = TimerAction.Toggle
+                        if (phaseChanged) emphasizePhase()
+                    },
+                    Design.mobileTarget,
+                    Design.controlGap,
                 )
                 square(
                     iconButton(
@@ -263,12 +276,12 @@ internal fun Agenda.timer(
                     ) {
                         finishSession(state, s)
                     }.apply { tag = TimerAction.Finish },
-                    48,
-                    4,
+                    Design.mobileTarget,
+                    Design.controlGap,
                 )
                 square(iconButton(R.drawable.add, addLabel, secondary, ink, capture).apply {
                     tag = TimerAction.Add
-                }, 48, 8)
+                }, Design.mobileTarget, Design.controlGap)
             }
         )
         // The daily total also uses this clock; keep its callback independent.
@@ -280,11 +293,11 @@ internal fun Agenda.timer(
                 pivotX = 0f
                 scaleX = clock.progress
             }
-            addView(fill, FrameLayout.LayoutParams(-1, dp(3)))
+            addView(fill, FrameLayout.LayoutParams(-1, dp(2)))
             clock.onProgress = { fill.scaleX = it }
         }
-        addView(track, LinearLayout.LayoutParams(-1, dp(3)).apply {
-            setMargins(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(6))
+        addView(track, LinearLayout.LayoutParams(-1, dp(2)).apply {
+            setMargins(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(8))
         })
     }
 

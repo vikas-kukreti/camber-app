@@ -17,9 +17,9 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
 | Plan | Empty day | all | Pip looks across the book as the lamp lights up. Verify light and dark themes, still pose with reduced motion, hint and working entry action |
-| Plan | Today with open tasks | all | Date, play controls, counts and time left for multiple tasks, progress bar after first completion. Apple and Windows highlight the first actionable task |
+| Plan | Today with open tasks | all | Date, play controls, counts and planned time for multiple tasks, progress bar after first completion. Mobile uses a blue play outline for the first actionable task and keeps Add task primary |
 | Plan | Agenda alignment | Android | Date and Settings have matching outer margins. Idle rows share the same background and outline play icon. Repeat previews have a bare repeat icon with space before the title |
-| Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Android keeps the agenda still while the dates follow a swipe. |
+| Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Only the dates follow an Android swipe; the list shifts slightly on selection unless motion is reduced. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
 | Plan | Date heading | all | Start with seven dates. The date and chevron expand to the month and return to the selected week. No separate mode button. |
 | Plan | Overdue | all | Distinct heading, original date and available actions |

@@ -15,6 +15,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class TrailTest {
+    @Test fun plannedTimeUsesCompactUnits() {
+        assertEquals("50m", plannedDuration(50))
+        assertEquals("1h", plannedDuration(60))
+        assertEquals("1h 35m", plannedDuration(95))
+        assertEquals("24h", plannedDuration(1440))
+    }
+
     @Test fun waypointReactionsOnlyOnLiveCrossings() {
         for (quarter in listOf(.25f, .5f, .75f)) {
             assertTrue(crossedWaypoint(quarter - 1f / 60, quarter, 60000))
@@ -51,13 +58,14 @@ class TrailTest {
         val now = System.currentTimeMillis() + 25000
         val session = JSONObject().put("task", "a").put("resting", false).put("pause", now)
             .put("start", now - 3600000).put("end", now + 3600000)
-            .put("title", "Write project brief")
+            .put("title", "Write")
         val timer = host.timer(state, session, SessionClock(host, state, session), "Add task", false, {}, {})
         timer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
         timer.layout(0, 0, width, timer.measuredHeight)
         val lines = timer.nodes().filterIsInstance<TextView>().toList()
-        assertEquals(listOf("1:00:00", "Paused"), lines.map { it.text.toString() })
+        assertEquals(listOf("1:00:00", "Write"), lines.map { it.text.toString() })
+        assertEquals("Paused · Write", lines.last().contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
         assertEquals(Design.pauseSignal(host.dark), lines.first().currentTextColor)
         assertTrue(timer.nodes().none { it is TrailView })

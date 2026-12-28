@@ -332,6 +332,22 @@ private struct NextTaskChoice: View {
 }
 
 #if os(iOS)
+private struct CompletionCheck: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var appeared = false
+
+    var body: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .font(.system(size: Design.mobileIcon))
+            .scaleEffect(reduced || appeared ? 1 : 0.55)
+            .onAppear {
+                if !reduced {
+                    withAnimation(.spring(duration: 0.22, bounce: 0.25)) { appeared = true }
+                }
+            }
+    }
+}
+
 // The window's preferred scheme controls the status icons. Keep the user's
 // actual appearance for the task list even under a dark sky in light mode.
 private struct SceneAppearance: UIViewRepresentable {
@@ -385,6 +401,8 @@ struct Agenda: View {
     @ObservedObject var store: Store
     #if os(iOS)
         @Environment(\.timeZone) private var zone
+        @Environment(\.layoutDirection) private var direction
+        @State private var dayShift: CGFloat = 0
     #endif
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
@@ -440,6 +458,9 @@ struct Agenda: View {
     private func choose(_ value: Date) {
         highlighted = nil
         if !Calendar.current.isDate(value, inSameDayAs: selected) {
+            #if os(iOS)
+                dayShift = (value > selected) == (direction == .leftToRight) ? 12 : -12
+            #endif
             folded = true
             finishedFolded = false
         }
@@ -542,6 +563,9 @@ struct Agenda: View {
                     .navigationTitle("Plan")
                     .toolbar(.hidden, for: .navigationBar)
             }.tint(accent)
+                .sensoryFeedback(.impact(weight: .light), trigger: store.notice?.id) { _, id in
+                    id != nil && store.notice?.completed == true && phase == .active
+                }
         #else
             workspace
                 #if FOCUS_SMOKE_TEST
@@ -556,7 +580,19 @@ struct Agenda: View {
     }
 
     private func feedback(_ notice: Store.Notice) -> some View {
-        let message = Label(notice.message, systemImage: "checkmark.circle")
+        let message = Label {
+            Text(notice.message)
+        } icon: {
+            #if os(iOS)
+                if notice.completed {
+                    CompletionCheck().foregroundStyle(accent).id(notice.id)
+                } else {
+                    Image(systemName: "checkmark.circle")
+                }
+            #else
+                Image(systemName: "checkmark.circle")
+            #endif
+        }
         let actions = HStack(spacing: 12) {
             if let destination = notice.destination {
                 Button {
@@ -594,9 +630,9 @@ struct Agenda: View {
             }.padding(.vertical, 8)
         }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
             .padding(.horizontal, 16).frame(maxWidth: 680, minHeight: 48, alignment: .leading)
-            .background(Design.selection(scheme).opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
-            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
-            .padding(.horizontal, 16)
+            .background(Design.selection(scheme).opacity(0.94), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+            .overlay { RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
+            .padding(.horizontal, desktop ? 16 : Design.mobileGutter)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -879,14 +915,14 @@ struct Agenda: View {
                 Design.divider(scheme).opacity(0.55).frame(height: 1)
                 HStack(spacing: 0) {
                     TimerCard(store: store, session: session) { expanded = true }
-                    addTask.padding(.trailing, 10)
+                    addTask.padding(.trailing, 12)
                 }
                 SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                     let duration = max(1, Double(session.end - session.start) / 1000)
                     let elapsed = session.preparing ? 0 : max(0, 1 - remaining / duration)
                     session.style.signal(scheme).scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
-                }.frame(height: 3).background(Design.selection(scheme)).clipShape(Capsule())
-                    .padding(.horizontal, Design.mobileGutter).padding(.bottom, 6).accessibilityHidden(true)
+                }.frame(height: 2).background(Design.selection(scheme)).clipShape(Capsule())
+                    .padding(.horizontal, Design.mobileGutter).padding(.bottom, 8).accessibilityHidden(true)
             } else {
                 captureActions.padding(.horizontal, Design.mobileGutter)
                     .padding(.vertical, verticalSize == .compact ? 2 : 8)
@@ -908,15 +944,22 @@ struct Agenda: View {
     private var addTask: some View {
         let label = inboxOpen ? Design.addToInbox : Design.addTask
         let compact = store.plan.session != nil
-        let primary = (inboxOpen && (desktop || !compact)) || (!compact && !store.plan.tasks.contains {
-            !$0.done && !$0.day.isEmpty && ($0.day == day || (today && $0.day < day))
-        })
+        #if os(iOS)
+            let primary = !compact
+        #else
+            let primary = inboxOpen || (!compact && !store.plan.tasks.contains {
+                !$0.done && !$0.day.isEmpty && ($0.day == day || (today && $0.day < day))
+            })
+        #endif
         return Button {
             returnToAdd = addFocused
             editing = Item(day: inboxOpen ? "" : day)
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "plus").controlSymbol()
+                    #if os(iOS)
+                        .font(.system(size: 18))
+                    #endif
                 if !compact { Text(label) }
             }.font(Design.actionLabel)
                 #if os(iOS)
@@ -1090,18 +1133,30 @@ struct Agenda: View {
                     } else {
                         heading(showCompanions: desktop && !open.isEmpty && store.plan.session == nil && today)
                         WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
-                        if welcome || celebrate {
-                            OpenDay(completed: count, focused: focusedMinutes, showTasks: summaryOnly ? { folded = false } : nil)
-                                .frame(minHeight: sceneHeight)
-                                .transition(.opacity)
+                        Group {
+                            if welcome || celebrate {
+                                OpenDay(completed: count, focused: focusedMinutes, showTasks: summaryOnly ? { folded = false } : nil)
+                                    .frame(minHeight: sceneHeight)
+                                    .transition(.opacity)
+                            }
+                            #if os(iOS)
+                                if items.count > 1 && !open.isEmpty {
+                                    DayProgress(count: count, total: items.count, remaining: remaining)
+                                }
+                            #endif
+                            if !welcome && !summaryOnly {
+                                taskList(items, key: key, next: next, previews: previews, log: log,
+                                         focused: focusedMinutes, yesterday: yesterdayMinutes, history: history)
+                            }
                         }
-                        if !desktop && items.count > 1 && !open.isEmpty {
-                            DayProgress(count: count, total: items.count, remaining: remaining)
+                        #if os(iOS)
+                        .keyframeAnimator(initialValue: CGFloat.zero, trigger: key) { content, offset in
+                            content.offset(x: reduceMotion ? 0 : offset)
+                        } keyframes: { _ in
+                            MoveKeyframe(dayShift)
+                            CubicKeyframe(CGFloat.zero, duration: Double(Design.arrivalMs) / 1000)
                         }
-                        if !welcome && !summaryOnly {
-                            taskList(items, key: key, next: next, previews: previews, log: log,
-                                     focused: focusedMinutes, yesterday: yesterdayMinutes, history: history)
-                        }
+                        #endif
                     }
                 }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter).padding(
                     .top, desktop ? 26 : 16
@@ -1247,11 +1302,13 @@ struct Agenda: View {
                                     topTrailingRadius: first ? Design.cardRadius : 0)
                             )
                             .overlay(alignment: .bottom) {
-                                if !last && (task.id != next || store.plan.session != nil) {
+                                if !last {
                                     #if os(iOS)
                                         Design.divider(scheme).opacity(0.55).frame(height: 1)
                                     #else
-                                        Design.divider(scheme).frame(height: 1).padding(.leading, Design.controlTarget + 15)
+                                        if task.id != next || store.plan.session != nil {
+                                            Design.divider(scheme).frame(height: 1).padding(.leading, Design.controlTarget + 15)
+                                        }
                                     #endif
                                 }
                             }

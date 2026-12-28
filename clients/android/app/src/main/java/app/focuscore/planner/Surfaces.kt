@@ -182,7 +182,7 @@ abstract class Surfaces : Activity() {
             if (size == Design.metadata) fontFeatureSettings = "tnum"
         }
 
-    // Only automatic timer transitions provide a tactile cue.
+    // Natural timer transitions have their own cues, independent of task completion.
     internal fun View.phaseHaptic(kind: String) {
         performHapticFeedback(
             when (kind) {
