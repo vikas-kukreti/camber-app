@@ -46,6 +46,9 @@ struct PlannerApp: App {
                         menuVisible = true
                     }
             }.defaultSize(width: 740, height: 660).windowStyle(.hiddenTitleBar)
+                .onChange(of: phase) { _, phase in
+                    if phase == .active { store.refreshReminders() }
+                }
                 .commands {
                     CommandGroup(replacing: .newItem) {
                         Button(Design.addTask) {
@@ -81,6 +84,7 @@ struct PlannerApp: App {
                 guard store.plan.serial > 0 else { return }
                 store.send("visible", ["value": newPhase != .background])
                 if newPhase == .active {
+                    store.refreshReminders()
                     store.send("read")
                     Task { await PreviewUpdates.check() }
                 }
@@ -733,10 +737,12 @@ struct Agenda: View {
             }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            store.refreshReminders()
             store.objectWillChange.send()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
             Date.localDay.timeZone = .current
+            store.refreshReminders()
             store.objectWillChange.send()
         }
         .sheet(item: $editing, onDismiss: {

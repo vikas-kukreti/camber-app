@@ -76,6 +76,7 @@ with tempfile.TemporaryDirectory() as folder:
                                        pending=[], seq=0, url="", token="", revision="", offset=0, rest=5)))
         wake = launch("wake", retry=True)
         try:
+            assert send(wake)["reminder"] == 540
             assert send(wake)["breakPrompt"] == "rest-1"
             assert send(wake, "dismissBreak", target="rest-0")["breakPrompt"] == "rest-1"
             assert send(wake, "dismissBreak", target="rest-1")["breakPrompt"] is None
@@ -83,6 +84,31 @@ with tempfile.TemporaryDirectory() as folder:
         finally:
             wake.terminate()
             wake.wait()
+        reminders = launch("reminders")
+        try:
+            day = "2026-12-13"
+            def save(title, **fields):
+                return send(reminders, "save", task=dict(title=title, minutes=10, repeat="none") | fields)
+            assert save("Inbox", day="")["anytime"] == {}
+            assert save("Midnight", day=day, minute=0)["anytime"] == {}
+            assert save("A", day=day)["anytime"] == {day: 1}
+            state = save("B", day=day, repeat="daily")
+            assert state["anytime"] == {day: 2}
+            for task in state["tasks"]:
+                if task["title"] in ("A", "B"):
+                    state = send(reminders, "done", target=task["id"], version=task["version"], today=day)
+            assert state["anytime"] == {"2026-12-14": 1}
+            for minute in (-2, 1440, 1.5, "9"):
+                send(reminders, "reminder", minute=minute, reject=True)
+            for minute in (0, 1439, -1, 525):
+                assert send(reminders, "reminder", minute=minute)["reminder"] == minute
+            reminders.terminate()
+            reminders.wait()
+            reminders = launch("reminders")
+            assert send(reminders)["reminder"] == 525
+        finally:
+            reminders.terminate()
+            reminders.wait()
         url = "http://" + relay.stdout.readline().split()[-1]
         rows = [dict(title="Read", done=True), dict(title="Reply", done=False)]
         local = send(a, "save", task=dict(title="Before pairing", day="", minutes=10,
@@ -141,12 +167,14 @@ with tempfile.TemporaryDirectory() as folder:
         session = expect(a, lambda s: s["session"])["session"]
         assert session["preparing"] and session["end"] - session["start"] == 12 * 60000
         assert not send(a, "sounds", value=False)["sounds"] and send(b)["sounds"]
+        assert send(a, "reminder", minute=615)["reminder"] == 615
         send(a, "pause", target=session["id"])
         expect(b, lambda s: s["session"]["pause"])
         send(b, "resume", target=session["id"])
         running = expect(a, lambda s: not s["session"]["pause"] and not s["session"]["preparing"])
         assert running["session"] == send(b)["session"]
         assert not running["sounds"]
+        assert running["reminder"] == 615 and send(b)["reminder"] == 540
         other = send(a)["tasks"][1]
         send(a, "switch", previous=session["id"], target=other["id"], version="stale", reject=True)
         assert send(a)["session"]["id"] == session["id"]

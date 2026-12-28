@@ -203,6 +203,8 @@ struct Plan: Decodable {
     var issue = ""
     var rest = 5
     var sounds = true
+    var reminder = 540
+    var anytime = [String: Int]()
     var breakPrompt: String?
     func end(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.end - offset) / 1000) }
     func clockEnd(_ session: Session) -> Date { Date(timeIntervalSince1970: Double(session.clockEnd - offset) / 1000) }
@@ -241,6 +243,7 @@ extension Date {
 }
 
 final class Store: ObservableObject {
+    private let reminders = AnytimeReminders()
     private var cue: AVAudioPlayer?
     private var cuePlayers: [String: AVAudioPlayer] = [:]
     #if os(macOS)
@@ -264,7 +267,11 @@ final class Store: ObservableObject {
     init() {
         openPlan()
         #if !FOCUS_SMOKE_TEST
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            let center = UNUserNotificationCenter.current()
+            center.delegate = reminders
+            center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
+                if granted { DispatchQueue.main.async { self?.refreshReminders() } }
+            }
         #endif
     }
 
@@ -478,6 +485,9 @@ final class Store: ObservableObject {
             guard update.serial > plan.serial else { return }
             let old = plan
             plan = update
+            if old.serial == 0 || update.anytime != old.anytime || update.reminder != old.reminder {
+                refreshReminders()
+            }
             if update.session != nil && old.session?.id != update.session?.id { notice = nil }
             #if os(macOS)
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
@@ -517,6 +527,12 @@ final class Store: ObservableObject {
             }
         }
     }
+    @MainActor func refreshReminders() {
+        #if !FOCUS_SMOKE_TEST
+            if plan.serial > 0 { reminders.update(plan) }
+        #endif
+    }
+
     private func scheduleAlerts(expired: Session?) {
         let center = UNUserNotificationCenter.current()
         // The engine can advance before the OS presents a due alert. Leave

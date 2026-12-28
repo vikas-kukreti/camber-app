@@ -34,6 +34,9 @@ struct Disk {
     rest: u16,
     #[serde(default)]
     muted: bool,
+    // Local wall-clock minutes; -1 disables reminders on this device.
+    #[serde(default)]
+    reminder: Option<i16>,
 }
 
 struct Runtime {
@@ -110,6 +113,14 @@ impl Runtime {
             )
         }
         tasks.sort_by(|a, b| order(a).cmp(&order(b)));
+        // Only real occurrences have a due date. Recurring previews become
+        // eligible when completing the preceding occurrence advances the task.
+        let mut anytime = std::collections::BTreeMap::new();
+        for task in &tasks {
+            if !task.done && !task.day.is_empty() && task.minute.is_none() {
+                *anytime.entry(&task.day).or_insert(0) += 1;
+            }
+        }
         let (status, detail) = if d.url.is_empty() {
             (
                 "On device",
@@ -131,6 +142,7 @@ impl Runtime {
             timer.title = "Pomodoro".into();
         }
         json!({"tasks":tasks,"session":session,"serial":self.serial,"offset":d.offset,
+            "anytime":anytime,"reminder":d.reminder.unwrap_or(540),
             "repeatUndo":d.can_undo_repeat().then(|| d.board.history.reversible()),
             "url":d.url,"rest":d.rest,"sounds":!d.muted,"issue":self.issue,"breakPrompt":self.break_prompt,
             "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
@@ -189,6 +201,12 @@ impl Runtime {
                 self.online = false;
             }
             "sounds" => d.muted = !input["value"].as_bool().ok_or("Missing sound setting")?,
+            "reminder" => {
+                d.reminder = match input["minute"].as_i64() {
+                    Some(n @ -1..=1439) => Some(n as i16),
+                    _ => return Err("Invalid reminder time".into()),
+                };
+            }
             "rest" => {
                 d.rest = match input["minutes"].as_u64() {
                     Some(n @ (0 | 5 | 10)) => n as u16,

@@ -69,6 +69,7 @@ object Design {
     const val disconnectHint = "Leave both fields empty to disconnect."
     const val breakAfter = "Break after focus"
     const val timerSounds = "Timer sounds"
+    const val anytimeReminder = "Anytime reminder"
     const val focusIn = "Focus in"
     const val breakIn = "Break in"
     const val focusing = "Focusing"

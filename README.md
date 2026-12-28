@@ -23,6 +23,11 @@ you finish. The illustration stays still with Reduce Motion enabled.
   heading again to return to the week. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
+- **Anytime reminder.** At 9 AM local time, Camber sends one notification
+  counting today's open tasks without a start time. Change the time or turn
+  it off in **Settings → Anytime reminder** on each device. Allow notifications
+  and, on Windows, leave Camber running in the system tray. Undated Inbox
+  tasks, overdue tasks and future repeat previews are excluded.
 - **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the
   top of the plan and choose the date on a task to schedule it. Use the back
   arrow on Android or **Back to day** on desktop to return to your plan.

@@ -37,6 +37,7 @@ class Agenda : Surfaces() {
             session.getBoolean("resting") || session.getString("id") == lastSession) draw()
         search?.refresh()
         settings?.refresh(state)
+        if (resumed && settings == null) requestReminderAlerts(state)
     }
     private var search: TaskSearch? = null
     private var pendingQuery: Bundle? = null
@@ -193,6 +194,7 @@ class Agenda : Surfaces() {
         monthOpen = saved?.getBoolean("monthOpen") == true
         immersive = saved?.getBoolean("immersive") ?: false
         if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
+        if (saved == null && intent.getBooleanExtra("showPlan", false)) app.selectedDate = null
         folded = saved?.getBoolean("folded") ?: true
         finishedFolded = saved?.getBoolean("finishedFolded") ?: false
         pending = saved?.getBundle("draft")
@@ -212,9 +214,12 @@ class Agenda : Surfaces() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("showPlan", false) && currentPage == null && app.view?.isNull("session") == true) {
+        if (intent.getBooleanExtra("showPlan", false) && currentPage == null) {
             inbox = false
-            select(LocalDate.now())
+            immersive = false
+            app.selectedDate = null
+            draw()
+            plan.scroll.scrollTo(0, 0)
             return
         }
         requestedTimer = intent.getStringExtra("showTimer")
@@ -450,6 +455,10 @@ class Agenda : Surfaces() {
         covering = false
         // The first notification grant can resume the activity without another onStart.
         app.live?.refresh(force = true)
+        app.view?.let {
+            app.reminders.update(it)
+            if (settings == null) requestReminderAlerts(it)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1366,7 +1375,17 @@ class Agenda : Surfaces() {
         }
     }
 
-    private fun requestAlerts() {
+    private fun requestReminderAlerts(state: JSONObject) {
+        if (Build.VERSION.SDK_INT < 33 || getPreferences(MODE_PRIVATE).getBoolean("asked", false)) return
+        val minute = state.getInt("reminder")
+        val today = LocalDate.now().toString()
+        val now = java.time.LocalTime.now().toSecondOfDay() / 60
+        if (minute >= 0 && state.getJSONObject("anytime").keys().asSequence().any {
+            it > today || (it == today && minute > now)
+        }) requestAlerts()
+    }
+
+    internal fun requestAlerts(): Boolean {
         if (
             Build.VERSION.SDK_INT >= 33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
@@ -1375,7 +1394,9 @@ class Agenda : Surfaces() {
         ) {
             getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+            return true
         }
+        return false
     }
 
     private fun schedule(task: JSONObject, target: LocalDate) {

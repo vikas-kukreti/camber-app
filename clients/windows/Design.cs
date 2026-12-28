@@ -70,6 +70,7 @@ static class Design
     public const string DisconnectHint = "Leave both fields empty to disconnect.";
     public const string BreakAfter = "Break after focus";
     public const string TimerSounds = "Timer sounds";
+    public const string AnytimeReminder = "Anytime reminder";
     public const string FocusIn = "Focus in";
     public const string BreakIn = "Break in";
     public const string Focusing = "Focusing";

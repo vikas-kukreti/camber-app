@@ -1,6 +1,7 @@
 #if FOCUS_SMOKE_TEST
     import AppKit
     import SwiftUI
+    import UserNotifications
 
     // Observe both SwiftUI render paths. Reading the shared model twice would
     // miss repeated layout of the compact clock delaying the status label.
@@ -46,6 +47,19 @@
             }
         }
         await waitFor { store.plan.serial > 0 }
+        var sample = Plan()
+        sample.anytime = ["2026-12-12": 1, "2026-12-13": 2, "2026-12-14": 1]
+        let morning = Date.localDay.date(from: "2026-12-13")!
+        let requests = AnytimeReminders.requests(sample, now: morning, excluding: nil)
+        precondition(store.plan.reminder == 540 && requests.count == 2)
+        let trigger = requests[0].trigger as! UNCalendarNotificationTrigger
+        precondition(trigger.dateComponents.hour == 9 && trigger.dateComponents.minute == 0 && !trigger.repeats)
+        precondition(requests[0].content.title == "2 Anytime tasks today")
+        sample.reminder = 525
+        let later = AnytimeReminders.requests(sample, now: morning.addingTimeInterval(9 * 3600), excluding: nil)
+        precondition(later.count == 1 && later[0].identifier == "anytime.2026-12-14")
+        sample.reminder = -1
+        precondition(AnytimeReminders.requests(sample, now: morning, excluding: nil).isEmpty)
         for name in ["cue_focus", "cue_break", "cue_complete"] {
             precondition(Bundle.main.url(forResource: name, withExtension: "wav") != nil, "Missing timer sound")
         }

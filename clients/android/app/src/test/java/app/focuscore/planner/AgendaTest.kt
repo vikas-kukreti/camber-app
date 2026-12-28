@@ -20,6 +20,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import java.time.Duration
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import javax.imageio.ImageIO
 import org.json.JSONArray
 import org.json.JSONObject
@@ -186,6 +187,62 @@ class AgendaTest {
         performClick()
         // Wait for the live page, so subsequent clicks never target its preview.
         until { !isAttachedToWindow }
+    }
+
+    @Test
+    fun anytimeAlarmFollowsLocalDatesAndOnlyNotifiesOnceForTheLivePlan() {
+        val app = RuntimeEnvironment.getApplication() as DayApp
+        until { app.view != null }
+        val alarms = shadowOf(app.getSystemService(android.app.AlarmManager::class.java))
+        val notifications = shadowOf(app.getSystemService(NotificationManager::class.java))
+        notifications.setNotificationsEnabled(true)
+        val before = ZonedDateTime.parse("2030-03-09T08:30:00-05:00[America/New_York]")
+        val today = before.toLocalDate().toString()
+        val tomorrow = before.plusDays(1).toLocalDate().toString()
+        val counts = JSONObject().put("2030-03-08", 9).put(today, 2).put(tomorrow, 1)
+        val state = JSONObject(app.view.toString()).put("anytime", counts)
+            .put("tasks", JSONArray().put(JSONObject().put("title", "Private checklist")))
+        fun next() = alarms.scheduledAlarms.single().triggerAtMs
+        fun update(now: ZonedDateTime = before) = app.reminders.update(state, now)
+        update()
+        assertEquals(before.plusMinutes(30).toInstant().toEpochMilli(), next())
+        state.put("reminder", 600)
+        update()
+        val due = before.plusMinutes(90)
+        assertEquals(due.toInstant().toEpochMilli(), next())
+        state.put("reminder", -1)
+        update()
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        state.put("reminder", 600)
+        counts.remove(today)
+        update()
+        assertEquals(due.plusDays(1).toInstant().toEpochMilli(), next())
+        counts.put(today, 2)
+        update()
+        assertTrue(notifications.getNotification(3) == null)
+        // A fresh process must recognize an armed alarm and recheck the count.
+        val cold = AnytimeReminders(app)
+        cold.update(state, due)
+        val alert = notifications.getNotification(3)
+        assertEquals("2 Anytime tasks today", alert.extras.getString(Notification.EXTRA_TITLE))
+        assertTrue(!alert.extras.toString().contains("Private"))
+        assertTrue(shadowOf(alert.contentIntent).savedIntent.getBooleanExtra("showPlan", false))
+        assertEquals(due.plusDays(1).toInstant().toEpochMilli(), next())
+        counts.remove(today)
+        cold.update(state, due)
+        assertTrue(notifications.getNotification(3) == null)
+        counts.put(today, 1)
+        state.put("reminder", 630)
+        cold.update(state, due)
+        cold.update(state, due.plusMinutes(30))
+        assertTrue(notifications.getNotification(3) == null)
+        assertEquals(due.plusDays(1).plusMinutes(30).toInstant().toEpochMilli(), next())
+        notifications.setNotificationsEnabled(false)
+        cold.update(state, due)
+        assertTrue(alarms.scheduledAlarms.isEmpty())
+        notifications.setNotificationsEnabled(true)
+        cold.update(state, due.plusDays(1).plusHours(1))
+        assertTrue(notifications.getNotification(3) == null && alarms.scheduledAlarms.isEmpty())
     }
 
     @Test

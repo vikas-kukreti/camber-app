@@ -105,6 +105,7 @@ enum Design {
     static let disconnectHint = "Leave both fields empty to disconnect."
     static let breakAfter = "Break after focus"
     static let timerSounds = "Timer sounds"
+    static let anytimeReminder = "Anytime reminder"
     static let focusIn = "Focus in"
     static let breakIn = "Break in"
     static let focusing = "Focusing"

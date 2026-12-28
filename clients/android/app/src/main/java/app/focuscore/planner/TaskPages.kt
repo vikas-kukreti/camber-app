@@ -665,6 +665,8 @@ private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit)
 internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerPage(agenda) {
     private val status = agenda.label("", 14, agenda.muted)
     private val mode = agenda.label("", 14, agenda.muted)
+    private val reminder = agenda.label("", 14, agenda.muted)
+    private var minute = state.getInt("reminder")
 
     fun restoreDetail(saved: Bundle) {
         if (saved.getBoolean("notifications")) agenda.notificationOptions()
@@ -673,10 +675,20 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
 
     fun refresh(state: JSONObject) {
         status.text = state.getString("status")
+        minute = state.getInt("reminder")
+        refreshNotifications()
     }
+
+    private fun NotificationManager.remindersBlocked() = !areNotificationsEnabled() ||
+        getNotificationChannel("anytime")?.importance == NotificationManager.IMPORTANCE_NONE
 
     fun refreshNotifications() {
         val manager = agenda.getSystemService(NotificationManager::class.java)
+        reminder.text = when {
+            minute < 0 -> "Off"
+            manager.remindersBlocked() -> "Blocked"
+            else -> agenda.clockText(LocalTime.ofSecondOfDay(minute * 60L))
+        }
         val importance = manager.timerImportance()
         mode.text = when {
             importance == NotificationManager.IMPORTANCE_NONE -> "Off"
@@ -689,8 +701,29 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
 
     init {
         refresh(state)
-        refreshNotifications()
         install(agenda.settingsContent(state))
+    }
+
+    private fun Agenda.pickReminder() {
+        val start = if (minute >= 0) minute else 540
+        fun save(value: Int) {
+            app.send(command("reminder").put("minute", value)) {
+                val manager = getSystemService(NotificationManager::class.java)
+                if (value >= 0 && manager.remindersBlocked() && !isFinishing && !isDestroyed) {
+                    if (requestAlerts()) return@send
+                    if (!manager.areNotificationsEnabled()) timerSettings()
+                    else startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, "anytime"))
+                }
+            }
+        }
+        TimePickerDialog(this, { _, h, m -> save(h * 60 + m) },
+            start / 60, start % 60, DateFormat.is24HourFormat(this)).apply {
+            setTitle("Remind me about tasks without a time")
+            setButton(TimePickerDialog.BUTTON_NEUTRAL, "Off") { _, _ -> save(-1) }
+            show()
+        }
     }
 
     private fun Agenda.settingsContent(state: JSONObject): ViewGroup {
@@ -733,6 +766,8 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                                 else notificationOptions()
                             },
                         )
+                        divider()
+                        add(settingRow(Design.anytimeReminder, reminder) { pickReminder() })
                         divider()
                         add(settingRow(Design.syncDevices, status) { syncSettings(app.view ?: state) })
                         if (Updates.enabled(this@settingsContent)) {

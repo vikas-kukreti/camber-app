@@ -303,6 +303,9 @@ sealed partial class Agenda : Window
             else UpdateClock();
         };
         midnight.Tick += (_, _) => TimerVisibility();
+        reminder.Tick += (_, _) => ScheduleReminder();
+        Microsoft.Win32.SystemEvents.PowerModeChanged += PowerChanged;
+        Closed += (_, _) => Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
         Microsoft.Win32.SystemEvents.TimeChanged += ClockChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += PreferencesChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= PreferencesChanged;
@@ -405,6 +408,7 @@ sealed partial class Agenda : Window
         var previous = session;
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
+        ScheduleReminder();
         var change = previous?["id"]?.ToString() != session?["id"]?.ToString();
         // A duration or repeat edit can change the version without changing
         // any session fields. Refresh persistent controls in that case too.
@@ -497,6 +501,7 @@ sealed partial class Agenda : Window
     void ClockChanged(object? sender, EventArgs args) => Dispatcher.InvokeAsync(() =>
     {
         TimeZoneInfo.ClearCachedData();
+        ScheduleReminder();
         needsDraw = true;
         refreshSearch?.Invoke();
         TimerVisibility();
@@ -1270,6 +1275,7 @@ sealed partial class Agenda : Window
             sounds.IsEnabled = true;
         };
         body.Children.Add(sounds);
+        ReminderSetting(body);
         var sync = new StackPanel();
         var summary = Text("");
         var detail = Text("", 14, Muted);

@@ -45,6 +45,7 @@ fun JSONObject.phase() =
 
 class DayApp : Application() {
     val main = Handler(Looper.getMainLooper())
+    internal val reminders by lazy { AnytimeReminders(this) }
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
@@ -80,6 +81,9 @@ class DayApp : Application() {
         super.onCreate()
         val notifications = getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(
+            NotificationChannel("anytime", "Anytime tasks", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        notifications.createNotificationChannel(
             NotificationChannel("timer", "Live timer", NotificationManager.IMPORTANCE_LOW)
         )
         notifications.createNotificationChannel(
@@ -108,6 +112,7 @@ class DayApp : Application() {
                     main.post {
                         if (view == null) {
                             openError = state.getString("error")
+                            reminders.finishBroadcasts()
                             openingChanged?.invoke()
                         } else message(state.getString("error"))
                     }
@@ -204,6 +209,7 @@ class DayApp : Application() {
         if (alert) getSystemService(NotificationManager::class.java).notify(2, phaseAlert(current, nextTask))
         // Start or update the foreground timer before rendering the agenda and widget.
         reconcile()
+        reminders.update(state)
         lockListener?.invoke(state)
         listener?.invoke(state)
         syncListener?.invoke(state)
@@ -364,15 +370,7 @@ class Live : Service() {
         // Keep an in-process deadline too: the idle alarm quota can defer a
         // short break immediately after the focus alarm. This never wakes the CPU.
         app.main.postDelayed(deadline, remaining)
-        if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) {
-            try {
-                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
-                return
-            } catch (_: SecurityException) {
-                // Alarm access can change between the capability check and set.
-            }
-        }
-        alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
+        alarm.wakeAt(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, wake)
     }
 
     fun refresh(force: Boolean = false) {

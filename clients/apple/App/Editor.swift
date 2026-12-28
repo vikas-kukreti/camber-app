@@ -531,6 +531,15 @@ struct Preferences: View {
                 Toggle(Design.timerSounds, isOn: Binding(
                     get: { store.plan.sounds },
                     set: { store.send("sounds", ["value": $0]) }))
+                HStack {
+                    Toggle(Design.anytimeReminder, isOn: Binding(
+                        get: { store.plan.reminder >= 0 },
+                        set: { store.send("reminder", ["minute": $0 ? 540 : -1]) }))
+                    if store.plan.reminder >= 0 {
+                        DatePicker(Design.anytimeReminder, selection: reminderTime,
+                                   displayedComponents: .hourAndMinute).labelsHidden()
+                    }
+                }
             }.listRowBackground(Design.surface(scheme))
             Section {
                 LabeledContent(Design.syncDevices, value: store.plan.status)
@@ -579,6 +588,16 @@ struct Preferences: View {
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
             #endif
+    }
+
+    private var reminderTime: Binding<Date> {
+        Binding(get: {
+            let time = max(0, store.plan.reminder)
+            return Calendar.current.date(bySettingHour: time / 60, minute: time % 60, second: 0, of: .now) ?? .now
+        }, set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            store.send("reminder", ["minute": (parts.hour ?? 0) * 60 + (parts.minute ?? 0)])
+        })
     }
 
     private var serverField: some View {

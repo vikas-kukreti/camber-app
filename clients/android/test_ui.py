@@ -606,6 +606,39 @@ def restore_break(seconds, title):
     find("Time for a break")
 
 
+def anytime_reminder():
+    # Use the re-opened daily task. Set its device's reminder close to now,
+    # then let the real AlarmManager deliver it with the app backgrounded.
+    tap("Settings.*")
+    tap("Anytime reminder")
+    tap("Off")
+    find("Anytime reminder")
+    shell("am", "force-stop", package)
+    plan = json.loads(shell("run-as", package, "cat", "files/plan.json"))
+    assert plan["reminder"] == -1
+    hour, minute, second = map(int, shell("date", "+%H:%M:%S").split(":"))
+    target = hour * 60 + minute + (2 if second > 39 else 1)
+    if target >= 1440:
+        return  # Midnight would move this task out of Today.
+    plan["reminder"] = target
+    subprocess.run(["adb", "shell", "-T", f"run-as {package} sh -c 'cat > files/plan.json'"],
+                   input=json.dumps(plan).encode(), timeout=15, check=True)
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    find("Start DSA")
+    shell("input", "keyevent", "HOME")
+    shell("am", "kill", package)
+    deadline = time.monotonic() + 105
+    while time.monotonic() < deadline:
+        records = shell("dumpsys", "notification", "--noredact").split("NotificationRecord(")
+        alert = next((r for r in records if f"pkg={package} " in r.splitlines()[0]
+                      and "channel=anytime" in r.splitlines()[0]), None)
+        if alert:
+            assert "1 Anytime task today" in alert and "View plan" in alert and "DSA" not in alert
+            return
+        time.sleep(2)
+    raise AssertionError("No background Anytime reminder")
+
+
 def break_picker():
     restore_break(12, "Water the plants")
     capture("break-running")
@@ -1283,6 +1316,7 @@ if __name__ == "__main__":
             shell("wm", "density", "reset")
             shell("settings", "put", "system", "font_scale", "1.0")
             daily_history()
+            anytime_reminder()
         locked_timer()
     except Exception:
         capture("failure")
