@@ -40,6 +40,7 @@
         precondition(plan.nextChoices(today: today).first?.id == "inbox")
         plan.intervals = true
         precondition(plan.focusPreview(60) == "60 min focus + 2 × 5 min breaks")
+        precondition(plan.focusPreview(60, skipBreaks: true) == "60 min focus · No break")
 
         let now = Date(timeIntervalSince1970: 0)
         func session(_ id: String, start: Int, end: Int, resting: Bool = false, paused: Bool = false) -> Session {
@@ -374,8 +375,12 @@
             await waitFor { store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
             if !window.isKeyWindow { _ = await activatePlan() }
             let original = store.plan.tasks.first { $0.title == "First task" }!
-            store.act("start", original)
+            store.startConfigured(original, minutes: 45, skipBreaks: true, success: {}, failure: { store.error = $0 })
             await waitFor { store.plan.session?.task == original.id }
+            let configured = store.plan.session!
+            precondition(configured.end - configured.start == 45 * 60_000)
+            precondition(configured.rest == 0 && configured.remainingFocus == 0 && store.plan.rest == 5)
+            precondition(store.plan.tasks.contains { $0.id == original.id && $0.minutes == original.minutes })
             let next = store.plan.tasks.first { $0.id == saved.id }!
             precondition(next.subtasks == saved.subtasks)
             prompt(next)
@@ -387,6 +392,11 @@
             store.act("step", next, session: focused)
             await waitFor { store.plan.tasks.contains { $0.id == next.id && $0.subtasks.allSatisfy(\.done) && !$0.done } }
             precondition(store.plan.session?.id == focused.id)
+            store.stop(focused)
+            await waitFor { store.plan.session == nil }
+            store.startConfigured(nil, minutes: 35, skipBreaks: false, success: {}, failure: { store.error = $0 })
+            await waitFor { store.plan.session?.task == "" }
+            precondition(store.plan.session?.remainingFocus == 5 && store.plan.session?.rest == 5)
             print("AX Switch focus started the selected task and kept the original open")
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")

@@ -23,6 +23,10 @@ you finish. The illustration stays still with Reduce Motion enabled.
   heading again to return to the week. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
+- **Suggestions.** Open the lightbulb on Today to pick a task to focus on,
+  bring an Inbox item into your day or reschedule overdue work. Camber only
+  moves tasks you choose. On desktop, type in the add bar and press Enter
+  to capture a task without opening its details.
 - **Anytime reminder.** At 9 AM local time, Camber sends one notification
   counting today's open tasks without a start time. Change the time or turn
   it off in **Settings → Anytime reminder** on each device. Allow notifications
@@ -56,8 +60,10 @@ you finish. The illustration stays still with Reduce Motion enabled.
   it fills the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
-  The arrow beside **Focus 25 min** opens a duration picker with 15, 25,
-  45 and custom minutes (1–1,440). Turn on **Break every 30 min** in Settings
+  The arrow beside **Focus 25 min** opens focus setup. Choose an optional task,
+  adjust the minutes in steps of five or type a duration (1–1,440). Preview
+  the breaks or skip them for this session. The task's saved duration and
+  your break settings stay the same. Turn on **Break every 30 min** in Settings
   to split longer sessions. Focus resumes automatically after each intermediate
   break. **Skip break** starts the next interval early.
 - **Daily focus time.** Each task shows how long you worked on it that day.
@@ -156,7 +162,8 @@ from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag
 ## Pair devices
 
 Already using sync? Update your relay and apps to **0.10.25 or later** for
-**Keep tasks open** and automatic intervals. Notes and subtasks require at
+**Keep tasks open**, automatic intervals and custom session lengths for tasks.
+Notes and subtasks require at
 least 0.10.17. Keep the same `DAY_FILE` and `DAY_TOKEN`. If the relay is
 too old, Camber saves your changes locally and pauses sync until you upgrade.
 Update the apps on each device to see the new fields.

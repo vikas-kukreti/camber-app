@@ -71,10 +71,12 @@ impl Disk {
                 .as_ref()
                 .and_then(|b| b.session.as_ref())
                 .is_some_and(Session::needs_focus_support)
-            || self
-                .pending
-                .iter()
-                .any(|e| e.command.keep_open || e.command.intervals || e.command.cancel_intervals)
+            || self.pending.iter().any(|e| {
+                e.command.keep_open
+                    || e.command.intervals
+                    || e.command.cancel_intervals
+                    || (e.command.op == "start" && e.command.minutes > 0)
+            })
     }
 
     fn needs_details(&self) -> bool {
@@ -253,9 +255,11 @@ impl Runtime {
             _ => {
                 let at = self.clock();
                 let previous = input["previous"].as_str().unwrap_or_default().to_owned();
+                let skip_breaks = input["skipBreaks"] == true;
+                let customized = input.get("minutes").is_some();
                 let mut command: Command =
                     serde_json::from_value(input).map_err(|e| e.to_string())?;
-                command.rest = d.rest;
+                command.rest = if skip_breaks { 0 } else { d.rest };
                 if command.op == "free" && d.legacy_relay && !d.url.is_empty() {
                     return Err("Update your sync relay to start a Pomodoro.".into());
                 }
@@ -337,14 +341,21 @@ impl Runtime {
                 }
                 command.countdown = matches!(command.op.as_str(), "start" | "free");
                 command.keep_open = d.keep_open && command.op == "start";
-                command.intervals = command.countdown
-                    && d.intervals
-                    && d.rest > 0
-                    && (if command.op == "free" {
-                        command.minutes
-                    } else {
-                        d.board.tasks.get(&command.target).map_or(0, |t| t.minutes)
-                    }) > 30;
+                let mut duration = command.minutes;
+                if command.op == "start" {
+                    if customized && !(1..=1440).contains(&duration) {
+                        return Err("Invalid focus duration".into());
+                    }
+                    if let Some(task) = d.board.tasks.get(&command.target) {
+                        if !customized || task.minutes == duration {
+                            duration = task.minutes;
+                            // A normal start still works on earlier relays.
+                            command.minutes = 0;
+                        }
+                    }
+                }
+                command.intervals =
+                    command.countdown && d.intervals && command.rest > 0 && duration > 30;
                 d.apply(command, at)?;
             }
         }

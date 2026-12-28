@@ -25,6 +25,7 @@ import javax.imageio.ImageIO
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -145,13 +146,28 @@ class AgendaTest {
         root().tree().first { it.contentDescription == Design.focusDuration }.performClick()
         page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }.performClick()
         assertEquals("45", field().text.toString())
+        fun adjust(name: String) = page().tree().first { it.contentDescription == name }.performClick()
+        adjust("Add 5 minutes")
+        assertEquals("50", field().text.toString())
+        adjust("Subtract 5 minutes")
+        assertEquals("45", field().text.toString())
+        field().setText("1439")
+        adjust("Add 5 minutes")
+        assertEquals("1440", field().text.toString())
+        field().setText("3")
+        adjust("Subtract 5 minutes")
+        assertEquals("1", field().text.toString())
         field().setText("1441")
+        assertFalse(page().fieldAction!!.isEnabled)
         page().fieldAction!!.performClick()
         assertTrue(page().tree().filterIsInstance<TextView>().any { it.text == Design.durationRange })
         field().setText("67")
+        page().tree().filterIsInstance<android.widget.CheckBox>().single().performClick()
         controller.recreate()
         until { controller.get().currentPage != null }
         assertEquals("67", field().text.toString())
+        assertTrue(page().tree().filterIsInstance<android.widget.CheckBox>().single().isChecked)
+        assertTrue(page().tree().filterIsInstance<TextView>().any { it.text == "67 min focus · No breaks" })
         assertTrue(focusPreview(67, 5, true).contains("2 breaks"))
         assertTrue(focusPreview(67, 0, true).contains("No breaks"))
         controller.pause().stop().destroy()

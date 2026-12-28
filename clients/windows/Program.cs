@@ -290,7 +290,17 @@ sealed partial class Agenda : Window
             updateTrayClock = null;
             TimerVisibility();
         };
-        tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) => { tray.Dispose(); Application.Current.Shutdown(); });
+        tray.ContextMenuStrip.Items.Add("Quit", null, (_, _) =>
+        {
+            if (adding) return;
+            if (drafts.Count != 0)
+            {
+                Restore();
+                if (!Confirm(this, "Discard unsaved tasks?", "Quick entry drafts will be lost.", "Quit", Design.KeepEditing, true)) return;
+            }
+            tray.Dispose();
+            Application.Current.Shutdown();
+        });
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
         tray.BalloonTipClicked += (_, _) => OpenNotification();
         Closing += (_, e) => { if (tray.Visible) { e.Cancel = true; Hide(); } };
@@ -445,7 +455,8 @@ sealed partial class Agenda : Window
         {
             morningId = null;
             if (session != null) DismissNotice();
-            if (!prompt && !IsActive && overlay?.IsActive != true && (session != null || finished))
+            if (!prompt && !IsActive && overlay?.IsActive != true && (session != null || finished) &&
+                !OwnedWindows.OfType<Window>().Any(w => w.IsActive))
             {
                 Notify(session == null ? "Session complete" :
                     Preparing(session) ? $"{Phase(session)} 5 seconds" : Phase(session),
@@ -654,7 +665,7 @@ sealed partial class Agenda : Window
             task.TextTrimming = TextTrimming.CharacterEllipsis;
             task.ToolTip = task.Text;
             details.Children.Add(task);
-            var strip = ReadingRow(details, miniDial, details, toggle, finish, AddButton(false, compact: true));
+            var strip = ReadingRow(details, miniDial, details, toggle, finish, AddButton());
             strip.Margin = new Thickness(14, 8, 14, 8);
             return new Border { Background = Surface, BorderBrush = Divider,
                 BorderThickness = new Thickness(0, 1, 0, 0), Child = strip };
@@ -761,8 +772,7 @@ sealed partial class Agenda : Window
     }
 
     void CenterScene() => scene.MinHeight = scene.Child == null || monthOpen || state?["breakPrompt"] != null
-        ? 0 : Math.Max(0, viewport.ActualHeight - 145 - Design.WeekdayHeight - Design.DesktopTarget - 12 -
-            (ShowGoal ? GoalHeight : 0));
+        ? 0 : Math.Max(0, viewport.ActualHeight - 145 - Design.WeekdayHeight - Design.DesktopTarget - 12);
 
     void Draw()
     {
@@ -787,7 +797,7 @@ sealed partial class Agenda : Window
             scene.Child = null;
             header.Children.Add(InboxHeading());
             DrawInbox(inbox);
-            SetActions(true);
+            SetActions();
             return;
         }
         var series = tasks.Where(t => !(bool)t["done"]! && t["repeat"]!.ToString() != "none").ToArray();
@@ -821,9 +831,8 @@ sealed partial class Agenda : Window
         if (suggestion == null) morningId = null;
         var first = suggestion ?? open.FirstOrDefault(t => !Preview(t));
         AddCalendar(inbox.Count(t => !(bool)t["done"]!), open.Count > 0 && selected == DateTime.Today && session == null,
-            tasks, repeats?["busy"]?.AsArray());
-        if (ShowGoal) GoalProgress(log);
-        SetActions(first == null);
+            tasks, repeats?["busy"]?.AsArray(), log);
+        SetActions();
         string focused = ShowGoal ? "" : FocusDuration((long)log["total"]!);
         var welcome = list.Count == 0 && log["entries"]!.AsArray().Count == 0;
         var celebrate = list.Count > 0 && open.Count == 0 && folded;
@@ -1074,6 +1083,7 @@ sealed partial class Agenda : Window
 
     void Editor(JsonNode? t, bool capture = false)
     {
+        if (t == null && adding) return;
         var body = new StackPanel();
         var actions = new DockPanel();
         var footer = new StackPanel();
@@ -1111,7 +1121,9 @@ sealed partial class Agenda : Window
             error.Text = "";
         }
         void ClearValidation(object? sender, RoutedEventArgs _) => ClearError(sender);
-        var title = new TextBox { Text = t?["title"]?.ToString() ?? "",
+        var draftDay = capture ? "" : day;
+        var draft = t == null ? drafts.GetValueOrDefault(draftDay, "") : "";
+        var title = new TextBox { Text = t?["title"]?.ToString() ?? draft,
             FontFamily = Body, FontWeight = FontWeights.Normal, FontSize = Design.TaskTitle };
         Field(body, "Task", title);
         var fields = new TaskFields(body, t, Reveal, ClearError);
@@ -1224,6 +1236,7 @@ sealed partial class Agenda : Window
             };
             if (await Commit(new { op = "save", task }))
             {
+                if (draft.Length > 0) ClearDraft(draftDay, draft);
                 if (task.day == "" && inboxOpen) viewport.ScrollToTop();
                 else if (task.day == "") ShowNotice("Saved to Inbox", "View", () => ShowInbox(true));
                 else if (copy || inboxOpen || task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);

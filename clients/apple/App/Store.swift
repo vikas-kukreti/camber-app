@@ -280,9 +280,9 @@ extension Plan {
         }
     }
 
-    func focusPreview(_ minutes: Int) -> String {
+    func focusPreview(_ minutes: Int, skipBreaks: Bool = false) -> String {
         let focus = "\(minutes) min focus"
-        guard rest > 0 else { return focus + " · No break" }
+        guard rest > 0 && !skipBreaks else { return focus + " · No break" }
         let breaks = intervals ? (minutes + 29) / 30 : 1
         return focus + (breaks > 1 ? " + \(breaks) × \(rest) min breaks" : " + \(rest) min break")
     }
@@ -481,6 +481,16 @@ final class Store: ObservableObject {
         let date = Date.localDay.date(from: day)
         let label = date?.formatted(.dateTime.weekday().month().day()) ?? "Inbox"
         show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, undo: undo, destination: day, completed: recurring))
+    }
+
+    func startConfigured(_ task: Item?, minutes: Int, skipBreaks: Bool,
+                         success: @escaping () -> Void, failure: @escaping (String) -> Void) {
+        var fields: [String: Any] = ["minutes": minutes, "skipBreaks": skipBreaks]
+        if let task {
+            fields["target"] = task.id
+            fields["version"] = task.version
+        }
+        send(task == nil ? "free" : "start", fields, success: success, failure: failure)
     }
 
     func stop(_ session: Session) {

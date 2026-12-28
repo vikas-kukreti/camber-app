@@ -784,7 +784,13 @@ impl Board {
                     if t.done || c.version != t.version {
                         return Err(stale);
                     }
-                    (t.id.clone(), t.title.clone(), t.day.clone(), t.minutes)
+                    // An explicit session length leaves the task's estimate intact.
+                    let minutes = match c.minutes {
+                        0 => t.minutes,
+                        1..=1440 => c.minutes,
+                        _ => return Err("Invalid focus duration"),
+                    };
+                    (t.id.clone(), t.title.clone(), t.day.clone(), minutes)
                 };
                 if !matches!(c.rest, 0 | 5 | 10) {
                     return Err(stale);

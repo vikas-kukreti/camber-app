@@ -120,6 +120,18 @@ with tempfile.TemporaryDirectory() as folder:
             work = coding(send(reminders, "moveToday", **args))
             assert work["day"] == "2026-12-14"
             send(reminders, "moveToday", **args, reject=True)
+            start = dict(target=work["id"], version=work["version"], today=work["day"])
+            for invalid in (0, 1441):
+                send(reminders, "start", **start, minutes=invalid, reject=True)
+            once = send(reminders, "start", **start, minutes=50, skipBreaks=True)
+            phase = once["session"]
+            assert phase["rest"] == phase["remainingFocus"] == 0
+            assert phase["end"] - phase["start"] == 50*60000 and coding(once) == work
+            assert once["rest"] == 5 and once["intervals"]
+            send(reminders, "stop", target=phase["id"])
+            once = send(reminders, "start", **start, minutes=45)
+            assert once["session"]["remainingFocus"] == 15
+            send(reminders, "stop", target=once["session"]["id"])
             state = send(reminders, "start", target=work["id"], version=work["version"], today=work["day"])
             s = state["session"]
             assert s["remainingFocus"] == 45 and s["keepOpen"] and s["end"] - s["start"] == 1800000
@@ -301,10 +313,11 @@ with tempfile.TemporaryDirectory() as folder:
         send(b, "keepOpen", value=True)
         send(b, "intervals", value=True)
         work = send(b, "save", task=dict(send(b)["tasks"][0], minutes=65))["tasks"][0]
-        timer = send(b, "start", target=work["id"], version=work["version"])["session"]
+        timer = send(b, "start", target=work["id"], version=work["version"], minutes=55)["session"]
         synced = expect(a, lambda s: s["session"] and s["session"]["id"] == timer["id"])
         assert not synced["keepOpen"] and not synced["intervals"]
-        assert synced["session"] == timer and timer["keepOpen"] and timer["remainingFocus"] == 35
+        assert synced["session"] == timer and timer["keepOpen"] and timer["remainingFocus"] == 25
+        assert synced["tasks"][0]["minutes"] == 65
         try:
             urlopen(request, timeout=5)
             raise AssertionError("Legacy client received unsupported timer")

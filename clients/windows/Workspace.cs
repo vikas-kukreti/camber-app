@@ -27,7 +27,6 @@ sealed partial class Agenda
     bool folded = true, completedVisible, moreChoices;
     string? choicePrompt;
     Action? updateFocusTime;
-    const double GoalHeight = 26;
     readonly List<Button> taskButtons = new();
 
     void TrackTask(Button edit, JsonNode task, bool preview = false)
@@ -86,23 +85,28 @@ sealed partial class Agenda
 
     bool ShowGoal => selected == DateTime.Today && (int?)state?["goal"] > 0;
 
-    void GoalProgress(JsonNode log)
+    FrameworkElement GoalProgress(JsonNode log)
     {
         int goal = (int)state!["goal"]!;
+        var ring = new Dial(34, 3, Accent) { VerticalAlignment = VerticalAlignment.Center };
         var progress = Text("", Design.Metadata, Muted);
-        progress.TextAlignment = TextAlignment.Center;
-        progress.MinHeight = GoalHeight;
+        progress.Margin = new Thickness(8, 0, 12, 0);
         bool running = log["entries"]!.AsArray().Any(entry => (bool)entry!["running"]!);
         TrackTime(progress, (long)log["total"]!, running, log, ms =>
-            $"{WorkedDuration(ms)} · {goal} min goal" + (ms >= goal * 60000L ? " reached" : ""));
-        header.Children.Add(progress);
+        {
+            ring.Fraction = Math.Min(1, ms / (goal * 60000d));
+            var elapsed = ClockText(ms / 1000 * 1000);
+            var detail = ms >= goal * 60000L ? "Goal reached" : $"{goal} min goal";
+            AutomationProperties.SetName(progress, $"{FocusPlan.Goal}: {ms / 60000} of {goal} minutes focused");
+            return $"{elapsed}\n{detail}";
+        });
+        return new StackPanel { Orientation = Orientation.Horizontal, ToolTip = FocusPlan.Goal,
+            Children = { ring, progress } };
     }
 
-    void StartPomodoro() => StartPomodoro(Design.DefaultMinutes);
-
-    async void StartPomodoro(int minutes)
+    async void StartPomodoro()
     {
-        if (await Send(new { op = "free", minutes, today = Today }) &&
+        if (await Send(new { op = "free", minutes = Design.DefaultMinutes, today = Today }) &&
             session?["task"]?.ToString() == "" && IsActive) Expand();
     }
 
@@ -111,6 +115,8 @@ sealed partial class Agenda
     static class Symbol
     {
         public const string Add = "M12,3V21 M3,12H21", Close = "M5,5L19,19 M5,19L19,5",
+            Minus = "M3,12H21", Edit = "M4,16L16,4Q18,2 20,4Q22,6 20,8L8,20L3,21Z M14,6L18,10",
+            Bulb = "M9,16C9,13 5.5,12.5 5.5,8A6.5,6.5 0 1 1 18.5,8C18.5,12.5 15,13 15,16Z M9.5,19H14.5 M11,22H13",
             Check = "M5,12L9.5,16.5 19,7", Play = "M6,5Q6,3 8,4L20,11Q21.5,12 20,13L8,20Q6,21 6,19Z",
             Pause = "M8,5V19 M16,5V19", Down = "M6,9L12,15 18,9", Up = "M6,15L12,9 18,15",
             Left = "M15,5L8,12 15,19", Right = "M9,5L16,12 9,19",
@@ -139,38 +145,17 @@ sealed partial class Agenda
         return panel;
     }
 
-    Button AddButton(bool primary, bool compact = false)
+    Button AddButton()
     {
         var name = inboxOpen ? Design.AddToInbox : Design.AddTask;
-        var tint = primary ? White : Ink;
-        var button = Btn(compact ? Glyph(Symbol.Add, tint) : IconLabel(Symbol.Add, name, tint),
-            () => Editor(null, capture: inboxOpen), primary ? ActionFill : Secondary, tint);
-        if (compact) button.Padding = new Thickness(5);
+        var button = Btn(Glyph(Symbol.Add, Ink), () => Editor(null, capture: inboxOpen));
+        button.Padding = new Thickness(5);
         button.ToolTip = name + " (Ctrl+N)";
         AutomationProperties.SetName(button, name);
         return button;
     }
 
-    void SetActions(bool primary)
-    {
-        if (session != null) { player.Child = TimerCard(session, false); return; }
-        var bar = new StackPanel { Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 18) };
-        if (!inboxOpen)
-        {
-            var timer = Btn(IconLabel(Symbol.Clock, Design.QuickFocus, Ink), StartPomodoro, Surface);
-            DescribeStart(timer, Design.DefaultMinutes, Design.Pomodoro + " (Ctrl+Shift+P)");
-            AutomationProperties.SetName(timer, Design.Pomodoro);
-            bar.Children.Add(timer);
-            var duration = DurationButton();
-            duration.Margin = new Thickness(0, 0, 6, 0);
-            bar.Children.Add(duration);
-        }
-        bar.Children.Add(AddButton(primary));
-        player.Child = bar;
-    }
-
-    StackPanel Tools(int count)
+    StackPanel Tools(int count, StackPanel? suggestions = null)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         void Tool(object icon, string name, Action handler)
@@ -182,10 +167,12 @@ sealed partial class Agenda
             actions.Children.Add(button);
         }
         if (!inboxOpen && selected != DateTime.Today) actions.Children.Add(Btn("Today", () => SelectDay(DateTime.Today)));
+        if (suggestions != null) Tool(suggestions, "Suggestions", Suggestions);
         Tool(Glyph(Symbol.Search, Ink), Design.SearchTasks, FindTask);
         if (!inboxOpen)
         {
             var inbox = IconLabel(Symbol.Inbox, Design.Inbox, Ink);
+            if (ShowGoal) inbox.Children.RemoveAt(1);
             if (count > 0) inbox.Children.Add(Text($"  {count}", Design.Metadata, Muted));
             Tool(inbox, $"{Design.Inbox}, {count} open", () => ShowInbox(true));
         }
@@ -210,23 +197,37 @@ sealed partial class Agenda
 
     Action? toggleMonth;
     bool monthOpen;
-    void AddCalendar(int inboxCount, bool showCompanions, IEnumerable<JsonNode> tasks, JsonArray? repeats)
+    void AddCalendar(int inboxCount, bool showCompanions, IEnumerable<JsonNode> tasks, JsonArray? repeats, JsonNode log)
     {
         var today = selected == DateTime.Today;
         var title = today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
         var label = new StackPanel { Orientation = Orientation.Horizontal };
-        var caption = new StackPanel();
-        caption.Children.Add(Text(title, today ? Design.PageTitle : Design.EmptyTitle));
-        if (today) caption.Children.Add(Text(selected.ToString("ddd, MMM d"), Design.Metadata, Muted));
-        label.Children.Add(caption);
+        label.Children.Add(Text(title, today ? Design.PageTitle + 2 : Design.EmptyTitle));
         var arrow = Chevron(true);
         label.Children.Add(arrow);
-        var heading = Btn(label, () => toggleMonth?.Invoke(), Brushes.Transparent);
+        var caption = new StackPanel { Children = { label } };
+        var dateLine = Text(selected.ToString("dddd, MMMM d"), Design.Metadata, Muted);
+        if (today) caption.Children.Add(dateLine);
+        var heading = Btn(caption, () => toggleMonth?.Invoke(), Brushes.Transparent);
         HighlightArrow(heading, arrow);
         heading.Padding = new Thickness(0, 2, 6, 2);
         heading.HorizontalAlignment = HorizontalAlignment.Left;
-        AutomationProperties.SetName(heading, title);
-        var bar = ReadingRow(heading, showCompanions ? DeskLayer("header", 62, 53) : null, heading, Tools(inboxCount));
+        AutomationProperties.SetName(heading, today ? $"Today, {selected:D}" : title);
+        var pip = showCompanions ? DeskLayer("header", 62, 53) : null;
+        var suggestions = today ? IconLabel(Symbol.Bulb, "Suggestions", Accent) : null;
+        bool goal = ShowGoal;
+        var bar = ReadingRow(heading, pip, heading, goal ? GoalProgress(log) : null, Tools(inboxCount, suggestions));
+        if (suggestions != null)
+        {
+            var current = selected;
+            bar.SizeChanged += (_, _) =>
+            {
+                bool compact = bar.ActualWidth < 575;
+                dateLine.Text = current.ToString(compact ? "ddd, MMM d" : "dddd, MMMM d");
+                if (pip != null) pip.Width = compact && goal ? 38 : 62;
+                suggestions.Children[1].Visibility = compact || goal ? Visibility.Collapsed : Visibility.Visible;
+            };
+        }
         arrangeHeading = () => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16);
         arrangeHeading();
         header.Children.Add(bar);

@@ -15,9 +15,9 @@ static class FocusPlan
 
     public static int Remaining(JsonNode s) => (int?)s["remainingFocus"] ?? 0;
 
-    public static string Preview(JsonNode plan, int minutes)
+    public static string Preview(JsonNode plan, int minutes, bool skipBreaks = false)
     {
-        int rest = (int)plan["rest"]!;
+        int rest = skipBreaks ? 0 : (int)plan["rest"]!;
         int chunks = rest > 0 && (bool?)plan["intervals"] == true ? (minutes + Interval - 1) / Interval : 1;
         int breaks = rest == 0 ? 0 : chunks;
         var pause = breaks switch

@@ -1,5 +1,101 @@
 import SwiftUI
 
+struct DaySuggestions: View {
+    @ObservedObject var store: Store
+    let added: (Item) -> Void
+    let focus: (Item) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var saving = false
+    @State private var error = ""
+
+    private func add(_ task: Item) {
+        guard !saving else { return }
+        saving = true
+        var scheduled = task
+        scheduled.day = Date.now.day
+        func failed(_ message: String) {
+            saving = false
+            error = message
+        }
+        func saved() {
+            dismiss()
+            if task.day.isEmpty { store.offerReturnToInbox(scheduled) }
+            added(scheduled)
+        }
+        if task.day.isEmpty {
+            store.save(scheduled, failure: failed, done: saved)
+        } else {
+            store.send("moveToday", ["target": task.id, "version": task.version], success: saved, failure: failed)
+        }
+    }
+
+    @ViewBuilder private func group(_ title: String, _ tasks: [Item], start: Bool = false) -> some View {
+        if !tasks.isEmpty {
+            Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader).padding(.top, 12)
+            ForEach(tasks) { task in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(task.title).font(Design.taskHeading)
+                        Text((!start && !task.day.isEmpty ? task.dateLabel + " · " : "") + task.details)
+                            .font(.subheadline).foregroundStyle(Design.detailInk(scheme))
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        if start { dismiss(); focus(task) }
+                        else { add(task) }
+                    } label: {
+                        Image(systemName: start ? "play" : "plus").font(.title3).controlSymbol()
+                            .frame(width: 38, height: 38).foregroundStyle(Design.focusSignal(scheme))
+                            .background(Design.focusField(scheme), in: Circle())
+                            .frame(width: Design.controlTarget, height: Design.controlTarget)
+                    }.buttonStyle(Press())
+                        .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
+                        .help(start ? Design.startFocus : "Add to Today")
+                }.padding(.vertical, 4)
+                Divider()
+            }
+        }
+    }
+
+    var body: some View {
+        let today = Date.now.day
+        let open = store.plan.tasks.filter { !$0.done && $0.id != store.plan.session?.task }
+        let overdue = open.filter { !$0.day.isEmpty && $0.day < today }
+        let inbox = open.filter { $0.day.isEmpty }
+        let planned = store.plan.session == nil ? Array(open.filter { $0.day == today }.prefix(3)) : []
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+            }
+            if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+            if overdue.isEmpty && inbox.isEmpty && planned.isEmpty {
+                Text("No suggestions for Today.").foregroundStyle(Design.muted(scheme))
+                Spacer()
+            } else {
+                if !overdue.isEmpty || !inbox.isEmpty {
+                    Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
+                }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        group("Overdue", overdue)
+                        group(Design.inbox, inbox)
+                        group("Focus today", planned, start: true)
+                    }
+                }
+            }
+        }.padding(20).foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
+            .disabled(saving).interactiveDismissDisabled(saving)
+            #if os(macOS)
+                .frame(width: 480, height: 430)
+            #else
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            #endif
+    }
+}
+
 struct TaskSearch: View {
     @ObservedObject var store: Store
     let open: (Item) -> Void

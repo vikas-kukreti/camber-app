@@ -37,6 +37,7 @@ class Agenda : Surfaces() {
             session.getBoolean("resting") || session.getString("id") == lastSession) draw()
         search?.refresh()
         settings?.refresh(state)
+        (currentPage as? Suggestions)?.refresh(state)
         if (resumed && settings == null) requestReminderAlerts(state)
     }
     private var search: TaskSearch? = null
@@ -45,6 +46,7 @@ class Agenda : Surfaces() {
     private var restoreSettings = false
     private var pendingPreferences: Bundle? = null
     private var pendingDuration: Bundle? = null
+    private var restoreSuggestions = false
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -105,7 +107,12 @@ class Agenda : Surfaces() {
         var clock: SessionClock? = null
         val toolbar = column()
         val headingArea = column()
-        val goal = label("", Design.metadata, muted)
+        val goalRing = GoalRing(this@Agenda)
+        val goalLabel = label("", Design.metadata, muted)
+        val goal = row().apply {
+            square(goalRing, 28)
+            add(goalLabel, 1f, 10)
+        }
         var header: Header? = null
         val actions = row()
         val scroll = CalendarScroll(this@Agenda)
@@ -213,6 +220,7 @@ class Agenda : Surfaces() {
         systemBars()
         pendingQuery = saved?.getBundle("query")
         pendingDuration = saved?.getBundle("quickDuration")
+        restoreSuggestions = saved?.getBoolean("suggestions") == true
         restoreSettings = saved?.getBoolean("settings") == true
         if (restoreSettings) pendingPreferences = lastNonConfigurationInstance as? Bundle
     }
@@ -322,6 +330,7 @@ class Agenda : Surfaces() {
         out.putBundle("draft", draft?.invoke() ?: pending)
         out.putBundle("query", search?.takeUnless { it.closing }?.saveQuery() ?: pendingQuery)
         out.putBoolean("settings", restoreSettings || settings?.closing == false)
+        out.putBoolean("suggestions", restoreSuggestions || (currentPage as? Suggestions)?.closing == false)
         out.putBundle("quickDuration", currentPage?.takeIf { it.tag == Design.focusDuration && !it.closing }
             ?.retainInputs?.invoke() ?: pendingDuration)
     }
@@ -719,16 +728,28 @@ class Agenda : Surfaces() {
             drawable = icon(R.drawable.chevron, muted)
             toDegrees = 180f
         }
-        val month = label(title, 24).apply {
-            isFocusable = true
-            accessibilityDelegate = buttonRole
-            buttonFocus(accent, 12)
+        val heading = label(if (value == today) "Today" else date, 24).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
             compoundDrawablePadding = dp(4)
-            if (compact && value == today) text = "Today"
             setAutoSizeTextTypeUniformWithConfiguration(14, 24, 1, TypedValue.COMPLEX_UNIT_DIP)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val month = column().apply {
+            isFocusable = true
+            accessibilityDelegate = buttonRole
+            buttonFocus(accent, 12)
+            gravity = Gravity.CENTER_VERTICAL
+            addView(heading, LinearLayout.LayoutParams(-2, if (value == today) dp(29) else dp(48)))
+            if (value == today) {
+                val pattern = if (compact) "EEE, MMM d" else "EEEE, MMM d"
+                addView(label(today.format(DateTimeFormatter.ofPattern(pattern)), 14, muted).apply {
+                    maxLines = 1
+                    setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, LinearLayout.LayoutParams(-2, dp(18)))
+            }
         }
         fun describe(open: Boolean) {
             arrow.level = if (open) 10000 else 0
@@ -737,7 +758,7 @@ class Agenda : Surfaces() {
         describe(monthOpen)
         toolbar.add(
             row().apply {
-                // Keep the chevron beside the caption and reserve equal targets for the three tools.
+                // Suggestions and the return-to-Today action share a slot.
                 add(FrameLayout(this@Agenda).apply {
                     addView(month, FrameLayout.LayoutParams(-2, dp(Design.mobileTarget)))
                 }, 1f)
@@ -748,7 +769,9 @@ class Agenda : Surfaces() {
                         setAutoSizeTextTypeUniformWithConfiguration(13, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
                     }
                     addView(jump, LinearLayout.LayoutParams(dp(jumpWidth), dp(Design.mobileTarget)))
-                }
+                } else square(iconButton(R.drawable.suggestions, "Suggestions", Color.TRANSPARENT, ink) {
+                    Suggestions(this@Agenda).show()
+                }, Design.mobileTarget)
                 square(searchButton(), Design.mobileTarget)
                 square(inboxButton(count), Design.mobileTarget)
                 square(
@@ -903,6 +926,10 @@ class Agenda : Surfaces() {
             pendingDuration = null
             if (s == null) quickDuration(it)
         }
+        if (restoreSuggestions) {
+            restoreSuggestions = false
+            Suggestions(this).show()
+        }
     }
 
     private fun renderPlan(
@@ -963,11 +990,14 @@ class Agenda : Surfaces() {
             surface.goal.visibility = View.VISIBLE
             fun progress(now: Long) {
                 val delta = (minOf(now, log.getLong("until")) - log.getLong("asOf")).coerceAtLeast(0)
-                val minutes = (log.getLong("total") + delta) / 60000
+                val elapsed = log.getLong("total") + delta
+                val minutes = elapsed / 60000
+                surface.goalRing.progress = (elapsed / (goal * 60000f)).coerceIn(0f, 1f)
                 val caption = "$minutes / $goal min focused"
-                if (surface.goal.text != caption) {
-                    surface.goal.text = caption
-                    surface.goal.setTextColor(if (minutes >= goal) accent else muted)
+                if (surface.goalLabel.text != caption) {
+                    surface.goalLabel.text = caption
+                    surface.goalLabel.contentDescription = "Daily goal: $minutes of $goal minutes focused"
+                    surface.goalLabel.setTextColor(if (minutes >= goal) accent else muted)
                 }
             }
             progress(0)
@@ -1035,7 +1065,7 @@ class Agenda : Surfaces() {
         draw()
     }
 
-    private fun startTimer(request: JSONObject, id: String) {
+    internal fun startTimer(request: JSONObject, id: String) {
         if (startingTask != null) return
         startingTask = id
         app.send(request, failure = {
@@ -1057,7 +1087,7 @@ class Agenda : Surfaces() {
         }
     }
 
-    private fun startFocus(task: JSONObject) {
+    internal fun startFocus(task: JSONObject) {
         val previous = app.view?.optJSONObject("session")
         fun start() {
             val request =

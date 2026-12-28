@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.*
@@ -161,13 +162,39 @@ internal fun focusPreview(minutes: Int, rest: Int, intervals: Boolean): String {
 
 internal fun Agenda.quickDuration(saved: Bundle? = null) {
     val state = app.view ?: return
-    val input = field("Minutes", "25").apply {
+    val tasks = nextOpen(state)
+    var chosen = tasks.firstOrNull { it.getString("id") == saved?.getString("id") }
+    val picker = PlannerPage(this, Presentation.Sheet)
+    val input = field("Min", "25").apply {
         inputType = InputType.TYPE_CLASS_NUMBER
         setSelectAllOnFocus(true)
         if (saved != null) restoreInput(saved, "25")
         contentDescription = "Focus minutes"
+        textSize = if (resources.configuration.fontScale > 1.25f) 27f else 36f
+        gravity = Gravity.CENTER
+        pad(4, 4)
+        fontFeatureSettings = "tnum"
     }
-    val preview = label("", Design.metadata, muted)
+    val preview = label("", Design.metadata, muted).apply {
+        gravity = Gravity.CENTER
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    val skip = CheckBox(this).apply {
+        text = "Skip breaks this session"
+        typeface = regular
+        textSize = 15f
+        minHeight = dp(Design.mobileTarget)
+        setTextColor(ink)
+        visibility = if (state.optInt("rest") > 0) View.VISIBLE else View.GONE
+        isChecked = saved?.getBoolean("skip") == true
+    }
+    fun adjust(by: Int) {
+        val old = input.text.toString().toIntOrNull() ?: Design.defaultMinutes
+        input.setText((old.coerceIn(1, 1440) + by).coerceIn(1, 1440).toString())
+        input.selectAll()
+    }
+    val less = iconButton(R.drawable.minus, "Subtract 5 minutes", secondary, accent) { adjust(-5) }
+    val more = iconButton(R.drawable.add, "Add 5 minutes", secondary, accent) { adjust(5) }
     val presets = row()
     val choices = listOf(15, 25, 45)
     val buttons = choices.mapIndexed { index, length ->
@@ -176,33 +203,83 @@ internal fun Agenda.quickDuration(saved: Bundle? = null) {
             input.selectAll()
         }.apply { pad(2, 6); presets.add(this, 1f, if (index > 0) 6 else 0) }
     }
-    val body = column().apply {
-        add(presets)
-        add(label("Minutes", Design.metadata, muted), gap = 14)
-        add(input, gap = 6)
-        add(preview.apply { pad(0, 12) })
+    val task = option(R.drawable.subtask) {
+        val options = listOf("Without a task") + tasks.map {
+            "${it.getString("title")} · ${taskDetails(it, it.getString("day") != LocalDate.now().toString())}"
+        }
+        pick("Focus on", options, tasks.indexOf(chosen) + 1) { index ->
+            chosen = tasks.getOrNull(index - 1)
+            input.setText((chosen?.getInt("minutes") ?: Design.defaultMinutes).toString())
+        }
+    }.apply {
+        gravity = Gravity.CENTER_VERTICAL
+        setCompoundDrawablesRelativeWithIntrinsicBounds(
+            icon(R.drawable.subtask, accent), null, icon(R.drawable.chevron, muted), null)
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        visibility = if (tasks.isEmpty()) View.GONE else View.VISIBLE
     }
-    val page = formPage(Design.focusDuration, body, saveLabel = "Start", modal = true,
-        focus = input.takeIf { saved?.getBoolean("focused") == true }) { form ->
+    var request: JSONObject? = null
+    val start = barButton(Design.startFocus, R.drawable.play, actionFill, Color.WHITE) {
         val minutes = input.text.toString().toIntOrNull() ?: 0
-        if (minutes in 1..1440) {
-            form.onClosed = { startPomodoro(minutes) }
-            form.dismiss()
+        if (minutes in 1..1440 && !picker.closing) {
+            request = (chosen?.let {
+                command("start").put("target", it.getString("id")).put("version", it.getString("version"))
+            } ?: command("free")).put("minutes", minutes).put("skipBreaks", skip.isChecked)
+            picker.dismiss()
         }
     }
-    page.tag = Design.focusDuration
-    page.retainInputs = { input.inputState() }
+    picker.fieldAction = start
+    picker.tag = Design.focusDuration
+    picker.retainInputs = { input.inputState().apply {
+        putString("id", chosen?.getString("id"))
+        putBoolean("skip", skip.isChecked)
+    } }
+    picker.onClosed = { request?.let { startTimer(it, it.optString("target")) } }
+    val body = column().apply {
+        add(task)
+        add(row().apply {
+            gravity = Gravity.CENTER
+            square(less, Design.mobileTarget)
+            addView(column().apply {
+                add(input)
+                add(label("minutes", Design.metadata, muted).apply { gravity = Gravity.CENTER }, gap = 3)
+            }, LinearLayout.LayoutParams(dp(128), -2).apply { marginStart = dp(12); marginEnd = dp(12) })
+            square(more, Design.mobileTarget)
+        }, gap = 14)
+        add(presets, gap = 14)
+        add(preview.apply { pad(0, 10) })
+        add(skip)
+    }
+    val content = column().apply {
+        pad(Design.mobileGutter, if (compactHeight) 4 else 12)
+        add(sheetHeader(Design.focusDuration, sheetAction("Cancel", picker::dismiss)))
+        addView(ScrollView(this@quickDuration).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        }, LinearLayout.LayoutParams(-1, -2, 1f))
+        add(start, gap = 6)
+    }
+    picker.install(content, focus = input.takeIf { saved?.getBoolean("focused") == true })
     fun refresh() {
         val minutes = input.text.toString().toIntOrNull() ?: 0
         val valid = minutes in 1..1440
-        page.fieldAction?.alpha = if (valid) 1f else .5f
+        start.isEnabled = valid
+        start.alpha = if (valid) 1f else .5f
+        less.isEnabled = minutes != 1
+        more.isEnabled = minutes != 1440
+        less.alpha = if (less.isEnabled) 1f else .4f
+        more.alpha = if (more.isEnabled) 1f else .4f
+        task.text = chosen?.getString("title") ?: "Without a task"
+        task.contentDescription = "Focus on: ${task.text}"
         buttons.forEachIndexed { index, button ->
             val selected = choices[index] == minutes
             button.isSelected = selected
             button.controlSurface(if (selected) actionFill else paper, outlined = !selected)
             button.setTextColor(if (selected) Color.WHITE else ink)
         }
-        preview.text = if (valid) focusPreview(minutes, state.getInt("rest"), state.optBoolean("intervals"))
+        val rest = if (skip.isChecked) 0 else state.getInt("rest")
+        preview.text = if (valid) focusPreview(minutes, rest, state.optBoolean("intervals"))
             else Design.durationRange
         preview.setTextColor(if (valid) muted else danger)
     }
@@ -211,8 +288,10 @@ internal fun Agenda.quickDuration(saved: Bundle? = null) {
         override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
         override fun afterTextChanged(s: Editable?) = refresh()
     })
-    input.submitWithKeyboard(page)
+    skip.setOnCheckedChangeListener { _, _ -> refresh() }
+    input.submitWithKeyboard(picker)
     refresh()
+    picker.show()
 }
 
 /** A single entry path for quick capture, dated work and routines. */

@@ -926,10 +926,19 @@ struct FocusGoal: View {
         LedgerTime(running: log.entries.contains(where: \.running), log: log, offset: offset) { delta in
             let minutes = Int((log.total + delta) / 60_000)
             let progress = min(1, Double(log.total + delta) / Double(goal * 60_000))
-            return HStack(spacing: 10) {
-                Text("\(minutes) of \(goal) min focused").font(.subheadline).monospacedDigit()
-                    .foregroundStyle(Design.muted(scheme)).layoutPriority(1)
-                ProgressView(value: progress).tint(Design.focusSignal(scheme)).frame(maxWidth: 120)
+            return HStack(spacing: 7) {
+                ZStack {
+                    Circle().stroke(Design.divider(scheme), lineWidth: 3)
+                    Circle().trim(from: 0, to: CGFloat(progress))
+                        .stroke(Design.focusSignal(scheme), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    if minutes >= goal {
+                        Image(systemName: "checkmark").font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Design.focusSignal(scheme))
+                    }
+                }.frame(width: 22, height: 22).padding(2)
+                Text("\(minutes) / \(goal) min focused").font(.subheadline).monospacedDigit()
+                    .foregroundStyle(Design.muted(scheme))
             }.accessibilityElement(children: .ignore).accessibilityLabel("Daily focus goal")
                 .accessibilityValue("\(minutes) of \(goal) minutes focused")
         }

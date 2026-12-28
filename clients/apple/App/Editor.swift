@@ -39,6 +39,7 @@ private struct DurationPreset: View {
 struct Editor: View {
     @ObservedObject var store: Store
     private let original: Item
+    private let didSave: (() -> Void)?
     @State private var item: Item
     @State private var duration: String
     @State private var detailsVisible = false
@@ -59,8 +60,9 @@ struct Editor: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
 
-    init(store: Store, item: Item, sourceDay: String) {
+    init(store: Store, item: Item, sourceDay: String, didSave: (() -> Void)? = nil) {
         self.store = store
+        self.didSave = didSave
         original = item
         _item = State(initialValue: item)
         _contentVisible = State(initialValue: !item.notes.isEmpty || !item.subtasks.isEmpty)
@@ -195,6 +197,7 @@ struct Editor: View {
         task.minutes = minutes
         if copy { task.id = ""; task.version = ""; task.anchor = nil; task.done = false }
         store.save(task, failure: failed) {
+            didSave?()
             if copy || (task.day != sourceDay && (task.id.isEmpty || task.day != original.day)) {
                 store.destination(task.day)
             }
@@ -454,24 +457,115 @@ struct Editor: View {
 }
 
 struct FocusDuration: View {
-    let plan: Plan
-    let start: (Int) -> Void
+    @ObservedObject var store: Store
+    let started: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var duration = String(Design.defaultMinutes)
+    @State private var selected: Item?
+    @State private var skipBreaks = false
+    @State private var starting = false
+    @State private var error = ""
     @FocusState private var typing: Bool
+    private var tasks: [Item] { store.plan.upcomingOpenTasks() }
+    private var changed: Bool {
+        guard let selected else { return false }
+        return !tasks.contains { $0.id == selected.id && $0.version == selected.version }
+    }
+    private var skip: Bool { store.plan.rest > 0 && skipBreaks }
+    private var accent: Color { Design.focusSignal(scheme) }
     private var minutes: Int? {
         guard let value = Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)),
               (1...1440).contains(value) else { return nil }
         return value
     }
 
+    private func select(_ task: Item?) {
+        typing = false
+        error = ""
+        selected = task
+        duration = String(task?.minutes ?? Design.defaultMinutes)
+    }
+
+    private func start() {
+        guard let minutes, !starting, !changed, store.plan.session == nil else { return }
+        starting = true
+        let target = selected?.id ?? ""
+        store.startConfigured(selected, minutes: minutes, skipBreaks: skip, success: {
+            starting = false
+            if store.plan.session?.task == target { started() }
+        }, failure: { message in
+            starting = false
+            error = message
+        })
+    }
+
+    private var taskMenu: some View {
+        Menu {
+            Button("Without a task") { select(nil) }
+            ForEach(tasks) { task in
+                Button("\(task.title) · \(task.dateLabel) · \(task.minutes) min") { select(task) }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "checklist").controlSymbol().foregroundStyle(accent)
+                Text(selected?.title ?? "Without a task").lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").controlSymbol().foregroundStyle(Design.muted(scheme))
+            }.font(Design.actionLabel).padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
+                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                .contentShape(Rectangle())
+        }
+            #if os(macOS)
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            #else
+                .buttonStyle(.plain)
+            #endif
+            .accessibilityLabel("Focus task").accessibilityValue(selected?.title ?? "Without a task")
+    }
+
+    private func adjust(_ delta: Int) -> some View {
+        Button {
+            typing = false
+            duration = String(min(1440, max(1, (minutes ?? Design.defaultMinutes) + delta)))
+        } label: {
+            Image(systemName: delta > 0 ? "plus" : "minus").font(.title2).controlSymbol()
+                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                .foregroundStyle(accent).background(Design.focusField(scheme), in: Circle())
+        }.buttonStyle(Press()).accessibilityLabel(delta > 0 ? "Add 5 minutes" : "Subtract 5 minutes")
+            .accessibilityValue(minutes.map { "\($0) minutes" } ?? Design.durationRange)
+            .disabled(minutes == (delta > 0 ? 1440 : 1))
+    }
+
+    private var dial: some View {
+        HStack(spacing: 12) {
+            adjust(-5)
+            VStack(spacing: 0) {
+                TextField("–", text: $duration)
+                    .font(.custom("GoogleSans-Regular", fixedSize: 54)).monospacedDigit()
+                    .textFieldStyle(.plain).multilineTextAlignment(.center).focused($typing)
+                    .accessibilityLabel("Focus minutes").onSubmit(start)
+                    #if os(iOS)
+                        .keyboardType(.numberPad)
+                    #endif
+                Text("minutes").font(.subheadline).foregroundStyle(Design.muted(scheme))
+            }.frame(maxWidth: 166)
+            adjust(5)
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
-                .padding(.top, 20)
-            Form {
-                Section {
+        VStack(spacing: 8) {
+            HStack {
+                Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+            }
+            ScrollView {
+                VStack(spacing: 14) {
+                    taskMenu
+                    dial
                     HStack {
                         ForEach([15, 25, 45], id: \.self) { value in
                             DurationPreset(minutes: value, selected: minutes == value) {
@@ -480,39 +574,32 @@ struct FocusDuration: View {
                             }
                         }
                     }
-                    LabeledContent("Custom") {
-                        HStack(spacing: 4) {
-                            TextField("Minutes", text: $duration)
-                                .focused($typing).labelsHidden().multilineTextAlignment(.trailing)
-                                .frame(maxWidth: 90).accessibilityLabel("Custom minutes")
-                                #if os(iOS)
-                                    .keyboardType(.numberPad)
-                                #endif
-                            Text("min")
-                        }
+                    if store.plan.rest > 0 {
+                        Toggle("Skip breaks for this session", isOn: $skipBreaks)
                     }
-                } footer: {
-                    if let minutes {
-                        Text(plan.focusPreview(minutes)).foregroundStyle(Design.muted(scheme))
+                    if changed {
+                        Text("This task changed. Choose a task again.").foregroundStyle(Design.danger(scheme))
+                    } else if let minutes {
+                        Text(store.plan.focusPreview(minutes, skipBreaks: skip))
+                            .font(.subheadline).foregroundStyle(Design.muted(scheme))
                     } else {
                         Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
                     }
-                }.listRowBackground(Design.surface(scheme))
-            }.formStyle(.grouped).scrollContentBackground(.hidden)
-            HStack {
-                Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(Design.startFocus) {
-                    guard let minutes else { return }
-                    dismiss()
-                    start(minutes)
-                }.formAction(primary: true).keyboardShortcut(.defaultAction).disabled(minutes == nil)
-            }.padding(.horizontal, 20).padding(.bottom, 12)
-        }.background(Design.canvas(scheme))
+                    if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                }.padding(.vertical, 6).padding(.horizontal, 4)
+            }.scrollBounceBehavior(.basedOnSize)
+            Button(action: start) {
+                Label(Design.startFocus, systemImage: "play").font(Design.sectionHeading)
+                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(.white)
+                    .background(actionFill, in: Capsule())
+            }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
+                .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
+        }.padding(20).foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
+            .disabled(starting).interactiveDismissDisabled(starting)
             #if os(macOS)
-                .frame(width: 400, height: 320)
+                .frame(width: 400, height: 446)
             #else
-                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                .presentationDetents([.height(480), .large]).presentationDragIndicator(.visible)
             #endif
     }
 }

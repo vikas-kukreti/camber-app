@@ -2,10 +2,12 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 
 namespace Planner;
 
@@ -26,11 +28,11 @@ sealed partial class Agenda
         AutomationProperties.SetHelpText(button, timing);
     }
 
-    void DurationField(StackPanel body, TextBox duration, bool quick = false)
+    void DurationField(StackPanel body, TextBox duration, CheckBox? skip = null)
     {
-        Field(body, quick ? "Custom minutes" : Design.FocusDuration + " (min)", duration);
+        if (skip == null) Field(body, Design.FocusDuration + " (min)", duration);
         var presets = new UniformGrid { Rows = 1 };
-        foreach (int n in quick ? new[] { 15, 25, 45 } : Design.Presets)
+        foreach (int n in skip != null ? new[] { 15, 25, 45 } : Design.Presets)
         {
             var chip = Btn($"{n} min", () => duration.Text = n.ToString());
             AutomationProperties.SetName(chip, $"{n} minutes");
@@ -40,17 +42,20 @@ sealed partial class Agenda
             presets.Children.Add(chip);
         }
         body.Children.Add(presets);
+        if (skip != null && (int)state!["rest"]! > 0) body.Children.Add(skip);
         var preview = Text("", Design.Metadata, Muted);
+        if (skip != null) preview.TextAlignment = TextAlignment.Center;
         preview.Margin = new Thickness(0, 6, 0, 0);
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         void Refresh()
         {
             bool valid = int.TryParse(duration.Text, out var minutes) && minutes is >= 1 and <= 1440;
             preview.Foreground = valid ? Muted : Danger;
-            preview.Text = valid ? FocusPlan.Preview(state!, minutes) : Design.DurationRange;
+            preview.Text = valid ? FocusPlan.Preview(state!, minutes, skip?.IsChecked == true) : Design.DurationRange;
             AutomationProperties.SetHelpText(duration, preview.Text);
         }
         duration.TextChanged += (_, _) => Refresh();
+        if (skip != null) skip.Click += (_, _) => Refresh();
         Refresh();
         body.Children.Add(preview);
     }
@@ -64,27 +69,100 @@ sealed partial class Agenda
         return button;
     }
 
-    void ChooseDuration()
+    void ChooseDuration() => ChooseDuration(null);
+
+    void ChooseDuration(JsonNode? suggested)
     {
+        if (state == null || session != null) return;
         var body = new StackPanel();
-        var duration = new TextBox { Text = Design.DefaultMinutes.ToString() };
-        DurationField(body, duration, quick: true);
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        var heading = Text(Design.FocusDuration, Design.SummaryTitle);
+        heading.TextAlignment = TextAlignment.Center;
+        body.Children.Add(heading);
+        var duration = new TextBox { Text = Design.DefaultMinutes.ToString(), FontSize = 38,
+            FontFamily = Body, TextAlignment = TextAlignment.Center, MinHeight = 62 };
+        AutomationProperties.SetName(duration, "Focus duration in minutes");
+        var counter = new StackPanel { Width = 146, Margin = new Thickness(12, 0, 12, 0) };
+        counter.Children.Add(InputFrame(duration));
+        var unit = Text("minutes", Design.Metadata, Muted);
+        unit.TextAlignment = TextAlignment.Center;
+        counter.Children.Add(unit);
+        void Adjust(int by)
+        {
+            int current = int.TryParse(duration.Text, out var n) ? Math.Clamp(n, 1, 1440) : Design.DefaultMinutes;
+            duration.Text = Math.Clamp(current + by, 1, 1440).ToString();
+            duration.SelectAll();
+        }
+        Button Step(int by)
+        {
+            var control = Btn(Glyph(by > 0 ? Symbol.Add : Symbol.Minus, Accent), () => Adjust(by), Surface, Accent);
+            control.Padding = new Thickness(5);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            control.ToolTip = by > 0 ? "Add 5 minutes" : "Subtract 5 minutes";
+            AutomationProperties.SetName(control, control.ToolTip.ToString());
+            return control;
+        }
+        duration.PreviewKeyDown += (_, e) =>
+        {
+            if (Keyboard.Modifiers != ModifierKeys.None || e.Key is not (Key.Up or Key.Down)) return;
+            Adjust(e.Key == Key.Up ? 5 : -5);
+            e.Handled = true;
+        };
+        var adjust = ReadingRow(counter, Step(-5), counter, Step(5));
+        adjust.HorizontalAlignment = HorizontalAlignment.Center;
+        adjust.Margin = new Thickness(0, 16, 0, 12);
+        body.Children.Add(adjust);
+        var skip = new CheckBox { Content = "Skip breaks for this session", Foreground = Ink,
+            VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            MinHeight = Design.DesktopTarget, FontSize = 15 };
+        DurationField(body, duration, skip);
+        var tasks = FocusPlan.Choices(state["tasks"]!.AsArray().OfType<JsonNode>(), Today, null).ToList();
+        var picker = new ComboBox { VerticalContentAlignment = VerticalAlignment.Center };
+        picker.Items.Add("Without a task");
+        foreach (var task in tasks)
+            picker.Items.Add($"{task["title"]} · {task["minutes"]} min" +
+                (task["day"]!.ToString() == Today ? "" : " · Overdue"));
+        picker.SelectionChanged += (_, _) =>
+        {
+            duration.Text = picker.SelectedIndex > 0 ? tasks[picker.SelectedIndex - 1]["minutes"]!.ToString()
+                : Design.DefaultMinutes.ToString();
+        };
+        int index = suggested == null ? 0 : 1 + tasks.FindIndex(t => t["id"]!.ToString() == suggested["id"]!.ToString());
+        if (suggested != null && index == 0)
+        {
+            ShowProblem("This task is no longer available today.", Design.FocusDuration);
+            return;
+        }
+        picker.SelectedIndex = index;
+        Field(body, "Task", picker);
+        var actions = new DockPanel();
         var dialog = Sheet(Design.FocusDuration, body, this, actions);
         var cancel = Btn("Cancel", null, Surface);
         cancel.IsCancel = true;
-        actions.Children.Add(cancel);
-        int minutes = 0;
-        var start = Btn(Design.StartFocus, () =>
+        Docked(actions, cancel, Dock.Left);
+        bool busy = false;
+        dialog.Closing += (_, e) => e.Cancel = busy;
+        var start = Btn(IconLabel(Symbol.Play, Design.StartFocus, White), async () =>
         {
-            if (int.TryParse(duration.Text, out minutes) && minutes is >= 1 and <= 1440)
-                dialog.DialogResult = true;
-            else { duration.Focus(); duration.SelectAll(); }
+            if (busy) return;
+            if (!int.TryParse(duration.Text, out var minutes) || minutes is < 1 or > 1440)
+            { duration.Focus(); duration.SelectAll(); return; }
+            var task = picker.SelectedIndex > 0 ? tasks[picker.SelectedIndex - 1] : null;
+            bool skipBreaks = skip.IsChecked == true;
+            busy = true;
+            body.IsEnabled = actions.IsEnabled = false;
+            bool success = task == null
+                ? await Send(new { op = "free", minutes, skipBreaks, today = Today })
+                : await Send(new { op = "start", target = task["id"], version = task["version"], minutes, skipBreaks, today = Today });
+            busy = false;
+            body.IsEnabled = actions.IsEnabled = true;
+            if (success) dialog.DialogResult = true;
         }, ActionFill, White);
+        AutomationProperties.SetName(start, Design.StartFocus);
+        start.MinHeight = 50;
         start.IsDefault = true;
         actions.Children.Add(start);
         dialog.Loaded += (_, _) => { duration.Focus(); duration.SelectAll(); };
-        if (dialog.ShowDialog() == true) StartPomodoro(minutes);
+        if (dialog.ShowDialog() == true && IsActive && session != null) Expand();
     }
 
     Action FocusSettings(StackPanel body)
