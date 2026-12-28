@@ -776,6 +776,19 @@ def locked_timer():
         assert "Pause" in timer_record()
     finally:
         unlock()
+    # The accessibility tree can be visible while InputDispatcher still drops
+    # taps during keyguard exit. Wait for the agenda to regain window focus.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        windows = shell("dumpsys", "window", "displays")
+        if any("mCurrentFocus=" in line and package in line and "Agenda" in line
+               for line in windows.splitlines()):
+            break
+        time.sleep(.3)
+    else:
+        raise AssertionError("Agenda did not regain input focus after unlock")
+    find("Complete step: Private step")
+    capture("unlocked-checklist")
     tap("Complete step: Private step")
     assert device(description="Complete step: Private step").wait_gone(timeout=6)
     tap("End session")

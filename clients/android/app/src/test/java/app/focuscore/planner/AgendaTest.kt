@@ -118,6 +118,7 @@ class AgendaTest {
                     assertTrue(button.isClickable && button.isFocusable)
                     assertTrue(button.height >= activity.dp(Design.mobileTarget))
                     assertEquals(buttons.first().height, button.height)
+                    assertTrue("Clipped caption: ${label.text}", label.layout.height <= label.height)
                     if (icon.visibility == View.VISIBLE) {
                         assertEquals(activity.dp(5), label.left - icon.right)
                         assertTrue(kotlin.math.abs(icon.left - (button.width - label.right)) <= 1)

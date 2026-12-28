@@ -645,10 +645,16 @@ class Agenda : Surfaces() {
                 add(barButton(Design.quickFocus, R.drawable.clock, Color.TRANSPARENT, ink) { startPomodoro() }.apply {
                     contentDescription = Design.pomodoro
                     tooltipText = Design.pomodoro
-                    if (resources.configuration.run { screenWidthDp < 390 || fontScale > 1.1f })
+                    if (resources.configuration.run { screenWidthDp < 390 || fontScale > 1.1f }) {
                         getChildAt(0).visibility = View.GONE
+                        val caption = getChildAt(1) as TextView
+                        (caption.layoutParams as LinearLayout.LayoutParams).marginStart = 0
+                        if (resources.configuration.run { screenWidthDp < 350 || fontScale > 1.15f })
+                            caption.text = "Focus ${Design.defaultMinutes}m"
+                    }
                 }, 1f)
-                getChildAt(0).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+                // Measure the caption at its final width. MATCH_PARENT here
+                // makes the fixed-height chevron clip multi-line captions.
                 addView(View(this@Agenda).apply { setBackgroundColor(edge) }, LinearLayout.LayoutParams(dp(1), dp(20)))
                 square(iconButton(R.drawable.chevron, Design.focusDuration, Color.TRANSPARENT, ink) {
                     quickDuration()
