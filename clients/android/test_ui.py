@@ -756,16 +756,23 @@ def locked_timer():
 
     def unlock():
         shell("locksettings", "clear", "--old", pin)
-        # The secure keyguard can still be powering the display down after
-        # the timer closes. Dismiss only once the display is fully awake.
-        deadline = time.monotonic() + 15
+        # The display can power down again while the lock-screen timer exits.
+        # A visible accessibility tree alone doesn't mean taps will reach Agenda.
+        deadline = time.monotonic() + 25
         while time.monotonic() < deadline:
             shell("input", "keyevent", "WAKEUP")
             power = shell("dumpsys", "power")
             if "mWakefulness=Awake" in power and "mWakefulnessChanging=false" in power:
-                break
+                windows = shell("dumpsys", "window", "displays")
+                if any("mCurrentFocus=" in line and package in line and "Agenda" in line
+                       for line in windows.splitlines()):
+                    return
+                shell("wm", "dismiss-keyguard")
+                shell("cmd", "statusbar", "collapse")
             time.sleep(.5)
-        shell("wm", "dismiss-keyguard")
+        (out / "unlock-power.txt").write_text(power)
+        (out / "unlock-windows.txt").write_text(shell("dumpsys", "window", "displays"))
+        raise AssertionError("Agenda did not regain input focus after unlock")
 
     try:
         lock()
@@ -781,17 +788,6 @@ def locked_timer():
         assert "Pause" in timer_record()
     finally:
         unlock()
-    # The accessibility tree can be visible while InputDispatcher still drops
-    # taps during keyguard exit. Wait for the agenda to regain window focus.
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        windows = shell("dumpsys", "window", "displays")
-        if any("mCurrentFocus=" in line and package in line and "Agenda" in line
-               for line in windows.splitlines()):
-            break
-        time.sleep(.3)
-    else:
-        raise AssertionError("Agenda did not regain input focus after unlock")
     find("Complete step: Private step")
     capture("unlocked-checklist")
     tap("Complete step: Private step")
@@ -1345,7 +1341,8 @@ def scenario():
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
-    find("Today", ("text",), role="android.widget.Button")
+    find("Today.*, Show month", ("content-desc",), role="android.widget.Button")
+    find("Focus 25m", ("text",))
     # The API 34 emulator can apply the 48dp navigation inset a frame later.
     find("Add task", role="android.widget.Button", max_bottom=1728 - round(48 * 420 / 160))
     capture("11-small")

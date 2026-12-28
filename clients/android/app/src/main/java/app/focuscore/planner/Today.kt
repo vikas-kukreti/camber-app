@@ -70,7 +70,9 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
                     })
                     add(label("", Design.metadata, muted), gap = 4)
                 }, 1f)
-                square(android.widget.ImageView(host), Design.mobileTarget)
+                square(android.widget.ImageView(host).apply {
+                    scaleType = android.widget.ImageView.ScaleType.CENTER
+                }, Design.mobileTarget)
             }
             val body = row.getChildAt(0) as LinearLayout
             (body.getChildAt(0) as TextView).text = title
