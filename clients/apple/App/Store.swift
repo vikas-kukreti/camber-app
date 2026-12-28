@@ -82,14 +82,15 @@ struct Item: Codable, Identifiable, Equatable {
         return Calendar.current.isDateInToday(date) ? "Today" : date.formatted(date: .abbreviated, time: .omitted)
     }
 
-    var details: String {
+    var details: String { details(duration: nil) }
+    func details(duration: String?) -> String {
         var parts = [String]()
         if let minute {
             func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
             let end = minute + minutes
             parts.append("\(clock(minute))–\(clock(end))" + (end >= 1440 ? " " + Design.nextDay : ""))
         }
-        parts.append("\(minutes) min")
+        parts.append(duration ?? "\(minutes) min")
         if self.repeat != "none" { parts.append(self.repeat.capitalized) }
         let summary = contentSummary
         if !summary.isEmpty { parts.append(summary) }
@@ -117,12 +118,40 @@ extension Item {
     }
 }
 
+// Older snapshots predate the opt-in focus settings.
+protocol FocusDefault: Decodable { init() }
+extension Bool: FocusDefault {}
+extension Int: FocusDefault {}
+
+@propertyWrapper
+struct FocusValue<Value: FocusDefault>: Decodable {
+    var wrappedValue = Value()
+    init() {}
+    init(from decoder: Decoder) throws { wrappedValue = try Value(from: decoder) }
+}
+
+extension KeyedDecodingContainer {
+    func decode<T: FocusDefault>(_ type: FocusValue<T>.Type, forKey key: Key) throws -> FocusValue<T> {
+        try decodeIfPresent(type, forKey: key) ?? FocusValue()
+    }
+}
+
 struct Session: Decodable, Identifiable {
     let id, title, task: String
     let start, end: Int64
     let pause: Int64?
     let resting, preparing, countdown: Bool
     let rest: Int
+    @FocusValue var remainingFocus: Int
+    @FocusValue var keepOpen: Bool
+    // The engine uses <root>:<minutes> for continuations and appends
+    // "-rest" to each break. Keep one Live Activity across those phases.
+    var rootID: String {
+        let root = id.prefix { $0 != ":" }
+        return String(root.hasSuffix("-rest") ? root.dropLast(5) : root)
+    }
+    var intermediateBreak: Bool { resting && remainingFocus > 0 }
+    var leadIn: TimeInterval { countdown ? 5 : 0 }
     var style: TimerStyle { TimerStyle(paused: pause != nil, resting: resting) }
     var phase: String {
         if preparing && pause == nil { return resting ? Design.breakIn : Design.focusIn }
@@ -130,6 +159,9 @@ struct Session: Decodable, Identifiable {
     }
     var clockEnd: Int64 { preparing ? start : end }
     var displayTitle: String { resting ? Design.breakTitle : title }
+    var breakCaption: String {
+        intermediateBreak ? "\(Design.onBreak) · Next: \(min(30, remainingFocus)) min focus" : Design.onBreak
+    }
     var frozen: Int? { pause.map { Int(max(0, clockEnd - $0 + 999) / 1000) } }
 }
 
@@ -202,6 +234,10 @@ struct Plan: Decodable {
     var syncDetail = ""
     var issue = ""
     var rest = 5
+    @FocusValue var keepOpen: Bool
+    @FocusValue var intervals: Bool
+    @FocusValue var goal: Int
+    var continueTask: String?
     var sounds = true
     var reminder = 540
     var anytime = [String: Int]()
@@ -214,6 +250,41 @@ extension Plan {
     // Engine order already puts overdue work first, then today's timed tasks, then Anytime.
     func upcomingOpenTasks(today: String = Date.now.day) -> [Item] {
         tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+    }
+
+    func nextChoices(today: String) -> [Item] {
+        let upcoming = upcomingOpenTasks(today: today)
+        guard let continueTask, let task = tasks.first(where: { $0.id == continueTask && !$0.done })
+        else { return upcoming }
+        return [task] + upcoming.filter { $0.id != continueTask }
+    }
+
+    func afterBreak(_ session: Session) -> String? {
+        guard session.resting else { return nil }
+        if session.intermediateBreak { return session.title }
+        if session.keepOpen, let task = tasks.first(where: { $0.id == session.task && !$0.done }) {
+            return task.title
+        }
+        return upcomingOpenTasks().first?.title
+    }
+
+    func anytimeSuggestion(today: String) -> Item? {
+        func partiallyChecked(_ task: Item) -> Bool {
+            task.subtasks.contains(where: \.done) && task.subtasks.contains { !$0.done }
+        }
+        return tasks.lazy.filter {
+            $0.day == today && $0.minute == nil && !$0.done && $0.id != session?.task
+        }.min { lhs, rhs in
+            let left = partiallyChecked(lhs), right = partiallyChecked(rhs)
+            return left != right ? left : lhs.minutes < rhs.minutes
+        }
+    }
+
+    func focusPreview(_ minutes: Int) -> String {
+        let focus = "\(minutes) min focus"
+        guard rest > 0 else { return focus + " · No break" }
+        let breaks = intervals ? (minutes + 29) / 30 : 1
+        return focus + (breaks > 1 ? " + \(breaks) × \(rest) min breaks" : " + \(rest) min break")
     }
 }
 
@@ -253,6 +324,9 @@ final class Store: ObservableObject {
     @Published private(set) var plan = Plan()
     @Published private(set) var openError = ""
     @Published var error = ""
+    @Published var anytimeOpened: UUID?
+    @Published var choosingDuration = false
+    private(set) var promptAfterFocus = false
     struct Notice: Identifiable {
         let id = UUID()
         let message: String
@@ -268,6 +342,7 @@ final class Store: ObservableObject {
         openPlan()
         #if !FOCUS_SMOKE_TEST
             let center = UNUserNotificationCenter.current()
+            reminders.openToday = { [weak self] in self?.anytimeOpened = UUID() }
             center.delegate = reminders
             center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
                 if granted { DispatchQueue.main.async { self?.refreshReminders() } }
@@ -446,7 +521,8 @@ final class Store: ObservableObject {
         if let s = plan.session, let previous = old.session, s.id == previous.id, previous.preparing,
             !s.preparing, s.pause == nil, old.clockEnd(previous).timeIntervalSinceNow > -3 {
             sound = s.resting ? "cue_break" : "cue_focus"
-        } else if let expired, plan.session == nil, old.end(expired).timeIntervalSinceNow > -3 {
+        } else if let expired, plan.session == nil, expired.remainingFocus == 0,
+                  expired.resting || expired.rest == 0, old.end(expired).timeIntervalSinceNow > -3 {
             sound = "cue_complete"
         } else { return }
         #if os(iOS)
@@ -484,11 +560,14 @@ final class Store: ObservableObject {
         case .success(let update):
             guard update.serial > plan.serial else { return }
             let old = plan
-            plan = update
-            if old.serial == 0 || update.anytime != old.anytime || update.reminder != old.reminder {
-                refreshReminders()
+            if old.breakPrompt != update.breakPrompt {
+                promptAfterFocus = update.breakPrompt != nil && (old.session?.rest ?? update.rest) == 0
             }
-            if update.session != nil && old.session?.id != update.session?.id { notice = nil }
+            plan = update
+            if update.session != nil && old.session?.id != update.session?.id {
+                notice = nil
+                choosingDuration = false
+            }
             #if os(macOS)
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
                     || old.session?.clockEnd != update.session?.clockEnd || old.offset != update.offset
@@ -506,25 +585,27 @@ final class Store: ObservableObject {
             #if os(macOS)
                 timerPopup.update(from: old, store: self, expired: expired)
             #else
-                if let expired, !expired.resting, update.session == nil, update.breakPrompt == nil {
+                if let expired, !expired.resting, expired.rest == 0, update.session == nil, update.breakPrompt == nil {
                     show(Notice(message: "Focus complete"))
                 }
             #endif
             // Renaming an active task or correcting its deadline doesn't change
             // the session ID. Keep pending alerts and Live Activity in sync too.
-            if update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
+            let timerChanged = update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
                 || update.session?.title != old.session?.title || update.session?.end != old.session?.end
-                || update.session?.preparing != old.session?.preparing || update.sounds != old.sounds
-                || (update.session?.resting == true &&
-                    update.upcomingOpenTasks().first?.title != old.upcomingOpenTasks().first?.title)
+                || update.session?.preparing != old.session?.preparing
+                || update.session?.remainingFocus != old.session?.remainingFocus
+                || update.session?.keepOpen != old.session?.keepOpen || update.session?.rest != old.session?.rest
                 || (update.session != nil && update.session?.pause == nil && update.offset != old.offset)
                 || old.serial == 0
-            {
-                scheduleAlerts(expired: expired)
-                #if os(iOS)
-                    updateActivity()
-                #endif
+            if timerChanged || update.sounds != old.sounds || update.anytime != old.anytime || update.reminder != old.reminder {
+                refreshReminders()
             }
+            #if os(iOS)
+                if timerChanged || update.session.map({ update.afterBreak($0) != old.afterBreak($0) }) == true {
+                    updateActivity()
+                }
+            #endif
         }
     }
     @MainActor func refreshReminders() {
@@ -533,48 +614,12 @@ final class Store: ObservableObject {
         #endif
     }
 
-    private func scheduleAlerts(expired: Session?) {
-        let center = UNUserNotificationCenter.current()
-        // The engine can advance before the OS presents a due alert. Leave
-        // that request alone, but cancel future alerts on pause or early exit.
-        var cancel = ["work", "rest"]
-        if let expired { cancel.removeAll { $0 == (expired.resting ? "rest" : "work") } }
-        center.removePendingNotificationRequests(withIdentifiers: cancel)
-        guard let s = plan.session, s.pause == nil else { return }
-        func notify(_ id: String, _ title: String, _ time: Date) {
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = id == "rest" ? Design.whatsNext : s.title
-            #if os(iOS)
-                if plan.sounds {
-                    let file = id == "work" && s.rest > 0 ? "cue_break.wav" : "cue_complete.wav"
-                    content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: file))
-                }
-            #endif
-            #if os(macOS)
-                // Keep the deadline in Notification Center without a second on-screen banner.
-                content.interruptionLevel = .passive
-            #endif
-            center.add(
-                UNNotificationRequest(
-                    identifier: id, content: content,
-                    trigger: UNTimeIntervalNotificationTrigger(
-                        timeInterval: max(1, time.timeIntervalSinceNow), repeats: false)))
-        }
-        let breakStart = plan.end(s).addingTimeInterval(s.countdown && s.rest > 0 ? 5 : 0)
-        if !s.resting { notify("work", s.rest > 0 ? "Time for a break" : "Focus complete", breakStart) }
-        if s.resting && s.preparing { notify("work", "Time for a break", plan.clockEnd(s)) }
-        if s.resting || s.rest > 0 {
-            notify(
-                "rest", Design.breakComplete, s.resting ? plan.end(s) : breakStart.addingTimeInterval(Double(60 * s.rest)))
-        }
-    }
     #if os(iOS)
         private func updateActivity() {
             let current = plan
             Task { @MainActor in
                 for activity in Activity<Countdown>.activities
-                where activity.attributes.session != current.session?.id {
+                where activity.attributes.session != current.session?.rootID {
                     await activity.end(nil, dismissalPolicy: .immediate)
                 }
                 guard let s = current.session, ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -585,13 +630,13 @@ final class Store: ObservableObject {
                         title: s.title, end: current.end(s),
                         paused: s.frozen, resting: s.resting, start: s.preparing ? current.clockEnd(s) : nil,
                         duration: Double(s.end - s.start) / 1000, breakMinutes: s.rest,
-                        nextTask: s.resting ? current.upcomingOpenTasks().first?.title : nil),
+                        nextTask: current.afterBreak(s), remainingFocus: s.remainingFocus, leadIn: s.leadIn),
                     staleDate: s.pause == nil ? current.clockEnd(s) : nil)
-                if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.id })
+                if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.rootID })
                 {
                     await active.update(content)
                 } else {
-                    _ = try? Activity.request(attributes: Countdown(session: s.id), content: content)
+                    _ = try? Activity.request(attributes: Countdown(session: s.rootID), content: content)
                 }
             }
         }

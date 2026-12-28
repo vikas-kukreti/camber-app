@@ -46,6 +46,8 @@ internal fun Surfaces.phaseDetail(state: JSONObject, s: JSONObject): String {
         return "$duration min " + if (s.getBoolean("resting")) "break" else "focus"
     val finish = DateFormat.getTimeFormat(this).format(s.getLong("end") - state.getLong("offset"))
     val rest = s.optInt("rest")
+    if (s.getBoolean("resting") && s.optInt("remainingFocus") > 0)
+        return "Focus resumes at $finish"
     return if (s.getBoolean("resting") || rest == 0) "Ends $finish"
     else "$rest min break at $finish"
 }
@@ -95,12 +97,36 @@ private fun Agenda.finishSession(state: JSONObject, s: JSONObject) {
     }
 }
 
-// Engine order already puts overdue work first, then today's timed tasks, then Anytime.
+internal fun morningTask(state: JSONObject): JSONObject? {
+    val today = LocalDate.now().toString()
+    val active = state.optJSONObject("session")?.optString("task")
+    fun started(task: JSONObject): Boolean {
+        val steps = task.optJSONArray("subtasks") ?: return false
+        val done = (0 until steps.length()).count { steps.getJSONObject(it).optBoolean("done") }
+        return done > 0 && done < steps.length()
+    }
+    return state.tasks().filter {
+        !it.getBoolean("done") && it.isNull("minute") && it.getString("day") == today && it.getString("id") != active
+    }.minWithOrNull(compareBy({ !started(it) }, { it.getInt("minutes") }))
+}
+
 internal fun nextOpen(state: JSONObject): List<JSONObject> {
     val today = LocalDate.now().toString()
+    val session = state.optJSONObject("session")
+    val first = if (session?.optBoolean("resting") == true && session.optBoolean("keepOpen"))
+        session.optString("task") else state.optString("continueTask", "")
     return state.tasks().filter {
-        !it.getBoolean("done") && it.getString("day").let { day -> day.isNotEmpty() && day <= today }
+        !it.getBoolean("done") && (it.getString("id") == first ||
+            it.getString("day").let { day -> day.isNotEmpty() && day <= today })
+    }.sortedByDescending { first.isNotEmpty() && it.getString("id") == first }
+}
+
+internal fun upNext(state: JSONObject, session: JSONObject): String? {
+    if (session.optInt("remainingFocus") > 0) {
+        val minutes = minOf(30, session.getInt("remainingFocus"))
+        return "${session.getString("title")} · $minutes min"
     }
+    return nextOpen(state).firstOrNull()?.getString("title")
 }
 
 internal fun nextStep(state: JSONObject, session: JSONObject): String? {
@@ -166,6 +192,7 @@ internal class SessionClock(
         private set
     var onProgress: ((Float) -> Unit)? = null
     var onTick: ((Long) -> Unit)? = null
+    var onGoal: ((Long) -> Unit)? = null
 
     init {
         fontFeatureSettings = "tnum"
@@ -187,6 +214,7 @@ internal class SessionClock(
         progress = if (preparing) 0f else (1f - remaining.toFloat() / duration).coerceIn(0f, 1f)
         onProgress?.invoke(progress)
         onTick?.invoke(now)
+        onGoal?.invoke(now)
         if (schedule && pausedAt == null && remaining > 0)
             postDelayed(tick, (remaining - 1) % 1000 + 1)
     }
@@ -318,12 +346,14 @@ fun Agenda.nextTask(
             controlSurface(if (suggested) actionFill else paper, Design.cardRadius)
             isFocusable = true
             accessibilityDelegate = buttonRole
-            contentDescription =
-                (if (suggested) "${Design.suggested}. " else "") + "Start $title, $details"
+            val retained = suggested && task.getString("id") == state.optString("continueTask")
+            contentDescription = if (retained) "Continue this task: $title, $details"
+                else (if (suggested) "${Design.suggested}. " else "") + "Start $title, $details"
             setOnClickListener { start(task) }
             add(
                 column().apply {
-                    if (suggested) add(label(Design.startFocus, 14, Color.WHITE))
+                    if (suggested) add(label(if (retained)
+                        "Continue this task" else Design.startFocus, 14, Color.WHITE))
                     add(label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
                         if (suggested) Color.WHITE else ink), gap = if (suggested) 6 else 0)
                     add(label(details, Design.metadata, if (suggested) Color.WHITE else muted), gap = 4)
@@ -344,7 +374,8 @@ fun Agenda.nextTask(
             column().apply {
                 pad(Design.mobileGutter, 14)
                 add(
-                    label(Design.breakComplete, 15, Design.breakSignal(dark)).apply {
+                    label(if (state.isNull("continueTask")) Design.breakComplete else "Focus time saved",
+                        15, Design.breakSignal(dark)).apply {
                         leading(R.drawable.sun, Design.breakSignal(dark))
                     },
                 )

@@ -215,7 +215,9 @@ jobs:
     needs: scope
     if: needs.scope.outputs.apple == 'true'
     name: ${{ matrix.sdk == 'macosx' && 'macOS (Apple silicon)' || matrix.sdk == 'iphonesimulator' && 'iOS Simulator' || 'iOS device (unsigned)' }}
-    runs-on: macos-latest
+    # Only the desktop smoke test runs the arm64 binary. Cross-compile both
+    # iOS packages on Intel to avoid contending for Apple silicon runners.
+    runs-on: ${{ matrix.sdk == 'macosx' && 'macos-latest' || 'macos-26-intel' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

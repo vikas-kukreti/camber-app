@@ -27,7 +27,9 @@ you finish. The illustration stays still with Reduce Motion enabled.
   counting today's open tasks without a start time. Change the time or turn
   it off in **Settings → Anytime reminder** on each device. Allow notifications
   and, on Windows, leave Camber running in the system tray. Undated Inbox
-  tasks, overdue tasks and future repeat previews are excluded.
+  tasks, overdue tasks and future repeat previews are excluded. Open the
+  reminder to find one of today's Anytime tasks. Use **Move to today** on
+  overdue work when you want to reschedule it.
 - **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the
   top of the plan and choose the date on a task to schedule it. Use the back
   arrow on Android or **Back to day** on desktop to return to your plan.
@@ -35,7 +37,8 @@ you finish. The illustration stays still with Reduce Motion enabled.
   task moves, Camber returns to the day you chose.
 - **Notes and subtasks.** Open a task to write notes or add a checklist.
   Check off steps and press **Save** to update the progress shown in the
-  list. Finishing the task and checking off its steps are independent.
+  list. During focus, check off the next step directly in the timer.
+  Finishing the task and checking off its steps are independent.
   Repeats keep the notes and start each occurrence with a fresh checklist.
 - **Search.** Tap the magnifying glass or press **Command-F** on Mac or
   **Ctrl-F** on Windows. Search titles, notes and subtasks across all dates and
@@ -53,9 +56,14 @@ you finish. The illustration stays still with Reduce Motion enabled.
   it fills the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
+  The arrow beside **Focus 25 min** opens a duration picker with 15, 25,
+  45 and custom minutes (1–1,440). Turn on **Break every 30 min** in Settings
+  to split longer sessions. Focus resumes automatically after each intermediate
+  break. **Skip break** starts the next interval early.
 - **Daily focus time.** Each task shows how long you worked on it that day.
   Use **Focus 25 min** to start a Pomodoro without a task. Camber
-  records that time under **Other**. Pauses and breaks don't count.
+  records that time under **Other**. Pauses, countdowns and breaks don't count.
+  Set an optional **Daily focus goal** in Settings to see your progress on Today.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Suggested next step.** After a break, Camber puts one open task first.
@@ -72,12 +80,19 @@ you finish. The illustration stays still with Reduce Motion enabled.
   minutes without leaving the app you're using. Closing the window keeps
   Camber running. Choose **Open plan** or **Quit Camber** from the menu bar.
 
-When the timer ends, Camber checks off the task or moves a recurring task to
-its next date. Choose **Finish task** to check it off early. **End session**
+By default, when focus ends Camber checks off the task or moves a recurring task
+to its next date. Turn on **Keep tasks open** in Settings to save the time and
+get a **Continue this task** suggestion instead. Choose **Finish task** to check it off early. **End session**
 stops the timer and leaves the task open. In Settings, choose a 5- or 10-minute
 break or turn breaks off. When your break ends, start another 25 minutes,
 pick a task, or go back to your plan. Timer sounds pair with a distinct light
 haptic on phones and Mac trackpads where the system provides one.
+
+On Android 10 or later, **Do Not Disturb during focus** requires notification
+policy access. Camber activates its own rule during focus and releases it
+on pause, breaks and stop. Your existing Do Not Disturb settings stay in
+place. On Apple devices and Windows, use the system Focus or notification
+settings for quiet time. These preferences are local to each device.
 
 Press **Command-N** on Mac or **Ctrl-N** on Windows to open the task editor.
 
@@ -140,8 +155,9 @@ from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag
 
 ## Pair devices
 
-Already using sync? Update your relay to **0.10.17 or later** before adding
-notes or subtasks. Keep the same `DAY_FILE` and `DAY_TOKEN`. If the relay is
+Already using sync? Update your relay and apps to **0.10.25 or later** for
+**Keep tasks open** and automatic intervals. Notes and subtasks require at
+least 0.10.17. Keep the same `DAY_FILE` and `DAY_TOKEN`. If the relay is
 too old, Camber saves your changes locally and pauses sync until you upgrade.
 Update the apps on each device to see the new fields.
 

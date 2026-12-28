@@ -11,6 +11,8 @@ struct Countdown: ActivityAttributes {
         var duration: TimeInterval?
         var breakMinutes: Int?
         var nextTask: String?
+        var remainingFocus: Int?
+        var leadIn: TimeInterval?
     }
     var session: String
 }

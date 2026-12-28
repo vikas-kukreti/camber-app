@@ -6,7 +6,7 @@ private extension Countdown.ContentState {
     var style: TimerStyle { TimerStyle(paused: paused != nil, resting: resting) }
     var heading: String {
         guard resting else { return title }
-        return nextTask.map { "\(Design.nextUp) · \($0)" } ?? "Completed · \(title)"
+        return nextTask.map { "\(Design.nextUp) · \($0)" } ?? Design.breakTitle
     }
     var length: String {
         guard let duration else { return resting ? "Break" : "Focus" }
@@ -16,9 +16,19 @@ private extension Countdown.ContentState {
         return time + (resting ? " break" : " focus")
     }
     func detail(_ stale: Bool) -> String {
-        guard paused == nil, start == nil || stale else { return length }
+        let remaining = remainingFocus ?? 0
+        let next = min(30, remaining)
+        guard paused == nil, start == nil || stale else {
+            if resting && remaining > 0 { return "\(length) · Next: \(next) min focus" }
+            return length
+        }
         let finish = end.formatted(date: .omitted, time: .shortened)
-        if !resting, let minutes = breakMinutes, minutes > 0 { return "\(minutes) min break at \(finish)" }
+        let transition = end.addingTimeInterval(leadIn ?? 0).formatted(date: .omitted, time: .shortened)
+        if resting && remaining > 0 { return "\(next) min focus resumes at \(transition)" }
+        if !resting, let minutes = breakMinutes, minutes > 0 {
+            let detail = "\(minutes) min break at \(transition)"
+            return remaining > 0 ? "\(detail) · \(remaining) min focus left after break" : detail
+        }
         return "Ends at \(finish)"
     }
     func phase(_ stale: Bool) -> String {

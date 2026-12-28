@@ -16,13 +16,19 @@ let appName =
 
 @main
 struct PlannerApp: App {
-    @StateObject private var store = Store()
+    @StateObject private var store: Store
     @Environment(\.scenePhase) private var phase
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
         @StateObject private var updates = MacUpdates()
         @State private var menuVisible = true
     #endif
+
+    init() {
+        // Install the notification delegate before a cold-launch tap is delivered.
+        let initial = Store()
+        _store = StateObject(wrappedValue: initial)
+    }
 
     var body: some Scene {
         #if os(macOS)
@@ -46,6 +52,12 @@ struct PlannerApp: App {
                         menuVisible = true
                     }
             }.defaultSize(width: 740, height: 660).windowStyle(.hiddenTitleBar)
+                .onChange(of: store.anytimeOpened) { _, request in
+                    if request != nil {
+                        openPlan()
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                }
                 .onChange(of: phase) { _, phase in
                     if phase == .active { store.refreshReminders() }
                 }
@@ -214,7 +226,10 @@ struct PlannerApp: App {
             } else if let session = store.plan.session {
                 Text("\(session.phase) · \(session.displayTitle)")
                 if session.pause == nil {
-                    Text("Ends \(store.plan.end(session).formatted(date: .omitted, time: .shortened))")
+                    Text(store.plan.phaseDetail(session))
+                }
+                if let next = store.plan.afterBreak(session) {
+                    Text("\(Design.nextUp) · \(next)")
                 }
                 // Keep each native command's title, symbol and action together.
                 if session.pause == nil {
@@ -231,18 +246,22 @@ struct PlannerApp: App {
                     store.stop(session)
                 }
             } else {
-                let today = Date.now.day
-                let tasks = store.plan.tasks.filter {
-                    !$0.done && !$0.day.isEmpty && $0.day <= today
-                }
-                Text(tasks.isEmpty ? Design.emptyDay : "Today · \(tasks.count) open")
+                let tasks = store.plan.nextChoices(today: Date.now.day)
+                if store.plan.breakPrompt != nil { Text(Design.whatsNext) }
+                else { Text(tasks.isEmpty ? Design.emptyDay : "Today · \(tasks.count) open") }
                 ForEach(tasks.prefix(5)) { task in
-                    Button("\(task.title) · \(task.minutes) min", systemImage: "play.circle") {
+                    let label = task.id == store.plan.continueTask ? "Continue this task · \(task.title)" : task.title
+                    Button("\(label) · \(task.minutes) min", systemImage: "play.circle") {
                         store.act("start", task)
                     }
                 }
                 Button(Design.continueFocus, systemImage: "timer") {
                     store.send("free", ["minutes": Design.defaultMinutes])
+                }
+                Button(Design.focusDuration + "…", systemImage: "clock") {
+                    openWindow(id: "plan")
+                    NSApp.activate(ignoringOtherApps: true)
+                    store.choosingDuration = true
                 }
             }
             Divider()
@@ -310,6 +329,8 @@ private struct NextTaskChoice: View {
     let task: Item
     let today: String
     let suggested: Bool
+    var continuing = false
+    var previewText: String?
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     private var accent: Color { Design.focusSignal(scheme) }
@@ -319,10 +340,10 @@ private struct NextTaskChoice: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     if suggested {
-                        Text(Design.startFocus).font(Design.actionLabel)
+                        Text(continuing ? "Continue this task" : Design.startFocus).font(Design.actionLabel)
                     }
                     Text(task.title).font(suggested ? Design.summaryHeading : Design.taskHeading)
-                    Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details)
+                    Text((task.day == today ? "" : task.dateLabel + "  ·  ") + task.details(duration: previewText))
                         .foregroundStyle(suggested ? Color.white : Design.muted(scheme)).font(.subheadline)
                 }
                 Spacer()
@@ -417,6 +438,7 @@ struct Agenda: View {
     @State private var inboxOpen = false
     @State private var searching = false
     @State private var found: Item?
+    @State private var suggestedAnytime: String?
     @State private var editing: Item?
     @State private var reopening: Item?
     @AccessibilityFocusState(for: .voiceOver) private var addFocused: Bool
@@ -461,6 +483,7 @@ struct Agenda: View {
 
     private func choose(_ value: Date) {
         highlighted = nil
+        suggestedAnytime = nil
         if !Calendar.current.isDate(value, inSameDayAs: selected) {
             #if os(iOS)
                 dayShift = (value > selected) == (direction == .leftToRight) ? 12 : -12
@@ -478,7 +501,27 @@ struct Agenda: View {
     }
 
     private func switchHint(_ session: Session) -> String {
-        session.resting ? Design.skipHint : session.task.isEmpty ? Design.switchFreeHint : Design.switchHint
+        if session.intermediateBreak { return "The break and remaining intervals will end. The new timer will start." }
+        return session.resting ? Design.skipHint : session.task.isEmpty ? Design.switchFreeHint : Design.switchHint
+    }
+
+    // Defer navigation during loading or an open draft. Never discard an
+    // editor or sync credentials in response to a notification.
+    private var pendingReminder: UUID? {
+        guard store.plan.serial > 0, editing == nil, !settings else { return nil }
+        return store.anytimeOpened
+    }
+
+    private func openToday() {
+        store.anytimeOpened = nil
+        expanded = false
+        searching = false
+        store.choosingDuration = false
+        inboxOpen = false
+        choose(.now)
+        if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]) }
+        found = store.plan.anytimeSuggestion(today: Date.now.day)
+        suggestedAnytime = found?.id
     }
 
     #if os(macOS)
@@ -653,6 +696,13 @@ struct Agenda: View {
                 }
             }
             .animation(motion, value: settings)
+            .onChange(of: pendingReminder, initial: true) { _, request in
+                if request != nil { openToday() }
+            }
+            .sheet(isPresented: $store.choosingDuration) {
+                FocusDuration(plan: store.plan, start: startFreeFocus)
+                    .dynamicTypeSize(Design.textSizes).tint(accent)
+            }
     }
 
     private var plan: some View {
@@ -716,6 +766,7 @@ struct Agenda: View {
         .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
         .onChange(of: store.plan.session?.id) { previous, id in
+            if id != nil { suggestedAnytime = nil }
             if id == nil { expanded = false }
             else if previous != nil, let session = store.plan.session, session.resting,
                     session.pause == nil, phase == .active, !settings, !searching, editing == nil {
@@ -737,6 +788,7 @@ struct Agenda: View {
             }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            suggestedAnytime = nil
             store.refreshReminders()
             store.objectWillChange.send()
         }
@@ -851,7 +903,7 @@ struct Agenda: View {
 
     private func nextTask(_ prompt: String) -> some View {
         let today = Date.now.day
-        let tasks = store.plan.upcomingOpenTasks(today: today)
+        let tasks = store.plan.nextChoices(today: today)
         let choicesOpen = choicePrompt == prompt
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -860,12 +912,13 @@ struct Agenda: View {
                 } label: {
                     Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: Design.controlTarget)
                 }.foregroundStyle(muted)
-                Label(Design.breakComplete, systemImage: "sun.max")
+                Label(store.promptAfterFocus ? "Focus complete" : Design.breakComplete, systemImage: "sun.max")
                     .font(Design.actionLabel).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
                 Text(Design.whatsNext).font(Design.pageHeading)
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
                 if let suggested = tasks.first {
-                    NextTaskChoice(task: suggested, today: today, suggested: true) {
+                    NextTaskChoice(task: suggested, today: today, suggested: true,
+                                   continuing: suggested.id == store.plan.continueTask, previewText: intervalPreview(suggested)) {
                         startFocus(suggested)
                     }
                 }
@@ -881,17 +934,20 @@ struct Agenda: View {
                     }.foregroundStyle(accent)
                     if choicesOpen {
                         ForEach(Array(tasks.dropFirst())) { task in
-                            NextTaskChoice(task: task, today: today, suggested: false) {
+                            NextTaskChoice(task: task, today: today, suggested: false, previewText: intervalPreview(task)) {
                                 startFocus(task)
                             }
                         }
                     }
                 }
-                Button(action: startPomodoro) {
-                    Label(Design.continueFocus, systemImage: "timer")
-                        .foregroundStyle(tasks.isEmpty ? Color.white : accent)
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                        .controlCapsule(tasks.isEmpty ? actionFill : Design.selection(scheme), scheme: scheme, primary: tasks.isEmpty)
+                HStack(spacing: 6) {
+                    Button(action: startPomodoro) {
+                        Label(Design.continueFocus, systemImage: "timer")
+                            .foregroundStyle(tasks.isEmpty ? Color.white : accent)
+                            .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                            .controlCapsule(tasks.isEmpty ? actionFill : Design.selection(scheme), scheme: scheme, primary: tasks.isEmpty)
+                    }
+                    durationButton
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
@@ -942,7 +998,12 @@ struct Agenda: View {
     private var captureActions: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            if !inboxOpen { pomodoro }
+            if !inboxOpen {
+                HStack(spacing: 4) {
+                    pomodoro
+                    durationButton
+                }
+            }
             addTask
         }
     }
@@ -989,14 +1050,31 @@ struct Agenda: View {
     }
 
     private func startPomodoro() {
-        store.send("free", ["minutes": Design.defaultMinutes]) {
+        startFreeFocus(Design.defaultMinutes)
+    }
+
+    private func startFreeFocus(_ minutes: Int) {
+        store.send("free", ["minutes": minutes]) {
             if store.plan.session?.task == "" && phase == .active { expanded = true }
         }
     }
 
+    private var durationButton: some View {
+        Button { store.choosingDuration = true } label: {
+            Image(systemName: "chevron.up.chevron.down").controlSymbol()
+                .frame(width: Design.controlTarget, height: Design.controlTarget)
+                .foregroundStyle(Design.ink(scheme))
+                .controlCapsule(Design.surface(scheme), scheme: scheme)
+        }.buttonStyle(Press()).accessibilityLabel(Design.focusDuration).help(Design.focusDuration)
+    }
+
     private var pomodoro: some View {
         Button(action: startPomodoro) {
-            Label(Design.quickFocus, systemImage: "clock").font(Design.actionLabel)
+            ViewThatFits(in: .horizontal) {
+                Label(Design.quickFocus, systemImage: "clock")
+                Text(Design.quickFocus)
+                Text("\(Design.defaultMinutes) min")
+            }.font(Design.actionLabel)
                 #if os(iOS)
                     .foregroundStyle(Design.ink(scheme)).frame(maxWidth: .infinity, minHeight: 42)
                     .controlCapsule(Design.surface(scheme), scheme: scheme).frame(minHeight: Design.mobileTarget)
@@ -1005,7 +1083,8 @@ struct Agenda: View {
                     .controlCapsule(Design.surface(scheme), scheme: scheme).frame(minHeight: Design.controlTarget)
                 #endif
         }.buttonStyle(Press()).accessibilityLabel(Design.pomodoro)
-            .help(Design.pomodoro).keyboardShortcut("p", modifiers: [.command, .shift])
+            .accessibilityHint(store.plan.focusPreview(Design.defaultMinutes))
+            .help(store.plan.focusPreview(Design.defaultMinutes)).keyboardShortcut("p", modifiers: [.command, .shift])
     }
 
     private var searchButton: some View {
@@ -1109,10 +1188,12 @@ struct Agenda: View {
         }
         items.append(contentsOf: log.completed)
         let open = items.filter { !$0.done }
-        let next = open.first { !previews.contains($0.id) }?.id
+        let suggestion = open.first { today && $0.id == suggestedAnytime && $0.day == key && $0.minute == nil }
+        let next = suggestion?.id ?? open.first { !previews.contains($0.id) }?.id
         let remaining = open.reduce(0) { $0 + $1.minutes }
         let count = items.count - open.count
-        let focusedMinutes = max(0, Int((log.total + 30_000) / 60_000))
+        let goal = today ? store.plan.goal : 0
+        let focusedMinutes = goal > 0 ? 0 : max(0, Int((log.total + 30_000) / 60_000))
         let yesterday = desktop && today && !inboxOpen && open.isEmpty && count > 0 && !folded
             ? store.dayLog(Calendar.current.date(byAdding: .day, value: -1, to: .now) ?? .now) : DayLog()
         let yesterdayMinutes = max(0, Int((yesterday.total + 30_000) / 60_000))
@@ -1121,7 +1202,8 @@ struct Agenda: View {
         let celebrate = finished && store.plan.session == nil && (!desktop || folded)
         let summaryOnly = desktop && celebrate
         let weekHeight = Design.weekdayHeight + Design.controlTarget + (desktop ? 20 : 15)
-        let sceneHeight = calendarPull.expanded || (!desktop && finished) ? 0 : max(0, height - (desktop ? 145 : 110) - weekHeight)
+        let sceneHeight = calendarPull.expanded || (!desktop && finished) ? 0 :
+            max(0, height - (desktop ? 145 : 110) - weekHeight - (goal > 0 ? 40 : 0))
         let welcome = items.isEmpty && store.plan.session == nil && log.entries.isEmpty
         return ScrollViewReader { proxy in
             ScrollView {
@@ -1139,6 +1221,9 @@ struct Agenda: View {
                     } else {
                         heading(showCompanions: desktop && !open.isEmpty && store.plan.session == nil && today)
                         WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats.busy, pull: calendarPull, choose: choose)
+                        if goal > 0 {
+                            FocusGoal(goal: goal, log: log, offset: store.plan.offset)
+                        }
                         Group {
                             if welcome || celebrate {
                                 OpenDay(completed: count, focused: focusedMinutes, showTasks: summaryOnly ? { folded = false } : nil)
@@ -1193,9 +1278,10 @@ struct Agenda: View {
                 }
                 .onChange(of: inboxOpen) { _, _ in
                     highlighted = nil
+                    if inboxOpen { suggestedAnytime = nil }
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
                 }
-                .onChange(of: found) { _, task in
+                .onChange(of: found, initial: true) { _, task in
                     guard let task else { return }
                     proxy.scrollTo(task.id, anchor: .center)
                 }
@@ -1287,6 +1373,8 @@ struct Agenda: View {
                             TaskRow(
                                 task: task, preview: previews.contains(task.id), overdue: name == "Overdue",
                                 next: task.id == next, session: store.plan.session,
+                                suggested: task.id == suggestedAnytime && task.id == next && name == "Anytime",
+                                previewText: intervalPreview(task),
                                 worked: times[task.id].map { WorkedTime(entry: $0, log: log, offset: store.plan.offset) },
                                 showCompletedDetails: desktop,
                                 edit: {
@@ -1296,6 +1384,7 @@ struct Agenda: View {
                                 }, act: { op in
                                     if op == "start" { startFocus(task) }
                                     else if op == "expand" { expanded = true }
+                                    else if op == "moveToday" { store.act("moveToday", task) }
                                     else { toggle(task) }
                                 }
                             )
@@ -1333,5 +1422,11 @@ struct Agenda: View {
             }
             if !desktop && (groups["Completed"] == nil || !folded || store.plan.session != nil) { extra }
         }.animation(motion, value: folded).animation(motion, value: groups["Completed"]?.count)
+    }
+
+    private func intervalPreview(_ task: Item) -> String? {
+        guard !task.done, store.plan.intervals, store.plan.rest > 0, task.minutes > 30,
+              task.id != store.plan.session?.task else { return nil }
+        return store.plan.focusPreview(task.minutes)
     }
 }

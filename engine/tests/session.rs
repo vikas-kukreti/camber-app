@@ -43,6 +43,80 @@ fn plan(repeat: &str) -> Board {
     b
 }
 
+fn intervals(keep_open: bool) -> Board {
+    let mut b = plan("daily");
+    b.session = None;
+    b.tasks.get_mut("write").unwrap().minutes = 65;
+    b.apply(&Event {
+        key: "focus".into(),
+        at: 0,
+        seq: 1,
+        command: Command {
+            op: "start".into(),
+            today: "2026-01-31".into(),
+            target: "write".into(),
+            version: "write".into(),
+            rest: 5,
+            keep_open,
+            intervals: true,
+            countdown: true,
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    b
+}
+
+#[test]
+fn interval_deadlines_and_history_survive_sleep_and_restart() {
+    for keep in [true, false] {
+        let mut b = intervals(keep);
+        let mut asleep = b.clone();
+        let end = 80 * 60_000 + 6 * COUNTDOWN_MS;
+        while let Some(deadline) = b.deadline() {
+            let session = b.session.as_ref().unwrap();
+            assert_eq!(session.planned_end(), end);
+            if session.remaining_focus > 0 {
+                assert_eq!(b.tasks["write"].day, "2026-01-31");
+            }
+            b.advance(deadline);
+            b = serde_json::from_slice(&serde_json::to_vec(&b).unwrap()).unwrap();
+        }
+        asleep.advance(end);
+        let log = b.day_log("2026-01-31", 0, end, end);
+        assert_eq!(log["total"], 65 * 60_000);
+        assert_eq!(log, asleep.day_log("2026-01-31", 0, end, end));
+        assert_eq!(
+            log["completed"].as_array().unwrap().len(),
+            usize::from(!keep)
+        );
+        assert_eq!(
+            b.tasks["write"].day,
+            if keep { "2026-01-31" } else { "2026-02-01" }
+        );
+    }
+}
+
+#[test]
+fn skipping_an_intermediate_break_preserves_work_and_rejects_stale_actions() {
+    let mut b = intervals(true);
+    let start_break = 30 * 60_000 + COUNTDOWN_MS;
+    b.advance(start_break);
+    let rest = b.session.as_ref().unwrap().id.clone();
+    action(&mut b, "pause", start_break + 7000, &rest).unwrap();
+    action(&mut b, "stop", start_break + 15000, &rest).unwrap();
+    let next = b.session.as_ref().unwrap();
+    assert!(!next.resting && next.pause.is_none() && next.preparing);
+    assert_eq!(next.remaining_focus, 5);
+    assert_eq!(next.start, start_break + 20000);
+    let id = next.id.clone();
+    assert!(action(&mut b, "stop", start_break + 21000, &rest).is_err());
+    action(&mut b, "stop", start_break + 22000, &id).unwrap();
+    assert!(b.session.is_none());
+    assert_eq!(b.day_log("d", 0, 86400000, 86400000)["total"], 1802000);
+    assert_eq!(b.tasks["write"].day, "2026-01-31");
+}
+
 #[test]
 fn legacy_board_and_queued_edits_distinguish_omissions_from_clears() {
     let mut board: Board = serde_json::from_value(json!({

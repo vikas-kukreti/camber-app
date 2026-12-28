@@ -77,12 +77,12 @@ internal class AnytimeReminders(private val app: DayApp) {
         if (enabled && count > 0 && last != today && now >= due &&
             prefs.getString("armed", null) == "$today/$minute"
         ) {
-            val target = app.open(showPlan = true)
+            val target = app.open(showPlan = true, anytime = true)
             val alert = Notification.Builder(app, "anytime")
                 .setSmallIcon(R.drawable.status_mark)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setContentTitle(if (count == 1) "1 Anytime task today" else "$count Anytime tasks today")
-                .setContentText("Open your plan to choose what to work on.")
+                .setContentText("Open Today for a suggestion.")
                 .setContentIntent(target)
                 .addAction(Notification.Action.Builder(null, "View plan", target).build())
                 .setAutoCancel(true)

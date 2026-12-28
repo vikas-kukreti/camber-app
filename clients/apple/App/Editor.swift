@@ -18,6 +18,24 @@ extension Item {
     }
 }
 
+private struct DurationPreset: View {
+    let minutes: Int
+    let selected: Bool
+    let choose: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: choose) {
+            Text("\(minutes)m").font(Design.actionLabel)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .foregroundStyle(selected ? Color.white : Design.ink(scheme))
+                .controlCapsule(selected ? actionFill : Design.canvas(scheme), scheme: scheme, primary: selected)
+                .frame(minHeight: Design.controlTarget)
+        }.buttonStyle(Press()).accessibilityLabel("\(minutes) minutes")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 struct Editor: View {
     @ObservedObject var store: Store
     private let original: Item
@@ -57,7 +75,9 @@ struct Editor: View {
     private var deletionDetails: String {
         var notes = [String]()
         if recurring { notes.append(Design.seriesHint) }
-        if let s = store.plan.session, s.task == item.id && !s.resting { notes.append(Design.deleteTimer) }
+        if let s = store.plan.session, s.task == item.id && (!s.resting || s.intermediateBreak) {
+            notes.append(Design.deleteTimer)
+        }
         return notes.joined(separator: "\n\n")
     }
     private var defaultDay: String { sourceDay.isEmpty ? Date.now.day : sourceDay }
@@ -407,19 +427,10 @@ struct Editor: View {
         let columns = typeSize.isAccessibilitySize ? 2 : 4
         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
             ForEach(Design.presets, id: \.self) { length in
-                Button {
+                DurationPreset(minutes: length, selected: minutes == length) {
                     duration = String(length)
                     input = nil
-                } label: {
-                    Text("\(length)m").font(Design.actionLabel)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .foregroundStyle(minutes == length ? Color.white : Design.ink(scheme))
-                        .controlCapsule(minutes == length ? actionFill : Design.canvas(scheme),
-                                        scheme: scheme, primary: minutes == length)
-                        .frame(minHeight: Design.controlTarget)
-                }.buttonStyle(Press())
-                    .accessibilityLabel("\(length) minutes")
-                    .accessibilityAddTraits(minutes == length ? .isSelected : [])
+                }
             }
         }
         LabeledContent(Design.focusDuration) {
@@ -436,6 +447,73 @@ struct Editor: View {
             }.frame(minHeight: 24)
         }
         if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
+        else if let minutes, store.plan.rest > 0 {
+            Text(store.plan.focusPreview(minutes)).font(.subheadline).foregroundStyle(Design.muted(scheme))
+        }
+    }
+}
+
+struct FocusDuration: View {
+    let plan: Plan
+    let start: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var duration = String(Design.defaultMinutes)
+    @FocusState private var typing: Bool
+    private var minutes: Int? {
+        guard let value = Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (1...1440).contains(value) else { return nil }
+        return value
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                .padding(.top, 20)
+            Form {
+                Section {
+                    HStack {
+                        ForEach([15, 25, 45], id: \.self) { value in
+                            DurationPreset(minutes: value, selected: minutes == value) {
+                                typing = false
+                                duration = String(value)
+                            }
+                        }
+                    }
+                    LabeledContent("Custom") {
+                        HStack(spacing: 4) {
+                            TextField("Minutes", text: $duration)
+                                .focused($typing).labelsHidden().multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 90).accessibilityLabel("Custom minutes")
+                                #if os(iOS)
+                                    .keyboardType(.numberPad)
+                                #endif
+                            Text("min")
+                        }
+                    }
+                } footer: {
+                    if let minutes {
+                        Text(plan.focusPreview(minutes)).foregroundStyle(Design.muted(scheme))
+                    } else {
+                        Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
+                    }
+                }.listRowBackground(Design.surface(scheme))
+            }.formStyle(.grouped).scrollContentBackground(.hidden)
+            HStack {
+                Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(Design.startFocus) {
+                    guard let minutes else { return }
+                    dismiss()
+                    start(minutes)
+                }.formAction(primary: true).keyboardShortcut(.defaultAction).disabled(minutes == nil)
+            }.padding(.horizontal, 20).padding(.bottom, 12)
+        }.background(Design.canvas(scheme))
+            #if os(macOS)
+                .frame(width: 400, height: 320)
+            #else
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            #endif
     }
 }
 
@@ -486,6 +564,9 @@ struct Preferences: View {
                 Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 20).padding(.top, 12)
                 settingsForm
+                    .onChange(of: store.anytimeOpened) { _, request in
+                        if request != nil && !editingSync && !saving { dismiss() }
+                    }
                     .onChange(of: url) { _, _ in syncError = "" }
                     .onChange(of: token) { _, _ in syncError = "" }
             }.frame(maxWidth: Design.desktopWidth).frame(maxWidth: .infinity)
@@ -528,9 +609,46 @@ struct Preferences: View {
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.frame(in: .scrollView).minY >= -1
                     } action: { atTop = $0 }
+                Toggle("Break every 30 min", isOn: Binding(
+                    get: { store.plan.rest > 0 && store.plan.intervals },
+                    set: { store.send("intervals", ["value": $0]) }))
+                    .disabled(store.plan.rest == 0)
+                if store.plan.intervals && store.plan.rest > 0 {
+                    Text("Longer sessions resume automatically after each break until focus time runs out.")
+                        .font(.callout).foregroundStyle(Design.muted(scheme))
+                }
+            }.listRowBackground(Design.surface(scheme))
+            Section("Focus") {
+                Toggle(isOn: Binding(get: { store.plan.keepOpen },
+                                     set: { store.send("keepOpen", ["value": $0]) })) {
+                    Text("Keep tasks open")
+                    Text("When time runs out, leave the task open until you finish it.")
+                }
+                Picker("Daily focus goal", selection: Binding(
+                    get: { store.plan.goal },
+                    set: { store.send("goal", ["minutes": $0]) })
+                ) {
+                    let choices = Set([0, 25, 30, 60, 90, 120, 180, 240, store.plan.goal])
+                    ForEach(choices.sorted(), id: \.self) { minutes in
+                        Text(minutes == 0 ? "Off" : Design.durationText(minutes)).tag(minutes)
+                    }
+                }.pickerStyle(.menu)
                 Toggle(Design.timerSounds, isOn: Binding(
                     get: { store.plan.sounds },
                     set: { store.send("sounds", ["value": $0]) }))
+                DisclosureGroup("Silence distractions") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("\(appName) can’t turn on Do Not Disturb. Open Control Center → Focus and choose a duration next to Do Not Disturb.")
+                        #if os(iOS)
+                            Text("For automatic quiet while using \(appName), go to Settings → Focus, choose a Focus, then Add Schedule → App → \(appName).")
+                        #else
+                            Text("For automatic quiet while using \(appName), go to System Settings → Focus, choose a Focus, then Add Schedule → App → \(appName).")
+                        #endif
+                        Text("This follows the app, including planning and breaks. Allow notifications from \(appName) in that Focus for timer alerts.")
+                    }.font(.callout).foregroundStyle(Design.muted(scheme))
+                }
+            }.listRowBackground(Design.surface(scheme))
+            Section("Reminders") {
                 HStack {
                     Toggle(Design.anytimeReminder, isOn: Binding(
                         get: { store.plan.reminder >= 0 },

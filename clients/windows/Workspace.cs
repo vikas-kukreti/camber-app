@@ -27,6 +27,7 @@ sealed partial class Agenda
     bool folded = true, completedVisible, moreChoices;
     string? choicePrompt;
     Action? updateFocusTime;
+    const double GoalHeight = 26;
     readonly List<Button> taskButtons = new();
 
     void TrackTask(Button edit, JsonNode task, bool preview = false)
@@ -64,25 +65,44 @@ sealed partial class Agenda
         button.MouseLeave += (_, _) => arrow.Stroke = Muted;
     }
 
-    TextBlock WorkedTime(JsonNode entry, JsonNode log)
+    void TrackTime(TextBlock label, long elapsed, bool running, JsonNode log, Func<long, string> caption)
     {
-        static string Duration(long ms) => Design.Focused + " " + (ms >= 3600000
-            ? $"{ms / 3600000}:{ms / 60000 % 60:00}:{ms / 1000 % 60:00}"
-            : $"{ms / 60000:00}:{ms / 1000 % 60:00}");
-        long elapsed = (long)entry["displayMs"]!;
-        var label = Text(Duration(elapsed), Design.Metadata, Muted);
-        if ((bool)entry["running"]!) updateFocusTime = () =>
+        label.Text = caption(elapsed);
+        if (running) updateFocusTime += () =>
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!;
-            long delta = Math.Max(0, Math.Min(now, (long)log["until"]!) - (long)log["asOf"]!);
-            label.Text = Duration(elapsed + delta);
+            label.Text = caption(elapsed + FocusPlan.LiveDelta(log, now));
         };
+    }
+
+    static string WorkedDuration(long ms) => $"{Design.Focused} {ClockText(ms / 1000 * 1000)}";
+
+    TextBlock WorkedTime(JsonNode entry, JsonNode log)
+    {
+        var label = Text("", Design.Metadata, Muted);
+        TrackTime(label, (long)entry["displayMs"]!, (bool)entry["running"]!, log, WorkedDuration);
         return label;
     }
 
-    async void StartPomodoro()
+    bool ShowGoal => selected == DateTime.Today && (int?)state?["goal"] > 0;
+
+    void GoalProgress(JsonNode log)
     {
-        if (await Send(new { op = "free", minutes = Design.DefaultMinutes, today = Today }) &&
+        int goal = (int)state!["goal"]!;
+        var progress = Text("", Design.Metadata, Muted);
+        progress.TextAlignment = TextAlignment.Center;
+        progress.MinHeight = GoalHeight;
+        bool running = log["entries"]!.AsArray().Any(entry => (bool)entry!["running"]!);
+        TrackTime(progress, (long)log["total"]!, running, log, ms =>
+            $"{WorkedDuration(ms)} · {goal} min goal" + (ms >= goal * 60000L ? " reached" : ""));
+        header.Children.Add(progress);
+    }
+
+    void StartPomodoro() => StartPomodoro(Design.DefaultMinutes);
+
+    async void StartPomodoro(int minutes)
+    {
+        if (await Send(new { op = "free", minutes, today = Today }) &&
             session?["task"]?.ToString() == "" && IsActive) Expand();
     }
 
@@ -139,10 +159,12 @@ sealed partial class Agenda
         if (!inboxOpen)
         {
             var timer = Btn(IconLabel(Symbol.Clock, Design.QuickFocus, Ink), StartPomodoro, Surface);
-            timer.Margin = new Thickness(0, 0, 6, 0);
-            timer.ToolTip = Design.Pomodoro + " (Ctrl+Shift+P)";
+            DescribeStart(timer, Design.DefaultMinutes, Design.Pomodoro + " (Ctrl+Shift+P)");
             AutomationProperties.SetName(timer, Design.Pomodoro);
             bar.Children.Add(timer);
+            var duration = DurationButton();
+            duration.Margin = new Thickness(0, 0, 6, 0);
+            bar.Children.Add(duration);
         }
         bar.Children.Add(AddButton(primary));
         player.Child = bar;
@@ -397,13 +419,7 @@ sealed partial class Agenda
         return panel;
     }
 
-    static JsonNode? SuggestedTask(JsonNode? plan)
-    {
-        var tasks = plan?["tasks"]?.AsArray();
-        if (tasks == null) return null;
-        return tasks.OfType<JsonNode>().FirstOrDefault(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
-            string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0);
-    }
+    string promptHeading = Design.BreakComplete;
 
     FrameworkElement NextTask(string target, IEnumerable<JsonNode> tasks)
     {
@@ -411,12 +427,12 @@ sealed partial class Agenda
         var back = Btn(Design.BackToPlan, () => _ = Send(new { op = "dismissBreak", target }), Paper, Muted);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Children.Add(back);
-        var heading = Text(Design.BreakComplete, 15, Resting);
+        var heading = Text(promptHeading, 15, Resting);
         heading.Margin = new Thickness(0, 24, 0, 6);
         panel.Children.Add(heading);
         panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle));
-        var open = tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "" &&
-            string.CompareOrdinal(t["day"]!.ToString(), Today) <= 0).ToList();
+        var preferred = state!["continueTask"]?.ToString();
+        var open = FocusPlan.Choices(tasks, Today, preferred).ToList();
         if (choicePrompt != target)
         {
             choicePrompt = target;
@@ -427,9 +443,10 @@ sealed partial class Agenda
             var line = new DockPanel();
             Docked(line, Glyph(Symbol.Play, suggested ? White : Accent), Dock.Right);
             var body = new StackPanel();
+            bool resume = t["id"]!.ToString() == preferred;
             if (suggested)
             {
-                var badge = Text(Design.StartFocus, 14, White);
+                var badge = Text(resume ? FocusPlan.ContinueTask : Design.StartFocus, 14, White);
                 badge.Margin = new Thickness(0, 0, 0, 3);
                 body.Children.Add(badge);
             }
@@ -439,10 +456,12 @@ sealed partial class Agenda
             body.Children.Add(Text(details, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
             var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Surface);
+            DescribeStart(pick, (int)t["minutes"]!);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
             AutomationProperties.SetName(pick,
-                (suggested ? Design.Suggested + ": " : "") + $"Start {t["title"]}, {details}");
+                (resume ? FocusPlan.ContinueTask + ": " : suggested ? Design.Suggested + ": Start " : "Start ") +
+                $"{t["title"]}, {details}");
             return pick;
         }
         if (open.Count == 0) panel.Children.Add(Text(Design.EmptyDay, 16, Muted));
@@ -466,8 +485,10 @@ sealed partial class Agenda
             panel.Children.Add(others);
         }
         var timer = Btn(Design.ContinueFocus, StartPomodoro, open.Count == 0 ? ActionFill : Secondary, open.Count == 0 ? White : Accent);
-        timer.Margin = new Thickness(0, 14, 0, 0);
-        panel.Children.Add(timer);
+        DescribeStart(timer, Design.DefaultMinutes);
+        var quick = ReadingRow(timer, timer, DurationButton());
+        quick.Margin = new Thickness(0, 14, 0, 0);
+        panel.Children.Add(quick);
         var add = Btn(Design.AddTask, async () =>
         {
             if (!await Send(new { op = "dismissBreak", target })) return;

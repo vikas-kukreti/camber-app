@@ -63,6 +63,8 @@ impl Relay {
                         || session.end < session.start
                         || session.end - session.start > 86_400_000
                         || !matches!(session.rest, 0 | 5 | 10)
+                        || session.remaining_focus > 1410
+                        || (session.remaining_focus > 0 && session.rest == 0)
                         || (!session.task.is_empty() && !seed.tasks.contains_key(&session.task))
                     {
                         return Err(StatusCode::BAD_REQUEST);
@@ -96,7 +98,18 @@ impl Relay {
                 next.ack.insert(req.device.clone(), ack);
             }
             next.revision = id();
-            let file = SyncEnvelope::new(&next, next.board.has_details());
+            let file = if next
+                .board
+                .session
+                .as_ref()
+                .is_some_and(Session::needs_focus_support)
+            {
+                SyncEnvelope::WithFocus {
+                    focus_sessions: &next,
+                }
+            } else {
+                SyncEnvelope::new(&next, next.board.has_details())
+            };
             persist(&self.path, &file).map_err(|err| {
                 eprintln!("Save: {err}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -131,8 +144,22 @@ async fn sync(
     }
     // Subscribe before the read so updates between the read and wait cannot get lost.
     let mut changes = relay.changes.subscribe();
+    let respond = |reply: Reply| {
+        // An old client would treat an intermediate deadline as completion.
+        if !headers.contains_key("X-Camber-Focus")
+            && reply
+                .board
+                .session
+                .as_ref()
+                .is_some_and(Session::needs_focus_support)
+        {
+            Err(StatusCode::UPGRADE_REQUIRED)
+        } else {
+            Ok(Json(reply))
+        }
+    };
     if let Some(reply) = relay.exchange(&req, now())? {
-        return Ok(Json(reply));
+        return respond(reply);
     }
     let deadline = relay.data.lock().unwrap().board.deadline();
     let wait = deadline
@@ -141,8 +168,8 @@ async fn sync(
     let _ = tokio::time::timeout(Duration::from_millis(wait as u64), changes.changed()).await;
     relay
         .exchange(&req, now())?
-        .map(Json)
         .ok_or(StatusCode::NO_CONTENT)
+        .and_then(respond)
 }
 
 #[tokio::main(flavor = "current_thread")]

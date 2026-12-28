@@ -15,6 +15,17 @@ sealed partial class Agenda
     string? foundId;
     Button? foundRow;
 
+    void RevealTask(string? id, DateTime? destination)
+    {
+        foundId = id;
+        if (destination is { } date) SelectDay(date);
+        else ShowInbox(true);
+        foundId = null;
+        var row = foundRow;
+        foundRow = null;
+        if (row != null) Dispatcher.InvokeAsync(() => { row.Focus(); row.BringIntoView(); });
+    }
+
     sealed record Match(JsonNode Task)
     {
         public string Title => Task["title"]!.ToString();
@@ -80,13 +91,8 @@ sealed partial class Agenda
         void Reveal(Match task)
         {
             var day = task.Task["day"]!.ToString();
-            foundId = task.Task["id"]!.ToString();
-            if (day == "") ShowInbox(true);
-            else SelectDay(DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture));
-            foundId = null;
-            var row = foundRow;
-            foundRow = null;
-            if (row != null) Dispatcher.InvokeAsync(() => { row.Focus(); row.BringIntoView(); });
+            RevealTask(task.Task["id"]!.ToString(), day == "" ? null :
+                DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture));
         }
         results.PreviewMouseLeftButtonUp += (_, e) =>
         {

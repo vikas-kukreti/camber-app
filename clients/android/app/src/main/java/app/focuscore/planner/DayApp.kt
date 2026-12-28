@@ -46,6 +46,7 @@ fun JSONObject.phase() =
 class DayApp : Application() {
     val main = Handler(Looper.getMainLooper())
     internal val reminders by lazy { AnytimeReminders(this) }
+    internal val quiet by lazy { QuietFocus(this) }
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
@@ -140,10 +141,11 @@ class DayApp : Application() {
         }
     }
 
-    fun open(timerId: String? = null, showPlan: Boolean = false) =
+    fun open(timerId: String? = null, showPlan: Boolean = false, anytime: Boolean = false) =
         PendingIntent.getActivity(
             this,
             when {
+                anytime -> 3
                 showPlan -> 2
                 timerId != null -> 1
                 else -> 0
@@ -151,6 +153,7 @@ class DayApp : Application() {
             Intent(this, Agenda::class.java).apply {
                 if (timerId != null) putExtra("showTimer", timerId)
                 if (showPlan) putExtra("showPlan", true)
+                if (anytime) putExtra("anytime", true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -222,7 +225,8 @@ class DayApp : Application() {
             rest != null -> Triple(Design.breakTitle,
                 "${durationText(((rest.getLong("end") - rest.getLong("start")) / 60000).toInt())} · ${Design.breakHint}",
                 "View break")
-            nextTask -> Triple(Design.breakComplete, "Ready for another focus session?", "Choose next")
+            nextTask -> Triple(if (view?.isNull("continueTask") == false) "Focus time saved" else Design.breakComplete,
+                "Ready for another focus session?", "Choose next")
             else -> Triple("Focus complete", "Your focus time was saved.", "View plan")
         }
         val target = open(rest?.getString("id"), showPlan = rest == null && !nextTask)
@@ -241,6 +245,7 @@ class DayApp : Application() {
 
     fun reconcile() {
         val state = view ?: return
+        quiet.update(if (live != null) state.optJSONObject("session") else null)
         val needed =
             !state.isNull("session") || (companionEnabled && state.getString("url").isNotEmpty())
         if (needed && live == null && listener != null) {
@@ -302,6 +307,7 @@ class Live : Service() {
     }
 
     override fun onDestroy() {
+        app.quiet.update(null)
         app.main.removeCallbacks(restore)
         app.main.removeCallbacks(tick)
         app.main.removeCallbacks(deadline)
@@ -313,6 +319,7 @@ class Live : Service() {
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
+        app.quiet.update(app.view?.optJSONObject("session"))
         if (i?.action == "dismiss") {
             val id = i.getStringExtra("target")
             if (id != null && card?.timer?.id == id) {
@@ -393,7 +400,7 @@ class Live : Service() {
                 enabled,
                 promote,
                 promote && app.textCountdown,
-                if (!privateMode && it.getBoolean("resting")) nextOpen(state).firstOrNull()?.getString("title") else null,
+                if (!privateMode && it.getBoolean("resting")) upNext(state, it) else null,
                 privateMode,
             )
         }

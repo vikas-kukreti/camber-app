@@ -18,9 +18,9 @@
             dismiss()
             if let session = plan.session {
                 guard !session.preparing, session.pause == nil, plan.end(session) > .now else { return }
-                let end = plan.end(session).formatted(date: .omitted, time: .shortened)
                 let title = session.resting ? Design.breakTitle : "Focus started"
-                let detail = session.resting ? "Ends \(end)" : "\(session.title) · Ends \(end)"
+                let info = plan.phaseDetail(session)
+                let detail = session.resting ? info : "\(session.title) · \(info)"
                 show(title, detail, session.style, session.resting ? Design.skipBreak : "Pause") { [weak store] in
                     guard let store, store.plan.session?.id == session.id else { return }
                     if session.resting { store.stop(session) }
@@ -28,12 +28,15 @@
                 }
             } else if let previous = old.session, plan.breakPrompt != nil || (expired?.rest == 0 && !previous.resting) {
                 let prompt = plan.breakPrompt
-                let title = prompt == nil ? "Focus complete" : Design.breakComplete
-                let detail = prompt == nil ? previous.title : Design.whatsNext
-                show(title, detail, TimerStyle(paused: false, resting: prompt != nil),
-                     "Start \(Design.defaultMinutes) min") { [weak store] in
+                let afterBreak = prompt != nil && !store.promptAfterFocus
+                let title = afterBreak ? Design.breakComplete : "Focus complete"
+                let task = plan.tasks.first { $0.id == plan.continueTask && !$0.done }
+                let detail = task?.title ?? (prompt == nil ? previous.title : Design.whatsNext)
+                show(title, detail, TimerStyle(paused: false, resting: afterBreak),
+                     task == nil ? "Start \(Design.defaultMinutes) min" : "Continue") { [weak store] in
                     guard let store, store.plan.session == nil, store.plan.breakPrompt == prompt else { return }
-                    store.send("free", ["minutes": Design.defaultMinutes])
+                    if let task { store.act("start", task) }
+                    else { store.send("free", ["minutes": Design.defaultMinutes]) }
                 }
             }
         }

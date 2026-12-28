@@ -123,6 +123,7 @@ struct TrailTimer: View {
     let plan: Plan
     let trail: Trail
     let viewport: CGSize
+    let step: NextStep?
     let detail, finishLabel: String
     let collapse, toggle, finish, stop: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -149,13 +150,9 @@ struct TrailTimer: View {
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", size: wide ? 21 : 28, relativeTo: .title))
                 .timerTitleLines(wide ? 1 : 2, for: session)
-            if session.resting, let next = plan.upcomingOpenTasks().first {
-                Text("\(Design.nextUp) · \(next.title)").font(.subheadline).lineLimit(1)
-            } else if !session.resting, !session.task.isEmpty,
-                      let task = plan.tasks.first(where: { $0.id == session.task }),
-                      let step = task.subtasks.first(where: { !$0.done }) {
-                Text("\(Design.nextStep) · \(step.title)").font(.subheadline).lineLimit(1)
-            }
+            if let next = plan.afterBreak(session) {
+                Text("\(Design.nextUp) · \(next)").font(.subheadline).lineLimit(1)
+            } else { step }
             SessionTime(session: session, end: plan.clockEnd(session)) { remaining in
                 let seconds = Int(ceil(remaining))
                 Text(verbatim: TimerStyle.clockText(seconds)).monospacedDigit()

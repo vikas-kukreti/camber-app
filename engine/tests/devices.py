@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 target = Path(__file__).resolve().parents[1] / "target/debug"
@@ -106,6 +107,42 @@ with tempfile.TemporaryDirectory() as folder:
             reminders.wait()
             reminders = launch("reminders")
             assert send(reminders)["reminder"] == 525
+            for key in ("keepOpen", "intervals"):
+                assert not send(reminders)[key]
+                assert send(reminders, key, value=True)[key]
+            assert send(reminders, "goal", minutes=90)["goal"] == 90
+            send(reminders, "goal", minutes=1441, reject=True)
+            state = save("Coding", day=day, minutes=75, subtasks=[dict(title="Test"), dict(title="Ship")])
+            def coding(plan):
+                return next(t for t in plan["tasks"] if t["title"] == "Coding")
+            work = coding(state)
+            args = dict(target=work["id"], version=work["version"], today="2026-12-14")
+            work = coding(send(reminders, "moveToday", **args))
+            assert work["day"] == "2026-12-14"
+            send(reminders, "moveToday", **args, reject=True)
+            state = send(reminders, "start", target=work["id"], version=work["version"], today=work["day"])
+            s = state["session"]
+            assert s["remainingFocus"] == 45 and s["keepOpen"] and s["end"] - s["start"] == 1800000
+            send(reminders, "step", target="previous", version=work["version"], reject=True)
+            updated = send(reminders, "step", target=s["id"], version=work["version"])
+            assert updated["session"] == s and [row["done"] for row in coding(updated)["subtasks"]] == [True, False]
+            send(reminders, "step", target=s["id"], version=work["version"], reject=True)
+            send(reminders, "rest", minutes=0)
+            send(reminders, "stop", target=s["id"])
+            work = coding(updated)
+            send(reminders, "start", target=work["id"], version=work["version"], today=work["day"])
+            reminders.terminate()
+            reminders.wait()
+            path = Path(folder, "reminders.json")
+            disk = json.loads(path.read_text())
+            end = int(time.time() * 1000) - 1000
+            disk["board"]["session"].update(start=end-4500000, since=end-4500000, end=end)
+            path.write_text(json.dumps(disk))
+            reminders = launch("reminders")
+            state = send(reminders)
+            assert state["goal"] == 90 and state["keepOpen"] and state["intervals"]
+            assert state["continueTask"] == work["id"] and not coding(state)["done"]
+            assert send(reminders, "dismissBreak", target=state["breakPrompt"])["continueTask"] is None
         finally:
             reminders.terminate()
             reminders.wait()
@@ -260,7 +297,25 @@ with tempfile.TemporaryDirectory() as folder:
             result = send(device, "dayLog", **bounds)
             assert any(r["free"] and r["title"] == "Other" and r["ms"] > 0 for r in result["entries"])
             assert len(send(device)["tasks"]) == 2
-        print("Two devices: notes, subtasks, relay upgrade, timers, offline restart, repeats and undo passed")
+        # Preferences are local; the active timer's behavior follows it across devices.
+        send(b, "keepOpen", value=True)
+        send(b, "intervals", value=True)
+        work = send(b, "save", task=dict(send(b)["tasks"][0], minutes=65))["tasks"][0]
+        timer = send(b, "start", target=work["id"], version=work["version"])["session"]
+        synced = expect(a, lambda s: s["session"] and s["session"]["id"] == timer["id"])
+        assert not synced["keepOpen"] and not synced["intervals"]
+        assert synced["session"] == timer and timer["keepOpen"] and timer["remainingFocus"] == 35
+        try:
+            urlopen(request, timeout=5)
+            raise AssertionError("Legacy client received unsupported timer")
+        except HTTPError as error:
+            assert error.code == 426
+        send(a, "step", target=timer["id"], version=work["version"])
+        expect(b, lambda s: s["tasks"][0]["subtasks"][0]["done"])
+        send(b, "step", target=timer["id"], version=work["version"], reject=True)
+        send(a, "stop", target=timer["id"])
+        expect(b, lambda s: not s["session"])
+        print("Two devices: notes, subtasks, relay upgrade, timers, intervals, offline restart, repeats and undo passed")
     finally:
         for p in (a, b, relay):
             p.terminate()

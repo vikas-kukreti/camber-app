@@ -596,6 +596,41 @@ struct SessionTime<Content: View>: View {
     }
 }
 
+extension Plan {
+    func phaseDetail(_ session: Session) -> String {
+        let minutes = Int((session.end - session.start) / 60_000)
+        let next = min(30, session.remainingFocus)
+        let detail: String
+        if session.pause != nil || session.preparing {
+            detail = "\(minutes) min " + (session.resting ? "break" : "focus")
+        } else {
+            let transition = session.intermediateBreak || (!session.resting && session.rest > 0)
+            let time = end(session).addingTimeInterval(transition ? session.leadIn : 0)
+                .formatted(date: .omitted, time: .shortened)
+            if session.intermediateBreak { return "\(next) min focus resumes at \(time)" }
+            detail = transition ? "\(session.rest) min break at \(time)" : "Ends \(time)"
+        }
+        if session.intermediateBreak { return "\(detail) · Next: \(next) min focus" }
+        if session.remainingFocus > 0 { return "\(detail) · \(session.remainingFocus) min focus left after break" }
+        if session.keepOpen && !session.resting { return "\(detail) · Task stays open" }
+        return detail
+    }
+}
+
+struct NextStep: View {
+    let title: String
+    let complete: () -> Void
+
+    var body: some View {
+        Button(action: complete) {
+            Label("\(Design.nextStep) · \(title)", systemImage: "circle")
+                .font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
+                .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+        }.buttonStyle(Press()).accessibilityLabel("\(Design.nextStep): \(title)")
+            .accessibilityHint("Marks this step complete").help("Complete step: \(title)")
+    }
+}
+
 struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
@@ -613,12 +648,12 @@ struct TimerCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var signal: Color { session.style.signal(scheme) }
     private var field: Color { session.style.field(scheme) }
-    private var detail: String {
-        if session.pause != nil || session.preparing {
-            return "\(Int(duration / 60)) min " + (session.resting ? "break" : "focus")
-        }
-        let time = store.plan.end(session).formatted(date: .omitted, time: .shortened)
-        return session.resting || session.rest == 0 ? "Ends \(time)" : "\(session.rest) min break at \(time)"
+    private var detail: String { store.plan.phaseDetail(session) }
+    private var step: NextStep? {
+        guard !session.resting, !session.task.isEmpty,
+              let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }),
+              let step = task.subtasks.first(where: { !$0.done }) else { return nil }
+        return NextStep(title: step.title) { store.act("step", task, session: session) }
     }
     private var finishLabel: String {
         session.resting ? Design.skipBreak : session.task.isEmpty ? Design.endSession : Design.finishTask
@@ -708,10 +743,10 @@ struct TimerCard: View {
     }
     #else
     private var stripCaption: some View {
-        Text(session.resting ? Design.onBreak : session.title)
+        Text(session.resting ? session.breakCaption : session.title)
             .font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
             .lineLimit(typeSize >= .xxxLarge ? 2 : 1).foregroundStyle(Design.ink(scheme))
-            .accessibilityLabel("\(session.phase) · \(session.displayTitle)")
+            .accessibilityLabel("\(session.phase) · \(session.intermediateBreak ? session.breakCaption : session.displayTitle)")
     }
     #endif
     private var strip: some View {
@@ -731,7 +766,7 @@ struct TimerCard: View {
                             stripCaption
                         #else
                             compactTime.foregroundStyle(signal)
-                            Text(session.displayTitle)
+                            Text(session.intermediateBreak ? session.breakCaption : session.displayTitle)
                                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1).font(.subheadline)
                         #endif
                     }
@@ -784,7 +819,8 @@ struct TimerCard: View {
                 clock
                 if !labelsOutside { phaseDetail }
             }.padding(.horizontal, 34)
-        }.aspectRatio(1, contentMode: .fit).frame(maxWidth: dialSize)
+        }.aspectRatio(1, contentMode: .fit)
+            .frame(maxWidth: step == nil ? dialSize : max(220, dialSize - 50))
     }
     private var sessionDetails: some View {
         VStack(spacing: 10) {
@@ -796,11 +832,11 @@ struct TimerCard: View {
             if session.resting {
                 VStack(spacing: 4) {
                     Text(Design.breakHint)
-                    if let next = store.plan.upcomingOpenTasks().first {
-                        Text("\(Design.nextUp) · \(next.title)").font(.subheadline).lineLimit(1)
+                    if let next = store.plan.afterBreak(session) {
+                        Text("\(Design.nextUp) · \(next)").font(.subheadline).lineLimit(1)
                     }
                 }.foregroundStyle(Design.muted(scheme))
-            }
+            } else { step }
             if labelsOutside { phaseBadge }
             clockFace.padding(.vertical, 14)
             if labelsOutside { phaseDetail }
@@ -823,12 +859,46 @@ struct TimerCard: View {
             }.foregroundStyle(Design.ink(scheme))
         #else
             if let trail {
-                TrailTimer(session: session, plan: store.plan, trail: trail, viewport: viewport, detail: detail,
+                TrailTimer(session: session, plan: store.plan, trail: trail, viewport: viewport, step: step, detail: detail,
                            finishLabel: finishLabel, collapse: { expand?() }, toggle: {
                                store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
                            }, finish: finish, stop: { store.stop(session) })
             } else { strip }
         #endif
+    }
+}
+
+// Only these small labels subscribe to clock ticks, and only while their
+// ledger entry is running. On Mac they share the visible window's clock.
+private struct LedgerTime<Content: View>: View {
+    let running: Bool
+    let log: DayLog
+    let offset: Int64
+    let content: (Int64) -> Content
+
+    #if os(macOS)
+        private struct Live<Label: View>: View {
+            @EnvironmentObject private var clock: MenuClock.WindowFace
+            let content: (Date) -> Label
+            var body: some View { content(clock.date) }
+        }
+    #endif
+
+    var body: some View {
+        if running {
+            #if os(macOS)
+                Live { time(at: $0) }
+            #else
+                TimelineView(.periodic(from: .now, by: 1)) { time(at: $0.date) }
+            #endif
+        } else {
+            content(0)
+        }
+    }
+
+    private func time(at date: Date) -> Content {
+        let now = Int64(date.timeIntervalSince1970 * 1000) + offset
+        return content(max(0, min(now, log.until) - log.asOf))
     }
 }
 
@@ -838,31 +908,31 @@ struct WorkedTime: View {
     let log: DayLog
     let offset: Int64
 
-    #if os(macOS)
-        private struct Live<Content: View>: View {
-            @EnvironmentObject private var clock: MenuClock.WindowFace
-            let content: (Date) -> Content
-            var body: some View { content(clock.date) }
-        }
-    #endif
-
     var body: some View {
-        if entry.running {
-            #if os(macOS)
-                Live { time(at: $0) }
-            #else
-                TimelineView(.periodic(from: .now, by: 1)) { time(at: $0.date) }
-            #endif
-        } else {
-            time(at: nil)
+        LedgerTime(running: entry.running, log: log, offset: offset) { delta in
+            Text(Design.focused + " " + TimerStyle.clockText(Int((entry.displayMs + delta) / 1000)))
+                .font(.subheadline).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
         }
     }
+}
 
-    private func time(at date: Date?) -> some View {
-        let delta = date.map { max(0, min(Int64($0.timeIntervalSince1970 * 1000) + offset, log.until) - log.asOf) } ?? 0
-        let seconds = Int((entry.displayMs + delta) / 1000)
-        return Text(Design.focused + " " + TimerStyle.clockText(seconds))
-            .font(.subheadline).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
+struct FocusGoal: View {
+    let goal: Int
+    let log: DayLog
+    let offset: Int64
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        LedgerTime(running: log.entries.contains(where: \.running), log: log, offset: offset) { delta in
+            let minutes = Int((log.total + delta) / 60_000)
+            let progress = min(1, Double(log.total + delta) / Double(goal * 60_000))
+            return HStack(spacing: 10) {
+                Text("\(minutes) of \(goal) min focused").font(.subheadline).monospacedDigit()
+                    .foregroundStyle(Design.muted(scheme)).layoutPriority(1)
+                ProgressView(value: progress).tint(Design.focusSignal(scheme)).frame(maxWidth: 120)
+            }.accessibilityElement(children: .ignore).accessibilityLabel("Daily focus goal")
+                .accessibilityValue("\(minutes) of \(goal) minutes focused")
+        }
     }
 }
 
@@ -872,6 +942,8 @@ struct TaskRow: View {
     let overdue: Bool
     let next: Bool
     let session: Session?
+    let suggested: Bool
+    let previewText: String?
     let worked: WorkedTime?
     let showCompletedDetails: Bool
     let edit: () -> Void
@@ -882,7 +954,8 @@ struct TaskRow: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
-        let active = !preview && session?.task == task.id && session?.resting == false
+        let active = !preview && session?.task == task.id &&
+            (session?.resting == false || session?.intermediateBreak == true)
         #if os(iOS)
             let primary = false
             let playTint = session != nil ? Design.muted(scheme) : next ? Design.focusSignal(scheme) : Design.ink(scheme)
@@ -891,7 +964,7 @@ struct TaskRow: View {
             let playTint = primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme)
         #endif
         let details = task.done && !showCompletedDetails ? task.contentSummary :
-            (overdue ? task.dateLabel + "   ·   " : "") + task.details
+            (overdue ? task.dateLabel + "   ·   " : "") + task.details(duration: previewText)
         let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
                            : primary ? Design.taskField(scheme) : Design.selection(scheme)
         HStack(spacing: Design.taskGap) {
@@ -906,22 +979,34 @@ struct TaskRow: View {
                         .font(.title2).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
-            Button(action: edit) {
-                VStack(alignment: .leading, spacing: Design.taskGap) {
-                    Text(task.title).font(Design.taskHeading).lineSpacing(2)
-                        .strikethrough(task.done)
-                        .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                    if !details.isEmpty {
-                        Text(details)
-                            .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
-                            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: edit) {
+                    VStack(alignment: .leading, spacing: Design.taskGap) {
+                        if suggested {
+                            Text(Design.suggested).font(.subheadline).foregroundStyle(Design.focusSignal(scheme))
+                        }
+                        Text(task.title).font(Design.taskHeading).lineSpacing(2)
+                            .strikethrough(task.done)
+                            .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
+                        if !details.isEmpty {
+                            Text(details)
+                                .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        worked
+                    }.multilineTextAlignment(.leading).frame(
+                        maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading
+                    )
+                    .contentShape(Rectangle())
+                }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
+                if overdue {
+                    Button { act("moveToday") } label: {
+                        Text("Move to today").font(Design.actionLabel).foregroundStyle(Design.focusSignal(scheme))
+                            .frame(minHeight: Design.controlTarget)
                     }
-                    worked
-                }.multilineTextAlignment(.leading).frame(
-                    maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading
-                )
-                .contentShape(Rectangle())
-            }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
+                    .accessibilityLabel("Move to today: \(task.title)")
+                }
+            }
             if preview {
                 Button(action: edit) {
                     Text(Design.viewTask).font(Design.actionLabel).foregroundStyle(.tint)

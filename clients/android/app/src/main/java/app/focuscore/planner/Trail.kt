@@ -200,9 +200,13 @@ internal fun Agenda.trailScreen(
     state: JSONObject, session: JSONObject, trail: Trail, title: String, phaseChanged: Boolean = false, back: () -> Unit,
 ): ScrollView {
     val rest = session.getBoolean("resting")
-    val step = if (rest) nextOpen(state).firstOrNull()?.let { "${Design.nextUp} · ${it.getString("title")}" }
+    val step = if (rest) upNext(state, session)?.let { "${Design.nextUp} · $it" }
         else nextStep(state, session)?.let { "${Design.nextStep} · $it" }
-    return trailLayout(state, session, trail, phaseChanged, Design.backToPlan, back, title, step) {
+    val task = if (rest || step == null) null else state.tasks().find { it.getString("id") == session.getString("task") }
+    val check = task?.let {
+        { taskAction("step", it, session.getString("id")) { window.decorView.phaseHaptic("complete") } }
+    }
+    return trailLayout(state, session, trail, phaseChanged, Design.backToPlan, back, title, step, check) {
         add(controls(state, session, trail))
         if (!rest && session.getString("task").isNotEmpty())
             add(button(Design.endSession, Color.TRANSPARENT, Trail.footerInk) { stopSession(session) }
@@ -214,10 +218,12 @@ internal fun Agenda.trailScreen(
 internal fun Surfaces.trailLayout(
     state: JSONObject, session: JSONObject, trail: Trail, phaseChanged: Boolean,
     backLabel: String, back: () -> Unit, title: String? = null, step: String? = null,
+    check: (() -> Unit)? = null,
     actions: LinearLayout.() -> Unit,
 ): ScrollView {
     val config = resources.configuration
     val wide = compactHeight && config.screenWidthDp >= 520
+    val inlineTitle = wide && check != null && title != null
     val rest = session.getBoolean("resting")
     val scene = TrailView(this, trail, rest, !session.isNull("pause"), session.getLong("end") - session.getLong("start"))
     if (phaseChanged) scene.post { scene.react(false) }
@@ -233,6 +239,10 @@ internal fun Surfaces.trailLayout(
         add(row().apply {
             square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, trail.ink, back)
                 .apply { tag = TimerAction.Back }, Design.mobileTarget)
+            if (inlineTitle) add(label(title!!, 19, trail.ink).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, 1f, endGap = 4)
             add(row().apply {
                 gravity = Gravity.CENTER
                 add(label(session.phase(), Design.phaseLabel, trail.ink).apply {
@@ -244,19 +254,33 @@ internal fun Surfaces.trailLayout(
                     background = shape((trail.ink and 0xffffff) or 0x16000000, 22)
                     pad(14, 6)
                 })
-            }, 1f)
-            square(android.widget.Space(this@trailLayout), Design.mobileTarget)
+            }, if (inlineTitle) 0f else 1f)
+            if (!inlineTitle) square(android.widget.Space(this@trailLayout), Design.mobileTarget)
         })
-        if (title != null) add(label(title, if (wide) 21 else 28, trail.ink).apply {
+        if (title != null && !inlineTitle) add(label(title, if (wide) 21 else 28, trail.ink).apply {
             gravity = Gravity.CENTER
             maxLines = if (wide) 1 else 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, gap = if (wide) 0 else 8)
-        if (step != null) add(label(step, Design.metadata, trail.ink).apply {
+        if (step != null) add(row().apply {
             gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, gap = if (wide) 0 else 4)
+            if (check != null) {
+                minimumHeight = dp(Design.mobileTarget)
+                buttonFocus(trail.ink)
+                accessibilityDelegate = buttonRole
+                isFocusable = true
+                contentDescription = "Complete step: ${step.substringAfter(" · ")}"
+                setOnClickListener { check() }
+                square(android.view.View(this@trailLayout).apply {
+                    background = shape(Color.TRANSPARENT, 5, trail.ink)
+                }, 18)
+            }
+            add(label(step, Design.metadata, trail.ink).apply {
+                gravity = Gravity.CENTER
+                maxLines = if (wide) 1 else 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, gap = if (check != null) 8 else 0)
+        }, gap = if (wide || check != null) 0 else 4)
         addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 46 else 88)))
     }
     val footer = column().apply {

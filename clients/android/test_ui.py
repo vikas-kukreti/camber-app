@@ -72,6 +72,12 @@ def tap(label, owner=package, *, search_result=False):
     time.sleep(.45)
 
 
+def tap_setting(label):
+    if not device(text=label, packageName=package).exists(timeout=2):
+        device(scrollable=True, packageName=package).scroll.to(text=label)
+    tap(label)
+
+
 def wait_for_keyboard():
     # UiAutomator's set_text taps the field first. A tap at the pre-IME
     # coordinates can land on the page background and clear focus.
@@ -610,7 +616,7 @@ def anytime_reminder():
     # Use the re-opened daily task. Set its device's reminder close to now,
     # then let the real AlarmManager deliver it with the app backgrounded.
     tap("Settings.*")
-    tap("Anytime reminder")
+    tap_setting("Anytime reminder")
     tap("Off")
     find("Anytime reminder")
     shell("am", "force-stop", package)
@@ -659,6 +665,48 @@ def break_picker():
     find("Start Review design notes")
 
 
+def focus_options():
+    shell("pm", "clear", package)
+    shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
+    shell("cmd", "notification", "allow_dnd", package)
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    tap("Settings.*")
+    tap("Break every 30 min")
+    tap("Keep tasks open")
+    tap("Do Not Disturb during focus")
+    tap_setting("Daily focus goal")
+    tap("60 min")
+    capture("focus-options")
+    tap("Back")
+    find("0 / 60 min focused")
+    tap("Focus duration")
+    tap("45 min")
+    find(r"45 min focus[\s\S]+Final break: 5 min\.")
+    capture("duration-picker")
+    tap("Start")
+    find("Focusing")
+
+    def check_quiet(active):
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            mode = shell("settings", "get", "global", "zen_mode")
+            if mode == ("1" if active else "0"):
+                return
+            time.sleep(.2)
+        raise AssertionError(f"Expected focus rule active={active}, got zen_mode={mode}")
+
+    check_quiet(True)
+    tap("Pause")
+    check_quiet(False)
+    tap("Resume")
+    check_quiet(True)
+    tap("End session")
+    check_quiet(False)
+    tap("Settings.*")
+    tap("Do Not Disturb during focus")
+    shell("cmd", "notification", "disallow_dnd", package)
+
+
 def locked_timer():
     # Run last on a disposable emulator. A secure keyguard must stay between the
     # timer and the plan, even if the user presses Back or the timer expires.
@@ -674,7 +722,7 @@ def locked_timer():
     type_title("Private step")
     tap("Save")
     tap("Start Private task")
-    find("Next step · Private step")
+    find("Complete step: Private step")
     find("Focusing")
     pin = "493765"
     assert "set to" in shell("locksettings", "set-pin", pin).lower()
@@ -728,9 +776,11 @@ def locked_timer():
         assert "Pause" in timer_record()
     finally:
         unlock()
-    find("Next step · Private step")
+    tap("Complete step: Private step")
+    assert device(description="Complete step: Private step").wait_gone(timeout=6)
     tap("End session")
     find("Start Private task")
+    find(".*1/1 subtask.*")
     restore_break(36, "Private task")
     assert "set to" in shell("locksettings", "set-pin", pin).lower()
     try:
@@ -1030,9 +1080,9 @@ def scenario():
         find("Back")
         capture("settings")
         check_canvas("settings", 255)
-        tap("Sync devices")
+        tap_setting("Sync devices")
         sync_keyboard()
-        tap("Timer notifications")
+        tap_setting("Timer notifications")
         find("Text countdown")
         capture("notification-options")
         # Both pages have a Back arrow during the interactive preview.
@@ -1292,10 +1342,11 @@ def scenario():
     check_canvas("12-settings", 0)
     tap("Timer sounds")
     tap("10 min")
-    tap("Sync devices")
+    tap_setting("Sync devices")
     find("Listen for sessions in the background")
     capture("13-sync")
     tap("Back")
+    device(scrollable=True, packageName=package).scroll.toBeginning()
     find("Break after focus")
     tap("Back")
     find("Add task")
@@ -1328,6 +1379,7 @@ if __name__ == "__main__":
             shell("settings", "put", "system", "font_scale", "1.0")
             daily_history()
             anytime_reminder()
+            focus_options()
         locked_timer()
     except Exception:
         capture("failure")

@@ -99,7 +99,7 @@ class AgendaTest {
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name } as? ViewGroup
         until { action(Design.addTask) != null }
         fun checkBar(vararg buttons: ViewGroup) {
-            val bar = buttons.first().parent as ViewGroup
+            val bar = buttons.last().parent as ViewGroup
             val page = bar.parent as ViewGroup
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
@@ -118,16 +118,59 @@ class AgendaTest {
                     assertTrue(button.isClickable && button.isFocusable)
                     assertTrue(button.height >= activity.dp(Design.mobileTarget))
                     assertEquals(buttons.first().height, button.height)
-                    assertEquals(activity.dp(5), label.left - icon.right)
-                    assertTrue(kotlin.math.abs(icon.left - (button.width - label.right)) <= 1)
-                    assertTrue(kotlin.math.abs(icon.top + icon.bottom - label.top - label.bottom) <= 1)
+                    if (icon.visibility == View.VISIBLE) {
+                        assertEquals(activity.dp(5), label.left - icon.right)
+                        assertTrue(kotlin.math.abs(icon.left - (button.width - label.right)) <= 1)
+                        assertTrue(kotlin.math.abs(icon.top + icon.bottom - label.top - label.bottom) <= 1)
+                    }
                 }
             }
         }
         checkBar(action(Design.pomodoro)!!, action(Design.addTask)!!)
+        val choose = root.tree().single { it.contentDescription == Design.focusDuration }
+        assertTrue(choose.width >= activity.dp(Design.mobileTarget))
         root.tree().first { it.contentDescription == Design.inbox }.performClick()
         checkBar(action(Design.addToInbox)!!)
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun durationChooserValidatesAndSurvivesRotation() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        fun root() = controller.get().window.decorView
+        fun page() = controller.get().currentPage!!
+        fun field() = page().tree().filterIsInstance<EditText>().single()
+        until { root().tree().any { it.contentDescription == Design.focusDuration } }
+        root().tree().first { it.contentDescription == Design.focusDuration }.performClick()
+        page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }.performClick()
+        assertEquals("45", field().text.toString())
+        field().setText("1441")
+        page().fieldAction!!.performClick()
+        assertTrue(page().tree().filterIsInstance<TextView>().any { it.text == Design.durationRange })
+        field().setText("67")
+        controller.recreate()
+        until { controller.get().currentPage != null }
+        assertEquals("67", field().text.toString())
+        assertTrue(focusPreview(67, 5, true).contains("2 breaks"))
+        assertTrue(focusPreview(67, 0, true).contains("No breaks"))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun suggestionFavorsAnUnfinishedChecklistAndSkipsActiveAndTimedTasks() {
+        val today = LocalDate.now().toString()
+        fun task(id: String, minutes: Int) = JSONObject().put("id", id).put("day", today)
+            .put("minutes", minutes).put("done", false)
+        val short = task("quick", 15)
+        val partial = task("partial", 45).put("subtasks", JSONArray()
+            .put(JSONObject().put("done", true)).put(JSONObject().put("done", false)))
+        val state = JSONObject().put("tasks", JSONArray().put(task("timed", 1).put("minute", 0))
+            .put(task("late", 5).put("day", "2020-01-01")).put(short).put(partial))
+        assertEquals(partial, morningTask(state))
+        state.put("session", JSONObject().put("task", "partial"))
+        assertEquals(short, morningTask(state))
+        short.put("done", true)
+        assertEquals(null, morningTask(state))
     }
 
     @Test
@@ -719,6 +762,9 @@ class AgendaTest {
         switch.performClick()
         ShadowAlertDialog.getLatestAlertDialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         until { activity.app.view?.optJSONObject("session")?.optString("title") == "Draft" }
+        val id = activity.app.view!!.getJSONObject("session").getString("id")
+        activity.app.send(command("stop").put("target", id))
+        until { activity.app.view?.optJSONObject("session") == null }
     }
 
     @Test

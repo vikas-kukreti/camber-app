@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+namespace Planner;
+
+// Descriptions only. The engine owns all deadlines, including the lead-ins
+// and the decision to resume focus after a break.
+static class FocusPlan
+{
+    public const int Interval = 30;
+    public const string ContinueTask = "Continue this task";
+    public const string Goal = "Daily focus goal";
+
+    public static int Remaining(JsonNode s) => (int?)s["remainingFocus"] ?? 0;
+
+    public static string Preview(JsonNode plan, int minutes)
+    {
+        int rest = (int)plan["rest"]!;
+        int chunks = rest > 0 && (bool?)plan["intervals"] == true ? (minutes + Interval - 1) / Interval : 1;
+        int breaks = rest == 0 ? 0 : chunks;
+        var pause = breaks switch
+        {
+            0 => "no break",
+            1 => $"{rest} min break",
+            _ => $"{breaks} × {rest} min breaks"
+        };
+        int seconds = (chunks + breaks) * 5;
+        int total = minutes + breaks * rest + seconds / 60;
+        var duration = $"{total} min" + (seconds % 60 == 0 ? "" : $" {seconds % 60} sec");
+        var timing = $"{minutes} min focus · {pause}\n{duration} total, including 5 sec before each phase.";
+        return breaks <= 1 ? timing :
+            timing + "\nBreak every 30 min. Focus resumes after intermediate breaks.";
+    }
+
+    public static IEnumerable<JsonNode> Choices(IEnumerable<JsonNode> tasks, string today, string? preferred)
+    {
+        // The task just focused may be from another date or the Inbox.
+        bool Preferred(JsonNode t) => t["id"]!.ToString() == preferred;
+        return tasks.Where(t => !(bool)t["done"]! && (Preferred(t) ||
+            t["day"]!.ToString() != "" && string.CompareOrdinal(t["day"]!.ToString(), today) <= 0))
+            .OrderByDescending(Preferred);
+    }
+
+    public static string? UpNext(JsonNode session, string today)
+    {
+        int remaining = Remaining(session);
+        if (remaining > 0)
+        {
+            var next = Math.Min(remaining, Interval);
+            var total = remaining > next ? $" ({remaining} min left)" : "";
+            return $"{session["title"]} · {next} min{total} · resumes after this break";
+        }
+        var preferred = (bool?)session["keepOpen"] == true ? session["task"]?.ToString() : null;
+        var tasks = session.Root["tasks"]!.AsArray().OfType<JsonNode>();
+        return Choices(tasks, today, preferred).FirstOrDefault()?["title"]?.ToString();
+    }
+
+    public static JsonNode? MorningTask(JsonNode plan, string today) =>
+        plan["tasks"]!.AsArray().OfType<JsonNode>().Where(t => !(bool)t["done"]! &&
+            t["day"]!.ToString() == today && t["minute"] == null &&
+            t["id"]!.ToString() != plan["session"]?["task"]?.ToString())
+            .OrderByDescending(t => t["subtasks"] is JsonArray steps && steps.Any(s => (bool?)s?["done"] == true)
+                && steps.Any(s => (bool?)s?["done"] != true))
+            .ThenBy(t => (int)t["minutes"]!)
+            .FirstOrDefault();
+
+    public static long LiveDelta(JsonNode log, long now) =>
+        Math.Max(0, Math.Min(now, (long)log["until"]!) - (long)log["asOf"]!);
+}

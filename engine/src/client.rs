@@ -11,7 +11,7 @@ use std::{
 };
 
 const UPDATE_RELAY: &str =
-    "Update your sync relay to sync notes and subtasks. Your changes are saved on this device.";
+    "Update your sync relay to sync this plan. Your changes are saved on this device.";
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Disk {
@@ -37,6 +37,12 @@ struct Disk {
     // Local wall-clock minutes; -1 disables reminders on this device.
     #[serde(default)]
     reminder: Option<i16>,
+    #[serde(default)]
+    keep_open: bool,
+    #[serde(default)]
+    intervals: bool,
+    #[serde(default)]
+    goal: u16,
 }
 
 struct Runtime {
@@ -47,6 +53,7 @@ struct Runtime {
     issue: String,
     serial: u64,
     break_prompt: Option<String>,
+    continue_task: Option<String>,
 }
 struct Client {
     state: Mutex<Runtime>,
@@ -54,6 +61,22 @@ struct Client {
 }
 
 impl Disk {
+    fn needs_focus_support(&self) -> bool {
+        self.board
+            .session
+            .as_ref()
+            .is_some_and(Session::needs_focus_support)
+            || self
+                .seed
+                .as_ref()
+                .and_then(|b| b.session.as_ref())
+                .is_some_and(Session::needs_focus_support)
+            || self
+                .pending
+                .iter()
+                .any(|e| e.command.keep_open || e.command.intervals || e.command.cancel_intervals)
+    }
+
     fn needs_details(&self) -> bool {
         self.board.has_details()
             || self.seed.as_ref().is_some_and(Board::has_details)
@@ -143,6 +166,8 @@ impl Runtime {
         }
         json!({"tasks":tasks,"session":session,"serial":self.serial,"offset":d.offset,
             "anytime":anytime,"reminder":d.reminder.unwrap_or(540),
+            "keepOpen":d.keep_open,"intervals":d.intervals,"goal":d.goal,
+            "continueTask":self.continue_task.as_ref().filter(|id| d.board.tasks.get(*id).is_some_and(|t| !t.done)),
             "repeatUndo":d.can_undo_repeat().then(|| d.board.history.reversible()),
             "url":d.url,"rest":d.rest,"sounds":!d.muted,"issue":self.issue,"breakPrompt":self.break_prompt,
             "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
@@ -153,13 +178,15 @@ impl Runtime {
         // through the entire break, but never prompt on pause, skip or switch.
         if disk.board.session.is_some() {
             self.break_prompt = None;
+            self.continue_task = None;
         } else if let Some(s) = &self.disk.board.session {
-            let end = s.end + if s.resting { 0 } else { s.break_duration() };
+            let end = s.planned_end();
             if s.pause.is_none()
-                && (s.resting || s.rest > 0)
+                && (s.resting || s.rest > 0 || s.keep_open)
                 && (0..3_600_000).contains(&(now() + disk.offset - end))
             {
                 self.break_prompt = Some(s.id.clone());
+                self.continue_task = s.keep_open.then(|| s.task.clone());
             }
         }
         self.disk = disk;
@@ -201,6 +228,16 @@ impl Runtime {
                 self.online = false;
             }
             "sounds" => d.muted = !input["value"].as_bool().ok_or("Missing sound setting")?,
+            "keepOpen" => d.keep_open = input["value"].as_bool().ok_or("Missing task setting")?,
+            "intervals" => {
+                d.intervals = input["value"].as_bool().ok_or("Missing interval setting")?
+            }
+            "goal" => {
+                d.goal = match input["minutes"].as_u64() {
+                    Some(n @ 0..=1440) => n as u16,
+                    _ => return Err("Invalid daily goal".into()),
+                }
+            }
             "reminder" => {
                 d.reminder = match input["minute"].as_i64() {
                     Some(n @ -1..=1439) => Some(n as i16),
@@ -231,6 +268,11 @@ impl Runtime {
                     d.apply(
                         Command {
                             op: "stop".into(),
+                            cancel_intervals: d
+                                .board
+                                .session
+                                .as_ref()
+                                .is_some_and(|s| s.remaining_focus > 0),
                             target: previous,
                             ..Default::default()
                         },
@@ -256,13 +298,61 @@ impl Runtime {
                     }
                     command.op = "done".into();
                     command.target.clone_from(&task.id);
+                } else if matches!(command.op.as_str(), "step" | "moveToday") {
+                    // Translate to versioned saves so older relays still support
+                    // these actions. Never apply a stale tap to the following step.
+                    d.board.advance(at);
+                    let step = command.op == "step";
+                    let target = if step {
+                        &d.board
+                            .session
+                            .as_ref()
+                            .filter(|s| !s.resting && s.id == command.target)
+                            .ok_or("This session has already ended.")?
+                            .task
+                    } else {
+                        &command.target
+                    };
+                    let mut task = d
+                        .board
+                        .tasks
+                        .get(target)
+                        .filter(|t| !t.done && t.version == command.version)
+                        .ok_or("This task has changed.")?
+                        .clone();
+                    if step {
+                        task.subtasks
+                            .iter_mut()
+                            .find(|s| !s.done)
+                            .ok_or("No open steps.")?
+                            .done = true;
+                    } else {
+                        if task.day.is_empty() || task.day >= command.today {
+                            return Err("This task is no longer overdue.".into());
+                        }
+                        task.day.clone_from(&command.today);
+                    }
+                    command.op = "save".into();
+                    command.task = Some(task);
                 }
                 command.countdown = matches!(command.op.as_str(), "start" | "free");
+                command.keep_open = d.keep_open && command.op == "start";
+                command.intervals = command.countdown
+                    && d.intervals
+                    && d.rest > 0
+                    && (if command.op == "free" {
+                        command.minutes
+                    } else {
+                        d.board.tasks.get(&command.target).map_or(0, |t| t.minutes)
+                    }) > 30;
                 d.apply(command, at)?;
             }
         }
         self.commit(d)?;
-        if self.issue != UPDATE_RELAY || self.disk.url.is_empty() || !self.disk.needs_details() {
+        if self.issue != UPDATE_RELAY
+            || self.disk.url.is_empty()
+            || (!self.disk.needs_details() && !self.disk.needs_focus_support())
+        {
             self.issue.clear();
         }
         Ok(())
@@ -307,10 +397,16 @@ impl Runtime {
     }
 }
 
-fn request_body(mut req: Request, protected: bool) -> Result<Vec<u8>, String> {
+fn request_body(mut req: Request, protected: bool, focus: bool) -> Result<Vec<u8>, String> {
     // A batch of 200 full checklists can exceed the relay body limit.
     loop {
-        let payload = SyncEnvelope::new(&req, protected);
+        let payload = if focus {
+            SyncEnvelope::WithFocus {
+                focus_sessions: &req,
+            }
+        } else {
+            SyncEnvelope::new(&req, protected)
+        };
         let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
         if bytes.len() <= SYNC_LIMIT {
             return Ok(bytes);
@@ -344,6 +440,7 @@ fn network(client: &Client, writer: bool) {
         let (url, token) = (d.url.clone(), d.token.clone());
         let revision = d.revision.clone();
         let protected = d.needs_details();
+        let focus = d.needs_focus_support();
         let req = Request {
             device: d.device.clone(),
             revision: if rt.online {
@@ -356,14 +453,15 @@ fn network(client: &Client, writer: bool) {
         };
         drop(rt);
         let exchange = || -> Result<Option<Reply>, String> {
-            let body = request_body(req, protected)?;
+            let body = request_body(req, protected, focus)?;
             let res = agent
                 .post(format!("{url}/sync"))
                 .header("Authorization", format!("Bearer {token}"))
                 .header("Content-Type", "application/json")
+                .header("X-Camber-Focus", "1")
                 .send(&body)
                 .map_err(|e| match e {
-                    ureq::Error::StatusCode(422) if protected => UPDATE_RELAY.into(),
+                    ureq::Error::StatusCode(422) if protected || focus => UPDATE_RELAY.into(),
                     _ => e.to_string(),
                 })?;
             if res.status() == 204 {
@@ -444,6 +542,7 @@ fn dispatch(input: &str) -> Result<Value, String> {
             issue: String::new(),
             serial: 1,
             break_prompt: None,
+            continue_task: None,
         };
         let _ = CLIENT.set(Client {
             state: Mutex::new(rt),
@@ -493,6 +592,7 @@ fn dispatch(input: &str) -> Result<Value, String> {
         "dismissBreak" => {
             if rt.break_prompt.is_some() && rt.break_prompt.as_deref() == v["target"].as_str() {
                 rt.break_prompt = None;
+                rt.continue_task = None;
                 rt.serial += 1;
                 client.changed.notify_all();
             }
@@ -586,7 +686,7 @@ mod tests {
             events: disk.pending.clone(),
             seed: None,
         };
-        let body = request_body(request, disk.needs_details()).unwrap();
+        let body = request_body(request, disk.needs_details(), false).unwrap();
         assert!(serde_json::from_slice::<Request>(&body).is_err());
         let sync = serde_json::from_slice::<SyncEnvelope<Request>>(&body).unwrap();
         assert_eq!(sync.into_inner().events.len(), 2);
@@ -599,6 +699,7 @@ mod tests {
             issue: String::new(),
             serial: 0,
             break_prompt: None,
+            continue_task: None,
         };
         let old_reply = serde_json::from_value(json!({
             "history_sync":true,"repeat_undo":true,"revision":"old","ack":2,

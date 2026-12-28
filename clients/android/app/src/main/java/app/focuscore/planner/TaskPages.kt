@@ -151,6 +151,70 @@ private fun Agenda.customDuration(duration: Int, saved: Bundle? = null, change: 
     return page
 }
 
+internal fun focusPreview(minutes: Int, rest: Int, intervals: Boolean): String {
+    if (rest == 0) return "$minutes min focus · No breaks"
+    val count = if (intervals) (minutes - 1) / 30 else 0
+    if (count == 0) return "$minutes min focus · $rest min break after"
+    val breaks = if (count == 1) "1 break" else "$count breaks"
+    return "$minutes min focus · $breaks of $rest min along the way\nFocus resumes automatically. Final break: $rest min."
+}
+
+internal fun Agenda.quickDuration(saved: Bundle? = null) {
+    val state = app.view ?: return
+    val input = field("Minutes", "25").apply {
+        inputType = InputType.TYPE_CLASS_NUMBER
+        setSelectAllOnFocus(true)
+        if (saved != null) restoreInput(saved, "25")
+        contentDescription = "Focus minutes"
+    }
+    val preview = label("", Design.metadata, muted)
+    val presets = row()
+    val choices = listOf(15, 25, 45)
+    val buttons = choices.mapIndexed { index, length ->
+        button("$length min", paper, ink) {
+            input.setText(length.toString())
+            input.selectAll()
+        }.apply { pad(2, 6); presets.add(this, 1f, if (index > 0) 6 else 0) }
+    }
+    val body = column().apply {
+        add(presets)
+        add(label("Minutes", Design.metadata, muted), gap = 14)
+        add(input, gap = 6)
+        add(preview.apply { pad(0, 12) })
+    }
+    val page = formPage(Design.focusDuration, body, saveLabel = "Start", modal = true,
+        focus = input.takeIf { saved?.getBoolean("focused") == true }) { form ->
+        val minutes = input.text.toString().toIntOrNull() ?: 0
+        if (minutes in 1..1440) {
+            form.onClosed = { startPomodoro(minutes) }
+            form.dismiss()
+        }
+    }
+    page.tag = Design.focusDuration
+    page.retainInputs = { input.inputState() }
+    fun refresh() {
+        val minutes = input.text.toString().toIntOrNull() ?: 0
+        val valid = minutes in 1..1440
+        page.fieldAction?.alpha = if (valid) 1f else .5f
+        buttons.forEachIndexed { index, button ->
+            val selected = choices[index] == minutes
+            button.isSelected = selected
+            button.controlSurface(if (selected) actionFill else paper, outlined = !selected)
+            button.setTextColor(if (selected) Color.WHITE else ink)
+        }
+        preview.text = if (valid) focusPreview(minutes, state.getInt("rest"), state.optBoolean("intervals"))
+            else Design.durationRange
+        preview.setTextColor(if (valid) muted else danger)
+    }
+    input.addTextChangedListener(object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) = refresh()
+    })
+    input.submitWithKeyboard(page)
+    refresh()
+}
+
 /** A single entry path for quick capture, dated work and routines. */
 fun Agenda.taskEditor(
     task: JSONObject?,
@@ -177,11 +241,13 @@ fun Agenda.taskEditor(
             ?: rules.indexOf(task?.getString("repeat") ?: "none").coerceAtLeast(0)
     val schedule = row()
     val lengths = column()
+    val preview = label("", Design.metadata, muted)
     val repetition = row()
     val details = column().apply {
         add(schedule)
         add(label(Design.focusDuration, 14, muted), gap = 18)
         add(lengths, gap = 10)
+        add(preview, gap = 6)
         add(repetition, gap = 14)
         if (task == null && saved?.getBoolean("details") != true) visibility = View.GONE
     }
@@ -212,6 +278,10 @@ fun Agenda.taskEditor(
             }
         summary.text = "$dayLabel · $duration min"
         summary.contentDescription = "${Design.taskOptions}: ${summary.text}"
+        val rest = app.view?.optInt("rest") ?: 0
+        preview.visibility = if (duration > 30 && rest > 0 && app.view?.optBoolean("intervals") == true)
+            View.VISIBLE else View.GONE
+        preview.text = focusPreview(duration, rest, true)
         schedule.add(
             option(R.drawable.calendar) {
                     val dates = listOf("Today", "Tomorrow", "Choose date…", "Inbox")
@@ -667,6 +737,18 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
     private val mode = agenda.label("", 14, agenda.muted)
     private val reminder = agenda.label("", 14, agenda.muted)
     private var minute = state.getInt("reminder")
+    private val goal = agenda.label("", 14, agenda.muted)
+    private val intervals = agenda.settingSwitch("Break every 30 min", state, "intervals")
+    private val quiet = agenda.settingSwitch("Do Not Disturb during focus", state, null)
+    private var requestingAccess = false
+
+    fun returned() {
+        if (requestingAccess) {
+            requestingAccess = false
+            if (agenda.app.quiet.allowed) agenda.app.quiet.enable(true)
+        }
+        refreshNotifications()
+    }
 
     fun restoreDetail(saved: Bundle) {
         if (saved.getBoolean("notifications")) agenda.notificationOptions()
@@ -676,6 +758,9 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
     fun refresh(state: JSONObject) {
         status.text = state.getString("status")
         minute = state.getInt("reminder")
+        goal.text = state.optInt("goal").let { if (it == 0) "Off" else "$it min" }
+        intervals.isEnabled = state.optInt("rest") > 0
+        intervals.alpha = if (intervals.isEnabled) 1f else .5f
         refreshNotifications()
     }
 
@@ -683,6 +768,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         getNotificationChannel("anytime")?.importance == NotificationManager.IMPORTANCE_NONE
 
     fun refreshNotifications() {
+        if (Build.VERSION.SDK_INT >= 29) quiet.isChecked = agenda.app.quiet.enabled
         val manager = agenda.getSystemService(NotificationManager::class.java)
         reminder.text = when {
             minute < 0 -> "Off"
@@ -703,6 +789,28 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         refresh(state)
         install(agenda.settingsContent(state))
     }
+
+    private fun Agenda.settingSwitch(title: String, state: JSONObject, key: String?) =
+        Switch(this).apply {
+            controlSurface(Color.TRANSPARENT)
+            text = title
+            typeface = regular
+            textSize = 16f
+            setTextColor(ink)
+            minHeight = dp(Design.mobileTarget)
+            switchPadding = dp(12)
+            if (key != null) {
+                isChecked = state.optBoolean(key)
+                setOnClickListener {
+                    isEnabled = false
+                    app.send(command(key).put("value", isChecked), failure = {
+                        isChecked = !isChecked
+                        isEnabled = true
+                        app.message(it)
+                    }) { isEnabled = true }
+                }
+            }
+        }
 
     private fun Agenda.pickReminder() {
         val start = if (minute >= 0) minute else 540
@@ -737,23 +845,35 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                         pad(Design.mobileGutter, 0)
                         add(label(Design.breakAfter, Design.sectionTitle))
                         add(breakOptions(state.getInt("rest")), gap = 12)
-                        add(Switch(this@settingsContent).apply {
-                            controlSurface(Color.TRANSPARENT)
-                            text = Design.timerSounds
-                            typeface = regular
-                            textSize = 16f
-                            setTextColor(ink)
-                            minHeight = dp(Design.mobileTarget)
-                            isChecked = state.getBoolean("sounds")
+                        add(intervals, gap = 10)
+                        add(settingSwitch("Keep tasks open", state, "keepOpen"))
+                        add(label("Save focus time and leave the task unchecked when the timer ends.", Design.metadata, muted))
+                        add(settingSwitch(Design.timerSounds, state, "sounds"), gap = 6)
+                        if (Build.VERSION.SDK_INT >= 29) add(quiet.apply {
                             setOnClickListener {
-                                isEnabled = false
-                                app.send(command("sounds").put("value", isChecked), failure = {
-                                    isChecked = !isChecked
-                                    isEnabled = true
-                                    app.message(it)
-                                }) { isEnabled = true }
+                                if (isChecked && !app.quiet.allowed) {
+                                    isChecked = false
+                                    requestingAccess = true
+                                    try {
+                                        startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                                    } catch (_: ActivityNotFoundException) {
+                                        requestingAccess = false
+                                        app.message("Do Not Disturb access isn’t available on this device.")
+                                    }
+                                } else {
+                                    app.quiet.enable(isChecked)
+                                    isChecked = app.quiet.enabled
+                                }
                             }
-                        }, gap = 16)
+                        })
+                        divider()
+                        add(settingRow("Daily focus goal", goal) {
+                            val lengths = listOf(0, 25, 30, 60, 90, 120, 180, 240)
+                            pick("Daily focus goal", lengths.map { if (it == 0) "Off" else "$it min" },
+                                lengths.indexOf(app.view?.optInt("goal"))) {
+                                app.send(command("goal").put("minutes", lengths[it]))
+                            }
+                        })
                         divider()
                         add(
                             settingRow("Timer notifications", mode) {

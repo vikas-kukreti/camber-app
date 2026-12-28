@@ -291,9 +291,44 @@ pub struct Session {
     pub countdown: bool,
     #[serde(default)]
     pub preparing: bool,
+    #[serde(default, rename = "keepOpen")]
+    pub keep_open: bool,
+    /// Planned focus minutes after this interval. Never includes rest or lead-ins.
+    #[serde(default, rename = "remainingFocus")]
+    pub remaining_focus: u16,
 }
 
 impl Session {
+    pub fn needs_focus_support(&self) -> bool {
+        self.remaining_focus > 0 || self.keep_open
+    }
+
+    pub fn planned_end(&self) -> i64 {
+        let blocks = i64::from(self.remaining_focus.div_ceil(30));
+        self.end
+            + if self.resting {
+                0
+            } else {
+                self.break_duration()
+            }
+            + i64::from(self.remaining_focus) * 60_000
+            + blocks * (self.break_duration() + if self.countdown { COUNTDOWN_MS } else { 0 })
+    }
+
+    fn next_focus(&mut self, at: i64) {
+        let minutes = self.remaining_focus.min(30);
+        // Each phase needs a stable ID for its history span and delayed controls.
+        let root = self.id.trim_end_matches("-rest").split(':').next().unwrap();
+        self.id = format!("{root}:{}", self.remaining_focus);
+        self.remaining_focus -= minutes;
+        self.resting = false;
+        self.pause = None;
+        self.preparing = self.countdown;
+        self.start = at + if self.countdown { COUNTDOWN_MS } else { 0 };
+        self.since = Some(self.start);
+        self.end = self.start + i64::from(minutes) * 60_000;
+    }
+
     pub fn break_duration(&self) -> i64 {
         if self.rest == 0 {
             return 0;
@@ -453,6 +488,9 @@ pub struct Command {
     pub rest: u16,
     pub minutes: u16,
     pub countdown: bool,
+    pub keep_open: bool,
+    pub intervals: bool,
+    pub cancel_intervals: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -609,28 +647,35 @@ impl Board {
             return false;
         }
         let mut s = self.session.take().unwrap();
-        if at < s.end {
-            s.preparing = false;
-            self.session = Some(s);
-            return true;
-        }
-        if !s.resting {
+        // A sleeping device may cross several deadlines. Anchor each interval to
+        // the previous deadline so every synced device records identical spans.
+        while at >= s.end {
+            if s.resting {
+                if s.remaining_focus == 0 {
+                    return true;
+                }
+                s.next_focus(s.end);
+                continue;
+            }
             self.history.record(&s, s.end, &s.id);
-            if let Some(t) = self.tasks.get_mut(&s.task) {
-                if !t.done && t.day == s.day {
-                    self.history.complete(t, &s.today, &s.id);
+            if !s.keep_open && s.remaining_focus == 0 {
+                if let Some(t) = self.tasks.get_mut(&s.task) {
+                    if !t.done && t.day == s.day {
+                        self.history.complete(t, &s.today, &s.id);
+                    }
                 }
             }
-            s.end += s.break_duration();
-            if s.end > at {
-                s.start = s.end - i64::from(s.rest) * 60_000;
-                s.since = Some(s.start);
-                s.preparing = at < s.start;
-                s.resting = true;
-                s.id.push_str("-rest");
-                self.session = Some(s);
+            if s.rest == 0 {
+                return true;
             }
+            s.end += s.break_duration();
+            s.start = s.end - i64::from(s.rest) * 60_000;
+            s.since = Some(s.start);
+            s.resting = true;
+            s.id.push_str("-rest");
         }
+        s.preparing = at < s.start;
+        self.session = Some(s);
         true
     }
 
@@ -719,7 +764,7 @@ impl Board {
                 if self
                     .session
                     .as_ref()
-                    .is_some_and(|s| s.task == c.target && !s.resting)
+                    .is_some_and(|s| s.task == c.target && (!s.resting || s.remaining_focus > 0))
                 {
                     self.history
                         .record(&self.session.take().unwrap(), e.at, &e.key);
@@ -746,6 +791,11 @@ impl Board {
                 }
                 self.history.reversible.remove(&task);
                 let start = e.at + if c.countdown { COUNTDOWN_MS } else { 0 };
+                let remaining_focus = if c.intervals && c.rest > 0 {
+                    minutes.saturating_sub(30)
+                } else {
+                    0
+                };
                 self.session = Some(Session {
                     id: e.key.clone(),
                     task,
@@ -754,12 +804,14 @@ impl Board {
                     today: c.today.clone(),
                     start,
                     since: Some(start),
-                    end: start + i64::from(minutes) * 60_000,
+                    end: start + i64::from(minutes - remaining_focus) * 60_000,
                     pause: None,
                     rest: c.rest,
                     resting: false,
                     countdown: c.countdown,
                     preparing: c.countdown,
+                    keep_open: c.keep_open && c.op == "start",
+                    remaining_focus,
                 });
             }
             "pause" | "resume" | "stop" => {
@@ -783,6 +835,9 @@ impl Board {
                         s.start += gap;
                         s.since = Some(s.start.max(e.at.max(paused)));
                         s.end += gap;
+                    }
+                    "stop" if s.resting && s.remaining_focus > 0 && !c.cancel_intervals => {
+                        s.next_focus(e.at);
                     }
                     "stop" => {
                         self.history.record(s, e.at, &e.key);
@@ -812,6 +867,7 @@ pub struct Request {
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SyncEnvelope<T> {
+    WithFocus { focus_sessions: T },
     WithDetails { task_details: T },
     Plain(T),
 }
@@ -827,6 +883,7 @@ impl<T> SyncEnvelope<T> {
 
     pub fn into_inner(self) -> T {
         match self {
+            Self::WithFocus { focus_sessions } => focus_sessions,
             Self::WithDetails { task_details } => task_details,
             Self::Plain(data) => data,
         }

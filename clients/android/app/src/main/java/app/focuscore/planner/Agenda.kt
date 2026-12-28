@@ -44,6 +44,7 @@ class Agenda : Surfaces() {
     private var settings: SettingsPage? = null
     private var restoreSettings = false
     private var pendingPreferences: Bundle? = null
+    private var pendingDuration: Bundle? = null
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -60,6 +61,7 @@ class Agenda : Surfaces() {
         get() = app.selectedDate ?: LocalDate.now()
 
     private var immersive = false
+    private var suggestAnytime = false
     private var requestedTimer: String? = null
     private var folded = true
     private var finishedFolded = false
@@ -103,6 +105,7 @@ class Agenda : Surfaces() {
         var clock: SessionClock? = null
         val toolbar = column()
         val headingArea = column()
+        val goal = label("", Design.metadata, muted)
         var header: Header? = null
         val actions = row()
         val scroll = CalendarScroll(this@Agenda)
@@ -195,6 +198,7 @@ class Agenda : Surfaces() {
         immersive = saved?.getBoolean("immersive") ?: false
         if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
         if (saved == null && intent.getBooleanExtra("showPlan", false)) app.selectedDate = null
+        suggestAnytime = saved == null && intent.getBooleanExtra("anytime", false)
         folded = saved?.getBoolean("folded") ?: true
         finishedFolded = saved?.getBoolean("finishedFolded") ?: false
         pending = saved?.getBundle("draft")
@@ -208,6 +212,7 @@ class Agenda : Surfaces() {
         }
         systemBars()
         pendingQuery = saved?.getBundle("query")
+        pendingDuration = saved?.getBundle("quickDuration")
         restoreSettings = saved?.getBoolean("settings") == true
         if (restoreSettings) pendingPreferences = lastNonConfigurationInstance as? Bundle
     }
@@ -217,6 +222,7 @@ class Agenda : Surfaces() {
         if (intent.getBooleanExtra("showPlan", false) && currentPage == null) {
             inbox = false
             immersive = false
+            suggestAnytime = intent.getBooleanExtra("anytime", false)
             app.selectedDate = null
             draw()
             plan.scroll.scrollTo(0, 0)
@@ -316,6 +322,8 @@ class Agenda : Surfaces() {
         out.putBundle("draft", draft?.invoke() ?: pending)
         out.putBundle("query", search?.takeUnless { it.closing }?.saveQuery() ?: pendingQuery)
         out.putBoolean("settings", restoreSettings || settings?.closing == false)
+        out.putBundle("quickDuration", currentPage?.takeIf { it.tag == Design.focusDuration && !it.closing }
+            ?.retainInputs?.invoke() ?: pendingDuration)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -457,6 +465,7 @@ class Agenda : Surfaces() {
         if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
         // The first notification grant can resume the activity without another onStart.
         app.live?.refresh(force = true)
+        settings?.returned()
         app.view?.let {
             app.reminders.update(it)
             if (settings == null) requestReminderAlerts(it)
@@ -500,6 +509,10 @@ class Agenda : Surfaces() {
                     val gutter = dp(Design.mobileGutter)
                     setPadding(0, 0, 0, gutter)
                     add(plan.headingArea)
+                    add(plan.goal.apply {
+                        visibility = View.GONE
+                        pad(Design.mobileGutter, 8)
+                    })
                     if (Updates.enabled(this@Agenda)) add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                     add(plan.day.list.apply { pad(Design.mobileGutter, 0) }, 1f)
                 }
@@ -565,12 +578,7 @@ class Agenda : Surfaces() {
             }
             val row = plan.day.list.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
             destination = row
-            row.post {
-                row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
-                val outline = focusOutline(accent, Design.cardRadius)
-                row.foreground = outline
-                row.postDelayed({ if (row.foreground === outline) row.foreground = null }, 2500)
-            }
+            highlight(row)
         }
         search = page
         page.onClosed = {
@@ -582,6 +590,15 @@ class Agenda : Surfaces() {
             }
         }
         page.show()
+    }
+
+    private fun highlight(row: View) {
+        row.post {
+            row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
+            val outline = focusOutline(accent, Design.cardRadius)
+            row.foreground = outline
+            row.postDelayed({ if (row.foreground === outline) row.foreground = null }, 2500)
+        }
     }
 
     private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks, Color.TRANSPARENT, ink) {
@@ -613,7 +630,7 @@ class Agenda : Surfaces() {
         }
     }
 
-    fun startPomodoro() = startTimer(command("free").put("minutes", Design.defaultMinutes), "")
+    fun startPomodoro(minutes: Int = Design.defaultMinutes) = startTimer(command("free").put("minutes", minutes), "")
 
     private fun actionBar(actions: LinearLayout, inbox: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask
@@ -622,10 +639,21 @@ class Agenda : Surfaces() {
             else Design.mobileGutter
         actions.pad(gutter, if (compactHeight) 2 else 8)
         if (!inbox) {
-            actions.add(barButton(Design.quickFocus, R.drawable.clock, card, ink, action = ::startPomodoro).apply {
-                contentDescription = Design.pomodoro
-                tooltipText = Design.pomodoro
-            }, 1f)
+            actions.add(row().apply {
+                controlSurface(card, outlined = true, compact = true)
+                pad(0) // The capsule's visual insets must not shrink the two touch targets.
+                add(barButton(Design.quickFocus, R.drawable.clock, Color.TRANSPARENT, ink) { startPomodoro() }.apply {
+                    contentDescription = Design.pomodoro
+                    tooltipText = Design.pomodoro
+                    if (resources.configuration.run { screenWidthDp < 390 || fontScale > 1.1f })
+                        getChildAt(0).visibility = View.GONE
+                }, 1f)
+                getChildAt(0).layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+                addView(View(this@Agenda).apply { setBackgroundColor(edge) }, LinearLayout.LayoutParams(dp(1), dp(20)))
+                square(iconButton(R.drawable.chevron, Design.focusDuration, Color.TRANSPARENT, ink) {
+                    quickDuration()
+                }, Design.mobileTarget)
+            }, 1.25f)
         }
         actions.add(barButton(addLabel, R.drawable.add, actionFill, Color.WHITE) { edit() }, 1f, if (inbox) 0 else 12)
         // A wrapped caption on a narrow phone should grow both pills equally.
@@ -844,6 +872,12 @@ class Agenda : Surfaces() {
             return
         }
         renderPlan(plan, state, s, inbox, selected, changed, switching, phaseChanged)
+        if (suggestAnytime) {
+            suggestAnytime = false
+            morningTask(state)?.let {
+                plan.day.list.findViewWithTag<View>(it.getString("id"))?.let(::highlight)
+            }
+        }
         if (action != null) plan.player.findViewWithTag<View>(action)?.requestFocus()
         if (restoreSettings) {
             restoreSettings = false
@@ -858,6 +892,10 @@ class Agenda : Surfaces() {
         pending?.let {
             pending = null
             edit(it.getString("task")?.let(::JSONObject), it)
+        }
+        pendingDuration?.let {
+            pendingDuration = null
+            if (s == null) quickDuration(it)
         }
     }
 
@@ -912,6 +950,24 @@ class Agenda : Surfaces() {
         }
         val previews = if (value == LocalDate.now()) emptySet() else projected("ids")
         val log = if (inbox) null else dayLog(value)
+        val goal = state.optInt("goal")
+        surface.clock?.onGoal = null
+        surface.goal.visibility = View.GONE
+        if (log != null && value == LocalDate.now() && goal > 0) {
+            surface.goal.visibility = View.VISIBLE
+            fun progress(now: Long) {
+                val delta = (minOf(now, log.getLong("until")) - log.getLong("asOf")).coerceAtLeast(0)
+                val minutes = (log.getLong("total") + delta) / 60000
+                val caption = "$minutes / $goal min focused"
+                if (surface.goal.text != caption) {
+                    surface.goal.text = caption
+                    surface.goal.setTextColor(if (minutes >= goal) accent else muted)
+                }
+            }
+            progress(0)
+            if (s != null && s.isNull("pause") && !s.getBoolean("resting") && !s.optBoolean("preparing"))
+                surface.clock?.onGoal = ::progress
+        }
         val completed = log?.optJSONArray("completed")
         val tasks =
             all.filter {
@@ -1294,6 +1350,7 @@ class Agenda : Surfaces() {
                         }
                     }
             square(toggle, Design.mobileTarget)
+            val overdue = !inbox && !done && !preview && t.getString("day") < selected.toString()
             add(
                 column().apply {
                     buttonFocus(accent, 12)
@@ -1317,13 +1374,25 @@ class Agenda : Surfaces() {
                                     paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
                         }
                     )
-                    val showDay = !inbox && !preview && t.getString("day") < selected.toString()
-                    if (!done) add(taskMetadata(t, showDay), gap = 4)
+                    if (!done) add(taskMetadata(t, overdue), gap = 4)
                     if (work != null) add(work, gap = 4)
                 },
                 1f,
                 gap = 4,
             )
+            if (overdue && !active) {
+                square(iconButton(R.drawable.calendar, "Move to today: $title", Color.TRANSPARENT, accent) {
+                    taskAction("moveToday", t) {
+                        val updated = app.view?.tasks()?.find { it.getString("id") == t.getString("id") }
+                            ?: return@taskAction
+                        if (updated.getString("day") == LocalDate.now().toString())
+                            notice("Moved to today", "Undo") {
+                                val restore = JSONObject(updated.toString()).put("day", t.getString("day"))
+                                app.send(command("save").put("task", restore))
+                            }
+                    }
+                }, Design.mobileTarget)
+            }
             if (inbox && !done) {
                 val target = if (selected == LocalDate.now()) "Today"
                     else selected.format(DateTimeFormatter.ofPattern("MMM d"))

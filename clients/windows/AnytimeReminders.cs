@@ -13,6 +13,47 @@ sealed partial class Agenda
 {
     readonly DispatcherTimer reminder = new();
     DateTime? armed, reminded;
+    string? morningId;
+    bool reminderBalloon;
+
+    // NotifyIcon has one click event for the whole tray icon. Replace the
+    // destination whenever another notification takes the reminder's place.
+    void Notify(string title, string text, int timeout = 5000, bool warning = false, bool anytime = false)
+    {
+        reminderBalloon = anytime;
+        tray.ShowBalloonTip(timeout, title, text, warning ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+    }
+
+    void OpenNotification()
+    {
+        bool morning = reminderBalloon;
+        reminderBalloon = false;
+        Restore();
+        if (morning) OpenToday();
+    }
+
+    async void OpenToday()
+    {
+        // Never discard a pending editor or Settings draft to show Today.
+        if (OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsVisible) is { } dialog)
+        {
+            dialog.Closed += (_, _) => Dispatcher.InvokeAsync(OpenToday);
+            dialog.Activate();
+            return;
+        }
+        if (overlay != null)
+        {
+            overlay.Closed += (_, _) => Dispatcher.InvokeAsync(OpenToday);
+            overlay.Close();
+            return;
+        }
+        if (state?["breakPrompt"] is { } target && !await Send(new { op = "dismissBreak", target })) return;
+        if (state == null) return;
+        monthOpen = false;
+        var task = FocusPlan.MorningTask(state, Today);
+        morningId = task?["id"]?.ToString();
+        RevealTask(morningId, DateTime.Today);
+    }
 
     void PowerChanged(object sender, PowerModeChangedEventArgs args)
     {
@@ -42,8 +83,8 @@ sealed partial class Agenda
                 {
                     reminded = date;
                     int count = (int)entry.Value!;
-                    tray.ShowBalloonTip(5000, count == 1 ? "1 Anytime task today" : $"{count} Anytime tasks today",
-                        "Open your plan to choose what to work on.", Forms.ToolTipIcon.Info);
+                    Notify(count == 1 ? "1 Anytime task today" : $"{count} Anytime tasks today",
+                        "Open Today for a suggested task.", anytime: true);
                 }
                 continue;
             }

@@ -25,6 +25,65 @@
         }
     }
 
+    private func checkFocusOptions() {
+        let today = "2026-12-13"
+        var plan = Plan()
+        precondition(!plan.keepOpen && !plan.intervals && plan.goal == 0)
+        plan.tasks = [
+            Item(id: "late", day: "2026-12-12"), Item(id: "timed", day: today, minute: 540),
+            Item(id: "closed", day: today, done: true), Item(id: "open", day: today), Item(id: "inbox")
+        ]
+        precondition(plan.anytimeSuggestion(today: today)?.id == "open")
+        plan.continueTask = "open"
+        precondition(plan.nextChoices(today: today).map(\.id) == ["open", "late", "timed"])
+        plan.continueTask = "inbox"
+        precondition(plan.nextChoices(today: today).first?.id == "inbox")
+        plan.intervals = true
+        precondition(plan.focusPreview(60) == "60 min focus + 2 × 5 min breaks")
+
+        let now = Date(timeIntervalSince1970: 0)
+        func session(_ id: String, start: Int, end: Int, resting: Bool = false, paused: Bool = false) -> Session {
+            let json = """
+                {"id":"\(id)","task":"open","title":"Writing","start":\(start * 1000),"end":\(end * 1000),
+                 "pause":\(paused ? "1000" : "null"),"rest":5,"resting":\(resting),"preparing":true,"countdown":true}
+                """
+            return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
+        }
+        plan.session = session("first", start: 5, end: 1805)
+        precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
+        plan.session?.remainingFocus = 15
+        let chain = AnytimeReminders.timerRequests(plan, now: now)
+        let times = chain.map { ($0.trigger as! UNTimeIntervalNotificationTrigger).timeInterval }
+        precondition(times == [1810, 2115, 3020, 3320])
+        precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
+        plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
+        plan.session?.remainingFocus = 15
+        precondition(plan.session?.rootID == "first")
+        precondition(plan.afterBreak(plan.session!) == "Writing")
+        let preparing = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(1805))
+        precondition(preparing.map(\.identifier) == chain.map(\.identifier))
+        plan.session = session("first:15", start: 2115, end: 3015)
+        precondition(plan.session?.rootID == "first")
+        let continuation = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(2110))
+        precondition(continuation.map(\.identifier) == chain.dropFirst().map(\.identifier))
+        plan.session = session("first", start: 5, end: 1805, paused: true)
+        precondition(AnytimeReminders.timerRequests(plan, now: now).isEmpty)
+
+        plan.session = session("first", start: 5, end: 1805)
+        plan.session?.remainingFocus = 1410
+        let fullDay = AnytimeReminders.timerRequests(plan, now: now)
+        let morning = Date.localDay.date(from: today)!
+        for day in 0..<70 {
+            plan.anytime[Calendar.current.date(byAdding: .day, value: day, to: morning)!.day] = 1
+        }
+        let reminders = AnytimeReminders.requests(plan, now: morning, excluding: nil)
+        let budget = AnytimeReminders.budget(fullDay, anytime: reminders, slots: 64)
+        precondition(fullDay.count == 96 && Set(budget.map(\.identifier)).count == 64 && budget.count == 64)
+        precondition(budget.first?.identifier == fullDay.first?.identifier)
+        precondition(budget.contains { $0.identifier == fullDay.last?.identifier })
+        precondition(budget.contains { $0.identifier == "anytime." + today })
+    }
+
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
@@ -47,6 +106,7 @@
             }
         }
         await waitFor { store.plan.serial > 0 }
+        checkFocusOptions()
         var sample = Plan()
         sample.anytime = ["2026-12-12": 1, "2026-12-13": 2, "2026-12-14": 1]
         let morning = Date.localDay.date(from: "2026-12-13")!
@@ -302,6 +362,16 @@
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
             store.act("undoRepeat", store.notice!.undo!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
+            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
+            store.save(Item(title: "Reschedule", day: yesterday)) {}
+            await waitFor { store.plan.tasks.contains { $0.title == "Reschedule" && $0.day == yesterday } }
+            let late = store.plan.tasks.first { $0.title == "Reschedule" }!
+            store.act("moveToday", late)
+            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day } }
+            store.send("goal", ["minutes": 60])
+            store.send("keepOpen", ["value": true])
+            store.send("intervals", ["value": true])
+            await waitFor { store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
             if !window.isKeyWindow { _ = await activatePlan() }
             let original = store.plan.tasks.first { $0.title == "First task" }!
             store.act("start", original)
@@ -312,6 +382,11 @@
             await TimerAccessibility.pressSwitchButton(task: next.title, confirm: true)
             await waitFor { store.plan.session?.task == next.id }
             precondition(store.plan.tasks.contains { $0.id == original.id && !$0.done })
+            let focused = store.plan.session!
+            precondition(focused.keepOpen && focused.remainingFocus == 30)
+            store.act("step", next, session: focused)
+            await waitFor { store.plan.tasks.contains { $0.id == next.id && $0.subtasks.allSatisfy(\.done) && !$0.done } }
+            precondition(store.plan.session?.id == focused.id)
             print("AX Switch focus started the selected task and kept the original open")
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
