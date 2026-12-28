@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
+import android.os.Build
 import android.view.*
 import android.widget.*
 import java.time.LocalDate
@@ -53,7 +54,7 @@ abstract class Surfaces : Activity() {
 
     override fun onStart() {
         super.onStart()
-        if (app.view != null) return
+        if (app.view != null || this !is Agenda) return
         opening = column().apply {
             setBackgroundColor(paper)
             gravity = Gravity.CENTER
@@ -100,6 +101,85 @@ abstract class Surfaces : Activity() {
     val headerInset get() = if (compactHeight) 6 else Design.mobileGutter
 
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
+
+    @Suppress("DEPRECATION")
+    internal fun styleBars(trail: Trail?, edgeToEdge: Boolean, lightSky: Boolean, lightBottom: Boolean) {
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !edgeToEdge
+        if (Build.VERSION.SDK_INT < 35) {
+            window.statusBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
+            window.navigationBarColor = when {
+                !edgeToEdge -> paper
+                Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
+                else -> trail?.ground ?: paper
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode = if (edgeToEdge) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            val status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+            val nav = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            val appearance = (if (lightSky) status else 0) or (if (lightBottom) nav else 0)
+            window.insetsController?.setSystemBarsAppearance(appearance, status or nav)
+        } else {
+            val status = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            val nav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val decor = window.decorView
+            val layout = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            decor.systemUiVisibility = (layout and (status or nav).inv()) or
+                (if (lightSky) status else 0) or (if (lightBottom) nav else 0)
+        }
+    }
+
+    internal fun pageGutter(width: Int, left: Int, right: Int, modal: Boolean = false) =
+        maxOf(0, (width - left - right - dp(if (modal) 580 else 680)) / 2)
+
+    protected fun View.plannerInsets(apply: (Int, Int, Int, Int) -> Unit) {
+        // Insets can arrive before the first measure, especially in multi-window mode.
+        addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
+            if (r - l != oldR - oldL && maxOf(r - l, oldR - oldL) > dp(680)) view.requestApplyInsets()
+        }
+        setOnApplyWindowInsetsListener { v, i ->
+            val width = v.width.takeIf { it > 0 } ?: dp(resources.configuration.screenWidthDp)
+            fun applySafeArea(left: Int, top: Int, right: Int, bottom: Int) {
+                val gutter = pageGutter(width, left, right)
+                apply(gutter + left, top, gutter + right, bottom)
+            }
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT >= 30) {
+                val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                applySafeArea(safe.left, safe.top, safe.right, safe.bottom)
+            } else applySafeArea(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom)
+            i
+        }
+    }
+
+    // Center the icon and caption as one group inside the full-width touch target.
+    internal fun barButton(title: String, symbol: Int, fill: Int, tint: Int, action: () -> Unit) =
+        row().apply {
+            gravity = Gravity.CENTER
+            controlSurface(fill, outlined = fill == card || fill == secondary, compact = true)
+            pad(if (title == Design.addToInbox) 14 else 6, 8)
+            minimumHeight = dp(Design.mobileTarget)
+            accessibilityDelegate = buttonRole
+            contentDescription = title
+            buttonFocus(tint)
+            isFocusable = true
+            setOnClickListener { action() }
+            square(ImageView(this@Surfaces).apply {
+                setImageDrawable(icon(symbol, tint))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, Design.mobileIcon)
+            add(label(title, 15, tint).apply {
+                if (Build.VERSION.SDK_INT >= 29) breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, gap = 5)
+        }
 
     fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 

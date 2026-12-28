@@ -199,6 +199,23 @@ internal class TrailView(
 internal fun Agenda.trailScreen(
     state: JSONObject, session: JSONObject, trail: Trail, title: String, phaseChanged: Boolean = false, back: () -> Unit,
 ): ScrollView {
+    val rest = session.getBoolean("resting")
+    val step = if (rest) nextOpen(state).firstOrNull()?.let { "${Design.nextUp} · ${it.getString("title")}" }
+        else nextStep(state, session)?.let { "${Design.nextStep} · $it" }
+    return trailLayout(state, session, trail, phaseChanged, Design.backToPlan, back, title, step) {
+        add(controls(state, session, trail))
+        if (!rest && session.getString("task").isNotEmpty())
+            add(button(Design.endSession, Color.TRANSPARENT, Trail.footerInk) { stopSession(session) }
+                .apply { tag = TimerAction.Stop })
+    }
+}
+
+// Only the unlocked caller supplies private text and task actions.
+internal fun Surfaces.trailLayout(
+    state: JSONObject, session: JSONObject, trail: Trail, phaseChanged: Boolean,
+    backLabel: String, back: () -> Unit, title: String? = null, step: String? = null,
+    actions: LinearLayout.() -> Unit,
+): ScrollView {
     val config = resources.configuration
     val wide = compactHeight && config.screenWidthDp >= 520
     val rest = session.getBoolean("resting")
@@ -214,7 +231,7 @@ internal fun Agenda.trailScreen(
         setBackgroundColor(trail.sky)
         pad(12, if (wide) 0 else 6)
         add(row().apply {
-            square(iconButton(R.drawable.chevron, Design.backToPlan, Color.TRANSPARENT, trail.ink, back)
+            square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, trail.ink, back)
                 .apply { tag = TimerAction.Back }, Design.mobileTarget)
             add(row().apply {
                 gravity = Gravity.CENTER
@@ -228,15 +245,13 @@ internal fun Agenda.trailScreen(
                     pad(14, 6)
                 })
             }, 1f)
-            square(android.widget.Space(this@trailScreen), Design.mobileTarget)
+            square(android.widget.Space(this@trailLayout), Design.mobileTarget)
         })
-        add(label(title, if (wide) 21 else 28, trail.ink).apply {
+        if (title != null) add(label(title, if (wide) 21 else 28, trail.ink).apply {
             gravity = Gravity.CENTER
             maxLines = if (wide) 1 else 2
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, gap = if (wide) 0 else 8)
-        val step = if (rest) nextOpen(state).firstOrNull()?.let { "${Design.nextUp} · ${it.getString("title")}" }
-            else nextStep(state, session)?.let { "${Design.nextStep} · $it" }
         if (step != null) add(label(step, Design.metadata, trail.ink).apply {
             gravity = Gravity.CENTER
             maxLines = 1
@@ -250,10 +265,7 @@ internal fun Agenda.trailScreen(
         add(label(phaseDetail(state, session), Design.metadata, Trail.footerInk).apply {
             gravity = Gravity.CENTER
         })
-        add(controls(state, session, trail), gap = if (wide) 2 else 12)
-        if (!rest && session.getString("task").isNotEmpty())
-            add(button(Design.endSession, Color.TRANSPARENT, Trail.footerInk) { stopSession(session) }
-                .apply { tag = TimerAction.Stop })
+        add(column().apply(actions), gap = if (wide) 2 else 12)
     }
     return ScrollView(this).apply {
         isFillViewport = true

@@ -496,7 +496,8 @@ def idle_expiry():
         time.sleep(67)
         record = timer_record()
         (out / "idle-break.txt").write_text(record.split("publicNotification=")[0])
-        assert "Skip break" in record and "5 min break" in record and "Finish task" not in record
+        assert "5 min break" in record and "Pause" in record
+        assert not any(value in record for value in ("Idle deadline", "Finish task", "Skip break"))
     finally:
         shell("dumpsys", "deviceidle", "unforce")
         shell("dumpsys", "battery", "reset")
@@ -587,13 +588,13 @@ def daily_history():
     find(r"Focused \d\d:\d\d")
 
 
-def break_picker():
+def restore_break(seconds, title):
     # Restore a real persisted break near its deadline instead of waiting five
     # minutes on every emulator run. No test-only commands in the installed app.
     shell("am", "force-stop", package)
     plan = json.loads(shell("run-as", package, "cat", "files/plan.json"))
-    task = next(t for t in plan["board"]["tasks"].values() if t["title"] == "Water the plants")
-    end = int(shell("date", "+%s")) * 1000 + 12000
+    task = next(t for t in plan["board"]["tasks"].values() if t["title"] == title)
+    end = int(shell("date", "+%s")) * 1000 + seconds * 1000
     plan["board"]["session"] = dict(id="test-rest", task=task["id"], title=task["title"],
                                     day=task["day"], today=task["day"], start=end - 300000,
                                     end=end, pause=None, rest=5, resting=True)
@@ -603,6 +604,10 @@ def break_picker():
     find("Skip break")
     tap("Expand timer")
     find("Time for a break")
+
+
+def break_picker():
+    restore_break(12, "Water the plants")
     capture("break-running")
     tap("Pause")
     find("Paused")
@@ -619,6 +624,78 @@ def break_picker():
     find("Focusing")
     tap("End session")
     find("Start Review design notes")
+
+
+def locked_timer():
+    # Run last on a disposable emulator. A secure keyguard must stay between the
+    # timer and the plan, even if the user presses Back or the timer expires.
+    shell("pm", "clear", package)
+    shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
+    shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+    find("Add task")
+    capture("before-lock")
+    tap("Add task")
+    find("Save")
+    type_title("Private task")
+    tap("Add subtask")
+    type_title("Private step")
+    tap("Save")
+    tap("Start Private task")
+    find("Next step · Private step")
+    find("Focusing")
+    pin = "493765"
+    assert "set to" in shell("locksettings", "set-pin", pin).lower()
+
+    def lock():
+        shell("input", "keyevent", "SLEEP")
+        time.sleep(2)
+        assert re.search(r"mWakefulness=(Asleep|Dozing)", shell("dumpsys", "power"))
+        shell("input", "keyevent", "WAKEUP")
+        find("Hide timer")
+        find("Unlock")
+        find("Pause")
+        tree = device.dump_hierarchy(root_in_active=True)
+        card = timer_record()
+        assert "Pause" in card
+        assert all(s not in tree and s not in card for s in
+                   ("Private task", "Private step", "Back to plan", "Finish task", "End session", "Skip break"))
+
+    try:
+        lock()
+        tap("Pause")
+        find("Resume")
+        capture("locked-focus")
+        tap("Resume")
+        find("Pause")
+        tap("Hide timer")
+        time.sleep(1)
+        assert not device(packageName=package).exists
+        assert "Pause" in timer_record()
+    finally:
+        shell("locksettings", "clear", "--old", pin)
+        shell("wm", "dismiss-keyguard")
+    find("Next step · Private step")
+    tap("End session")
+    find("Start Private task")
+    restore_break(20, "Private task")
+    assert "set to" in shell("locksettings", "set-pin", pin).lower()
+    try:
+        lock()
+        capture("locked-break")
+        deadline = time.monotonic() + 28
+        while time.monotonic() < deadline and timer_record():
+            time.sleep(.5)
+        time.sleep(1)
+        assert not timer_record()
+        assert not device(packageName=package).exists
+        alerts = shell("dumpsys", "notification", "--noredact").split("NotificationRecord(")
+        alert = next(r for r in alerts if f"pkg={package} " in r.splitlines()[0] and "channel=phase" in r.splitlines()[0])
+        assert "Break complete" in alert and "Choose next" in alert and "Private task" not in alert
+    finally:
+        shell("input", "keyevent", "WAKEUP")
+        shell("locksettings", "clear", "--old", pin)
+        shell("wm", "dismiss-keyguard")
+    find("What’s next\\?")
 
 
 def calendar_pull(predictive=False):
@@ -1198,6 +1275,7 @@ if __name__ == "__main__":
             shell("wm", "density", "reset")
             shell("settings", "put", "system", "font_scale", "1.0")
             daily_history()
+        locked_timer()
     except Exception:
         capture("failure")
         (out / "failure.xml").write_text(device.dump_hierarchy())
@@ -1207,6 +1285,7 @@ if __name__ == "__main__":
             "BackAnimationController", "EdgeBackGestureHandler", "ImeTracker"))
         (out / "crashes.txt").write_text(shell("logcat", "-b", "crash", "-d"))
         (out / "actions.txt").write_text(shell("logcat", "-d", "-t", "1200"))
+        (out / "lock.txt").write_text(shell("logcat", "-d", "-s", "ActivityTaskManager", "WindowManager", "PowerManagerService"))
         raise
     finally:
         (out / "memory.txt").write_text(shell("dumpsys", "meminfo", package))

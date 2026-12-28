@@ -17,6 +17,9 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Only this task-free window may cover the keyguard. Never turn the screen on. -->
+        <activity android:name=".LockedTimer" android:exported="false"
+            android:showWhenLocked="true" android:launchMode="singleTop" />
         <provider android:name=".UpdatePackage" android:authorities="${applicationId}.updates"
             android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".Live" android:foregroundServiceType="specialUse" android:exported="false">

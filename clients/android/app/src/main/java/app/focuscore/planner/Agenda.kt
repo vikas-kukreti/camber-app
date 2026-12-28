@@ -44,6 +44,10 @@ class Agenda : Surfaces() {
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                    if (resumed) coverTimer()
+                    return
+                }
                 if (intent.action != Intent.ACTION_TIME_TICK || (activeTrail != null && activeTrail != Trail.at())) draw()
             }
         }
@@ -275,42 +279,13 @@ class Agenda : Surfaces() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun systemBars() {
         val trail = activeTrail
         val edgeToEdge = app.view != null && (!immersive || trail != null) && currentPage == null
         val sky = trail != null && (1 until navigation.childCount).all { (navigation.getChildAt(it) as PlannerPage).modal }
         val lightSky = if (sky) trail != Trail.Aurora else !dark
         val lightBottom = !(edgeToEdge && trail != null) && !dark
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !edgeToEdge
-        if (Build.VERSION.SDK_INT < 35) {
-            window.statusBarColor = Color.TRANSPARENT
-            if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
-            window.navigationBarColor = when {
-                !edgeToEdge -> paper
-                Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
-                else -> trail?.ground ?: paper
-            }
-            if (Build.VERSION.SDK_INT >= 28) {
-                window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = if (edgeToEdge) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                        else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
-                }
-            }
-        }
-        if (Build.VERSION.SDK_INT >= 30) {
-            val status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-            val nav = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            val appearance = (if (lightSky) status else 0) or (if (lightBottom) nav else 0)
-            window.insetsController?.setSystemBarsAppearance(appearance, status or nav)
-        } else {
-            val status = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-            val nav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-            val decor = window.decorView
-            val layout = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            decor.systemUiVisibility = (layout and (status or nav).inv()) or
-                (if (lightSky) status else 0) or (if (lightBottom) nav else 0)
-        }
+        styleBars(trail, edgeToEdge, lightSky, lightBottom)
     }
 
     // Keep unfinished pairing credentials in memory across rotation, never in saved instance state.
@@ -416,6 +391,7 @@ class Agenda : Surfaces() {
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_SCREEN_OFF)
             },
         )
         app.listener = observe
@@ -425,8 +401,32 @@ class Agenda : Surfaces() {
         Updates.check(this)
     }
 
+    private var resumed = false
+    private var leaving = false
+    private var covering = false
+
+    override fun onUserLeaveHint() {
+        leaving = true
+        super.onUserLeaveHint()
+    }
+
+    // Only hand off from the visible fullscreen timer as the display goes to sleep.
+    // A background service, remote session or notification never launches a window.
+    private fun coverTimer() {
+        val id = lastSession ?: return
+        if (covering || leaving || isFinishing || isChangingConfigurations || isInMultiWindowMode ||
+            activeTrail == null || currentPage != null || focusSlide.closing ||
+            getSystemService(PowerManager::class.java).isInteractive) return
+        covering = true
+        startActivity(Intent(this, LockedTimer::class.java).putExtra("session", id)
+            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
     override fun onResume() {
         super.onResume()
+        resumed = true
+        leaving = false
+        covering = false
         // The first notification grant can resume the activity without another onStart.
         app.live?.refresh(force = true)
     }
@@ -434,10 +434,13 @@ class Agenda : Surfaces() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (app.listener === observe) app.agendaFocused = hasFocus
+        if (hasFocus) getSystemService(android.app.NotificationManager::class.java).cancel(2)
         if (hasFocus) settings?.refreshNotifications()
     }
 
     override fun onPause() {
+        resumed = false
+        coverTimer()
         app.agendaFocused = false
         super.onPause()
     }
@@ -449,29 +452,6 @@ class Agenda : Surfaces() {
         if (app.cue === cueHaptic) app.cue = null
         app.reconcile()
         super.onStop()
-    }
-
-    internal fun pageGutter(width: Int, left: Int, right: Int, modal: Boolean = false) =
-        maxOf(0, (width - left - right - dp(if (modal) 580 else 680)) / 2)
-
-    private fun View.plannerInsets(apply: (Int, Int, Int, Int) -> Unit) {
-        // Insets can arrive before the first measure, especially in multi-window mode.
-        addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
-            if (r - l != oldR - oldL && maxOf(r - l, oldR - oldL) > dp(680)) view.requestApplyInsets()
-        }
-        setOnApplyWindowInsetsListener { v, i ->
-            val width = v.width.takeIf { it > 0 } ?: dp(resources.configuration.screenWidthDp)
-            fun applySafeArea(left: Int, top: Int, right: Int, bottom: Int) {
-                val gutter = pageGutter(width, left, right)
-                apply(gutter + left, top, gutter + right, bottom)
-            }
-            @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT >= 30) {
-                val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                applySafeArea(safe.left, safe.top, safe.right, safe.bottom)
-            } else applySafeArea(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom)
-            i
-        }
     }
 
     private fun planner(plan: Plan) =
@@ -600,29 +580,6 @@ class Agenda : Surfaces() {
     }
 
     fun startPomodoro() = startTimer(command("free").put("minutes", Design.defaultMinutes), "")
-
-    // Center the icon and caption as one group inside the full-width touch target.
-    internal fun barButton(title: String, symbol: Int, fill: Int, tint: Int, action: () -> Unit) =
-        row().apply {
-            gravity = Gravity.CENTER
-            controlSurface(fill, outlined = fill == card || fill == secondary, compact = true)
-            pad(if (title == Design.addToInbox) 14 else 6, 8)
-            minimumHeight = dp(Design.mobileTarget)
-            accessibilityDelegate = buttonRole
-            contentDescription = title
-            buttonFocus(tint)
-            isFocusable = true
-            setOnClickListener { action() }
-            square(ImageView(this@Agenda).apply {
-                setImageDrawable(icon(symbol, tint))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, Design.mobileIcon)
-            add(label(title, 15, tint).apply {
-                if (Build.VERSION.SDK_INT >= 29) breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
-                gravity = Gravity.CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, gap = 5)
-        }
 
     private fun actionBar(actions: LinearLayout, inbox: Boolean) {
         val addLabel = if (inbox) Design.addToInbox else Design.addTask

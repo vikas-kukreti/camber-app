@@ -32,6 +32,7 @@ internal data class TimerDisplay(
     val preparing: Boolean = false,
     val breakMinutes: Int = 0,
     val nextTask: String? = null,
+    val privateMode: Boolean = false,
 ) {
     companion object {
         fun from(
@@ -41,11 +42,14 @@ internal data class TimerDisplay(
             promote: Boolean,
             text: Boolean,
             nextTask: String? = null,
+            privateMode: Boolean = false,
         ): TimerDisplay {
             val end = session.clockEnd
             return TimerDisplay(
                 session.getString("id"),
-                session.getString("title"),
+                if (privateMode) {
+                    if (session.getBoolean("resting")) Design.onBreak else "Focus"
+                } else session.getString("title"),
                 session.getBoolean("resting"),
                 (session.getLong("end") - session.getLong("start")).coerceAtLeast(1),
                 end - offset,
@@ -55,7 +59,8 @@ internal data class TimerDisplay(
                 text,
                 session.optBoolean("preparing"),
                 session.optInt("rest"),
-                nextTask,
+                nextTask.takeUnless { privateMode },
+                privateMode,
             )
         }
     }
@@ -96,6 +101,7 @@ internal class TimerCard(
                 if (timer.preparing) "Paused · Starts in $left" else "Paused · $left left"
             }
             timer.preparing -> "Starting soon"
+            timer.resting && timer.privateMode -> Design.breakHint
             timer.resting -> timer.nextTask?.let { "${Design.nextUp} · $it" } ?: "Completed · ${timer.title}"
             timer.breakMinutes > 0 -> "${timer.breakMinutes} min break at $finish"
             else -> "Ends at $finish"

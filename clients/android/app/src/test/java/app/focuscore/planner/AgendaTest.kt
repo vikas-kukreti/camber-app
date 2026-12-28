@@ -189,6 +189,53 @@ class AgendaTest {
     }
 
     @Test
+    fun lockWindowFollowsOnlyTheOriginalSessionAndItsBreak() {
+        val app = RuntimeEnvironment.getApplication() as DayApp
+        until { app.view != null }
+        val original = app.view
+        val guard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
+        guard.setKeyguardLocked(true)
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("id", "test").put("title", "Private task").put("task", "id")
+            .put("start", now - 30000).put("end", now + 30000).put("resting", false).put("pause", now)
+        val task = JSONObject().put("id", "id").put("title", "Private next").put("done", false)
+            .put("day", LocalDate.now().toString())
+            .put("subtasks", JSONArray().put(JSONObject().put("title", "Private checklist")))
+        val state = JSONObject().put("session", session).put("offset", 0).put("tasks", JSONArray().put(task))
+        app.view = state
+        val intent = android.content.Intent(app, LockedTimer::class.java).putExtra("session", "test")
+        val controller = Robolectric.buildActivity(LockedTimer::class.java, intent).setup()
+        try {
+            val host = controller.get()
+            val root = host.window.decorView
+            fun checkWindow(toggle: String) {
+                assertTrue(!host.isFinishing)
+                assertEquals(1, root.tree().count { it is TrailView })
+                val labels = root.tree().flatMap { sequenceOf(it.contentDescription, (it as? TextView)?.text) }
+                    .filterNotNull().joinToString()
+                assertTrue(labels, toggle in labels && "Unlock" in labels && "Hide timer" in labels)
+                for (hidden in listOf("Private", Design.backToPlan, Design.finishTask, Design.endSession, Design.skipBreak))
+                    assertTrue(labels, hidden !in labels)
+            }
+            checkWindow("Resume")
+            assertEquals(.5f, root.tree().filterIsInstance<SessionClock>().single().progress, 0f)
+            session.remove("pause")
+            session.put("id", "test-rest").put("resting", true)
+            app.lockListener!!(state)
+            checkWindow("Pause")
+            controller.pause().stop()
+            session.put("id", "remote")
+            app.lockListener!!(state)
+            assertTrue(host.isFinishing)
+        } finally {
+            controller.destroy()
+            guard.setKeyguardLocked(false)
+            app.view = original
+        }
+        assertTrue(app.lockListener == null)
+    }
+
+    @Test
     fun taskSheetsLeaveThePlanVisibleAndBlockTapsThroughTheScrim() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()

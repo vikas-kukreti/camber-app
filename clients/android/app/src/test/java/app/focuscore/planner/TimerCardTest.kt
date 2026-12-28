@@ -14,6 +14,35 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class TimerCardTest {
     @Test
+    fun lockedCardsAndCompletionAlertsOmitTaskNames() {
+        val app = RuntimeEnvironment.getApplication() as DayApp
+        val session = JSONObject().put("id", "a").put("title", "Private project")
+            .put("start", 0L).put("end", 300000L)
+        for (rest in listOf(false, true)) {
+            val timer = TimerDisplay.from(session.put("resting", rest), 0, true, false, false, "Private next", true)
+            assertNull(timer.nextTask)
+            assertFalse(timer.title.contains("Private"))
+            for (paused in listOf(null, 5000L)) {
+                val card = TimerCard(app, Notification.Builder(app, "timer"), timer.copy(pausedLeft = paused))
+                val notification = card.render(5000)
+                assertFalse(notification.extras.toString().contains("Private"))
+                assertEquals(paused == null, notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+            }
+        }
+        for ((alert, action) in listOf(
+            app.phaseAlert(session, false) to "View break",
+            app.phaseAlert(null, true) to "Choose next",
+            app.phaseAlert(null, false) to "View plan",
+        )) {
+            assertEquals(action, alert.actions.single().title)
+            assertTrue(alert.actions.single().actionIntent.isActivity)
+            assertFalse(alert.extras.toString().contains("Private"))
+            assertNull(alert.fullScreenIntent)
+            assertEquals("phase", alert.channelId)
+        }
+    }
+
+    @Test
     fun focusOnlyPreviewsTheFirstOpenStepOfTheCurrentTask() {
         val open = JSONObject().put("title", "Draft")
         val steps = JSONArray().put(JSONObject().put("title", "Plan").put("done", true))

@@ -48,6 +48,7 @@ class DayApp : Application() {
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
+    internal var lockListener: ((JSONObject) -> Unit)? = null
     var openingChanged: (() -> Unit)? = null
     var openError: String? = null
         private set
@@ -84,6 +85,8 @@ class DayApp : Application() {
         notifications.createNotificationChannel(
             NotificationChannel("phase", "Session alerts", NotificationManager.IMPORTANCE_HIGH).apply {
                 setSound(null, null)
+                // Leave sound to Timer sounds. Android controls background alert vibration.
+                vibrationPattern = longArrayOf(0, 90)
             }
         )
         openPlan()
@@ -193,31 +196,36 @@ class DayApp : Application() {
             if (nextTask) !hadPrompt && !agendaFocused
             else !agendaFocused && finished && (current == null || current.optBoolean("resting")) &&
                 current?.optString("id") != before?.getString("id")
-        if (alert) {
-            val title =
-                if (current != null) "Time for a break"
-                else if (nextTask) Design.breakComplete else "Focus complete"
-            getSystemService(NotificationManager::class.java)
-                .notify(
-                    2,
-                    Notification.Builder(this, "phase")
-                        .setSmallIcon(R.drawable.status_mark)
-                        .setContentTitle(title)
-                        .setContentText(if (nextTask) nextOpen(state).firstOrNull()?.let {
-                            "${Design.nextUp} · ${it.getString("title")}"
-                        } ?: Design.whatsNext else before?.getString("title"))
-                        // The live break card takes over after the heads-up banner.
-                        .setTimeoutAfter(if (current != null) 6000L else 0L)
-                        .setContentIntent(open())
-                        .setAutoCancel(true)
-                        .build(),
-                )
-        }
+        if (alert) getSystemService(NotificationManager::class.java).notify(2, phaseAlert(current, nextTask))
         // Start or update the foreground timer before rendering the agenda and widget.
         reconcile()
+        lockListener?.invoke(state)
         listener?.invoke(state)
         syncListener?.invoke(state)
         TodayWidget.update(this, state)
+    }
+
+    // Alerts can outlive the live card and be seen on a later lock. Never include task text.
+    internal fun phaseAlert(rest: JSONObject?, nextTask: Boolean): Notification {
+        val (title, detail, action) = when {
+            rest != null -> Triple(Design.breakTitle,
+                "${durationText(((rest.getLong("end") - rest.getLong("start")) / 60000).toInt())} · ${Design.breakHint}",
+                "View break")
+            nextTask -> Triple(Design.breakComplete, "Ready for another focus session?", "Choose next")
+            else -> Triple("Focus complete", "Your focus time was saved.", "View plan")
+        }
+        val target = open(rest?.getString("id"))
+        return Notification.Builder(this, "phase")
+            .setSmallIcon(R.drawable.status_mark)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setColor(getColor(if (rest != null) R.color.break_signal else R.color.focus_signal))
+            .setContentTitle(title)
+            .setContentText(detail)
+            .setContentIntent(target)
+            .addAction(Notification.Action.Builder(null, action, target).build())
+            .setTimeoutAfter(if (rest != null) 6000L else 0L)
+            .setAutoCancel(true)
+            .build()
     }
 
     fun reconcile() {
@@ -247,6 +255,7 @@ class Live : Service() {
 
     private val manager by lazy { getSystemService(NotificationManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private var card: TimerCard? = null
     private var displayed: TimerDisplay? = null
     private var foreground = false
@@ -263,7 +272,7 @@ class Live : Service() {
                 app.main.removeCallbacks(tick)
                 // Handler delays and the engine's timed wait can both sleep through
                 // a deadline. Rebase the alarm and chip even if the session ID is unchanged.
-                if (intent.action != Intent.ACTION_SCREEN_OFF) refresh(force = true)
+                refresh(force = true)
             }
         }
 
@@ -274,6 +283,7 @@ class Live : Service() {
             screen,
             IntentFilter(Intent.ACTION_SCREEN_ON).apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
                 addAction(Intent.ACTION_TIME_CHANGED)
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
             },
@@ -304,7 +314,9 @@ class Live : Service() {
             return START_STICKY
         }
         refresh(force = i?.action == "wake")
-        if (i?.action != null && i.action != "wake")
+        // A tap can race the locked card replacing its unlocked actions.
+        if (i?.action != null && i.action != "wake" &&
+            (i.action == "pause" || i.action == "resume" || !keyguard.isKeyguardLocked))
             app.send(command(i.action!!).put("target", i.getStringExtra("target")))
         // A late alarm can recreate the service after the session already ended.
         if (displayed == null && app.view != null) app.reconcile()
@@ -361,6 +373,7 @@ class Live : Service() {
     fun refresh(force: Boolean = false) {
         val state = app.view
         val session = state?.optJSONObject("session")
+        val privateMode = !power.isInteractive || keyguard.isKeyguardLocked
         val timer = session?.let {
             val importance = manager.getNotificationChannel("timer")?.importance ?: 0
             val enabled =
@@ -377,7 +390,8 @@ class Live : Service() {
                 enabled,
                 promote,
                 promote && app.textCountdown,
-                if (it.getBoolean("resting")) nextOpen(state).firstOrNull()?.getString("title") else null,
+                if (!privateMode && it.getBoolean("resting")) nextOpen(state).firstOrNull()?.getString("title") else null,
+                privateMode,
             )
         }
         val remaining = timer?.remaining() ?: 0L
@@ -422,8 +436,8 @@ class Live : Service() {
         }
         n.setDeleteIntent(intent("dismiss", timer.id))
         if (timer.pausedLeft == null) action("Pause", "pause") else action("Resume", "resume")
-        if (timer.resting) action(Design.skipBreak, "stop")
-        else {
+        if (!privateMode && timer.resting) action(Design.skipBreak, "stop")
+        else if (!privateMode) {
             if (session.getString("task").isNotEmpty()) action(Design.finishTask, "finish")
             action(Design.endSession, "stop")
         }

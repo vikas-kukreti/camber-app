@@ -40,7 +40,7 @@ internal fun plannedDuration(minutes: Int) = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
-internal fun Agenda.phaseDetail(state: JSONObject, s: JSONObject): String {
+internal fun Surfaces.phaseDetail(state: JSONObject, s: JSONObject): String {
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
     if (!s.isNull("pause") || s.optBoolean("preparing"))
         return "$duration min " + if (s.getBoolean("resting")) "break" else "focus"
@@ -124,21 +124,23 @@ private fun View.emphasizePhase() {
         .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
 }
 
+internal fun Surfaces.pauseButton(s: JSONObject, trail: Trail): View {
+    val running = s.isNull("pause")
+    val title = if (running) "Pause" else "Resume"
+    return barButton(title, if (running) R.drawable.pause else R.drawable.play, trail.accent, trail.ground) {
+        val op = if (running) "pause" else "resume"
+        app.send(command(op).put("target", s.getString("id")))
+    }.apply { tag = TimerAction.Toggle }
+}
+
 internal fun Agenda.controls(state: JSONObject, s: JSONObject, trail: Trail) =
     row().apply {
-        val running = s.isNull("pause")
-        fun toggle() {
-            val op = if (running) "pause" else "resume"
-            app.send(command(op).put("target", s.getString("id")))
-        }
         fun finish() = finishSession(state, s)
-        val title = if (running) "Pause" else "Resume"
-        val pause = barButton(title, if (running) R.drawable.pause else R.drawable.play,
-                trail.accent, trail.ground, ::toggle)
+        val pause = pauseButton(s, trail)
         val end = barButton(s.finishLabel(),
                 if (s.getBoolean("resting") || s.getString("task").isEmpty()) R.drawable.stop else R.drawable.check,
                 Trail.secondary, Trail.footerInk, ::finish)
-        add(pause.apply { tag = TimerAction.Toggle }, 1f)
+        add(pause, 1f)
         add(end.apply { tag = TimerAction.Finish }, 1f, 10)
         pause.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
         end.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
@@ -146,7 +148,7 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject, trail: Trail) =
 
 /** One visible tick updates the countdown, trail and optional daily total in the same frame. */
 internal class SessionClock(
-    activity: Agenda,
+    activity: Surfaces,
     state: JSONObject,
     session: JSONObject,
     compact: Boolean = false,
