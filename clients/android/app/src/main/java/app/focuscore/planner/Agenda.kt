@@ -452,7 +452,9 @@ class Agenda : Surfaces() {
         super.onResume()
         resumed = true
         leaving = false
-        covering = false
+        // Hiding the lock-screen timer can briefly resume and pause this
+        // activity behind the keyguard. Don't launch the timer again there.
+        if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
         // The first notification grant can resume the activity without another onStart.
         app.live?.refresh(force = true)
         app.view?.let {
@@ -463,6 +465,7 @@ class Agenda : Surfaces() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
         if (app.listener === observe) app.agendaFocused = hasFocus
         if (hasFocus) getSystemService(android.app.NotificationManager::class.java).cancel(2)
         if (hasFocus) settings?.refreshNotifications()

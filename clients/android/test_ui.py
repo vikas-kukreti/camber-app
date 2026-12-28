@@ -701,6 +701,19 @@ def locked_timer():
         assert all(s not in tree and s not in card for s in
                    ("Private task", "Private step", "Back to plan", "Finish task", "End session", "Skip break"))
 
+    def unlock():
+        shell("locksettings", "clear", "--old", pin)
+        # The secure keyguard can still be powering the display down after
+        # the timer closes. Dismiss only once the display is fully awake.
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            shell("input", "keyevent", "WAKEUP")
+            power = shell("dumpsys", "power")
+            if "mWakefulness=Awake" in power and "mWakefulnessChanging=false" in power:
+                break
+            time.sleep(.5)
+        shell("wm", "dismiss-keyguard")
+
     try:
         lock()
         tap("Pause")
@@ -709,12 +722,12 @@ def locked_timer():
         tap("Resume")
         find("Pause")
         tap("Hide timer")
+        assert device(packageName=package).wait_gone(timeout=8)
         time.sleep(1)
         assert not device(packageName=package).exists
         assert "Pause" in timer_record()
     finally:
-        shell("locksettings", "clear", "--old", pin)
-        shell("wm", "dismiss-keyguard")
+        unlock()
     find("Next step · Private step")
     tap("End session")
     find("Start Private task")
@@ -733,9 +746,7 @@ def locked_timer():
         alert = next(r for r in alerts if f"pkg={package} " in r.splitlines()[0] and "channel=phase" in r.splitlines()[0])
         assert "Break complete" in alert and "Choose next" in alert and "Private task" not in alert
     finally:
-        shell("input", "keyevent", "WAKEUP")
-        shell("locksettings", "clear", "--old", pin)
-        shell("wm", "dismiss-keyguard")
+        unlock()
     find("What’s next\\?")
 
 
