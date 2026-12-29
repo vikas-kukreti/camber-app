@@ -1112,14 +1112,23 @@ def check_agenda(name):
 def timer_tabs():
     timer = find("Expand timer")
     resume = find("Resume")
+    more = find("Timer options", role="android.widget.ImageButton")
+    finish = find("Complete Write project brief", role="android.widget.ImageButton")
 
-    def check_player(add):
+    def check_player():
         assert find("Expand timer") == timer and find("Resume") == resume, "Paused timer moved"
-        find(add, role="android.widget.ImageButton")
+        assert find("Timer options") == more and find("Complete Write project brief") == finish
 
     swipe_tab("Today", reverse=True)  # No wrap from the first tab.
     swipe_tab("Inbox")
-    check_player("Add to Inbox")
+    check_player()
+    assert not device(description="Add to Inbox", packageName=package).exists
+    tap("Timer options")
+    find("Add to Inbox")
+    find("End session, keep task open")
+    capture("06-timer-options")
+    tap("Done")
+    check_player()
     inbox = find("Your inbox is clear")
     dock = find("Open Inbox")
     # Hold a short drag above touch slop. A slow release must snap back,
@@ -1134,7 +1143,7 @@ def timer_tabs():
         time.sleep(.3)
         assert find("Your inbox is clear")[0] > inbox[0] + 10
         assert find("Open Inbox") == dock
-        check_player("Add to Inbox")
+        check_player()
     finally:
         shell("cmd", "input", "motionevent", "UP", x + width // 10, y)
     time.sleep(.55)
@@ -1142,11 +1151,11 @@ def timer_tabs():
     assert find("Your inbox is clear") == inbox
     swipe_tab("Upcoming")
     find("Plan tomorrow")
-    check_player("Add task for tomorrow")
+    check_player()
     capture("06-upcoming")
     swipe_tab("Progress")
     find("This week")
-    check_player("Add task for today")
+    check_player()
     capture("06-progress")
     swipe_tab("Progress")  # No wrap from the last tab.
     tap("Previous week")
@@ -1155,7 +1164,7 @@ def timer_tabs():
     swipe_tab("Inbox", reverse=True)
     swipe_tab("Today", reverse=True)
     find("Switch focus to Water the plants")
-    check_player("Add task")
+    check_player()
     tap("Open Inbox")
     check_tab("Inbox")
     tap("Open Upcoming")
@@ -1168,7 +1177,7 @@ def timer_tabs():
     find("This week")
     tap("Open Today")
     check_tab("Today")
-    check_player("Add task")
+    check_player()
 
 
 def scenario():

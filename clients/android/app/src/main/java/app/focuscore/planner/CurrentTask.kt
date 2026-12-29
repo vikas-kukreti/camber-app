@@ -116,13 +116,18 @@ internal fun Surfaces.phaseField(session: JSONObject) = when {
 /** The active task appears only here, even when switching days or looking in Inbox. */
 internal fun Agenda.currentTask(
     task: JSONObject, session: JSONObject, clock: SessionClock,
-    expand: () -> Unit, edit: () -> Unit, addLabel: String, capture: () -> Unit,
-) = compactPlayer(session, clock, expand, addLabel, capture, task, edit,
-    finishLabel = endKeepingTask, finish = { stopSession(session) })
+    expand: () -> Unit, edit: () -> Unit, capture: () -> Unit,
+): LinearLayout {
+    val options = iconButton(R.drawable.more, "Timer options", Color.TRANSPARENT, ink) {
+        timerOptions(session, task.optString("resumeNote").isNotBlank(), edit, capture)
+    }.apply { tag = TimerAction.Options }
+    return compactPlayer(session, clock, expand, options, task, edit,
+        finishLabel = "Complete ${task.getString("title")}", finish = { complete(task, session.getString("id")) })
+}
 
 /** One player for a task, free focus, a stopwatch or a break. */
 internal fun Agenda.compactPlayer(
-    session: JSONObject, clock: SessionClock, expand: () -> Unit, addLabel: String, capture: () -> Unit,
+    session: JSONObject, clock: SessionClock, expand: () -> Unit, trailing: View,
     task: JSONObject? = null, edit: (() -> Unit)? = null, phaseChanged: Boolean = false,
     finishLabel: String, finish: () -> Unit,
 ) = column().apply {
@@ -201,24 +206,12 @@ internal fun Agenda.compactPlayer(
             square(toggleIcon, Design.mobileIcon)
             add(toggleLabel, gap = 5)
         }, 1f)
-        val end = if (task == null) iconButton(
-            if (finishLabel == Design.finishTask) R.drawable.check else R.drawable.stop,
-            finishLabel, Color.TRANSPARENT, ink, finish)
-            else iconButton(R.drawable.check, "Complete $title", Color.TRANSPARENT, tint) {
-                complete(task, session.getString("id"))
-            }
-        square(end.apply {
+        square(iconButton(session.finishIcon(), finishLabel, Color.TRANSPARENT, if (task != null) tint else ink, finish).apply {
             tag = TimerAction.Finish
             background = InsetDrawable(shape(tint, 22).apply { alpha = if (dark) 42 else 24 }, dp(5))
             focusPress()
         }, target)
-        if (task != null) square(iconButton(R.drawable.more, "Timer options", Color.TRANSPARENT, ink) {
-            timerOptions(session, note.isNotBlank(), edit, finishLabel, finish)
-        }.apply { tag = TimerAction.Options; focusPress() }, target)
-        square(iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply {
-            tag = TimerAction.Add
-            focusPress()
-        }, target)
+        square(trailing.apply { focusPress() }, target)
         if (phaseChanged) emphasizePhase()
     }
     setPadding(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(if (compactHeight) 3 else 8))
@@ -228,6 +221,8 @@ internal fun Agenda.compactPlayer(
         private val labelWidth = toggleLabel.paint.measureText("Resume").toInt() + dp(24)
         private val pillWidth = labelWidth + dp(Design.mobileIcon + 5)
         private val summaryWidth = dp(16) + (caption.textSize * if (session.countUp) 9f else 7.5f).toInt()
+        // Give the task title and note room before adding text to the pause button.
+        private val preferredWidth = if (task == null) summaryWidth else dp(16) + (caption.textSize * 11).toInt()
 
         init {
             tag = task?.getString("id")
@@ -251,7 +246,7 @@ internal fun Agenda.compactPlayer(
             val otherButtons = controlsWidth - dp(target)
             val strip = when {
                 stacked -> available
-                available >= summaryWidth + otherButtons + pillWidth -> otherButtons + pillWidth
+                available >= preferredWidth + otherButtons + pillWidth -> otherButtons + pillWidth
                 else -> controlsWidth
             }
             orientation = if (stacked) VERTICAL else HORIZONTAL
@@ -267,7 +262,7 @@ internal fun Agenda.compactPlayer(
 }
 
 private fun Agenda.timerOptions(
-    session: JSONObject, hasNote: Boolean, edit: (() -> Unit)?, finishLabel: String, finish: () -> Unit,
+    session: JSONObject, hasNote: Boolean, edit: () -> Unit, capture: () -> Unit,
 ) {
     if (currentPage != null) return
     val page = PlannerPage(this, Presentation.Sheet)
@@ -288,10 +283,12 @@ private fun Agenda.timerOptions(
         pad(Design.mobileGutter, 12)
         add(sheetHeader("Timer options", sheetAction("Done", page::dismiss)))
         val options = column().apply {
+            // The same player stays attached while the user switches tabs.
+            add(option(timerAddLabel, TimerAction.Add, capture))
             add(option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) })
-            if (edit != null) add(option(Design.editTask, TimerAction.Edit, edit))
+            add(option(Design.editTask, TimerAction.Edit, edit))
             divider(.6f)
-            add(option(finishLabel, TimerAction.Stop, finish))
+            add(option(endKeepingTask, TimerAction.Stop) { stopSession(session) })
         }
         addView(ScrollView(this@timerOptions).apply { addView(options) }, LinearLayout.LayoutParams(-1, -2, 1f))
     })

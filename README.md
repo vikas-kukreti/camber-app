@@ -82,8 +82,8 @@ the dial open. On an empty day, use the start button to focus without a task.
   Choose **Back to plan** to keep the controls with your active task.
   On Android and Apple devices, tap the compact timer or swipe up on it
   to return to fullscreen focus. On Android, tap the checkmark to finish
-  the task. Open **…** on the timer to edit the task, leave a resume note or
-  end the session with the task still open.
+  the task. Open **…** on the timer to add a task to the current tab, edit the
+  active task, leave a resume note or end the session with the task still open.
   To switch tasks, press play on another task and confirm **Switch focus**.
   Open focus setup beside the timer shortcut. On Android, you can also
   hold a task's play button to adjust its timer before starting. Choose an optional task,

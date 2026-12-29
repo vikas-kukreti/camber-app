@@ -325,6 +325,10 @@ class Agenda : Surfaces() {
         PlanTab.Progress -> "Add task for today"
     }
 
+    // Task controls stay attached through tab changes. Resolve the destination
+    // when the user opens the menu, even if the session started on another tab.
+    internal val timerAddLabel get() = addLabel(tab)
+
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         tab = PlanTab.entries.find { it.name == saved?.getString("tab") }
@@ -1175,7 +1179,7 @@ class Agenda : Surfaces() {
             surface.clock = clock
             val entering = switching || changed
             if (active != null) {
-                surface.player.addView(currentTask(active, s, clock, ::expandTimer, { edit(active) }, addLabel) { edit() })
+                surface.player.addView(currentTask(active, s, clock, ::expandTimer, { edit(active) }) { edit() })
             } else {
                 surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
             }

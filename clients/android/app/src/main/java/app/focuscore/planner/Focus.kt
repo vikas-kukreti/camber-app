@@ -79,6 +79,9 @@ private fun JSONObject.finishLabel() =
         else -> Design.finishTask
     }
 
+internal fun JSONObject.finishIcon() =
+    if (getBoolean("resting") || getString("task").isEmpty()) R.drawable.stop else R.drawable.check
+
 internal fun Agenda.stopSession(s: JSONObject) {
     app.send(command("stop").put("target", s.getString("id"))) {
         if (!s.getBoolean("resting") && app.view?.isNull("session") == true)
@@ -187,9 +190,7 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject) =
     row().apply {
         fun finish() = finishSession(state, s)
         val pause = pauseButton(s)
-        val end = barButton(s.finishLabel(),
-                if (s.getBoolean("resting") || s.getString("task").isEmpty()) R.drawable.stop else R.drawable.check,
-                secondary, ink, ::finish)
+        val end = barButton(s.finishLabel(), s.finishIcon(), secondary, ink, ::finish)
         add(pause, 1f)
         add(end.apply { tag = TimerAction.Finish; focusPress() }, 1f, 10)
         pause.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
@@ -269,8 +270,11 @@ internal fun Agenda.timer(
     phaseChanged: Boolean,
     capture: () -> Unit,
     expand: () -> Unit,
-) = compactPlayer(s, clock, expand, addLabel, capture, phaseChanged = phaseChanged,
-    finishLabel = s.finishLabel(), finish = { finishSession(state, s) })
+): LinearLayout {
+    val add = iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply { tag = TimerAction.Add }
+    return compactPlayer(s, clock, expand, add, phaseChanged = phaseChanged,
+        finishLabel = s.finishLabel(), finish = { finishSession(state, s) })
+}
 
 fun Agenda.nextTask(
     state: JSONObject,

@@ -504,6 +504,26 @@ class AgendaTest {
         checkHidden()
         assertEquals(1, view().tree().filterIsInstance<TextView>().count { it.isShown && it.text == "Study trees" })
         val player = view().tree().filterIsInstance<TimerHandle>().single()
+        for ((destination, add) in listOf(
+            "Inbox" to Design.addToInbox, "Upcoming" to "Add task for tomorrow",
+            "Progress" to "Add task for today", "Today" to Design.addTask,
+        )) {
+            view().menu(destination)
+            assertTrue(player.isShown && player.findViewWithTag<View>(TimerAction.Add) == null)
+            assertTrue(control("Resume") != null && control("Complete Study trees") != null)
+            control("Timer options")!!.performClick()
+            val options = controller.get().currentPage!!
+            val capture = options.findViewWithTag<View>(TimerAction.Add)
+            assertEquals(add, capture.contentDescription)
+            if (destination == "Inbox") {
+                capture.performClick()
+                until { controller.get().currentPage?.tree()?.any { it is TextView && it.text == "Inbox · No estimate" } == true }
+                controller.get().currentPage!!.dismiss()
+            } else options.dismiss()
+            until { controller.get().currentPage == null }
+            assertEquals(watch.getString("id"), session()!!.getString("id"))
+            checkHidden()
+        }
         fun drag(end: Int) {
             fun touch(action: Int, y: Float) {
                 val event = MotionEvent.obtain(0, 0, action, player.width * .4f, y, 0)
