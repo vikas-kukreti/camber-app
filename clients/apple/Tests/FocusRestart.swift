@@ -161,7 +161,10 @@
         let window = await activatePlan()
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
-            window.appearance = NSAppearance(named: appearance)
+            let previous = NSApp.appearance
+            NSApp.appearance = NSAppearance(named: appearance)
+            window.appearance = NSApp.appearance
+            defer { NSApp.appearance = previous }
             // Let the appearance change and finite entrance animations settle.
             try! await Task.sleep(for: .milliseconds(950))
             // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
@@ -200,14 +203,17 @@
             let xs = width * 2 / 5 ..< width * 3 / 5
             let ys = home ? (height / 8 ..< height * 9 / 11) : (height / 4 ..< height * 2 / 3)
             let samples = withExtendedLifetime(context) {
+                // Match the card to the rendered canvas. SwiftUI can retain
+                // the previous scheme during a window change.
+                let canvas = Int(pixels[(height / 2 * width + width / 30) * 4])
+                let shades = canvas < 128 ? 25...44 : 234...249
                 var matches = 0
                 for y in ys {
                     for x in xs {
                         let i = (y * width + x) * 4
                         if home {
-                            // Both the normal and hovered row are neutral dark gray.
                             let value = Int(pixels[i])
-                            if (25...44).contains(value), abs(Int(pixels[i + 1]) - value) < 4,
+                            if shades.contains(value), abs(Int(pixels[i + 1]) - value) < 4,
                                abs(Int(pixels[i + 2]) - value) < 5 { matches += 1 }
                         } else if abs(Int(pixels[i]) - target.0) < 8,
                            abs(Int(pixels[i + 1]) - target.1) < 8,
@@ -225,7 +231,7 @@
             store.send("goal", ["minutes": 60])
             await waitFor { store.plan.tasks.count == 1 && store.plan.goal == 60 }
             precondition(!calendar.visible && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
-            await capturePlan("today", .darkAqua)
+            await capturePlan("today", .aqua)
             calendar.toggleVisibility()
             let weekHeight = Design.weekdayHeight + Design.controlTarget
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
