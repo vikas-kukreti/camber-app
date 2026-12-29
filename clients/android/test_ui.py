@@ -1043,7 +1043,12 @@ def check_agenda(name):
             if previous is None:
                 assert bounds[1] - title[3] < title[3] - title[1], (name, bounds, title)
             else:
-                assert image.getpixel((image.width // 2, (previous[3] + bounds[1]) // 2)) == canvas, name
+                # A task with recorded focus time has an extra line, so the
+                # gutter can sit away from the midpoint between play buttons.
+                gap = [y for y in range(previous[3], bounds[1])
+                       if image.getpixel((image.width // 2, y)) == canvas]
+                assert gap and gap[-1] - gap[0] + 1 == len(gap), (name, gap)
+                assert abs(len(gap) - (bounds[3] - bounds[1]) / 6) <= 2, (name, gap)
             previous = bounds
             play = image.crop(bounds).convert("RGB")
             background = sum(count for count, color in play.getcolors(play.width * play.height) if color == surface)
