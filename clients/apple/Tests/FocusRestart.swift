@@ -7,6 +7,7 @@
     // miss repeated layout of the compact clock delaying the status label.
     @MainActor
     enum ClockRenderProbe {
+        static var calendarHeight: CGFloat?
         static private(set) var windowLabels = [String: Int]()
         static private(set) var expanded = false
         static private(set) var menuLabels = Set<String>()
@@ -52,13 +53,19 @@
         }
         plan.session = session("first", start: 5, end: 1805)
         precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
+        let active = Item(id: "open", day: today)
+        precondition(plan.session?.isActive(active) == true)
+        precondition(plan.session?.isActive(Item(id: "open", day: today, done: true)) == false)
+        precondition(plan.session?.isActive(Item(id: "other", day: today)) == false)
         plan.session?.remainingFocus = 15
         let chain = AnytimeReminders.timerRequests(plan, now: now)
         let times = chain.map { ($0.trigger as! UNTimeIntervalNotificationTrigger).timeInterval }
         precondition(times == [1810, 2115, 3020, 3320])
         precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
         plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
+        precondition(plan.session?.isActive(active) == false)
         plan.session?.remainingFocus = 15
+        precondition(plan.session?.isActive(active) == true)
         precondition(plan.session?.rootID == "first")
         precondition(plan.afterBreak(plan.session!) == "Writing")
         let preparing = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(1805))
@@ -170,12 +177,17 @@
                 precondition(window.isKeyWindow && window.attachedSheet == nil)
                 return
             }
-            // Check the visor's pale blue or midnight fill in the rendered plan.
+            if name == "month" {
+                // In a short window the six weeks can push every task below the fold.
+                precondition(ClockRenderProbe.calendarHeight == Design.weekdayHeight + 6 * Design.controlTarget)
+                return
+            }
+            // The date header no longer contains artwork. Check the neutral
+            // task surface on Today, and Pip on empty and finished days.
             guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
                 preconditionFailure("Missing plan screenshot")
             }
-            // Normalize the capture to top-down RGBA bytes. AppKit's colorAt
-            // coordinates can put the small header crop over the bottom toolbar.
+            // Normalize the capture to top-down RGBA bytes.
             let width = image.width, height = image.height
             let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                     bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -184,35 +196,55 @@
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
             let target = dark ? (16, 31, 60) : (236, 242, 255)
-            let header = name == "today" || name == "month"
-            let xs = header ? (width / 20 ..< width / 6) : (width * 2 / 5 ..< width * 3 / 5)
-            let ys = header ? (height / 14 ..< height / 6) : (height / 4 ..< height * 2 / 3)
-            let visor = withExtendedLifetime(context) {
+            let home = ["today", "week", "active"].contains(name)
+            let xs = width * 2 / 5 ..< width * 3 / 5
+            let ys = home ? (height / 8 ..< height * 9 / 11) : (height / 4 ..< height * 2 / 3)
+            let samples = withExtendedLifetime(context) {
                 var matches = 0
                 for y in ys {
                     for x in xs {
                         let i = (y * width + x) * 4
-                        if abs(Int(pixels[i]) - target.0) < 8,
+                        if home {
+                            // Both the normal and hovered row are neutral dark gray.
+                            let value = Int(pixels[i])
+                            if (25...44).contains(value), abs(Int(pixels[i + 1]) - value) < 4,
+                               abs(Int(pixels[i + 2]) - value) < 5 { matches += 1 }
+                        } else if abs(Int(pixels[i]) - target.0) < 8,
                            abs(Int(pixels[i + 1]) - target.1) < 8,
                            abs(Int(pixels[i + 2]) - target.2) < 8 { matches += 1 }
                     }
                 }
                 return matches
             }
-            print("Pip visor samples in \(name): \(visor)")
-            precondition(visor > (header ? 100 : 1000))
+            print("Surface samples in \(name): \(samples)")
+            precondition(samples > 1000)
         }
         if !restarting {
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
-            await waitFor { store.plan.tasks.count == 1 }
-            precondition(!calendar.expanded && calendar.progress == 0)
+            store.send("goal", ["minutes": 60])
+            await waitFor { store.plan.tasks.count == 1 && store.plan.goal == 60 }
+            precondition(!calendar.visible && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
             await capturePlan("today", .darkAqua)
-            calendar.toggle(reduced: false)
+            calendar.toggleVisibility()
+            let weekHeight = Design.weekdayHeight + Design.controlTarget
+            await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
+            precondition(calendar.visible && !calendar.expanded && calendar.progress == 0)
+            await capturePlan("week", .darkAqua)
+            NotificationCenter.default.post(name: .monthRequest, object: nil)
+            await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
             await capturePlan("month", .darkAqua)
             precondition(calendar.expanded && calendar.progress == 1)
             calendar.finish(-100, reduced: true)
+            await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
+            calendar.toggleVisibility()
+            await waitFor { ClockRenderProbe.calendarHeight == nil }
             precondition(!calendar.expanded && calendar.progress == 0)
+            calendar.finish(100, reduced: true)
+            await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
+            precondition(calendar.visible && !calendar.expanded)
+            calendar.toggleVisibility()
+            await waitFor { ClockRenderProbe.calendarHeight == nil }
             window.appearance = nil
             store.act("start", store.plan.tasks[0])
         }
@@ -228,8 +260,10 @@
                 await checkCycle(window, switchPrompt: cycle == 1)
                 print("Window timer exit \(cycle): menu and compact timer matched six resumed ticks")
             }
+            await capturePlan("active", .darkAqua)
             let frame = window.frame
-            settings.wrappedValue = true
+            NotificationCenter.default.post(name: .settingsRequest, object: nil)
+            await waitFor { settings.wrappedValue }
             await capturePlan("settings", .darkAqua)
             settings.wrappedValue = false
             window.appearance = nil

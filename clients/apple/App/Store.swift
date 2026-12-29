@@ -82,14 +82,17 @@ struct Item: Codable, Identifiable, Equatable {
         return Calendar.current.isDateInToday(date) ? "Today" : date.formatted(date: .abbreviated, time: .omitted)
     }
 
+    var timeRange: String? {
+        guard let minute else { return nil }
+        func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
+        let end = minute + minutes
+        return "\(clock(minute))–\(clock(end))" + (end >= 1440 ? " " + Design.nextDay : "")
+    }
+
     var details: String { details(duration: nil) }
     func details(duration: String?) -> String {
         var parts = [String]()
-        if let minute {
-            func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
-            let end = minute + minutes
-            parts.append("\(clock(minute))–\(clock(end))" + (end >= 1440 ? " " + Design.nextDay : ""))
-        }
+        if let timeRange { parts.append(timeRange) }
         parts.append(duration ?? "\(minutes) min")
         if self.repeat != "none" { parts.append(self.repeat.capitalized) }
         let summary = contentSummary
@@ -151,6 +154,9 @@ struct Session: Decodable, Identifiable {
         return String(root.hasSuffix("-rest") ? root.dropLast(5) : root)
     }
     var intermediateBreak: Bool { resting && remainingFocus > 0 }
+    func isActive(_ item: Item) -> Bool {
+        !item.done && item.id == task && (!resting || intermediateBreak)
+    }
     var leadIn: TimeInterval { countdown ? 5 : 0 }
     var style: TimerStyle { TimerStyle(paused: pause != nil, resting: resting) }
     var phase: String {

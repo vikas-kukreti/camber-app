@@ -19,7 +19,8 @@ sealed partial class Agenda
     string? captureDay;
     bool adding;
     Grid? actionsBar;
-    Button? quickFocus, setup;
+    Button? quickFocus;
+    Border? focusActions;
     TextBlock? placeholder;
 
     void ClearDraft(string target, string original)
@@ -59,12 +60,17 @@ sealed partial class Agenda
 
     Grid CaptureBar()
     {
-        var plus = Btn(Glyph(Symbol.Add, Accent), QuickAdd, Brushes.Transparent, Accent);
+        var plus = Btn(Glyph(Symbol.Add, Accent), () =>
+        {
+            if (string.IsNullOrWhiteSpace(captureTitle.Text)) Editor(null, capture: inboxOpen);
+            else QuickAdd();
+        }, Brushes.Transparent, Accent);
         var details = Btn(Glyph(Symbol.Edit, Muted), () => Editor(null, capture: inboxOpen), Brushes.Transparent);
         plus.Padding = details.Padding = new Thickness(4);
-        plus.ToolTip = "Add task (Enter)";
+        plus.ToolTip = "Open full task editor (Ctrl+N)";
         AutomationProperties.SetName(plus, Design.AddTask);
         details.ToolTip = "Open full task editor (Ctrl+N)";
+        details.Visibility = Visibility.Collapsed;
         AutomationProperties.SetName(details, Design.NewTask);
         AutomationProperties.SetHelpText(details, details.ToolTip.ToString());
         captureTitle.Template = (ControlTemplate)Application.Current.FindResource("FramedInput");
@@ -80,15 +86,17 @@ sealed partial class Agenda
         var input = new Grid { Children = { placeholder, captureTitle } };
         var frame = new Border
         {
-            Child = ReadingRow(input, plus, input, details), Background = Surface, BorderBrush = Edge,
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Design.FieldRadius),
-            Margin = new Thickness(0, 0, 6, 0)
+            Child = ReadingRow(input, plus, input, details), Background = Surface, BorderBrush = Brushes.Transparent,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Design.FieldRadius)
         };
-        frame.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = frame.IsKeyboardFocusWithin ? Accent : Edge;
+        frame.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = frame.IsKeyboardFocusWithin ? Accent : Brushes.Transparent;
         captureTitle.TextChanged += (_, _) =>
         {
             if (captureDay == null) return;
             placeholder.Visibility = captureTitle.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            bool ready = !string.IsNullOrWhiteSpace(captureTitle.Text);
+            details.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+            plus.ToolTip = ready ? "Add task (Enter)" : details.ToolTip;
             if (captureTitle.Text.Length == 0) drafts.Remove(captureDay);
             else drafts[captureDay] = captureTitle.Text;
         };
@@ -98,16 +106,27 @@ sealed partial class Agenda
             e.Handled = true;
             if (!e.IsRepeat) QuickAdd();
         };
-        quickFocus = Btn(IconLabel(Symbol.Clock, Design.QuickFocus, Ink), StartPomodoro, Surface);
+        quickFocus = Btn(IconLabel(Symbol.Clock, Design.QuickFocus, Accent), StartPomodoro, Brushes.Transparent, Accent);
+        quickFocus.Padding = new Thickness(9, 4, 9, 4);
         AutomationProperties.SetName(quickFocus, Design.Pomodoro);
-        setup = DurationButton();
-        var bar = ReadingRow(frame, frame, quickFocus, setup);
-        bar.Margin = new Thickness(14, 10, 14, 16);
+        var setup = DurationButton();
+        setup.Background = Brushes.Transparent;
+        setup.BorderThickness = new Thickness(0);
+        var divider = new Border { Width = 1, Height = 18, Background = Divider };
+        focusActions = new Border
+        {
+            Background = Surface, CornerRadius = new CornerRadius(Design.FieldRadius),
+            Margin = new Thickness(Design.ControlGap, 0, 0, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, divider, setup } }
+        };
+        var bar = ReadingRow(frame, frame, focusActions);
+        bar.Margin = new Thickness(Design.DesktopGutter, 10, Design.DesktopGutter, 18);
         return bar;
     }
 
     void SetActions()
     {
+        player.MaxWidth = Design.DesktopWidth + (session == null ? 2 * Design.DesktopGutter : 0);
         if (session != null) { player.Child = TimerCard(session, false); return; }
         actionsBar ??= CaptureBar();
         string target = inboxOpen ? "" : day;
@@ -120,8 +139,8 @@ sealed partial class Agenda
         placeholder!.Text = name;
         AutomationProperties.SetName(captureTitle, name);
         AutomationProperties.SetHelpText(captureTitle, "Enter to add. Ctrl+N for details.");
-        quickFocus!.Visibility = setup!.Visibility = inboxOpen ? Visibility.Collapsed : Visibility.Visible;
-        DescribeStart(quickFocus, Design.DefaultMinutes, Design.Pomodoro + " (Ctrl+Shift+P)");
+        focusActions!.Visibility = inboxOpen ? Visibility.Collapsed : Visibility.Visible;
+        DescribeStart(quickFocus!, Design.DefaultMinutes, Design.Pomodoro + " (Ctrl+Shift+P)");
         if (player.Child != actionsBar) player.Child = actionsBar;
     }
 

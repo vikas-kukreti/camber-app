@@ -13,13 +13,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
 
-fun Agenda.sessionField(s: JSONObject) =
-    when {
-        !s.isNull("pause") -> Design.pauseField(dark)
-        s.getBoolean("resting") -> Design.breakField(dark)
-        else -> Design.focusField(dark)
-    }
-
 fun Agenda.signal(s: JSONObject) =
     when {
         !s.isNull("pause") -> Design.pauseSignal(dark)
@@ -273,6 +266,7 @@ internal fun Agenda.timer(
                             setTextColor(color)
                         }, LinearLayout.LayoutParams(-1, dp(30)))
                         add(label(caption, Design.metadata, ink).apply {
+                            tag = "session-caption"
                             maxLines = if (!compactHeight && resources.configuration.fontScale > 1.3f) 2 else 1
                             ellipsize = TextUtils.TruncateAt.END
                             contentDescription = "${s.phase()} · $title"
@@ -296,10 +290,9 @@ internal fun Agenda.timer(
                     Design.mobileTarget,
                     Design.controlGap,
                 )
-                square(
+                if (rest || s.getString("task").isEmpty()) square(
                     iconButton(
-                        if (rest || s.getString("task").isEmpty()) R.drawable.stop
-                        else R.drawable.check,
+                        R.drawable.stop,
                         s.finishLabel(),
                         secondary,
                         ink,
@@ -309,7 +302,7 @@ internal fun Agenda.timer(
                     Design.mobileTarget,
                     Design.controlGap,
                 )
-                square(iconButton(R.drawable.add, addLabel, secondary, ink, capture).apply {
+                square(iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply {
                     tag = TimerAction.Add
                 }, Design.mobileTarget, Design.controlGap)
             }

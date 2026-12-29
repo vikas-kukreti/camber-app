@@ -131,7 +131,7 @@ class AgendaTest {
         checkBar(action(Design.pomodoro)!!, action(Design.addTask)!!)
         val choose = root.tree().single { it.contentDescription == Design.focusDuration }
         assertTrue(choose.width >= activity.dp(Design.mobileTarget))
-        root.tree().first { it.contentDescription == Design.inbox }.performClick()
+        root.menu(Design.inbox)
         checkBar(action(Design.addToInbox)!!)
         controller.pause().stop().destroy()
     }
@@ -247,6 +247,11 @@ class AgendaTest {
         performClick()
         // Wait for the live page, so subsequent clicks never target its preview.
         until { !isAttachedToWindow }
+    }
+
+    private fun View.menu(item: String) {
+        tree().first { it.contentDescription == "More options" }.performClick()
+        tree().first { it.contentDescription?.toString()?.substringBefore(" · ") == item }.navigateBack()
     }
 
     @Test
@@ -614,7 +619,7 @@ class AgendaTest {
         assertTrue(option("82m").isSelected)
         page().dismiss()
         until { controller.get().currentPage == null }
-        root().tree().first { it.contentDescription?.startsWith("Settings ·") == true }.performClick()
+        root().menu("Settings")
         (option(Design.syncDevices).parent.parent as View).performClick()
         fun inputs() = page().tree().filterIsInstance<EditText>().toList()
         inputs()[0].setText("https://sync.example.org")
@@ -740,8 +745,10 @@ class AgendaTest {
         for (play in idle.values + start) {
             assertTrue(play is ImageButton)
             val row = play.parent as ViewGroup
-            assertTrue(row.background == null)
-            assertEquals(activity.dp(8), row.paddingTop)
+            val surface = row.background as android.graphics.drawable.GradientDrawable
+            assertEquals(activity.card, surface.color!!.defaultColor)
+            assertEquals(activity.dp(Design.cardRadius).toFloat(), surface.cornerRadius)
+            assertEquals(activity.dp(4), row.paddingTop)
             assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
         }
         start.performClick()
@@ -756,13 +763,14 @@ class AgendaTest {
         }
         val switch = action("Switch focus to Draft")!!
         val section = (switch.parent as View).parent
-        val divider = (section as ViewGroup).getChildAt(1)
-        val params = divider.layoutParams as ViewGroup.MarginLayoutParams
+        val secondRow = (section as ViewGroup).getChildAt(1)
+        val params = secondRow.layoutParams as ViewGroup.MarginLayoutParams
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.width)
         assertEquals(0, params.marginStart)
         assertEquals(0, params.marginEnd)
-        assertEquals(.55f, divider.alpha, .001f)
-        val progress = root.tree().filterIsInstance<TextView>().first { it.text.endsWith(" planned") }
+        assertEquals(activity.dp(8), params.topMargin)
+        assertTrue(root.tree().filterIsInstance<TextView>().none { it.text.endsWith(" planned") })
+        assertTrue(action("Finish task") == null && action("Complete Outline") != null)
         assertEquals(activity.muted, (switch as ImageButton).imageTintList!!.defaultColor)
         assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
@@ -770,7 +778,7 @@ class AgendaTest {
         assertTrue(action("Resume")!!.isFocused)
         assertTrue(switch === action("Switch focus to Draft"))
         assertTrue(section === (switch.parent as View).parent)
-        assertTrue(progress.isAttachedToWindow)
+        assertTrue(secondRow.isAttachedToWindow)
         action("Resume")!!.performClick()
         until { action("Focus in · Outline") != null }
         assertTrue(action("Pause")!!.isFocused)
@@ -829,7 +837,7 @@ class AgendaTest {
         until { control("Resume") != null }
         assertTrue(control(Design.backToPlan) == null)
         assertTrue(root.tree().filterIsInstance<TextView>().any {
-            it.contentDescription == "Paused · Review" && it.text == "Review"
+            it.contentDescription == "Paused · Review" && it.text in listOf("Paused", "Review")
         })
         control("Expand timer")!!.performClick()
         assertTrue(text("Paused") != null)
@@ -861,7 +869,7 @@ class AgendaTest {
         text("End session")!!.performClick()
         until { control(Design.backToPlan) == null && control("Start Review") != null }
         assertTrue(text("Review") != null)
-        control("Inbox")!!.performClick()
+        root.menu("Inbox")
         control("Add to Inbox")!!.performClick()
         val inbox = activity.currentPage!!
         assertTrue(inbox.tree().any { it is TextView && it.text == "Inbox · 25 min" && it.isShown })
@@ -875,20 +883,22 @@ class AgendaTest {
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
-        val strip = root.tree().filterIsInstance<WeekStrip>().first()
         val heading = "Today · ${LocalDate.now().format(fmt)}"
+        assertTrue(root.tree().none { it is WeekStrip })
+        control("$heading, Show calendar")!!.performClick()
+        val strip = root.tree().filterIsInstance<WeekStrip>().first()
         assertTrue(strip.isShown && !strip.expanded)
         assertTrue(text(Design.showMonth) == null && text(Design.showWeek) == null)
-        control("$heading, Show month")!!.performClick()
+        control("Show month")!!.performClick()
         assertTrue(strip.expanded && text(Design.showWeek) == null)
-        control("$heading, Show week")!!.performClick()
+        control("Show week")!!.performClick()
         assertTrue(strip.isShown && !strip.expanded)
-        control("$heading, Show month")!!.performClick()
+        control("Show month")!!.performClick()
         strip.reveal(1f)
         val longDate = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
         if (control(tomorrow.format(longDate)) == null) strip.page(true)
         control(tomorrow.format(longDate))!!.performClick()
-        control("Inbox · 1")!!.performClick()
+        root.menu("Inbox")
         until { control("Schedule Inbox idea for $target") != null }
         control("Schedule Inbox idea for $target")!!.performClick()
         until { text("Added to $target") != null }
@@ -901,12 +911,13 @@ class AgendaTest {
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
-        assertTrue(control("Reopen Review") != null)
+        assertTrue(control("Reopen Review") == null && control("Show completed tasks") != null)
         assertTrue(text("All caught up") == null)
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
+        control("Show completed tasks")!!.performClick()
         until { control("Reopen Review") != null }
         control("Hide completed tasks")!!.performClick()
         assertTrue(control("Reopen Review") == null)
@@ -1100,7 +1111,7 @@ class AgendaTest {
         until { root().tree().any { it.contentDescription == Design.backToPlan } }
         root().button("Back to plan").navigateBack()
         val session = app.view!!.getJSONObject("session").getString("id")
-        root().button("Inbox · 1").performClick()
+        root().menu("Inbox")
         root().button("Schedule Inbox idea for Today")
         root().button("Back").navigateBack()
         val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
@@ -1118,7 +1129,9 @@ class AgendaTest {
         app.send(command("save").put("task", overdue))
         until { root().tree().any { it.contentDescription == "Start Overdue task" } }
         root().button("Overdue")
-        root().button("1h planned")
+        root().button("More options").performClick()
+        assertTrue(form().tree().filterIsInstance<TextView>().any { it.text.endsWith("1h planned") })
+        form().button("Done").navigateBack()
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
         root().button("45 min")
@@ -1294,6 +1307,8 @@ class AgendaTest {
         root.tree().first { it.contentDescription == "Complete Only task" }.performClick()
         until { text(Design.allDone) != null }
         val desk = root.tree().filterIsInstance<Desk>().single()
+        assertTrue(text("Only task") == null)
+        root.tree().first { it.contentDescription == "Show completed tasks" }.performClick()
         val views = root.tree().toList()
         val order = listOf(desk, text(Design.allDone)!!, text("Completed")!!, text("Only task")!!).map(views::indexOf)
         assertTrue(order.zipWithNext().all { (a, b) -> a < b })

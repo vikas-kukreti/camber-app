@@ -68,6 +68,8 @@ extension Design {
 
 extension Notification.Name {
     static let newTaskRequest = Notification.Name("Camber.newTaskRequest")
+    static let settingsRequest = Notification.Name("Camber.settingsRequest")
+    static let monthRequest = Notification.Name("Camber.monthRequest")
 }
 
 struct BackToPlan: View {
@@ -144,16 +146,27 @@ private struct FormAction: ButtonStyle {
 
 @Observable
 final class CalendarPull {
+    private(set) var visible = false
     private(set) var expanded = false
     private(set) var progress: CGFloat = 0
     private let travel = Design.controlTarget * 5
 
+    func toggleVisibility() {
+        visible.toggle()
+        expanded = false
+        progress = 0
+    }
+
     func drag(_ distance: CGFloat, reduced: Bool) {
-        guard !reduced else { return }
+        guard visible, !reduced else { return }
         progress = min(1, max(0, (expanded ? 1 : 0) + distance / travel))
     }
 
     func finish(_ distance: CGFloat, reduced: Bool) {
+        if !visible {
+            if distance > travel / 4 { toggleVisibility() }
+            return
+        }
         let open = expanded ? distance > -travel / 4 : distance > travel / 4
         expanded = open
         withAnimation(reduced ? nil : .easeOut(duration: Double(Design.arrivalMs) / 1000)) {
@@ -162,6 +175,7 @@ final class CalendarPull {
     }
 
     func toggle(reduced: Bool) {
+        if !visible { toggleVisibility() }
         finish(expanded ? -travel : travel, reduced: reduced)
     }
 }
@@ -169,7 +183,7 @@ final class CalendarPull {
 #if os(iOS)
     // Resolve both axes in one recognizer. A second drag on the date buttons
     // can win the upward gesture before the scroll view sees it.
-    private struct CalendarPan: UIViewRepresentable {
+    struct CalendarPan: UIViewRepresentable {
         let pull: CalendarPull
         let reduced: Bool
         let page: (CGFloat) -> Void
@@ -529,46 +543,6 @@ private struct Dial: View {
 
 #endif
 
-struct DayProgress: View {
-    let count: Int
-    let total: Int
-    let remaining: Int
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.colorScheme) private var scheme
-    private var summary: String { count == 0 ? "\(total) tasks" : "\(count) of \(total) completed" }
-    private var detail: String { "\(Design.plannedDuration(remaining)) planned" }
-
-    var body: some View {
-        VStack(spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(summary).fixedSize()
-                    Spacer(minLength: 12)
-                    Text(detail).fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(summary)
-                    Text(detail)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }.font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
-                .foregroundStyle(Design.muted(scheme))
-            if count > 0 {
-                ProgressView(value: Double(count), total: Double(total))
-                    .transition(.scale(scale: 0, anchor: .leading))
-                    .accessibilityLabel("Day progress")
-            }
-        }
-        .animation(reduced ? nil : Design.phaseMotion, value: count)
-        #if os(iOS)
-        // Expose the whole summary instead of a separate four-point bar.
-            .accessibilityRepresentation {
-                ProgressView("Day progress", value: Double(count), total: Double(total))
-                    .accessibilityValue("\(summary), \(Design.durationText(remaining)) planned")
-            }
-        #endif
-    }
-}
-
 // Keep the one-second refresh local to the clock or progress indicator. No ticks while paused.
 struct SessionTime<Content: View>: View {
     let session: Session
@@ -921,12 +895,14 @@ struct FocusGoal: View {
     let log: DayLog
     let offset: Int64
     @Environment(\.colorScheme) private var scheme
+    @State private var showing = false
 
     var body: some View {
         LedgerTime(running: log.entries.contains(where: \.running), log: log, offset: offset) { delta in
             let minutes = Int((log.total + delta) / 60_000)
             let progress = min(1, Double(log.total + delta) / Double(goal * 60_000))
-            return HStack(spacing: 7) {
+            let value = "\(minutes) of \(goal) minutes focused"
+            return Button { showing.toggle() } label: {
                 ZStack {
                     Circle().stroke(Design.divider(scheme), lineWidth: 3)
                     Circle().trim(from: 0, to: CGFloat(progress))
@@ -935,12 +911,22 @@ struct FocusGoal: View {
                     if minutes >= goal {
                         Image(systemName: "checkmark").font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Design.focusSignal(scheme))
+                    } else {
+                        Circle().fill(Design.focusSignal(scheme)).frame(width: 6, height: 6)
                     }
-                }.frame(width: 22, height: 22).padding(2)
-                Text("\(minutes) / \(goal) min focused").font(.subheadline).monospacedDigit()
-                    .foregroundStyle(Design.muted(scheme))
-            }.accessibilityElement(children: .ignore).accessibilityLabel("Daily focus goal")
-                .accessibilityValue("\(minutes) of \(goal) minutes focused")
+                }.frame(width: 21, height: 21)
+                    .frame(width: Design.controlTarget, height: Design.controlTarget)
+            }.buttonStyle(Press()).accessibilityLabel("Daily focus goal").accessibilityValue(value)
+                .help(value)
+                .popover(isPresented: $showing) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Daily focus goal").font(Design.sectionHeading)
+                        Text(value).font(.subheadline).monospacedDigit().foregroundStyle(Design.muted(scheme))
+                    }.padding()
+                        #if os(iOS)
+                            .presentationCompactAdaptation(.popover)
+                        #endif
+                }
         }
     }
 }
@@ -949,73 +935,82 @@ struct TaskRow: View {
     let task: Item
     let preview: Bool
     let overdue: Bool
-    let next: Bool
     let session: Session?
     let suggested: Bool
-    let previewText: String?
+    let breakMinutes: Int
     let worked: WorkedTime?
-    let showCompletedDetails: Bool
     let edit: () -> Void
     let act: (String) -> Void
     @State private var hovered = false
     @ScaledMetric(relativeTo: .subheadline) private var detailSize = Design.metadata
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    private var active: Bool { !preview && session?.isActive(task) == true }
+    private var metadata: String {
+        var parts = [String]()
+        if suggested { parts.append(Design.suggested) }
+        if overdue { parts.append(task.dateLabel) }
+        if let range = task.timeRange { parts.append(range) }
+        if breakMinutes > 0 {
+            parts.append("\(task.minutes)m + \((task.minutes + 29) / 30) × \(breakMinutes)m breaks")
+        } else if task.minute == nil && !task.done && !active {
+            parts.append(Design.plannedDuration(task.minutes))
+        }
+        if task.repeat != "none" { parts.append(task.repeat.capitalized) }
+        if !task.subtasks.isEmpty {
+            let total = task.subtasks.count
+            parts.append("\(task.subtasks.filter(\.done).count)/\(total) " + (total == 1 ? "step" : "steps"))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var title: some View {
+        let detail = metadata
+        return Button(action: edit) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(task.title).font(Design.taskHeading).lineSpacing(2).strikethrough(task.done)
+                    .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
+                if !detail.isEmpty || !task.notes.isEmpty {
+                    HStack(spacing: 5) {
+                        if !detail.isEmpty { Text(detail).monospacedDigit() }
+                        if !task.notes.isEmpty {
+                            Image(systemName: "note.text").controlSymbol().accessibilityLabel("Notes")
+                        }
+                    }.font(.custom("GoogleSans-Regular", fixedSize: detailSize))
+                        .foregroundStyle(Design.detailInk(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                worked
+            }.multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+                .contentShape(Rectangle())
+        }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
+    }
+
     var body: some View {
-        let active = !preview && session?.task == task.id &&
-            (session?.resting == false || session?.intermediateBreak == true)
-        #if os(iOS)
-            let primary = false
-            let playTint = session != nil ? Design.muted(scheme) : next ? Design.focusSignal(scheme) : Design.ink(scheme)
-        #else
-            let primary = next && session == nil
-            let playTint = primary ? Color.white : session == nil ? Design.ink(scheme) : Design.muted(scheme)
-        #endif
-        let details = task.done && !showCompletedDetails ? task.contentSummary :
-            (overdue ? task.dateLabel + "   ·   " : "") + task.details(duration: previewText)
-        let field = active ? session?.style.field(scheme) ?? Design.selection(scheme)
-                           : primary ? Design.taskField(scheme) : Design.selection(scheme)
+        let muted = Design.muted(scheme)
+        let field = hovered ? Design.selection(scheme) : task.done ? Design.canvas(scheme) : Design.surface(scheme)
         HStack(spacing: Design.taskGap) {
-            if preview {
-                Image(systemName: "repeat").controlSymbol().foregroundStyle(Design.muted(scheme))
+            if active, let session {
+                Circle().fill(session.style.signal(scheme)).frame(width: 9, height: 9)
+                    .frame(width: Design.controlTarget, height: Design.controlTarget).accessibilityHidden(true)
+            } else if preview {
+                Image(systemName: "repeat").controlSymbol().foregroundStyle(muted)
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             } else {
                 Button {
                     act("done")
                 } label: {
                     Image(systemName: task.done ? "checkmark.circle" : "circle")
-                        .font(.title2).controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme)).frame(width: Design.controlTarget, height: Design.controlTarget)
+                        .font(.title2).controlSymbol().foregroundStyle(muted)
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Button(action: edit) {
-                    VStack(alignment: .leading, spacing: Design.taskGap) {
-                        if suggested {
-                            Text(Design.suggested).font(.subheadline).foregroundStyle(Design.focusSignal(scheme))
-                        }
-                        Text(task.title).font(Design.taskHeading).lineSpacing(2)
-                            .strikethrough(task.done)
-                            .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                        if !details.isEmpty {
-                            Text(details)
-                                .font(.custom("GoogleSans-Regular", fixedSize: detailSize)).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        worked
-                    }.multilineTextAlignment(.leading).frame(
-                        maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading
-                    )
-                    .contentShape(Rectangle())
-                }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
-                if overdue {
-                    Button { act("moveToday") } label: {
-                        Text("Move to today").font(Design.actionLabel).foregroundStyle(Design.focusSignal(scheme))
-                            .frame(minHeight: Design.controlTarget)
-                    }
-                    .accessibilityLabel("Move to today: \(task.title)")
-                }
-            }
+            if overdue {
+                title.contextMenu {
+                    Button("Move to today", systemImage: "calendar.badge.plus") { act("moveToday") }
+                }.accessibilityAction(named: Text("Move to today")) { act("moveToday") }
+            } else { title }
             if preview {
                 Button(action: edit) {
                     Text(Design.viewTask).font(Design.actionLabel).foregroundStyle(.tint)
@@ -1025,24 +1020,15 @@ struct TaskRow: View {
                 Button {
                     act("start")
                 } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "play").controlSymbol()
-                            #if os(iOS)
-                                .font(.system(size: 18))
-                            #endif
-                        if primary && typeSize < .xxxLarge {
-                            Text(Design.startFocus).font(Design.actionLabel).fixedSize()
-                        }
-                    }.padding(.horizontal, 11).frame(minWidth: 38, minHeight: 38)
-                        .background(primary ? actionFill : Color.clear, in: Capsule())
-                        .foregroundStyle(playTint)
-                        .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
+                    Image(systemName: "play").font(.title3).controlSymbol()
+                        .foregroundStyle(suggested ? Design.focusSignal(scheme) : muted)
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press())
                     .accessibilityLabel((session == nil ? "Start " : "Switch focus to ") + task.title)
                     .help(session == nil ? Design.startFocus : Design.switchFocus)
             } else if active, let session {
                 Button { act("expand") } label: {
-                    Image(systemName: session.style.symbol).controlSymbol().foregroundStyle(session.style.signal(scheme))
+                    Image(systemName: "chevron.up").controlSymbol().foregroundStyle(session.style.signal(scheme))
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
             }
@@ -1050,19 +1036,10 @@ struct TaskRow: View {
             #if os(iOS)
                 .padding(.horizontal, Design.taskGap).padding(.vertical, Design.controlGap)
             #else
-                .padding(.horizontal, 10).padding(.vertical, primary ? 14 : 10)
+                .padding(.horizontal, 8).padding(.vertical, 9)
             #endif
-            .background(
-                field.opacity(active || primary ? 1 : hovered ? 0.5 : 0),
-                in: RoundedRectangle(cornerRadius: Design.cardRadius)
-            )
-            .overlay {
-                if primary {
-                    RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(Design.edge(scheme))
-                        .allowsHitTesting(false)
-                }
-            }
-            .animation(reduced ? nil : Design.phaseMotion, value: primary)
+            .background(field, in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+            .animation(reduced ? nil : Design.phaseMotion, value: active)
             .onHover { hovered = $0 }.animation(reduced ? nil : Design.pressMotion, value: hovered)
     }
 }

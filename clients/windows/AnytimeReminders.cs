@@ -49,7 +49,7 @@ sealed partial class Agenda
         }
         if (state?["breakPrompt"] is { } target && !await Send(new { op = "dismissBreak", target })) return;
         if (state == null) return;
-        monthOpen = false;
+        calendarOpen = monthOpen = false;
         var task = FocusPlan.MorningTask(state, Today);
         morningId = task?["id"]?.ToString();
         RevealTask(morningId, DateTime.Today);

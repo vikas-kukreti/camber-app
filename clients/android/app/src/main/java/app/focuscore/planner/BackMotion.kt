@@ -11,7 +11,7 @@ internal class BackMotion(
     private val activeSlide: () -> Slide,
     private val preview: () -> Unit = {},
     private val clearPreview: () -> Unit = {},
-    private val openMonth: () -> WeekStrip? = { null },
+    private val openCalendar: () -> WeekStrip? = { null },
     private val commit: () -> Unit,
 ) : OnBackAnimationCallback {
     private val slide get() = activeSlide()
@@ -22,7 +22,7 @@ internal class BackMotion(
         if (slide.closing) return
         folding = null
         if (!ValueAnimator.areAnimatorsEnabled()) return
-        folding = openMonth()
+        folding = openCalendar()
         folding?.let {
             it.interrupt()
             start = it.progress
@@ -36,7 +36,8 @@ internal class BackMotion(
         if (!ValueAnimator.areAnimatorsEnabled()) return
         val progress = backEvent.progress.coerceIn(0f, 1f)
         folding?.let {
-            it.reveal(start * (1 - progress))
+            if (it.expanded) it.reveal(start * (1 - progress))
+            else it.alpha = 1 - progress
             return
         }
         slide.drag(start + (1f - start) * progress * .5f, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
@@ -45,7 +46,8 @@ internal class BackMotion(
     override fun onBackCancelled() {
         folding?.let {
             folding = null
-            if (it === openMonth()) it.settle(true)
+            it.alpha = 1f
+            if (it === openCalendar()) it.settle(it.expanded)
             return
         }
         slide.restore(clearPreview)
@@ -54,11 +56,13 @@ internal class BackMotion(
     override fun onBackInvoked() {
         if (slide.closing) return
         // The destination owns the rest of the motion, starting at the current offset.
+        folding?.alpha = 1f
         folding = null
         commit()
     }
 
     fun reset() {
+        folding?.alpha = 1f
         folding = null
         slide.reset()
         clearPreview()

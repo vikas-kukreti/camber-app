@@ -78,6 +78,11 @@ def tap_setting(label):
     tap(label)
 
 
+def menu(label):
+    tap("More options")
+    tap(label)
+
+
 def wait_for_keyboard():
     # UiAutomator's set_text taps the field first. A tap at the pre-IME
     # coordinates can land on the page background and clear focus.
@@ -275,7 +280,7 @@ def keyboard_and_back():
     find("project", ("text",), focused=False, role="android.widget.EditText")
     edge_back()
     find("Start Write project brief")
-    tap("Inbox")
+    menu("Inbox")
     find("Your inbox is clear")
     cancel_back("Back", 0, "back-inbox")
     edge_back()
@@ -453,6 +458,7 @@ def live_update(prefix="", text=False):
         shell("cmd", "statusbar", "collapse")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     find("All done")
+    tap("Show completed tasks")
     find("Reopen Write project brief")
     capture(prefix + "finished")
     assert not any(f"pkg={package} " in line and "channel=timer" in line
@@ -519,6 +525,7 @@ def idle_expiry():
     tap("Skip break")
     find("All done")
     find(r"\d+ min focused")
+    tap("Show completed tasks")
     find("Reopen Idle deadline")
     find("Focused 01:00")
     capture("after-break")
@@ -545,6 +552,9 @@ def daily_history():
     tap("Back to plan")
     tap("Complete DSA")
     title = find("All done")
+    find("Show completed tasks")
+    assert not device(text="DSA").exists
+    tap("Show completed tasks")
     section = find("Hide completed tasks")
     task = find("Reopen DSA")
     assert title[3] <= section[1] and section[3] <= task[1], (title, section, task)
@@ -574,6 +584,7 @@ def daily_history():
     shell("am", "force-stop", package)
     shell("am", "start", "-W", "-n", launch)
     find("All done")
+    tap("Show completed tasks")
     find("Other")
     find("Reopen DSA")
     shell("cmd", "uimode", "night", "yes")
@@ -615,7 +626,7 @@ def restore_break(seconds, title):
 def anytime_reminder():
     # Use the re-opened daily task. Set its device's reminder close to now,
     # then let the real AlarmManager deliver it with the app backgrounded.
-    tap("Settings.*")
+    menu("Settings.*")
     tap_setting("Anytime reminder")
     tap("Off")
     find("Anytime reminder")
@@ -670,7 +681,7 @@ def focus_options():
     shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
     shell("cmd", "notification", "allow_dnd", package)
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
-    tap("Settings.*")
+    menu("Settings.*")
     tap("Break every 30 min")
     tap("Keep tasks open")
     tap("Do Not Disturb during focus")
@@ -678,7 +689,10 @@ def focus_options():
     tap("60 min")
     capture("focus-options")
     tap("Back")
+    tap("Daily goal: 0 of 60 minutes focused")
     find("0 / 60 min focused")
+    capture("goal-details")
+    tap("Done")
     tap("Focus duration")
     tap("45 min")
     find(r"45 min focus[\s\S]+Final break: 5 min\.")
@@ -707,7 +721,7 @@ def focus_options():
     check_quiet(True)
     tap("End session")
     check_quiet(False)
-    tap("Settings.*")
+    menu("Settings.*")
     tap("Do Not Disturb during focus")
     shell("cmd", "notification", "disallow_dnd", package)
 
@@ -821,8 +835,8 @@ def calendar_pull(predictive=False):
         capture(name)
         tree = ET.fromstring(device.dump_hierarchy())
         assert not any(node.get("text") in ("Show week", "Show month") for node in tree.iter("node"))
-        hint = ", Show month" if count == 7 else ", Show week"
-        assert any(node.get("content-desc", "").endswith(hint) for node in tree.iter("node")), name
+        hint = "Show month" if count == 7 else "Show week"
+        assert any(node.get("content-desc", "") == hint for node in tree.iter("node")), name
         days = [node for node in tree.iter("node")
                 if re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
         assert len(days) == count, (name, len(days))
@@ -834,10 +848,11 @@ def calendar_pull(predictive=False):
         assert any(color == (35, 104, 215) and n > 500 for n, color in colors), name
         return chosen.get("content-desc"), bounds
 
+    tap(".*, Show calendar")
     chosen, bounds = check("date-week", 7)
-    tap(".*, Show month")
+    tap("Show month")
     assert check("date-header-month", 42)[0] == chosen
-    tap(".*, Show week")
+    tap("Show week")
     assert check("date-header-week", 7) == (chosen, bounds)
     x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
     travel = (bounds[3] - bounds[1]) * 5
@@ -858,15 +873,20 @@ def calendar_pull(predictive=False):
         future = check("date-future", 7)
         assert future[0] != chosen and future[1][1::2] == bounds[1::2]
         find("Your day is open")
+        edge_back()
+        find(".*, Show calendar")
         # Back at the root belongs to Android. Reopening must keep the selected date.
         edge_back()
         assert device(packageName=package).wait_gone(timeout=15), "Back did not leave the plan"
         shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
         find("Your day is open")
+        tap(".*, Show calendar")
         assert check("date-retained", 7) == future
         tap("Today")
         find("Start Write project brief")
         assert check("date-today", 7) == (chosen, bounds)
+    tap(".*, Hide calendar")
+    find(".*, Show calendar")
 
 
 TRAIL_COLORS = {
@@ -1006,21 +1026,27 @@ def inbox_details():
 
 
 def check_agenda(name):
-    title = find("Today.*, Show month", ("content-desc",))
-    settings = find("Settings.*", ("content-desc",), role="android.widget.ImageButton")
+    title = find("Today.*, Show calendar", ("content-desc",))
+    settings = find("More options", ("content-desc",), role="android.widget.ImageButton")
     with Image.open(out / f"{name}.png") as image:
         canvas = image.getpixel((0, image.height // 2))
-        # Compare the visible sliders to the title, excluding touch padding.
+        # Compare the visible menu dots to the title, excluding touch padding.
         icon = image.crop(settings).convert("L")
         ink = icon.point(lambda v: 255 if abs(v - canvas[0]) > 100 else 0).getbbox()
         assert ink, name
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)
+        surface = (29, 29, 30) if name == "10-night" else (246, 246, 247)
+        previous = None
         for task in ("Review design notes", "Water the plants", "Write project brief"):
             bounds = find("Start " + task, role="android.widget.ImageButton")
-            play = image.crop(bounds)
-            # No highlighted card or filled play button on the first task.
-            background = sum(count for count, color in play.getcolors(play.width * play.height) if color == canvas)
+            if previous is None:
+                assert bounds[1] - title[3] < title[3] - title[1], (name, bounds, title)
+            else:
+                assert image.getpixel((image.width // 2, (previous[3] + bounds[1]) // 2)) == canvas, name
+            previous = bounds
+            play = image.crop(bounds).convert("RGB")
+            background = sum(count for count, color in play.getcolors(play.width * play.height) if color == surface)
             assert background > play.width * play.height * .8, (name, task)
             if name == "04-plan":
                 blue = sum(n for n, (r, g, b) in play.convert("RGB").getcolors(play.width * play.height) if b > r + 75)
@@ -1034,8 +1060,8 @@ def scenario():
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
     find("Add task", role="android.widget.Button")
-    date_bounds = find("Today.*, Show month", ("content-desc",))
-    find(r"\w+, \w+ \d+, \d{4}", ("content-desc",))
+    date_bounds = find("Today.*, Show calendar", ("content-desc",))
+    assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}").exists
     find("Start a 25-minute Pomodoro", role="android.widget.Button")
     assert not device(text="Show month").exists
     capture("01-empty")
@@ -1075,7 +1101,7 @@ def scenario():
         cancel_back("Back to plan", 1, "back-focus")
         edge_back()
         find("Expand timer")
-        tap("Settings.*")
+        menu("Settings.*")
         find("Break after focus")
         capture("settings-during-focus")
         tap("Back")
@@ -1090,7 +1116,7 @@ def scenario():
         live_update("second-")
         tap("Reopen Write project brief")
         tap("Undo")
-        tap("Settings.*")
+        menu("Settings.*")
         find("Back")
         capture("settings")
         check_canvas("settings", 255)
@@ -1117,8 +1143,10 @@ def scenario():
         type_title(title)
         shell("input", "keyevent", "ENTER")
         find("Start " + title)
-    find("3 tasks")
-    find("1h 35m planned")
+    tap("More options")
+    find("3 tasks · 1h 35m planned")
+    capture("day-menu")
+    tap("Done")
     capture("04-plan")
     check_add_alignment("04-plan")
     check_agenda("04-plan")
@@ -1158,6 +1186,8 @@ def scenario():
     find("Expand timer")
     find("Resume")
     find("Paused · Write project brief", role="android.widget.TextView")
+    find("Paused", ("text",))
+    assert device(text="Write project brief").count == 1
     capture("06-paused-card")
     tap("Resume")
     find("Pause")
@@ -1174,11 +1204,10 @@ def scenario():
     find("Start Water the plants")
     tap("Start Write project brief")
     tap("Back to plan")
-    tap("Finish task")
+    assert not device(description="Finish task").exists
+    tap("Complete Write project brief")
     tap("Show completed tasks")
     find("Reopen Write project brief")
-    find("1 of 3 completed")
-    find("50m planned")
     capture("07-done")
     tap("Undo")
     find("Start Write project brief")
@@ -1188,6 +1217,7 @@ def scenario():
     tap("Undo")
     find("Start Write project brief")
     # Date changes and Inbox both operate on this agenda, without a Plan tab.
+    tap(".*, Show calendar")
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
@@ -1195,8 +1225,8 @@ def scenario():
     find("Your day is open")
     capture("08-week")
     # Showing Today must not push the weekday strip down by a row.
-    top = find(r".*, Show month", ("content-desc",))[1]
-    for tool in ("Today", "Search open tasks", "Inbox", "Settings · .*"):
+    top = find("Show month", ("content-desc",))[1]
+    for tool in ("Today", "Search open tasks", "More options"):
         find(tool, top=top)
     # Swipe back a week using real day-cell bounds, so the test also works at other densities.
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
@@ -1205,7 +1235,8 @@ def scenario():
     y = (day[1] + day[3]) // 2
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
     find("Start Write project brief")
-    tap("Inbox")
+    tap(".*, Hide calendar")
+    menu("Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
     page_back = find("Back", role="android.widget.ImageButton")
@@ -1220,6 +1251,7 @@ def scenario():
     capture("09-inbox-task")
     inbox_details()
     tap("Back")
+    tap("More options")
     find("Inbox · 1")
     capture("09-inbox-count")
     tap("Suggestions")
@@ -1229,7 +1261,9 @@ def scenario():
     tap("Added to Today · Undo")
     find("Add to today: Plan summer trip, .*")
     tap("Done")
+    tap("More options")
     find("Inbox · 1")
+    tap("Done")
     tap("Search open tasks")
     find("All dates and Inbox.*")
     empty_field = wait_for_keyboard()
@@ -1280,6 +1314,7 @@ def scenario():
     find("Start Write project brief")
     # Paging selects the first day of next week. Pick the repeat's weekday
     # explicitly, unless it is already selected (a second tap opens the month).
+    tap(".*, Show calendar")
     weekday = shell("date", "+%A") + ", .*"
     day = find(weekday, ("content-desc",))
     y = (day[1] + day[3]) // 2
@@ -1293,7 +1328,7 @@ def scenario():
     capture("09-repeat-preview")
     with Image.open(out / "09-repeat-preview.png") as image:
         icon = image.crop(repeat)
-        assert icon.getpixel((icon.width // 8, icon.height // 2)) == image.getpixel((0, image.height // 2))
+        assert icon.convert("RGB").getpixel((icon.width // 8, icon.height // 2)) == (246, 246, 247)
     tap("View task")
     find("Complete Plan summer trip")
     tap("Plan summer trip")
@@ -1318,6 +1353,7 @@ def scenario():
     find("Complete Plan summer trip")
     tap("Today")
     find("Start Write project brief")
+    tap(".*, Hide calendar")
     break_picker()
     shell("cmd", "uimode", "night", "yes")
     find("Add task")
@@ -1325,7 +1361,7 @@ def scenario():
     check_canvas("10-night", 0)
     check_add_alignment("10-night")
     check_agenda("10-night")
-    tap("Inbox")
+    menu("Inbox")
     find("Your inbox is clear")
     capture("inbox-night")
     check_page("inbox-night", 0, page_back)
@@ -1341,7 +1377,7 @@ def scenario():
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
-    find("Today.*, Show month", ("content-desc",), role="android.widget.Button")
+    find("Today.*, Show calendar", ("content-desc",), role="android.widget.Button")
     find("Focus 25m", ("text",))
     # The API 34 emulator can apply the 48dp navigation inset a frame later.
     find("Add task", role="android.widget.Button", max_bottom=1728 - round(48 * 420 / 160))
@@ -1366,7 +1402,7 @@ def scenario():
     tap("Expand timer")
     tap("End session")
     find("Add task")
-    tap("Settings.*")
+    menu("Settings.*")
     find("Back")
     capture("12-settings")
     check_canvas("12-settings", 0)
@@ -1381,7 +1417,7 @@ def scenario():
     tap("Back")
     find("Add task")
     time.sleep(.6)
-    tap("Settings.*")
+    menu("Settings.*")
     find("Break after focus")
     assert device(text="10 min", selected=True).exists, "Break length was not saved"
     assert device(text="Timer sounds", checked=False).exists, "Timer mute was not saved"

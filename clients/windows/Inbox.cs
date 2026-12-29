@@ -48,7 +48,7 @@ sealed partial class Agenda
         var heading = new DockPanel();
         var arrow = Chevron(!inboxFolded);
         Docked(heading, arrow, Dock.Right);
-        heading.Children.Add(Text($"Completed · {tasks.Count - count}", Design.SectionTitle));
+        heading.Children.Add(Text($"Completed · {tasks.Count - count}", Design.Metadata, Muted));
         var toggle = Btn(heading,
             () => { inboxFolded = !inboxFolded; Draw(); }, Paper);
         HighlightArrow(toggle, arrow);
@@ -63,15 +63,18 @@ sealed partial class Agenda
     {
         var title = task["title"]!.ToString();
         bool done = (bool)task["done"]!;
+        bool active = !done && session != null && !(bool)session["resting"]! &&
+            session["task"]!.ToString() == task["id"]!.ToString();
         var line = new DockPanel();
-        var check = Btn(new Border
+        var check = active ? Btn(Glyph(session!["pause"] != null ? Symbol.Pause : Symbol.Clock, SessionSignal(session)),
+            Expand, Brushes.Transparent) : Btn(new Border
         {
-            BorderBrush = done ? Accent : Muted,
+            BorderBrush = done ? Muted : TaskDetail,
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
-            Child = done ? Glyph(Symbol.Check, Accent, 16) : null
+            Child = done ? Glyph(Symbol.Check, Muted, 16) : null
         }, () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
-        AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
+        AutomationProperties.SetName(check, (active ? Design.ExpandTimer + ": " : done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);
         var label = Text(title, Design.TaskTitle, done ? Muted : Ink);
         label.MaxHeight = 92;
@@ -79,20 +82,21 @@ sealed partial class Agenda
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var body = new StackPanel();
         body.Children.Add(label);
-        var meta = TaskContent.Describe(task, done ? "" : $"{task["minutes"]} min");
-        if (meta.Length != 0) body.Children.Add(Text(meta, Design.Metadata, Muted));
+        var meta = TaskDetails(task, false, compact: true);
+        if (meta.Length != 0) body.Children.Add(Text(meta, Design.Metadata, TaskDetail));
         var edit = Btn(body, () => Editor(task), Brushes.Transparent);
-        TrackTask(edit, task);
+        TrackTask(edit, task, active: active);
         if (foundId == task["id"]!.ToString()) foundRow = edit;
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         edit.Padding = new Thickness(0);
-        edit.ToolTip = title;
+        var details = TaskDetails(task, false);
+        edit.ToolTip = $"{title} · {details}";
         AutomationProperties.SetName(edit, "Edit " + title);
-        AutomationProperties.SetHelpText(edit, meta);
+        AutomationProperties.SetHelpText(edit, details);
         if (!done)
         {
             string target = selected == DateTime.Today ? "Today" : selected.ToString("MMM d");
-            var schedule = Btn(IconLabel(Symbol.Add, target, Accent), () => Schedule(task, target));
+            var schedule = Btn(IconLabel(Symbol.Add, target, Accent), () => Schedule(task, target), Brushes.Transparent);
             schedule.Padding = new Thickness(10, 4, 10, 4);
             schedule.ToolTip = "Add to " + target;
             AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
@@ -100,9 +104,9 @@ sealed partial class Agenda
         }
         line.Children.Add(edit);
         rows.Children.Add(new Border {
-            Child = line, CornerRadius = new CornerRadius(Design.DayRadius), Margin = new Thickness(0, 8, 0, 0),
-            Background = session != null && !(bool)session["resting"]! &&
-                session["task"]!.ToString() == task["id"]!.ToString() ? SessionField(session) : Paper
+            Child = line, CornerRadius = new CornerRadius(Design.FieldRadius), Margin = new Thickness(0, 6, 0, 0),
+            Padding = new Thickness(6, 6, 8, 6),
+            Background = active ? TaskField : done ? Paper : Surface
         });
     }
 

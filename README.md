@@ -14,16 +14,16 @@ tasks and running timers in real time.
 
 Open **Today**, select **Add task**, type a name and press **Save**. Choose
 the play icon or **Start focus** beside the task to start its timer. To work without naming a
-task, choose **Focus 25 min**. Camber follows your device's light or dark
+task, choose the **25 min** timer. Camber follows your device's light or dark
 appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.
 
-- **Plan ahead.** The selected week is always on the agenda. Swipe down on
-  the dates or tap the date heading to see the month. Swipe up or tap the
-  heading again to return to the week. Pick a day and press **Add task**.
+- **Plan ahead.** Tap **Today** or the selected date to reveal the week.
+  Choose **Month** to see more dates. Tap the heading again to hide the
+  calendar. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
-- **Suggestions.** Open the lightbulb on Today to pick a task to focus on,
+- **Suggestions.** On Today, open **… → Suggestions** to pick a task to focus on,
   bring an Inbox item into your day or reschedule overdue work. Camber only
   moves tasks you choose. On desktop, type in the add bar and press Enter
   to capture a task without opening its details.
@@ -34,8 +34,8 @@ you finish. The illustration stays still with Reduce Motion enabled.
   tasks, overdue tasks and future repeat previews are excluded. Open the
   reminder to find one of today's Anytime tasks. Use **Move to today** on
   overdue work when you want to reschedule it.
-- **Inbox.** Save tasks without a date. Pick a day, open **Inbox** at the
-  top of the plan and choose the date on a task to schedule it. Use the back
+- **Inbox.** Save tasks without a date. Pick a day, open **… → Inbox**
+  and choose the date on a task to schedule it. Use the back
   arrow on Android or **Back to day** on desktop to return to your plan.
   On Android you can schedule several tasks in a row. After the last open
   task moves, Camber returns to the day you chose.
@@ -52,7 +52,7 @@ you finish. The illustration stays still with Reduce Motion enabled.
   a start date if you haven't picked one. Future dates show
   the repeats right away. Select a preview to go to the next open task.
   Each time you finish a repeat, it stays in **Completed** at the bottom
-  of that day's agenda. Tap the heading to collapse or expand the list.
+  of that day's agenda. Tap the heading to reveal finished tasks.
   Tap a completed repeat's title to edit the series. To reopen the latest
   occurrence, tap its checkmark and choose **Undo**. Camber restores the
   original date and keeps the time you spent working.
@@ -60,16 +60,17 @@ you finish. The illustration stays still with Reduce Motion enabled.
   it fills the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the countdown and controls below your tasks.
   To switch tasks, press play on another task and confirm **Switch focus**.
-  The arrow beside **Focus 25 min** opens focus setup. Choose an optional task,
+  The arrow beside the **25 min** timer opens focus setup. Choose an optional task,
   adjust the minutes in steps of five or type a duration (1–1,440). Preview
   the breaks or skip them for this session. The task's saved duration and
   your break settings stay the same. Turn on **Break every 30 min** in Settings
   to split longer sessions. Focus resumes automatically after each intermediate
   break. **Skip break** starts the next interval early.
 - **Daily focus time.** Each task shows how long you worked on it that day.
-  Use **Focus 25 min** to start a Pomodoro without a task. Camber
+  Use the **25 min** timer to start a Pomodoro without a task. Camber
   records that time under **Other**. Pauses, countdowns and breaks don't count.
-  Set an optional **Daily focus goal** in Settings to see your progress on Today.
+  Open **… → Settings** and set a **Daily focus goal** to see a small ring
+  beside Today. Select the ring to see your focus time and goal in minutes.
 - **Real-time sync.** Start a timer at your desk and pause it on your phone.
   Connected devices show the same task and time remaining.
 - **Suggested next step.** After a break, Camber puts one open task first.
@@ -183,8 +184,8 @@ engine/target/release/relay
 ```
 
 Save the generated `DAY_TOKEN` and reuse it when you restart the relay.
-Enter the same server URL and token in **Settings → Sync devices** on each device. On Android,
-tap the sliders in the upper right to open Settings.
+Enter the same server URL and token in **Settings → Sync devices** on each device.
+On Android, open **… → Settings** from Today.
 
 The relay listens on `127.0.0.1:5123` by default. Use an HTTPS reverse proxy for
 remote access or set `DAY_BIND` to a private VPN address and port. The relay

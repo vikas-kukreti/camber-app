@@ -226,6 +226,7 @@ struct InboxList: View {
     let edit: (Item) -> Void
     let schedule: (Item) -> Void
     let toggle: (Item) -> Void
+    let expand: () -> Void
     let foundID: String?
     @State private var completed = false
     @Environment(\.colorScheme) private var scheme
@@ -254,7 +255,7 @@ struct InboxList: View {
                     .background(background, in: RoundedRectangle(cornerRadius: Design.dayRadius))
             }
             ForEach(open) { task in
-                row(task, last: task.id == open.last?.id).id(task.id)
+                row(task).id(task.id)
                     .overlay {
                         if task.id == foundID {
                             RoundedRectangle(cornerRadius: Design.dayRadius).strokeBorder(.tint, lineWidth: 2)
@@ -269,32 +270,35 @@ struct InboxList: View {
                         Spacer()
                         Image(systemName: completed ? "chevron.down" : "chevron.forward").controlSymbol()
                     }.frame(minHeight: Design.controlTarget)
-                }.buttonStyle(Press()).accessibilityValue(completed ? "Expanded" : "Collapsed")
-                if completed { ForEach(done) { row($0, last: $0.id == done.last?.id) } }
+                }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
+                    .accessibilityValue(completed ? "Expanded" : "Collapsed")
+                if completed { ForEach(done) { row($0) } }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ task: Item, last: Bool) -> some View {
-        let active = store.plan.session?.task == task.id && store.plan.session?.resting == false
+    private func row(_ task: Item) -> some View {
         let stacked = typeSize >= .xxLarge
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         let metadata = task.done ? task.contentSummary : task.details
         return HStack(alignment: stacked ? .top : .center, spacing: 4) {
-            Button { toggle(task) } label: {
-                Image(systemName: task.done ? "checkmark.circle" : "circle")
-                    #if os(iOS)
-                        .font(.title2)
-                    #else
-                        .font(.title3)
-                    #endif
-                    .controlSymbol().foregroundStyle(task.done ? Design.focusSignal(scheme) : Design.muted(scheme))
-                    .frame(width: Design.controlTarget, height: Design.controlTarget)
-            }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+            if let session = store.plan.session, session.isActive(task) {
+                Button(action: expand) {
+                    Image(systemName: "chevron.up").controlSymbol().foregroundStyle(session.style.signal(scheme))
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
+                }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
+            } else {
+                Button { toggle(task) } label: {
+                    Image(systemName: task.done ? "checkmark.circle" : "circle")
+                        .font(.title2).controlSymbol().foregroundStyle(Design.muted(scheme))
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
+                }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+            }
             layout {
                 Button { edit(task) } label: {
                     VStack(alignment: .leading, spacing: Design.taskGap) {
                         Text(task.title).font(Design.taskHeading).strikethrough(task.done).lineLimit(4)
+                            .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                         if !metadata.isEmpty {
                             Text(metadata).font(.subheadline).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
                         }
@@ -313,13 +317,10 @@ struct InboxList: View {
         }.buttonStyle(Press())
             #if os(iOS)
                 .padding(.horizontal, Design.taskGap).padding(.vertical, Design.controlGap)
-                .overlay(alignment: .bottom) {
-                    if !last { Design.divider(scheme).opacity(0.55).frame(height: 1) }
-                }
             #else
                 .padding(7)
             #endif
-            .background(active ? store.plan.session?.style.field(scheme) ?? Design.selection(scheme) : background,
-                        in: RoundedRectangle(cornerRadius: Design.dayRadius))
+            .background(task.done ? background : Design.surface(scheme),
+                        in: RoundedRectangle(cornerRadius: Design.fieldRadius))
     }
 }
