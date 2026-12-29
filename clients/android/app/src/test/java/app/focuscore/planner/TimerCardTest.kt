@@ -1,13 +1,18 @@
 package app.focuscore.planner
 
 import android.app.Notification
+import android.app.AlarmManager
+import android.appwidget.AppWidgetManager
+import android.widget.Chronometer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -23,7 +28,7 @@ class TimerCardTest {
             assertNull(timer.nextTask)
             assertFalse(timer.title.contains("Private"))
             for (paused in listOf(null, 5000L)) {
-                val card = TimerCard(app, Notification.Builder(app, "timer"), timer.copy(pausedLeft = paused))
+                val card = TimerCard(app, Notification.Builder(app, "timer"), timer.copy(pausedMs = paused))
                 val notification = card.render(5000)
                 assertFalse(notification.extras.toString().contains("Private"))
                 assertEquals(paused == null, notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
@@ -39,6 +44,76 @@ class TimerCardTest {
             assertFalse(alert.extras.toString().contains("Private"))
             assertNull(alert.fullScreenIntent)
             assertEquals("phase", alert.channelId)
+        }
+    }
+
+    @Test
+    fun stopwatchCountsFromTheRemoteStartWithoutAProgressTargetOrDeadline() {
+        val app = RuntimeEnvironment.getApplication()
+        val session = JSONObject().put("id", "watch").put("title", "Private project")
+            .put("resting", false).put("countUp", true).put("start", 32000L).put("end", 0)
+            .put("since", 80000L)
+        fun card(text: Boolean, locked: Boolean = false) = TimerCard(app, Notification.Builder(app, "timer"),
+            TimerDisplay.from(session, 12000L, true, true, text, privateMode = locked))
+        val running = card(false)
+        assertFalse(running.animates)
+        assertEquals(0L, running.timer.milliseconds(19999))
+        assertEquals(3600999L, running.timer.milliseconds(3620999))
+        val record = running.render(0)
+        assertEquals(20000L, record.`when`)
+        assertTrue(record.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertFalse(record.extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN))
+        assertFalse(record.extras.containsKey(Notification.EXTRA_PROGRESS))
+        assertEquals("Counting up", record.extras.getString(Notification.EXTRA_TEXT))
+        val fallback = card(true)
+        assertTrue(fallback.animates)
+        assertEquals("0s", fallback.chipText(999))
+        assertEquals("1m", fallback.chipText(60000))
+        assertEquals("1h", fallback.chipText(3600999))
+        assertEquals(1000L, fallback.nextTick(0))
+        assertEquals(60000L, fallback.nextTick(60000))
+        assertEquals(500L, fallback.nextTick(119500))
+        session.put("pause", 92999L)
+        val paused = card(true, locked = true)
+        assertFalse(paused.animates)
+        assertEquals(60999L, paused.timer.milliseconds(400000))
+        val frozen = paused.render(60999L)
+        assertFalse(frozen.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+        assertFalse(frozen.extras.toString().contains("Private"))
+        assertEquals("Paused · 01:00 elapsed", frozen.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals("01:00", paused.chipText(60999))
+    }
+
+    @Test
+    fun switchingToStopwatchCancelsTheAlarmAndChangesWidgetDirection() {
+        val app = RuntimeEnvironment.getApplication() as DayApp
+        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        val widgets = shadowOf(AppWidgetManager.getInstance(app))
+        val widget = widgets.createWidget(TodayWidget::class.java, R.layout.widget)
+        fun clock() = widgets.getViewFor(widget).findViewById<Chronometer>(R.id.timer)
+        val service = Robolectric.buildService(Live::class.java).create()
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("id", "a").put("title", "Sample").put("task", "t")
+            .put("resting", false).put("start", now).put("end", now + 60000)
+        val state = JSONObject().put("tasks", JSONArray()).put("offset", 0).put("session", session)
+        val before = app.view
+        try {
+            app.view = state
+            service.get().refresh()
+            TodayWidget.update(app, state)
+            assertTrue(clock().isCountDown)
+            assertEquals(1, alarms.scheduledAlarms.size)
+            session.put("id", "b").put("countUp", true).put("end", 0)
+            service.get().refresh()
+            TodayWidget.update(app, state)
+            assertTrue(alarms.scheduledAlarms.isEmpty())
+            assertFalse(clock().isCountDown)
+            session.put("pause", now + 15999)
+            TodayWidget.update(app, state)
+            assertEquals("00:15", clock().text.toString())
+        } finally {
+            service.destroy()
+            app.view = before
         }
     }
 
@@ -66,7 +141,7 @@ class TimerCardTest {
         val timer = TimerDisplay("id", "Notes", false, 5400000, 5400000, null, true, true, true)
         val card = TimerCard(app, Notification.Builder(app, "timer"), timer)
         assertEquals("1h 30m", card.chipText(5399900))
-        val remaining = timer.remaining(now = 5315000)
+        val remaining = timer.milliseconds(now = 5315000)
         assertEquals("2m", card.chipText(remaining))
         val lastMinute = remaining - card.nextTick(remaining)
         assertEquals("60s", card.chipText(lastMinute))
@@ -86,7 +161,7 @@ class TimerCardTest {
         assertEquals("1 hr 30 min focus", active.getString(Notification.EXTRA_SUB_TEXT))
         assertTrue(active.getString(Notification.EXTRA_TEXT)!!.startsWith("10 min break at "))
         assertTrue(extras(timer).getString(Notification.EXTRA_TEXT)!!.startsWith("Ends at "))
-        val paused = extras(timer.copy(pausedLeft = 60000, breakMinutes = 10))
+        val paused = extras(timer.copy(pausedMs = 60000, breakMinutes = 10))
         assertEquals("Paused · 01:00 left", paused.getString(Notification.EXTRA_TEXT))
         assertFalse(paused.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
     }
@@ -108,14 +183,14 @@ class TimerCardTest {
         }
         session.put("preparing", true)
         val countdown = card()
-        val starting = countdown.render(countdown.timer.remaining(now = 584000))
+        val starting = countdown.render(countdown.timer.milliseconds(now = 584000))
         assertEquals(588000L, starting.`when`)
         assertEquals(0, starting.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals("5 min break", starting.extras.getString(Notification.EXTRA_TITLE))
         assertEquals("Starting soon", starting.extras.getString(Notification.EXTRA_TEXT))
         session.put("preparing", false)
         val running = card()
-        val halfway = running.render(running.timer.remaining(now = 738000))
+        val halfway = running.render(running.timer.milliseconds(now = 738000))
         assertNotNull(halfway.getLargeIcon())
         assertNotNull(halfway.smallIcon)
         assertEquals(888000L, halfway.`when`)
@@ -128,7 +203,7 @@ class TimerCardTest {
         session.put("pause", 750000)
         val paused = card()
         assertFalse(paused.animates)
-        val frozen = paused.render(paused.timer.remaining(now = 1200000))
+        val frozen = paused.render(paused.timer.milliseconds(now = 1200000))
         assertFalse(frozen.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertEquals(500, frozen.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals("Paused · 02:30 left", frozen.extras.getString(Notification.EXTRA_TEXT))

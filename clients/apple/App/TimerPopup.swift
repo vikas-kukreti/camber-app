@@ -17,10 +17,10 @@
             }
             dismiss()
             if let session = plan.session {
-                guard !session.preparing, session.pause == nil, plan.end(session) > .now else { return }
+                guard !session.preparing, session.pause == nil, session.countUp || plan.end(session) > .now else { return }
                 let title = session.resting ? Design.breakTitle : "Focus started"
                 let info = plan.phaseDetail(session)
-                let detail = session.resting ? info : "\(session.title) · \(info)"
+                let detail = store.hideTime ? session.displayTitle : session.resting ? info : "\(session.title) · \(info)"
                 show(title, detail, session.style, session.resting ? Design.skipBreak : "Pause") { [weak store] in
                     guard let store, store.plan.session?.id == session.id else { return }
                     if session.resting { store.stop(session) }
@@ -33,10 +33,9 @@
                 let task = plan.tasks.first { $0.id == plan.continueTask && !$0.done }
                 let detail = task?.title ?? (prompt == nil ? previous.title : Design.whatsNext)
                 show(title, detail, TimerStyle(paused: false, resting: afterBreak),
-                     task == nil ? "Start \(Design.defaultMinutes) min" : "Continue") { [weak store] in
+                     task == nil ? store.timerLabel : "Continue") { [weak store] in
                     guard let store, store.plan.session == nil, store.plan.breakPrompt == prompt else { return }
-                    if let task { store.act("start", task) }
-                    else { store.send("free", ["minutes": Design.defaultMinutes]) }
+                    store.start(task)
                 }
             }
         }

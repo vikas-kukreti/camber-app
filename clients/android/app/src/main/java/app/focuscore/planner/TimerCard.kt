@@ -24,8 +24,8 @@ internal data class TimerDisplay(
     val title: String,
     val resting: Boolean,
     val duration: Long,
-    val deadline: Long,
-    val pausedLeft: Long?,
+    val anchor: Long,
+    val pausedMs: Long?,
     val enabled: Boolean,
     val promote: Boolean,
     val textCountdown: Boolean,
@@ -33,6 +33,7 @@ internal data class TimerDisplay(
     val breakMinutes: Int = 0,
     val nextTask: String? = null,
     val privateMode: Boolean = false,
+    val countUp: Boolean = false,
 ) {
     companion object {
         fun from(
@@ -44,16 +45,17 @@ internal data class TimerDisplay(
             nextTask: String? = null,
             privateMode: Boolean = false,
         ): TimerDisplay {
-            val end = session.clockEnd
+            val anchor = session.clockAnchor
+            val countUp = session.countUp
             return TimerDisplay(
                 session.getString("id"),
                 if (privateMode) {
                     if (session.getBoolean("resting")) Design.onBreak else "Focus"
                 } else session.getString("title"),
                 session.getBoolean("resting"),
-                (session.getLong("end") - session.getLong("start")).coerceAtLeast(1),
-                end - offset,
-                if (session.isNull("pause")) null else end - session.getLong("pause"),
+                if (countUp) 0 else (session.getLong("end") - session.getLong("start")).coerceAtLeast(1),
+                anchor - offset,
+                if (session.isNull("pause")) null else clockMillis(anchor, session.getLong("pause"), countUp),
                 enabled,
                 promote,
                 text,
@@ -61,12 +63,15 @@ internal data class TimerDisplay(
                 session.optInt("rest"),
                 nextTask.takeUnless { privateMode },
                 privateMode,
+                countUp,
             )
         }
     }
 
-    fun remaining(now: Long = System.currentTimeMillis()) =
-        (pausedLeft ?: (deadline - now)).coerceIn(0, duration)
+    fun milliseconds(now: Long = System.currentTimeMillis()): Long {
+        val ms = pausedMs ?: clockMillis(anchor, now, countUp)
+        return if (countUp) ms else ms.coerceIn(0, duration)
+    }
 }
 
 /** The compact Live Update has one icon and one short text field. Keep the task in the card. */
@@ -75,9 +80,10 @@ internal class TimerCard(
     private val builder: Notification.Builder,
     val timer: TimerDisplay,
 ) {
-    val animates = timer.enabled && timer.pausedLeft == null
+    // System UI can run a stopwatch indefinitely without waking the service.
+    val animates = timer.enabled && timer.pausedMs == null && (!timer.countUp || timer.textCountdown)
     private val accent = context.getColor(when {
-        timer.pausedLeft != null -> R.color.pause_signal
+        timer.pausedMs != null -> R.color.pause_signal
         timer.resting -> R.color.break_signal
         else -> R.color.focus_signal
     })
@@ -86,18 +92,20 @@ internal class TimerCard(
     private lateinit var phaseDial: Icon
 
     init {
-        val length = durationText((timer.duration / 60000).toInt()) +
+        val length = if (timer.countUp) "Stopwatch" else durationText((timer.duration / 60000).toInt()) +
             if (timer.resting) " break" else " focus"
-        val finish = DateFormat.getTimeFormat(context).format(timer.deadline)
-        val paused = timer.pausedLeft != null
+        val finish = if (timer.countUp) null else DateFormat.getTimeFormat(context).format(timer.anchor)
+        val paused = timer.pausedMs != null
         val title = when {
             !timer.resting -> timer.title
             paused || timer.preparing -> length
             else -> "$length · Ends $finish"
         }
         val detail = when {
+            timer.countUp && paused -> "Paused · ${DateUtils.formatElapsedTime(timer.milliseconds() / 1000)} elapsed"
+            timer.countUp -> "Counting up"
             paused -> {
-                val left = DateUtils.formatElapsedTime((timer.remaining() + 999) / 1000)
+                val left = DateUtils.formatElapsedTime(clockSeconds(timer.milliseconds(), false))
                 if (timer.preparing) "Paused · Starts in $left" else "Paused · $left left"
             }
             timer.preparing -> "Starting soon"
@@ -107,7 +115,7 @@ internal class TimerCard(
             else -> "Ends at $finish"
         }
         builder.setColor(accent).setContentTitle(title).setContentText(detail)
-        if (!timer.resting) builder.setSubText(length)
+        if (!timer.resting && !timer.countUp) builder.setSubText(length)
         if (Build.VERSION.SDK_INT >= 31) builder.setCategory(Notification.CATEGORY_STOPWATCH)
         if (Build.VERSION.SDK_INT >= 36 && timer.promote) {
             if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
@@ -119,15 +127,19 @@ internal class TimerCard(
         if (!paused) {
             builder
                 .setShowWhen(true)
-                .setWhen(timer.deadline)
+                .setWhen(timer.anchor)
                 .setUsesChronometer(true)
-                .setChronometerCountDown(true)
+                .setChronometerCountDown(!timer.countUp)
         }
     }
 
     // System UI owns the clock. Reposting the card also rebinds its buttons,
     // so only tick the text fallback at its boundaries, including the last ten seconds.
     fun nextTick(ms: Long): Long {
+        if (timer.countUp) {
+            val step = if (ms < 60000) 1000L else 60000L
+            return (step - ms % step).coerceAtLeast(200)
+        }
         val step =
             when {
                 !timer.textCountdown -> (timer.duration / 40).coerceIn(10000, 60000)
@@ -139,11 +151,11 @@ internal class TimerCard(
     }
 
     internal fun chipText(ms: Long): String {
-        val seconds = (ms + 999) / 1000
-        val minutes = (seconds + 59) / 60
+        val seconds = clockSeconds(ms, timer.countUp)
+        val minutes = if (timer.countUp) seconds / 60 else (seconds + 59) / 60
         return when {
-            timer.pausedLeft != null && seconds < 36000 -> DateUtils.formatElapsedTime(seconds)
-            seconds <= 60 -> "${seconds}s"
+            timer.pausedMs != null && seconds < 36000 -> DateUtils.formatElapsedTime(seconds)
+            seconds < 60 || !timer.countUp && seconds == 60L -> "${seconds}s"
             minutes < 60 -> "${minutes}m"
             minutes % 60 == 0L -> "${minutes / 60}h"
             else -> "${minutes / 60}h ${minutes % 60}m"
@@ -151,17 +163,18 @@ internal class TimerCard(
     }
 
     fun render(ms: Long): Notification {
-        val progress = if (timer.preparing) 0 else ((timer.duration - ms) * 1000 / timer.duration).toInt()
+        val progress = if (timer.preparing || timer.countUp) 0 else ((timer.duration - ms) * 1000 / timer.duration).toInt()
         val dial = progress / 25
         if (dial != lastDial) {
             builder.setSmallIcon(timerIcon(dial, mask = true))
             phaseDial = timerIcon(dial, mask = false)
             lastDial = dial
         }
-        if (Build.VERSION.SDK_INT >= 36) {
-            if (timer.promote && (timer.textCountdown || timer.pausedLeft != null)) {
-                builder.setShortCriticalText(chipText(ms))
-            }
+        if (Build.VERSION.SDK_INT >= 36 && timer.promote && (timer.textCountdown || timer.pausedMs != null))
+            builder.setShortCriticalText(chipText(ms))
+        if (timer.countUp) {
+            builder.setLargeIcon(phaseDial)
+        } else if (Build.VERSION.SDK_INT >= 36) {
             // One continuous track. System UI shades the unfilled portion for its surface.
             builder.setStyle(Notification.ProgressStyle()
                 .addProgressSegment(Notification.ProgressStyle.Segment(1000).setColor(accent))
@@ -196,9 +209,12 @@ internal class TimerCard(
         canvas.drawCircle(36f, 36f, 36f - inset, pen)
         pen.alpha = 255
         canvas.drawArc(inset, inset, 72f - inset, 72f - inset, -90f, 360f - step * 9f, false, pen)
-        if (timer.pausedLeft != null) {
+        if (timer.pausedMs != null) {
             canvas.drawLine(29f, 26f, 29f, 46f, pen)
             canvas.drawLine(43f, 26f, 43f, 46f, pen)
+        } else if (timer.countUp) {
+            canvas.drawLine(36f, 20f, 36f, 36f, pen)
+            canvas.drawLine(36f, 36f, 47f, 43f, pen)
         } else if (timer.resting) {
             pen.style = Paint.Style.FILL
             canvas.drawCircle(36f, 36f, 8f, pen)

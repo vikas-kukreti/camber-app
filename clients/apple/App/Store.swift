@@ -34,10 +34,11 @@ struct Item: Codable, Identifiable, Equatable {
     var id = ""
     var title = ""
     var notes = ""
+    var resumeNote = ""
     var subtasks = [Subtask]()
     var day = ""
     var minute: Int?
-    var minutes = Design.defaultMinutes
+    var minutes = 0
     var `repeat` = "none"
     var done = false
     var version = ""
@@ -48,6 +49,9 @@ struct Item: Codable, Identifiable, Equatable {
     var notesTooLong: Bool { notes.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > Self.notesLimit }
     var contentError: String? {
         if notesTooLong { return Self.shortenNotes }
+        if resumeNote.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > Self.notesLimit {
+            return "Shorten the leave-off note to 16 KB or less."
+        }
         if subtasks.count > Self.subtaskLimit { return Self.subtaskCountHint }
         if subtasks.contains(where: \.nameTooLong) { return Self.shortenSubtask }
         return nil
@@ -55,6 +59,7 @@ struct Item: Codable, Identifiable, Equatable {
     var cleaned: Item {
         var result = self
         result.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.resumeNote = resumeNote.trimmingCharacters(in: .whitespacesAndNewlines)
         result.subtasks = subtasks.compactMap { row in
             var subtask = row
             subtask.title = row.trimmedTitle
@@ -65,6 +70,7 @@ struct Item: Codable, Identifiable, Equatable {
 
     func matches(_ term: String) -> Bool {
         title.localizedCaseInsensitiveContains(term) || notes.localizedCaseInsensitiveContains(term)
+            || resumeNote.localizedCaseInsensitiveContains(term)
             || subtasks.contains { $0.title.localizedCaseInsensitiveContains(term) }
     }
 
@@ -74,7 +80,7 @@ struct Item: Codable, Identifiable, Equatable {
             let done = subtasks.filter(\.done).count
             parts.append("\(done)/\(subtasks.count) " + (subtasks.count == 1 ? "subtask" : "subtasks"))
         }
-        if !notes.isEmpty { parts.append("Notes") }
+        if !notes.isEmpty || !resumeNote.isEmpty { parts.append("Notes") }
         return parts.joined(separator: "  ·  ")
     }
     var dateLabel: String {
@@ -85,6 +91,7 @@ struct Item: Codable, Identifiable, Equatable {
     var timeRange: String? {
         guard let minute else { return nil }
         func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60 % 24, m % 60) }
+        guard minutes > 0 else { return clock(minute) }
         let end = minute + minutes
         return "\(clock(minute))–\(clock(end))" + (end >= 1440 ? " " + Design.nextDay : "")
     }
@@ -93,7 +100,8 @@ struct Item: Codable, Identifiable, Equatable {
     func details(duration: String?) -> String {
         var parts = [String]()
         if let timeRange { parts.append(timeRange) }
-        parts.append(duration ?? "\(minutes) min")
+        if let duration { parts.append(duration) }
+        else if minutes > 0 { parts.append("\(minutes) min") }
         if self.repeat != "none" { parts.append(self.repeat.capitalized) }
         let summary = contentSummary
         if !summary.isEmpty { parts.append(summary) }
@@ -109,6 +117,7 @@ extension Item {
         id = try values.decode(String.self, forKey: .id)
         title = try values.decode(String.self, forKey: .title)
         notes = try values.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        resumeNote = try values.decodeIfPresent(String.self, forKey: .resumeNote) ?? ""
         subtasks = try values.decodeIfPresent([Subtask].self, forKey: .subtasks) ?? []
         day = try values.decode(String.self, forKey: .day)
         minute = try values.decodeIfPresent(Int.self, forKey: .minute)
@@ -147,6 +156,7 @@ struct Session: Decodable, Identifiable {
     let rest: Int
     @FocusValue var remainingFocus: Int
     @FocusValue var keepOpen: Bool
+    @FocusValue var countUp: Bool
     // The engine uses <root>:<minutes> for continuations and appends
     // "-rest" to each break. Keep one Live Activity across those phases.
     var rootID: String {
@@ -163,12 +173,18 @@ struct Session: Decodable, Identifiable {
         if preparing && pause == nil { return resting ? Design.breakIn : Design.focusIn }
         return style.phase
     }
-    var clockEnd: Int64 { preparing ? start : end }
+    // Count-up has no end. Its origin is shifted by the engine on resume.
+    var clockEnd: Int64 { preparing || countUp ? start : end }
     var displayTitle: String { resting ? Design.breakTitle : title }
     var breakCaption: String {
         intermediateBreak ? "\(Design.onBreak) · Next: \(min(30, remainingFocus)) min focus" : Design.onBreak
     }
-    var frozen: Int? { pause.map { Int(max(0, clockEnd - $0 + 999) / 1000) } }
+    var frozen: Int? { pause.map { seconds(clockValue(Double(clockEnd - $0) / 1000)) } }
+    func clockValue(_ interval: TimeInterval) -> TimeInterval { max(0, countUp ? -interval : interval) }
+    func seconds(_ value: TimeInterval) -> Int { Int(countUp ? floor(value) : ceil(value)) }
+    func timeDescription(_ seconds: Int) -> String {
+        countUp ? TimerStyle.elapsedDescription(seconds) : TimerStyle.remainingDescription(seconds)
+    }
 }
 
 #if os(macOS)
@@ -184,7 +200,8 @@ struct Session: Decodable, Identifiable {
         // timelines can disagree for most of a second after a window transition.
         let window = WindowFace()
         @Published private(set) var remaining: TimeInterval = 0
-        var label: String { TimerStyle.clockText(Int(ceil(remaining))) }
+        private var countUp = false
+        var label: String { TimerStyle.clockText(Int(countUp ? floor(remaining) : ceil(remaining))) }
         private var timer: Timer?
         private var windowVisible = true
 
@@ -198,21 +215,22 @@ struct Session: Decodable, Identifiable {
             timer?.invalidate()
             timer = nil
             guard let session = plan.session else { return }
+            countUp = session.countUp
             // Session changes (including pause and resume) update both immediately.
             defer { window.remaining = remaining }
             if let pause = session.pause {
-                remaining = max(0, Double(session.clockEnd - pause) / 1000)
+                remaining = session.clockValue(Double(session.clockEnd - pause) / 1000)
                 return
             }
             let end = plan.clockEnd(session)
-            remaining = max(0, end.timeIntervalSinceNow)
-            guard remaining > 0 else { return }
-            let next = end.addingTimeInterval(1 - ceil(remaining))
+            remaining = session.clockValue(end.timeIntervalSinceNow)
+            guard countUp || remaining > 0 else { return }
+            let next = end.addingTimeInterval(countUp ? floor(remaining) + 1 : 1 - ceil(remaining))
             let timer = Timer(fire: next, interval: 1, repeats: true) { [weak self] timer in
-                let left = max(0, end.timeIntervalSinceNow)
+                let left = session.clockValue(end.timeIntervalSinceNow)
                 guard let self else { timer.invalidate(); return }
                 self.remaining = left
-                if left == 0 { timer.invalidate() }
+                if left == 0 && !session.countUp { timer.invalidate() }
                 guard self.windowVisible else { return }
                 // Let MenuBarExtra process the tick before SwiftUI lays out the window.
                 DispatchQueue.main.async { [weak self] in
@@ -253,9 +271,11 @@ struct Plan: Decodable {
 }
 
 extension Plan {
-    // Engine order already puts overdue work first, then today's timed tasks, then Anytime.
+    // Keep Today ahead of earlier dates. Within a day, the engine puts
+    // timed commitments first and sorts them by start time.
     func upcomingOpenTasks(today: String = Date.now.day) -> [Item] {
-        tasks.filter { !$0.done && !$0.day.isEmpty && $0.day <= today }
+        tasks.filter { !$0.done && $0.day == today }
+            + tasks.filter { !$0.done && !$0.day.isEmpty && $0.day < today }
     }
 
     func nextChoices(today: String) -> [Item] {
@@ -298,6 +318,7 @@ struct DayLog: Decodable {
     struct Entry: Decodable {
         let task: String
         let title: String
+        let ms: Int64
         let displayMs: Int64
         let running: Bool
     }
@@ -326,12 +347,30 @@ final class Store: ObservableObject {
     #if os(macOS)
         let menuClock = MenuClock()
         @MainActor private lazy var timerPopup = TimerPopup()
+        @MainActor lazy var quickPanel = QuickPanel()
     #endif
     @Published private(set) var plan = Plan()
     @Published private(set) var openError = ""
     @Published var error = ""
     @Published var anytimeOpened: UUID?
     @Published var choosingDuration = false
+    @Published var timerSheet: TimerSheet?
+    @Published var hideTime = UserDefaults.standard.bool(forKey: "hideTime") {
+        didSet {
+            UserDefaults.standard.set(hideTime, forKey: "hideTime")
+            #if os(iOS)
+                updateActivity()
+            #endif
+        }
+    }
+    @Published var preferredMinutes = (UserDefaults.standard.object(forKey: "preferredMinutes") as? Int) ?? Design.defaultMinutes {
+        didSet { UserDefaults.standard.set(preferredMinutes, forKey: "preferredMinutes") }
+    }
+    var timerLabel: String { preferredMinutes == 0 ? "Count up" : Design.durationText(preferredMinutes) }
+    func startLength(_ task: Item?) -> Int {
+        guard preferredMinutes != 0, let task, task.minutes > 0 else { return preferredMinutes }
+        return task.minutes
+    }
     private(set) var promptAfterFocus = false
     struct Notice: Identifiable {
         let id = UUID()
@@ -402,6 +441,36 @@ final class Store: ObservableObject {
         Result { try decode(JSONSerialization.data(withJSONObject: input)) }
     }
 
+    static func parseCapture(_ title: String, day: String, today: String = Date.now.day) -> Item {
+        struct Capture: Decodable {
+            let title, day: String
+            let minute: Int?
+            let minutes: Int
+            let `repeat`: String
+        }
+        let fields = ["op": "parseCapture", "title": title, "day": day, "today": today]
+        guard !title.isEmpty, let result: Capture = try? decode(JSONEncoder().encode(fields))
+        else { return Item(title: title, day: day) }
+        return Item(title: result.title, day: result.day, minute: result.minute,
+                    minutes: result.minutes, repeat: result.repeat)
+    }
+
+    struct Suggestion: Decodable {
+        let task: String
+        let minutes: Int
+        let reason: String
+    }
+    func suggestFocus(now: Date = .now) -> Suggestion? {
+        let calendar = Calendar.current
+        let from = calendar.startOfDay(for: now)
+        let minute = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        let fields: [String: Any] = ["op": "suggestFocus", "today": now.day, "minute": minute,
+                                     "from": Int64(from.timeIntervalSince1970 * 1000)]
+        guard let result: Suggestion = try? Store.decode(JSONSerialization.data(withJSONObject: fields)),
+              !result.task.isEmpty, (5...60).contains(result.minutes) else { return nil }
+        return result
+    }
+
     struct Occurrences: Decodable {
         var ids = Set<String>()
         var busy = Set<String>()
@@ -409,13 +478,11 @@ final class Store: ObservableObject {
 
     // A SwiftUI render can run for every keystroke. Only query the ledger when
     // the plan or the local day changes; WorkedTime advances its own live row.
-    private var lastLog: (serial: Int64, interval: DateInterval, log: DayLog)?
+    private var logs = [DateInterval: DayLog]()
     func dayLog(_ date: Date) -> DayLog {
         guard plan.serial > 0, let interval = Calendar.current.dateInterval(of: .day, for: date)
         else { return DayLog() }
-        if let cached = lastLog, cached.serial == plan.serial, cached.interval == interval {
-            return cached.log
-        }
+        if let cached = logs[interval] { return cached }
         let request: [String: Any] = [
             "op": "dayLog", "day": date.day,
             "from": Int64(interval.start.timeIntervalSince1970 * 1000),
@@ -424,7 +491,8 @@ final class Store: ObservableObject {
         guard let log: DayLog = try? Store.decode(JSONSerialization.data(withJSONObject: request)) else {
             return DayLog()
         }
-        lastLog = (plan.serial, interval, log)
+        if logs.count >= 14 { logs.removeAll(keepingCapacity: true) }
+        logs[interval] = log
         return log
     }
 
@@ -489,20 +557,32 @@ final class Store: ObservableObject {
         show(Notice(message: (recurring ? "Next: " : "Saved to ") + label, undo: undo, destination: day, completed: recurring))
     }
 
-    func startConfigured(_ task: Item?, minutes: Int, skipBreaks: Bool,
+    func startConfigured(_ task: Item?, minutes: Int, skipBreaks: Bool, replacing previous: String? = nil,
                          success: @escaping () -> Void, failure: @escaping (String) -> Void) {
-        var fields: [String: Any] = ["minutes": minutes, "skipBreaks": skipBreaks]
+        var fields: [String: Any] = minutes == 0 ? ["countUp": true] : ["minutes": minutes, "skipBreaks": skipBreaks]
         if let task {
             fields["target"] = task.id
             fields["version"] = task.version
+            // An ordinary start can rely on the engine's fallback and stays
+            // compatible with relays that predate custom durations.
+            if minutes == (task.minutes > 0 ? task.minutes : Design.defaultMinutes) {
+                fields.removeValue(forKey: "minutes")
+            }
         }
-        send(task == nil ? "free" : "start", fields, success: success, failure: failure)
+        if let previous { fields["previous"] = previous }
+        let op = previous != nil ? "switch" : task == nil ? "free" : "start"
+        send(op, fields, success: success, failure: failure)
+    }
+
+    func start(_ task: Item?, minutes: Int? = nil, replacing previous: String? = nil, success: @escaping () -> Void = {}) {
+        startConfigured(task, minutes: minutes ?? startLength(task), skipBreaks: false, replacing: previous,
+                        success: success, failure: { self.error = $0 })
     }
 
     func stop(_ session: Session) {
         send("stop", ["target": session.id]) {
             guard !session.resting, self.plan.session == nil else { return }
-            self.show(Notice(message: session.task.isEmpty ? Design.freeEnded : Design.sessionEnded))
+            self.show(Notice(message: session.task.isEmpty ? "Time saved" : Design.sessionEnded))
         }
     }
 
@@ -579,12 +659,16 @@ final class Store: ObservableObject {
             if old.breakPrompt != update.breakPrompt {
                 promptAfterFocus = update.breakPrompt != nil && (old.session?.rest ?? update.rest) == 0
             }
+            logs.removeAll(keepingCapacity: true)
             plan = update
             if update.session != nil && old.session?.id != update.session?.id {
                 notice = nil
                 choosingDuration = false
             }
             #if os(macOS)
+                #if !FOCUS_SMOKE_TEST
+                    if old.serial == 0 { quickPanel.attach(self) }
+                #endif
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
                     || old.session?.clockEnd != update.session?.clockEnd || old.offset != update.offset
                 {
@@ -593,7 +677,7 @@ final class Store: ObservableObject {
             #endif
             if update.issue != old.issue { error = update.issue }
             let expired = old.session.flatMap { previous -> Session? in
-                guard previous.pause == nil, previous.id != update.session?.id,
+                guard !previous.countUp, previous.pause == nil, previous.id != update.session?.id,
                     old.end(previous) <= Date.now else { return nil }
                 return previous
             }
@@ -609,6 +693,7 @@ final class Store: ObservableObject {
             // the session ID. Keep pending alerts and Live Activity in sync too.
             let timerChanged = update.session?.id != old.session?.id || update.session?.pause != old.session?.pause
                 || update.session?.title != old.session?.title || update.session?.end != old.session?.end
+                || update.session?.start != old.session?.start || update.session?.countUp != old.session?.countUp
                 || update.session?.preparing != old.session?.preparing
                 || update.session?.remainingFocus != old.session?.remainingFocus
                 || update.session?.keepOpen != old.session?.keepOpen || update.session?.rest != old.session?.rest
@@ -643,11 +728,12 @@ final class Store: ObservableObject {
                 }
                 let content = ActivityContent(
                     state: Countdown.ContentState(
-                        title: s.title, end: current.end(s),
+                        title: s.title, end: s.countUp ? current.clockEnd(s) : current.end(s),
                         paused: s.frozen, resting: s.resting, start: s.preparing ? current.clockEnd(s) : nil,
-                        duration: Double(s.end - s.start) / 1000, breakMinutes: s.rest,
-                        nextTask: current.afterBreak(s), remainingFocus: s.remainingFocus, leadIn: s.leadIn),
-                    staleDate: s.pause == nil ? current.clockEnd(s) : nil)
+                        duration: s.countUp ? nil : Double(s.end - s.start) / 1000, breakMinutes: s.rest,
+                        nextTask: current.afterBreak(s), remainingFocus: s.remainingFocus, leadIn: s.leadIn,
+                        countUp: s.countUp, hideTime: self.hideTime),
+                    staleDate: s.pause == nil && !s.countUp ? current.clockEnd(s) : nil)
                 if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.rootID })
                 {
                     await active.update(content)

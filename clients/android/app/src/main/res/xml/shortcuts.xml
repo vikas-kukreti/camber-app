@@ -1,0 +1,7 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="capture" android:shortcutShortLabel="@string/add_task"
+        android:icon="@drawable/capture">
+        <intent android:action="app.focuscore.planner.action.CAPTURE"
+            android:targetPackage="@string/shortcut_package" android:targetClass="app.focuscore.planner.Capture"/>
+    </shortcut>
+</shortcuts>

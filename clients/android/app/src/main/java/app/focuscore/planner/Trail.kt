@@ -3,6 +3,7 @@ package app.focuscore.planner
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.animation.LinearInterpolator
@@ -15,7 +16,7 @@ import kotlin.math.sin
 
 internal enum class Trail(
     val key: String, val sky: Int, val ink: Int, val ground: Int,
-    val accent: Int, val line: Int, val art: Int, val focus: Int, val rest: Int, val done: Int,
+    val accent: Int, val line: Int = 0, val art: Int = 0, val focus: Int = 0, val rest: Int = 0, val done: Int = 0,
 ) {
     Blossom("blossom", 0xffffede5.toInt(), 0xff54273a.toInt(), 0xff48283d.toInt(),
         0xffffd4cc.toInt(), 0xffbb253f.toInt(), R.drawable.trail_blossom, R.drawable.trail_blossom_focus,
@@ -25,7 +26,8 @@ internal enum class Trail(
         R.drawable.trail_summit_rest, R.drawable.trail_summit_done),
     Aurora("aurora", 0xff0b112b.toInt(), 0xfffff8e5.toInt(), 0xff09172c.toInt(),
         0xffffcf84.toInt(), 0xffffbf62.toInt(), R.drawable.trail_aurora, R.drawable.trail_aurora_focus,
-        R.drawable.trail_aurora_rest, R.drawable.trail_aurora_done);
+        R.drawable.trail_aurora_rest, R.drawable.trail_aurora_done),
+    Minimal("minimal", 0xfff6f6f7.toInt(), 0xff202124.toInt(), 0xff202124.toInt(), 0xffe3e4e7.toInt());
 
     companion object {
         val footerInk = 0xfffff5e5.toInt()
@@ -41,6 +43,15 @@ internal enum class Trail(
 // A normal foreground tick can cross one waypoint. Never celebrate a seek or a restored clock.
 internal fun crossedWaypoint(from: Float, to: Float, durationMs: Long) =
     to < 1f && (to - from) * durationMs in 0f..1500f && (from * 4).toInt() < (to * 4).toInt()
+
+// Open-ended walks pass landmarks at 10, 30 and 90 minutes. The path
+// slows toward the horizon without ever signalling completion or looping.
+private const val WALK_HALF_WAY = 30 * 60_000L
+
+internal fun walkPosition(ms: Long): Float {
+    val elapsed = ms.coerceAtLeast(0).toDouble()
+    return (elapsed / (elapsed + WALK_HALF_WAY)).toFloat().coerceAtMost(.999999f)
+}
 
 /** Routes are sampled at equal distances in the background's 390 × 460 coordinate space. */
 internal class TrailView(
@@ -202,15 +213,28 @@ internal fun Agenda.trailScreen(
     val rest = session.getBoolean("resting")
     val step = if (rest) upNext(state, session)?.let { "${Design.nextUp} · $it" }
         else nextStep(state, session)?.let { "${Design.nextStep} · $it" }
-    val task = if (rest || step == null) null else state.tasks().find { it.getString("id") == session.getString("task") }
-    val check = task?.let {
+    val hasTask = !rest && session.getString("task").isNotEmpty()
+    val task = if (!hasTask) null else state.tasks().find { it.getString("id") == session.getString("task") }
+    val note = task?.optString("resumeNote")?.takeIf { it.isNotBlank() }
+    val check = task?.takeIf { step != null }?.let {
         { taskAction("step", it, session.getString("id")) { window.decorView.phaseHaptic("complete") } }
     }
-    return trailLayout(state, session, trail, phaseChanged, Design.backToPlan, back, title, step, check) {
+    return trailLayout(state, session, trail, phaseChanged, Design.backToPlan, back, title, step, check,
+        note, hideFocusTime, { captureThought() }, ::focusOptions) {
         add(controls(state, session, trail))
-        if (!rest && session.getString("task").isNotEmpty())
+        if (hasTask) add(row().apply {
+            if (!session.isNull("pause")) {
+                val hint = if (note == null) "Add resume note" else "Edit resume note"
+                add(barButton(if (note == null) "Add note" else "Edit note", R.drawable.note,
+                    Color.TRANSPARENT, Trail.footerInk) { resumeNote(session) }.apply {
+                    tag = TimerAction.Note
+                    contentDescription = hint
+                    tooltipText = hint
+                }, 1f)
+            }
             add(button(Design.endSession, Color.TRANSPARENT, Trail.footerInk) { stopSession(session) }
-                .apply { tag = TimerAction.Stop })
+                .apply { tag = TimerAction.Stop }, 1f)
+        })
     }
 }
 
@@ -218,50 +242,67 @@ internal fun Agenda.trailScreen(
 internal fun Surfaces.trailLayout(
     state: JSONObject, session: JSONObject, trail: Trail, phaseChanged: Boolean,
     backLabel: String, back: () -> Unit, title: String? = null, step: String? = null,
-    check: (() -> Unit)? = null,
+    check: (() -> Unit)? = null, note: String? = null, hideTime: Boolean = false,
+    capture: (() -> Unit)? = null, options: (() -> Unit)? = null,
     actions: LinearLayout.() -> Unit,
 ): ScrollView {
     val config = resources.configuration
     val wide = compactHeight && config.screenWidthDp >= 520
-    val inlineTitle = wide && check != null && title != null
     val rest = session.getBoolean("resting")
-    val scene = TrailView(this, trail, rest, !session.isNull("pause"), session.getLong("end") - session.getLong("start"))
-    if (phaseChanged) scene.post { scene.react(false) }
-    val clock = SessionClock(this, state, session).apply {
+    val start = session.getLong("start")
+    val duration = if (session.countUp) WALK_HALF_WAY else session.getLong("end") - start
+    val scene = if (trail == Trail.Minimal) null
+        else TrailView(this, trail, rest, !session.isNull("pause"), duration)
+    if (phaseChanged && scene != null) scene.post { scene.react(false) }
+    val clockHeight = dp(if (wide) 46 else 88)
+    val clock = SessionClock(this, state, session, hideDigits = hideTime).apply {
         setTextColor(trail.ink)
         setAutoSizeTextTypeUniformWithConfiguration(dp(16), dp(if (wide) 42 else 76), 1, android.util.TypedValue.COMPLEX_UNIT_PX)
-        scene.update(progress)
-        onProgress = scene::update
+        if (scene != null && session.countUp) onTick = { scene.update(walkPosition(it - start)) }
+        else if (scene != null) {
+            scene.update(progress)
+            onProgress = scene::update
+        }
+    }
+    val phaseText = if (hideTime && session.optBoolean("preparing") && session.isNull("pause"))
+        "Starting soon" else session.phase()
+    val phase = label(phaseText, Design.phaseLabel, trail.ink).apply {
+        gravity = Gravity.CENTER
+        maxLines = 2
+    }
+    val header = row().apply {
+        setBackgroundColor(trail.sky)
+        pad(if (wide) 4 else 8, if (wide) 0 else 4)
+        square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, trail.ink, back)
+            .apply { tag = TimerAction.Back }, Design.mobileTarget)
+        if (capture != null && !wide && config.screenWidthDp >= 350)
+            square(android.widget.Space(this@trailLayout), Design.mobileTarget)
+        add(phase, 1f)
+        if (capture != null)
+            square(iconButton(R.drawable.capture_thought, "Capture thought", Color.TRANSPARENT, trail.ink, capture)
+                .apply { tag = TimerAction.Capture }, Design.mobileTarget)
+        if (options != null)
+            square(iconButton(R.drawable.more, "Focus options", Color.TRANSPARENT, trail.ink, options)
+                .apply { tag = TimerAction.Options }, Design.mobileTarget)
+        else square(android.widget.Space(this@trailLayout), Design.mobileTarget)
     }
     val info = column().apply {
         setBackgroundColor(trail.sky)
-        pad(12, if (wide) 0 else 6)
-        add(row().apply {
-            square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, trail.ink, back)
-                .apply { tag = TimerAction.Back }, Design.mobileTarget)
-            if (inlineTitle) add(label(title!!, 19, trail.ink).apply {
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, 1f, endGap = 4)
-            add(row().apply {
-                gravity = Gravity.CENTER
-                add(label(session.phase(), Design.phaseLabel, trail.ink).apply {
-                    leading(when {
-                        !session.isNull("pause") -> R.drawable.pause
-                        rest -> R.drawable.sun
-                        else -> R.drawable.clock
-                    }, trail.ink, 6)
-                    background = shape((trail.ink and 0xffffff) or 0x16000000, 22)
-                    pad(14, 6)
-                })
-            }, if (inlineTitle) 0f else 1f)
-            if (!inlineTitle) square(android.widget.Space(this@trailLayout), Design.mobileTarget)
-        })
-        if (title != null && !inlineTitle) add(label(title, if (wide) 21 else 28, trail.ink).apply {
+        pad(Design.mobileGutter, if (wide) 0 else 6)
+        if (title != null) add(label(title, if (wide) 21 else Design.timerTitle, trail.ink).apply {
             gravity = Gravity.CENTER
             maxLines = if (wide) 1 else 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        }, gap = if (wide) 0 else 8)
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        if (note != null) add(row().apply {
+            gravity = Gravity.CENTER
+            add(label(note, Design.metadata, trail.ink).apply {
+                leading(R.drawable.note, trail.ink)
+                maxLines = if (wide) 1 else 2
+                ellipsize = TextUtils.TruncateAt.END
+                contentDescription = "Resume note: $note"
+            })
+        }, gap = if (wide) 0 else 6)
         if (step != null) add(row().apply {
             gravity = Gravity.CENTER
             if (check != null) {
@@ -278,32 +319,42 @@ internal fun Surfaces.trailLayout(
             add(label(step, Design.metadata, trail.ink).apply {
                 gravity = Gravity.CENTER
                 maxLines = if (wide) 1 else 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = TextUtils.TruncateAt.END
             }, gap = if (check != null) 8 else 0)
         }, gap = if (wide || check != null) 0 else 4)
-        addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 46 else 88)))
+        // A zero-height clock still receives visible ticks to move the walker.
+        if (!hideTime || scene != null) addView(clock, LinearLayout.LayoutParams(-1, if (hideTime) 0 else clockHeight))
     }
     val footer = column().apply {
         setBackgroundColor(trail.ground)
         pad(Design.mobileGutter, if (wide) 2 else 10)
-        add(label(phaseDetail(state, session), Design.metadata, Trail.footerInk).apply {
+        if (!hideTime) add(label(phaseDetail(state, session), Design.metadata, Trail.footerInk).apply {
             gravity = Gravity.CENTER
         })
-        add(column().apply(actions), gap = if (wide) 2 else 12)
+        add(column().apply(actions), gap = if (hideTime) 0 else if (wide) 2 else 10)
     }
     return ScrollView(this).apply {
         isFillViewport = true
         setBackgroundColor(trail.ground)
-        if (wide) addView(row().apply {
-            addView(scene, LinearLayout.LayoutParams(0, -1, .9f))
+        if (scene == null) addView(column().apply {
+            add(header)
+            info.gravity = Gravity.CENTER_VERTICAL
+            addView(info, LinearLayout.LayoutParams(-1, -2, 1f))
+            add(footer)
+        }) else if (wide) addView(row().apply {
+            addView(column().apply {
+                add(header)
+                addView(scene, LinearLayout.LayoutParams(-1, 0, 1f))
+            }, LinearLayout.LayoutParams(0, -1, .9f))
             addView(column().apply {
                 info.gravity = Gravity.CENTER_VERTICAL
                 addView(info, LinearLayout.LayoutParams(-1, -2, 1f))
                 add(footer)
             }, LinearLayout.LayoutParams(0, -1, 1f))
         }) else addView(column().apply {
+            add(header)
             add(info)
-            addView(scene, LinearLayout.LayoutParams(-1, dp(238), 1f))
+            addView(scene, LinearLayout.LayoutParams(-1, dp(174), 1f))
             add(footer)
         })
     }

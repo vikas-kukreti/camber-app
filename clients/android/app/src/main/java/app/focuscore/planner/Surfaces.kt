@@ -138,7 +138,9 @@ abstract class Surfaces : Activity() {
     internal fun pageGutter(width: Int, left: Int, right: Int, modal: Boolean = false) =
         maxOf(0, (width - left - right - dp(if (modal) 580 else 680)) / 2)
 
-    protected fun View.plannerInsets(apply: (Int, Int, Int, Int) -> Unit) {
+    protected fun View.plannerInsets(apply: (Int, Int, Int, Int) -> Unit) = plannerInsets(null, apply)
+
+    protected fun View.plannerInsets(followInput: (() -> Boolean)?, apply: (Int, Int, Int, Int) -> Unit) {
         // Insets can arrive before the first measure, especially in multi-window mode.
         addOnLayoutChangeListener { view, l, _, r, _, oldL, _, oldR, _ ->
             if (r - l != oldR - oldL && maxOf(r - l, oldR - oldL) > dp(680)) view.requestApplyInsets()
@@ -151,7 +153,8 @@ abstract class Surfaces : Activity() {
             }
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT >= 30) {
-                val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val ime = if (followInput?.invoke() == true) WindowInsets.Type.ime() else 0
+                val safe = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or ime)
                 applySafeArea(safe.left, safe.top, safe.right, safe.bottom)
             } else applySafeArea(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom)
             i

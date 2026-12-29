@@ -98,6 +98,103 @@ fn interval_deadlines_and_history_survive_sleep_and_restart() {
 }
 
 #[test]
+fn optional_estimate_uses_a_default_without_changing_the_task() {
+    let mut b = Board::default();
+    for (key, minutes, duration) in [("a", 0, 25), ("b", 75, 75)] {
+        let command = serde_json::from_value(json!({
+            "op":"save","task":{"title":"Review","repeat":"none","minutes":minutes}
+        }))
+        .unwrap();
+        b.apply(&Event {
+            key: key.into(),
+            seq: 1,
+            at: 0,
+            command,
+        })
+        .unwrap();
+        action(&mut b, "start", 100, key).unwrap();
+        let s = b.session.take().unwrap();
+        assert_eq!(s.end - s.start, duration * 60_000);
+        assert_eq!(b.tasks[key].minutes, minutes);
+        assert!(b.tasks[key].valid());
+    }
+    let mut copy = b.clone();
+    copy.use_legacy_estimates();
+    assert_eq!(copy.tasks["a"].minutes, 25);
+    assert_eq!(copy.tasks["b"].minutes, 75);
+    assert_eq!(b.tasks["a"].minutes, 0);
+}
+
+#[test]
+fn stopwatch_excludes_pauses_and_keeps_history_across_days_and_restart() {
+    const DAY: i64 = 86_400_000;
+    let mut b = plan("daily");
+    b.session = None;
+    // A stopwatch takes priority even when the device uses breaks and intervals.
+    b.apply(&Event {
+        seq: 1,
+        at: DAY - 500,
+        key: "clock".into(),
+        command: Command {
+            op: "start".into(),
+            target: "write".into(),
+            version: "write".into(),
+            count_up: true,
+            minutes: 90,
+            countdown: true,
+            intervals: true,
+            rest: 10,
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    assert_eq!(b.deadline(), None);
+    let s = b.session.as_ref().unwrap();
+    assert!(s.count_up && s.keep_open && !s.preparing && !s.countdown && !s.resting);
+    assert_eq!((s.end, s.rest, s.remaining_focus), (0, 0, 0));
+    let live = b.day_log("d", DAY, DAY * 2, DAY + 350);
+    assert_eq!(live["total"], 350);
+    assert_eq!(live["entries"][0]["running"], true);
+    assert_eq!(live["until"], DAY * 2);
+    action(&mut b, "pause", DAY + 500, "clock").unwrap();
+    let paused = b.day_log("d", DAY, DAY * 2, DAY + 3000);
+    assert_eq!(paused["total"], 500);
+    assert_eq!(paused["entries"][0]["running"], false);
+    let mut b: Board = serde_json::from_slice(&serde_json::to_vec(&b).unwrap()).unwrap();
+    action(&mut b, "resume", DAY + 8000, "clock").unwrap();
+    let s = b.session.as_ref().unwrap();
+    assert_eq!(s.end, 0);
+    assert_eq!(s.start, DAY + 7000);
+    assert!(!b.advance(DAY * 3));
+    action(&mut b, "stop", DAY * 3 + 200, "clock").unwrap();
+    assert!(b.session.is_none());
+    assert_eq!(b.day_log("d", 0, DAY, DAY * 4)["total"], 500);
+    assert_eq!(b.day_log("d", DAY, DAY * 2, DAY * 4)["total"], DAY - 7500);
+    assert_eq!(b.day_log("d", DAY * 2, DAY * 3, DAY * 4)["total"], DAY);
+    assert_eq!(b.day_log("d", DAY * 3, DAY * 4, DAY * 4)["total"], 200);
+    assert_eq!(b.tasks["write"].day, "2026-01-31");
+    assert!(!b.tasks["write"].done);
+}
+
+#[test]
+fn paused_free_stopwatch_saves_only_the_work_before_pause() {
+    let mut b = Board::default();
+    b.apply(&Event {
+        seq: 1,
+        at: 100,
+        key: "watch".into(),
+        command: serde_json::from_value(json!({"op":"free","countUp":true})).unwrap(),
+    })
+    .unwrap();
+    action(&mut b, "pause", 150, "watch").unwrap();
+    action(&mut b, "stop", 10000, "watch").unwrap();
+    let log = b.day_log("d", 0, 20_000, 15_000);
+    assert_eq!(log["total"], 50);
+    assert_eq!(log["entries"][0]["free"], true);
+    assert!(b.session.is_none());
+}
+
+#[test]
 fn skipping_an_intermediate_break_preserves_work_and_rejects_stale_actions() {
     let mut b = intervals(true);
     let start_break = 30 * 60_000 + COUNTDOWN_MS;
@@ -124,6 +221,7 @@ fn legacy_board_and_queued_edits_distinguish_omissions_from_clears() {
     })).unwrap();
     let loaded = serde_json::to_value(&board.tasks["a"]).unwrap();
     assert_eq!(loaded["notes"], "");
+    assert_eq!(loaded["resumeNote"], "");
     assert_eq!(loaded["subtasks"], json!([]));
 
     let rows = json!([{"title":"First","done":true},{"title":"Second","done":false}]);
@@ -142,6 +240,9 @@ fn legacy_board_and_queued_edits_distinguish_omissions_from_clears() {
     ] {
         let mut task = json!({"id":"a","version":board.tasks["a"].version,
                               "title":" Scheduled ","day":"2026-01-31","minutes":10,"repeat":"none"});
+        if task["version"] == "v1" {
+            task["resumeNote"] = json!("   pick up here\n");
+        }
         task.as_object_mut()
             .unwrap()
             .extend(fields.as_object().unwrap().clone());
@@ -159,6 +260,7 @@ fn legacy_board_and_queued_edits_distinguish_omissions_from_clears() {
         let item = serde_json::to_value(&board.tasks["a"]).unwrap();
         assert_eq!(item["title"], "Scheduled");
         assert_eq!(item["notes"], notes);
+        assert_eq!(item["resumeNote"], "pick up here");
         assert_eq!(item["subtasks"], subtasks);
     }
 }
@@ -177,6 +279,7 @@ fn task_limits_count_utf8_bytes_and_nonempty_rows_after_trimming() {
     rows.push(json!({"title":"one more"}));
     for (fields, message) in [
         (json!({"notes":format!("{notes}x")}), "16384"),
+        (json!({"resumeNote":format!("{notes}x")}), "16384"),
         (json!({"subtasks":[{"title":format!("{title}x")}]}), "1024"),
         (json!({"subtasks":rows}), "64"),
         (json!({"notes":null}), "Notes"),
@@ -193,6 +296,7 @@ fn timed_repeat_preserves_details_in_history_and_undo_restores_checks() {
     let mut board = plan("daily");
     let mut task = board.tasks["write"].clone();
     task.notes = "Draft\nthen review".into();
+    task.resume_note = "Check paragraph 2".into();
     task.subtasks = vec![
         Subtask {
             title: "Draft".into(),
@@ -222,9 +326,11 @@ fn timed_repeat_preserves_details_in_history_and_undo_restores_checks() {
     assert!(!board.import_task(&seed.tasks["write"], &seed.history));
     let snapshot = &board.day_log(&task.day, 0, 86_400_000, 2_001_000)["completed"][0];
     assert_eq!(snapshot["notes"], task.notes);
+    assert_eq!(snapshot["resumeNote"], task.resume_note);
     assert_eq!(snapshot["subtasks"], json!(task.subtasks));
     let next = &board.tasks["write"];
     assert_eq!(next.notes, task.notes);
+    assert!(next.resume_note.is_empty());
     assert_eq!(
         json!(next.subtasks),
         json!([
@@ -234,6 +340,7 @@ fn timed_repeat_preserves_details_in_history_and_undo_restores_checks() {
     action(&mut board, "undoRepeat", 2_001_000, "write").unwrap();
     assert_eq!(board.tasks["write"].subtasks, task.subtasks);
     assert_eq!(board.tasks["write"].notes, task.notes);
+    assert_eq!(board.tasks["write"].resume_note, task.resume_note);
 }
 
 #[test]

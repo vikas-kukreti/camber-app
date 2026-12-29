@@ -14,9 +14,15 @@ static class FocusPlan
     public const string Goal = "Daily focus goal";
 
     public static int Remaining(JsonNode s) => (int?)s["remainingFocus"] ?? 0;
+    public static int Minutes(JsonNode task, int fallback = Design.DefaultMinutes) =>
+        (int)task["minutes"]! is > 0 and var minutes ? minutes : fallback;
+    public static bool CountingUp(JsonNode s) => (bool?)s["countUp"] == true;
+    public static long Elapsed(JsonNode s, long now) =>
+        Math.Max(0, ((long?)s["pause"] ?? now) - (long)s["start"]!);
 
     public static string Preview(JsonNode plan, int minutes, bool skipBreaks = false)
     {
+        if (minutes == 0) return "Count up until you stop. No automatic breaks.";
         int rest = skipBreaks ? 0 : (int)plan["rest"]!;
         int chunks = rest > 0 && (bool?)plan["intervals"] == true ? (minutes + Interval - 1) / Interval : 1;
         int breaks = rest == 0 ? 0 : chunks;
@@ -40,7 +46,7 @@ static class FocusPlan
         bool Preferred(JsonNode t) => t["id"]!.ToString() == preferred;
         return tasks.Where(t => !(bool)t["done"]! && (Preferred(t) ||
             t["day"]!.ToString() != "" && string.CompareOrdinal(t["day"]!.ToString(), today) <= 0))
-            .OrderByDescending(Preferred);
+            .OrderByDescending(Preferred).ThenByDescending(t => t["day"]!.ToString() == today);
     }
 
     public static string? UpNext(JsonNode session, string today)
@@ -63,7 +69,7 @@ static class FocusPlan
             t["id"]!.ToString() != plan["session"]?["task"]?.ToString())
             .OrderByDescending(t => t["subtasks"] is JsonArray steps && steps.Any(s => (bool?)s?["done"] == true)
                 && steps.Any(s => (bool?)s?["done"] != true))
-            .ThenBy(t => (int)t["minutes"]!)
+            .ThenBy(t => Minutes(t))
             .FirstOrDefault();
 
     public static long LiveDelta(JsonNode log, long now) =>

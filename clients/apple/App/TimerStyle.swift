@@ -26,4 +26,10 @@ struct TimerStyle {
         )
         return "\(time) remaining"
     }
+    static func elapsedDescription(_ seconds: Int) -> String {
+        let time = Duration.seconds(seconds).formatted(
+            .units(allowed: [.hours, .minutes, .seconds], width: .wide)
+        )
+        return "\(time) elapsed"
+    }
 }

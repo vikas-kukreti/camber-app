@@ -34,8 +34,18 @@ struct Relay {
 }
 
 impl Relay {
-    fn exchange(&self, req: &Request, clock: i64) -> Result<Option<Reply>, StatusCode> {
+    fn exchange(
+        &self,
+        req: &Request,
+        clock: i64,
+        flexible: bool,
+    ) -> Result<Option<Reply>, StatusCode> {
         let mut data = self.data.lock().unwrap();
+        // Do not acknowledge queued edits behind an unsupported stopwatch.
+        // A legacy client will retry them after the session is stopped.
+        if !flexible && data.board.session.as_ref().is_some_and(|s| s.count_up) {
+            return Err(StatusCode::UPGRADE_REQUIRED);
+        }
         let expired = data.board.deadline().is_some_and(|t| t <= clock);
         if !expired && req.events.is_empty() && req.seed.is_none() && req.revision == data.revision
         {
@@ -59,9 +69,20 @@ impl Relay {
                     conflict |= next.board.import_task(task, &seed.history);
                 }
                 if let Some(session) = &seed.session {
+                    let invalid_duration = if session.count_up {
+                        !flexible
+                            || session.end != 0
+                            || session.preparing
+                            || session.countdown
+                            || session.rest != 0
+                            || session.resting
+                            || session.remaining_focus != 0
+                    } else {
+                        session.end < session.start
+                            || session.end.saturating_sub(session.start) > 86_400_000
+                    };
                     if session.start < 0
-                        || session.end < session.start
-                        || session.end - session.start > 86_400_000
+                        || invalid_duration
                         || !matches!(session.rest, 0 | 5 | 10)
                         || session.remaining_focus > 1410
                         || (session.remaining_focus > 0 && session.rest == 0)
@@ -85,6 +106,21 @@ impl Relay {
                 }
                 let mut event = e.clone();
                 event.at = event.at.min(clock);
+                if !flexible {
+                    if event.command.count_up {
+                        return Err(StatusCode::UPGRADE_REQUIRED);
+                    }
+                    if let Some(task) = &mut event.command.task {
+                        if let Some(stored) = next.board.tasks.get(&task.id) {
+                            // An unchanged fallback sent back by an old editor
+                            // must not turn into a real estimate.
+                            if stored.minutes == 0 && task.minutes == stored.focus_minutes() {
+                                task.minutes = 0;
+                            }
+                            task.resume_note.clone_from(&stored.resume_note);
+                        }
+                    }
+                }
                 // A delayed offline start must not replace a newer live session.
                 if next.board.apply(&event).is_err() {
                     conflict = true;
@@ -98,18 +134,7 @@ impl Relay {
                 next.ack.insert(req.device.clone(), ack);
             }
             next.revision = id();
-            let file = if next
-                .board
-                .session
-                .as_ref()
-                .is_some_and(Session::needs_focus_support)
-            {
-                SyncEnvelope::WithFocus {
-                    focus_sessions: &next,
-                }
-            } else {
-                SyncEnvelope::new(&next, next.board.has_details())
-            };
+            let file = next.board.sync_format().wrap(&next);
             persist(&self.path, &file).map_err(|err| {
                 eprintln!("Save: {err}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -117,12 +142,17 @@ impl Relay {
             *data = next;
             self.changes.send_replace(());
         }
+        let mut board = data.board.clone();
+        if !flexible {
+            board.use_legacy_estimates();
+        }
         Ok(Some(Reply {
+            flexible_focus: true,
             history_sync: true,
             repeat_undo: true,
             task_details: true,
             revision: data.revision.clone(),
-            board: data.board.clone(),
+            board,
             ack,
             now: clock,
             conflict,
@@ -139,6 +169,7 @@ async fn sync(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let req = req.into_inner();
+    let flexible = headers.contains_key("X-Camber-Flexible");
     if req.device.is_empty() || req.device.len() > 64 {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -158,7 +189,7 @@ async fn sync(
             Ok(Json(reply))
         }
     };
-    if let Some(reply) = relay.exchange(&req, now())? {
+    if let Some(reply) = relay.exchange(&req, now(), flexible)? {
         return respond(reply);
     }
     let deadline = relay.data.lock().unwrap().board.deadline();
@@ -167,7 +198,7 @@ async fn sync(
         .unwrap_or(240_000);
     let _ = tokio::time::timeout(Duration::from_millis(wait as u64), changes.changed()).await;
     relay
-        .exchange(&req, now())?
+        .exchange(&req, now(), flexible)?
         .ok_or(StatusCode::NO_CONTENT)
         .and_then(respond)
 }
@@ -217,11 +248,12 @@ mod tests {
             .unwrap()
             .into_inner();
         let item = serde_json::from_str(
-            r#"{"title":"Check","notes":"Hi","subtasks":[{"title":"A","done":true}]}"#,
+            r#"{"title":"Check","minutes":25,"notes":"Hi","subtasks":[{"title":"A","done":true}]}"#,
         )
         .unwrap();
         db.board.tasks.insert("task".into(), item);
-        let file = serde_json::to_vec(&SyncEnvelope::new(&db, db.board.has_details())).unwrap();
+        assert_eq!(db.board.sync_format(), SyncFormat::Details);
+        let file = serde_json::to_vec(&db.board.sync_format().wrap(&db)).unwrap();
         assert!(serde_json::from_slice::<Database>(&file).is_err());
         let loaded = serde_json::from_slice::<SyncEnvelope<Database>>(&file)
             .unwrap()
@@ -229,5 +261,13 @@ mod tests {
         assert_eq!(loaded.ack["phone"], 2);
         assert_eq!(loaded.board.tasks["task"].notes, "Hi");
         assert!(loaded.board.tasks["task"].subtasks[0].done);
+        db.board.tasks.get_mut("task").unwrap().minutes = 0;
+        assert_eq!(db.board.sync_format(), SyncFormat::Flexible);
+        let file = serde_json::to_vec(&db.board.sync_format().wrap(&db)).unwrap();
+        assert!(serde_json::from_slice::<Database>(&file).is_err());
+        let loaded = serde_json::from_slice::<SyncEnvelope<Database>>(&file)
+            .unwrap()
+            .into_inner();
+        assert_eq!(loaded.board.tasks["task"].minutes, 0);
     }
 }

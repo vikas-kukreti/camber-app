@@ -48,7 +48,7 @@ final class AnytimeReminders: NSObject, UNUserNotificationCenterDelegate {
     // Precompute the whole chain: iOS can suspend the process before the
     // first lead-in finishes. A phase keeps its ID as the engine advances.
     static func timerRequests(_ plan: Plan, now: Date) -> [UNNotificationRequest] {
-        guard let session = plan.session, session.pause == nil else { return [] }
+        guard let session = plan.session, !session.countUp, session.pause == nil else { return [] }
         var alerts = [UNNotificationRequest]()
         func schedule(_ kind: String, _ title: String, _ body: String, _ sound: String, at date: Date) {
             guard date > now else { return }

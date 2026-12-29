@@ -93,14 +93,14 @@ class AgendaTest {
     }
 
     @Test
-    fun bottomActionsCenterIconsWithTheirLabels() {
+    fun captureBarKeepsTouchTargetsAndParsesScheduleWithoutOpeningEditor() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
         val root = activity.window.decorView
-        fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name } as? ViewGroup
+        fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
         until { action(Design.addTask) != null }
-        fun checkBar(vararg buttons: ViewGroup) {
-            val bar = buttons.last().parent as ViewGroup
+        fun checkBar(vararg buttons: View) {
+            val bar = buttons.last().parent.parent.parent as ViewGroup
             val page = bar.parent as ViewGroup
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
@@ -114,23 +114,23 @@ class AgendaTest {
                     View.MeasureSpec.makeMeasureSpec(activity.dp(720), View.MeasureSpec.AT_MOST))
                 bar.layout(0, 0, bar.measuredWidth, bar.measuredHeight)
                 for (button in buttons) {
-                    val icon = button.getChildAt(0) as ImageView
-                    val label = button.getChildAt(1) as TextView
                     assertTrue(button.isClickable && button.isFocusable)
                     assertTrue(button.height >= activity.dp(Design.mobileTarget))
                     assertEquals(buttons.first().height, button.height)
-                    assertTrue("Clipped caption: ${label.text}", label.layout.height <= label.height)
-                    if (icon.visibility == View.VISIBLE) {
-                        assertEquals(activity.dp(5), label.left - icon.right)
-                        assertTrue(kotlin.math.abs(icon.left - (button.width - label.right)) <= 1)
-                        assertTrue(kotlin.math.abs(icon.top + icon.bottom - label.top - label.bottom) <= 1)
-                    }
+                    assertTrue(button.width >= activity.dp(Design.mobileTarget))
                 }
+                assertTrue(bar.tree().filterIsInstance<EditText>().single().width > activity.dp(90))
             }
         }
         checkBar(action(Design.pomodoro)!!, action(Design.addTask)!!)
         val choose = root.tree().single { it.contentDescription == Design.focusDuration }
         assertTrue(choose.width >= activity.dp(Design.mobileTarget))
+        val input = root.tree().filterIsInstance<EditText>().single()
+        input.setText("Practice tomorrow at 6pm 45m")
+        assertTrue(action("Save task")!!.isShown && !choose.isShown)
+        assertTrue(root.tree().any { it.contentDescription?.startsWith("Edit schedule: Tomorrow") == true })
+        assertEquals(null, activity.currentPage)
+        input.setText("")
         root.menu(Design.inbox)
         checkBar(action(Design.addToInbox)!!)
         controller.pause().stop().destroy()
@@ -252,6 +252,58 @@ class AgendaTest {
     private fun View.menu(item: String) {
         tree().first { it.contentDescription == "More options" }.performClick()
         tree().first { it.contentDescription?.toString()?.substringBefore(" · ") == item }.navigateBack()
+    }
+
+    @Test
+    fun captureAndResumeKeepOneLiveStopwatchAndAnOpenTask() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val app = controller.get().app
+        fun view() = controller.get().window.decorView
+        fun control(label: String) = view().tree().firstOrNull { it.contentDescription == label && it.isShown }
+        fun task(name: String) = app.view?.tasks()?.find { it.getString("title") == name }
+        fun session() = app.view?.optJSONObject("session")
+        fun input() = controller.get().currentPage!!.tree().filterIsInstance<EditText>().single()
+        fun save() = controller.get().currentPage!!.fieldAction!!.navigateBack()
+        until { control(Design.addTask) != null }
+        controller.get().focusDefault = FocusDefault.CountUp
+        view().tree().filterIsInstance<EditText>().single().setText("Study trees")
+        control("Save task")!!.performClick()
+        until { control("Start Study trees") != null }
+        assertEquals(0, task("Study trees")!!.getInt("minutes"))
+        control("Start Study trees")!!.performClick()
+        until { control("Capture thought") != null }
+        val watch = session()!!
+        assertTrue(watch.countUp)
+        control("Capture thought")!!.performClick()
+        input().setText("Send mail tomorrow")
+        save()
+        until { task("Send mail tomorrow") != null }
+        assertEquals("", task("Send mail tomorrow")!!.getString("day"))
+        assertEquals(watch.getString("id"), session()!!.getString("id"))
+        control("Pause")!!.performClick()
+        until { control("Add resume note") != null }
+        control("Add resume note")!!.performClick()
+        input().setText("Start at AVL rotations")
+        controller.recreate()
+        until { controller.get().currentPage != null }
+        assertEquals("Start at AVL rotations", input().text.toString())
+        save()
+        until { control("Resume note: Start at AVL rotations") != null }
+        control(Design.backToPlan)!!.navigateBack()
+        assertEquals(1, view().tree().filterIsInstance<TextView>().count { it.isShown && it.text == "Study trees" })
+        control("Resume")!!.performClick()
+        until { session()?.isNull("pause") == true }
+        assertEquals(watch.getString("id"), session()!!.getString("id"))
+        control(Design.endSession)!!.performClick()
+        until { session() == null && control("Start Study trees") != null }
+        assertEquals("Start at AVL rotations", task("Study trees")!!.getString("resumeNote"))
+        assertFalse(task("Study trees")!!.getBoolean("done"))
+        controller.get().focusDefault = FocusDefault.Estimate
+        for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!)) {
+            controller.get().taskAction("delete", item)
+            until { task(item.getString("title")) == null }
+        }
+        controller.pause().stop().destroy()
     }
 
     @Test
@@ -608,7 +660,7 @@ class AgendaTest {
         until { root().tree().any { it.contentDescription == Design.addTask } }
         root().tree().first { it.contentDescription == Design.addTask }.performClick()
         field().setText("Sketch")
-        option("Today · 25 min").performClick()
+        option("Today · No estimate").performClick()
         option("More").performClick()
         field().setText("82")
         controller.recreate()
@@ -812,7 +864,7 @@ class AgendaTest {
         form.tree().filterIsInstance<EditText>().first().setText("Review")
         val preset = form.tree().filterIsInstance<TextView>().first { it.text == "45m" }
         assertTrue(!preset.isShown)
-        form.tree().filterIsInstance<TextView>().first { it.text == "Today · 25 min" }.performClick()
+        form.tree().filterIsInstance<TextView>().first { it.text == "Today · No estimate" }.performClick()
         assertTrue(preset.isShown)
         quiet(preset)
         form
@@ -872,7 +924,7 @@ class AgendaTest {
         root.menu("Inbox")
         control("Add to Inbox")!!.performClick()
         val inbox = activity.currentPage!!
-        assertTrue(inbox.tree().any { it is TextView && it.text == "Inbox · 25 min" && it.isShown })
+        assertTrue(inbox.tree().any { it is TextView && it.text == "Inbox · No estimate" && it.isShown })
         val draft = inbox.tree().filterIsInstance<EditText>().first()
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
@@ -902,7 +954,7 @@ class AgendaTest {
         until { control("Schedule Inbox idea for $target") != null }
         control("Schedule Inbox idea for $target")!!.performClick()
         until { text("Added to $target") != null }
-        assertTrue(text("25 min") != null && text("Review") == null)
+        assertTrue(text("Inbox idea") != null && text("Review") == null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
         control("Back")!!.navigateBack()
@@ -1078,7 +1130,7 @@ class AgendaTest {
         fun review() = app.view!!.tasks().find { it.getString("title") == "Weekly review" }
         root().button("Add task").performClick()
         form().tree().filterIsInstance<EditText>().first().setText("Weekly review")
-        form().button("Today · 25 min").performClick()
+        form().button("Today · No estimate").performClick()
         form().button("45m").performClick()
         controller.recreate()
         shadowOf(Looper.getMainLooper()).idle()
@@ -1127,10 +1179,12 @@ class AgendaTest {
                 .put("minutes", 15)
                 .put("repeat", "none")
         app.send(command("save").put("task", overdue))
-        until { root().tree().any { it.contentDescription == "Start Overdue task" } }
-        root().button("Overdue")
+        until { root().tree().any { it.contentDescription == "Show earlier tasks" } }
+        assertTrue(root().tree().none { it.contentDescription == "Start Overdue task" })
+        root().button("Show earlier tasks").performClick()
+        root().button("Start Overdue task")
         root().button("More options").performClick()
-        assertTrue(form().tree().filterIsInstance<TextView>().any { it.text.endsWith("1h planned") })
+        assertTrue(form().tree().filterIsInstance<TextView>().any { it.text.endsWith("45m planned") })
         form().button("Done").navigateBack()
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }

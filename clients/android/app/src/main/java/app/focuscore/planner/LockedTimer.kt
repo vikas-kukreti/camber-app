@@ -27,7 +27,7 @@ class LockedTimer : Surfaces() {
     private val changes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_USER_PRESENT) finish()
-            else if (intent.action != Intent.ACTION_TIME_TICK || trail != Trail.at()) refresh()
+            else if (intent.action != Intent.ACTION_TIME_TICK || trail != currentScenery()) refresh()
         }
     }
 
@@ -70,6 +70,8 @@ class LockedTimer : Surfaces() {
         render(app.view ?: return finish())
     }
 
+    private fun currentScenery() = sceneryPreference() ?: Trail.at()
+
     private fun render(state: JSONObject) {
         if (isFinishing) return
         val expected = intent.getStringExtra("session") ?: return finish()
@@ -79,7 +81,7 @@ class LockedTimer : Surfaces() {
         // gets a new key and must never take over this locked window.
         fun root(key: String) = key.substringBefore(':').removeSuffix("-rest")
         if (root(id) != root(expected)) return finish()
-        val scene = Trail.at()
+        val scene = currentScenery()
         val changed = phase != null && phase != session.phase() && trail == scene
         phase = session.phase()
         trail = scene

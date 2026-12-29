@@ -41,6 +41,8 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
     private var choices = emptyList<JSONObject>()
     private var today = LocalDate.now().toString()
     private var selected: JSONObject? = null
+    private var minutes = 0
+    private val pick = host.column()
     private var pending = false
     private val adapter = object : BaseAdapter() {
         override fun getCount() = choices.size
@@ -98,6 +100,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             val content = column().apply {
                 pad(Design.mobileGutter, 12)
                 add(sheetHeader("Suggestions", sheetAction("Done", ::dismiss)))
+                add(pick)
                 add(empty.apply { pad(0, 20) })
                 addView(rows, LinearLayout.LayoutParams(-1, -2, 1f))
                 add(feedback.apply {
@@ -110,7 +113,12 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
                 })
             }
             install(content, scroll = rows)
-            onClosed = { selected?.let(::startFocus) }
+            onClosed = {
+                selected?.let {
+                    if (minutes > 0) focusWith(it, focusRequest(it, false, minutes, skipBreaks = minutes == 5))
+                    else startFocus(it)
+                }
+            }
             app.view?.let(::refresh)
         }
     }
@@ -119,8 +127,34 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
         today = LocalDate.now().toString()
         val active = state.optJSONObject("session")?.getString("task")
         val open = state.tasks().filter { !it.getBoolean("done") && it.getString("id") != active }
-        val planned = if (active == null) open.filter { it.getString("day") == today }.take(3) else emptyList()
+        val recommendation = if (active == null) Engine.run(command("suggestFocus")
+            .put("from", LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
+            .put("minute", java.time.LocalTime.now().toSecondOfDay() / 60)) else null
+        val task = open.find { it.getString("id") == recommendation?.optString("task") }
+        pick.removeAllViews()
+        if (task != null && recommendation != null) with(host) {
+            val duration = recommendation.optInt("minutes", 25)
+            fun start(value: Int) {
+                if (closing || pending) return
+                selected = task
+                minutes = value
+                dismiss()
+            }
+            pick.add(label(task.getString("title"), Design.summaryTitle).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, gap = 12)
+            pick.add(label(recommendation.getString("reason"), Design.metadata, muted), gap = 4)
+            pick.add(row().apply {
+                add(button("Start $duration min", actionFill, android.graphics.Color.WHITE) { start(duration) }, 1f)
+                if (duration != 5) add(button("Try 5 min", android.graphics.Color.TRANSPARENT, accent) { start(5) }, 1f)
+            }, gap = 12)
+            pick.add(View(host).apply { minimumHeight = dp(12) })
+        }
+        val planned = if (active == null) open.filter { it.getString("day") == today && it !== task }.take(3) else emptyList()
         choices = open.filter { it.getString("day") < today }.sortedBy { it.getString("day").isEmpty() } + planned
+        empty.text = if (task == null) "No suggestions right now." else ""
+        if (task != null && choices.isNotEmpty()) pick.addView(host.label("Other tasks", Design.metadata, host.muted))
         adapter.notifyDataSetChanged()
     }
 

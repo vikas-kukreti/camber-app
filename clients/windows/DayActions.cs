@@ -18,10 +18,17 @@ sealed partial class Agenda
     readonly TextBox captureTitle = new() { FontSize = 16, FontFamily = Body };
     string? captureDay;
     bool adding;
-    Grid? actionsBar;
+    StackPanel? actionsBar;
+    readonly Border timerRow = new();
     Button? quickFocus;
     Border? focusActions;
     TextBlock? placeholder;
+
+    static JsonNode ParseCapture(string title, string day) =>
+        Call(new { op = "parseCapture", title, day, today = Today });
+
+    static string CaptureSummary(JsonNode parsed) => parsed["error"]?.ToString() ??
+        ((bool?)parsed["parsed"] == true ? $"{parsed["title"]} · {TaskDetails(parsed, true)}" : "");
 
     void ClearDraft(string target, string original)
     {
@@ -46,19 +53,21 @@ sealed partial class Agenda
         var title = original.Trim();
         captureTitle.Focus();
         if (title.Length == 0) return;
-        if (TaskContent.NameTooLong(title)) { ShowProblem(Design.ShortenTitle, Design.AddTask); return; }
+        var task = ParseCapture(title, target);
+        if (task["error"] is { } error) { ShowProblem(error.ToString(), Design.AddTask); return; }
+        if (TaskContent.NameTooLong(task["title"]!.ToString())) { ShowProblem(Design.ShortenTitle, Design.AddTask); return; }
+        var destination = task["day"]!.ToString();
         adding = captureTitle.IsReadOnly = true;
-        var task = new { id = "", version = "", title, day = target, minute = (int?)null,
-            minutes = Design.DefaultMinutes, repeat = "none" };
         bool saved = await Send(new { op = "save", task });
         adding = captureTitle.IsReadOnly = false;
         if (!saved) return;
         ClearDraft(target, original);
-        if (captureDay == target && plannerVisible)
-            ShowNotice(target == "" ? "Added to Inbox" : "Task added");
+        if (captureDay != target || !plannerVisible) return;
+        if (destination != target) Destination(destination);
+        else ShowNotice(target == "" ? "Added to Inbox" : "Task added");
     }
 
-    Grid CaptureBar()
+    StackPanel CaptureBar()
     {
         var plus = Btn(Glyph(Symbol.Add, Accent), () =>
         {
@@ -86,10 +95,16 @@ sealed partial class Agenda
         var input = new Grid { Children = { placeholder, captureTitle } };
         var frame = new Border
         {
-            Child = ReadingRow(input, plus, input, details), Background = Surface, BorderBrush = Brushes.Transparent,
+            Child = ReadingRow(input, plus, input, details), Background = Surface, BorderBrush = Edge,
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Design.FieldRadius)
         };
-        frame.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = frame.IsKeyboardFocusWithin ? Accent : Brushes.Transparent;
+        frame.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = frame.IsKeyboardFocusWithin ? Accent : Edge;
+        var preview = Text("", Design.Metadata, Accent);
+        preview.TextWrapping = TextWrapping.NoWrap;
+        preview.TextTrimming = TextTrimming.CharacterEllipsis;
+        preview.Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0);
+        preview.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         captureTitle.TextChanged += (_, _) =>
         {
             if (captureDay == null) return;
@@ -97,6 +112,9 @@ sealed partial class Agenda
             bool ready = !string.IsNullOrWhiteSpace(captureTitle.Text);
             details.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
             plus.ToolTip = ready ? "Add task (Enter)" : details.ToolTip;
+            preview.Text = ready ? CaptureSummary(ParseCapture(captureTitle.Text, captureDay)) : "";
+            preview.ToolTip = preview.Text;
+            preview.Visibility = preview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (captureTitle.Text.Length == 0) drafts.Remove(captureDay);
             else drafts[captureDay] = captureTitle.Text;
         };
@@ -106,29 +124,27 @@ sealed partial class Agenda
             e.Handled = true;
             if (!e.IsRepeat) QuickAdd();
         };
-        quickFocus = Btn(IconLabel(Symbol.Clock, Design.QuickFocus, Accent), StartPomodoro, Brushes.Transparent, Accent);
-        quickFocus.Padding = new Thickness(9, 4, 9, 4);
-        AutomationProperties.SetName(quickFocus, Design.Pomodoro);
-        var setup = DurationButton();
-        setup.Background = Brushes.Transparent;
-        setup.BorderThickness = new Thickness(0);
-        var divider = new Border { Width = 1, Height = 18, Background = Divider };
+        quickFocus = Btn(Glyph(Symbol.Clock, Muted), StartPomodoro, Brushes.Transparent, Muted);
+        quickFocus.Padding = new Thickness(4);
+        var setup = MenuButton(Symbol.Down, "Timer options",
+            ("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
+            ("Count up", () => _ = Send(new { op = "free", countUp = true, today = Today })),
+            ("Choose duration or task…", ChooseDuration));
         focusActions = new Border
         {
-            Background = Surface, CornerRadius = new CornerRadius(Design.FieldRadius),
             Margin = new Thickness(Design.ControlGap, 0, 0, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, divider, setup } }
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, setup } }
         };
         var bar = ReadingRow(frame, frame, focusActions);
         bar.Margin = new Thickness(Design.DesktopGutter, 10, Design.DesktopGutter, 18);
-        return bar;
+        return new StackPanel { Children = { timerRow, preview, bar } };
     }
 
     void SetActions()
     {
-        player.MaxWidth = Design.DesktopWidth + (session == null ? 2 * Design.DesktopGutter : 0);
-        if (session != null) { player.Child = TimerCard(session, false); return; }
+        player.MaxWidth = Design.DesktopWidth + 2 * Design.DesktopGutter;
         actionsBar ??= CaptureBar();
+        timerRow.Child = session == null ? null : TimerCard(session, false);
         string target = inboxOpen ? "" : day;
         if (captureDay != target)
         {
@@ -136,11 +152,14 @@ sealed partial class Agenda
             SetDraft(drafts.GetValueOrDefault(target, ""));
         }
         var name = inboxOpen ? Design.AddToInbox : selected == DateTime.Today ? "Add a task" : $"Add to {selected:MMM d}";
-        placeholder!.Text = name;
+        placeholder!.Text = name + (session == null ? "  ·  Ctrl+K" : "  ·  Keep focusing");
         AutomationProperties.SetName(captureTitle, name);
-        AutomationProperties.SetHelpText(captureTitle, "Enter to add. Ctrl+N for details.");
-        focusActions!.Visibility = inboxOpen ? Visibility.Collapsed : Visibility.Visible;
-        DescribeStart(quickFocus!, Design.DefaultMinutes, Design.Pomodoro + " (Ctrl+Shift+P)");
+        captureTitle.ToolTip = "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
+        AutomationProperties.SetHelpText(captureTitle, captureTitle.ToolTip.ToString());
+        focusActions!.Visibility = inboxOpen || session != null ? Visibility.Collapsed : Visibility.Visible;
+        var start = preferredMinutes == 0 ? "Count up without a task" : $"Start a {preferredMinutes}-minute timer";
+        AutomationProperties.SetName(quickFocus!, start);
+        DescribeStart(quickFocus!, preferredMinutes, start + " (Ctrl+Shift+P)");
         if (player.Child != actionsBar) player.Child = actionsBar;
     }
 
@@ -159,6 +178,29 @@ sealed partial class Agenda
         bool saving = false;
         dialog.Closing += (_, e) => e.Cancel = saving;
         JsonNode? focus = null;
+        int? recommendedMinutes = null;
+        var now = DateTime.Now;
+        var suggestion = Call(new { op = "suggestFocus", today,
+            from = new DateTimeOffset(now.Date).ToUnixTimeMilliseconds(), minute = now.Hour * 60 + now.Minute });
+        var recommended = open.FirstOrDefault(task => task["id"]!.ToString() == suggestion["task"]?.ToString() &&
+            task["day"]!.ToString() == today);
+        if (recommended != null && (int?)suggestion["minutes"] is int minutes and >= 5 and <= 60)
+        {
+            body.Children.Add(SectionLabel("Suggested for today"));
+            body.Children.Add(Text(recommended["title"]!.ToString(), Design.SummaryTitle));
+            var reason = Text(suggestion["reason"]?.ToString() ?? "", Design.Metadata, Muted);
+            reason.Margin = new Thickness(0, 5, 0, 8);
+            body.Children.Add(reason);
+            var start = Btn($"Start for {minutes} min", () =>
+            {
+                if (saving) return;
+                if (Today == today) { focus = recommended; recommendedMinutes = minutes; }
+                dialog.Close();
+            }, ActionFill, White);
+            DescribeStart(start, minutes);
+            start.HorizontalAlignment = HorizontalAlignment.Left;
+            body.Children.Add(start);
+        }
         void Section(string name, IEnumerable<JsonNode> tasks, bool start = false)
         {
             bool first = true;
@@ -209,11 +251,12 @@ sealed partial class Agenda
                 };
             }
         }
-        Section("Overdue", open.Where(t => t["day"]!.ToString() != "" && string.CompareOrdinal(t["day"]!.ToString(), today) < 0));
+        Section("Earlier tasks", open.Where(t => t["day"]!.ToString() != "" && string.CompareOrdinal(t["day"]!.ToString(), today) < 0));
         Section(Design.Inbox, open.Where(t => t["day"]!.ToString() == ""));
-        if (session == null) Section("Focus today", open.Where(t => t["day"]!.ToString() == today).Take(3), start: true);
+        if (session == null) Section("Focus today", open.Where(t => t != recommended && t["day"]!.ToString() == today).Take(3), start: true);
         if (body.Children.Count == 0) body.Children.Add(Text("No suggestions for today.", 16, Muted));
         dialog.ShowDialog();
-        if (focus != null) ChooseDuration(focus);
+        if (focus != null && recommendedMinutes.HasValue) Act("start", focus, minutes: recommendedMinutes);
+        else if (focus != null) ChooseDuration(focus);
     }
 }

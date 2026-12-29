@@ -39,6 +39,7 @@ obj/
 local.properties
 .idea/
 .gradle/
+.kotlin/
 captures/
 .externalNativeBuild/
 .cxx/

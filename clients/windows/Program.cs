@@ -242,7 +242,8 @@ sealed partial class Agenda : Window
                 else return;
             }
             else if (Keyboard.Modifiers != ModifierKeys.Control) return;
-            else if (e.Key == Key.N || e.Key == Key.K) Editor(null, capture: inboxOpen);
+            else if (e.Key == Key.N) Editor(null, capture: inboxOpen);
+            else if (e.Key == Key.K) captureTitle.Focus();
             else if (e.Key == Key.F) FindTask();
             else if (e.Key == Key.OemComma) Settings();
             else return;
@@ -274,7 +275,7 @@ sealed partial class Agenda : Window
         void ShowTrayTime(JsonNode s, string label)
         {
             menuSession = s;
-            phase.Text = $"{Phase(s)} · {label}";
+            phase.Text = hideTime ? Phase(s) : $"{Phase(s)} · {label}";
             toggle.Text = s["pause"] == null ? "Pause" : "Resume";
         }
         tray.ContextMenuStrip.Opening += (_, _) =>
@@ -283,7 +284,7 @@ sealed partial class Agenda : Window
             phase.Visible = toggle.Visible = stop.Visible = s != null;
             finish.Visible = s != null && !(bool)s["resting"]! && s["task"]!.ToString() != "";
             if (s == null) return;
-            ShowTrayTime(s, ClockText(Remaining(s)));
+            ShowTrayTime(s, ClockText(ClockValue(s)));
             stop.Text = (bool)s["resting"]! ? Design.SkipBreak : Design.EndSession;
         };
         tray.ContextMenuStrip.Opened += (_, _) =>
@@ -388,7 +389,8 @@ sealed partial class Agenda : Window
     async void Control(string op, JsonNode s)
     {
         if (await Send(new { op, target = s["id"] }) && op == "stop" && session == null && !(bool)s["resting"]!)
-            ShowNotice(s["task"]!.ToString() == "" ? Design.FreeEnded : Design.SessionEnded);
+            ShowNotice(s["task"]!.ToString() != "" ? Design.SessionEnded :
+                FocusPlan.CountingUp(s) ? "Stopwatch ended. Time saved." : Design.FreeEnded);
     }
     // The session's parent is the plan snapshot that built this control.
     // Looking up the task on the latest state could finish a newer edit.
@@ -403,18 +405,26 @@ sealed partial class Agenda : Window
     {
         if (SessionTask(s) is { } active) Complete(active, s["id"]!.ToString());
     }
-    async void Act(string op, JsonNode t)
+    async void Act(string op, JsonNode t, int? minutes = null, bool countUp = false)
     {
         var previous = session?["id"]?.ToString();
+        if (op == "start" && minutes == null && !countUp)
+        {
+            if (preferredMinutes == 0) countUp = true;
+            else if ((int)t["minutes"]! == 0 && preferredMinutes != Design.DefaultMinutes) minutes = preferredMinutes;
+        }
         if (op == "start" && session is { } current)
         {
             var hint = (bool)current["resting"]! ? Design.SkipHint :
-                current["task"]!.ToString() == "" ? Design.SwitchFreeHint : Design.SwitchHint;
+                current["task"]!.ToString() == "" ? "The timer will end. Your focus time will be saved." : Design.SwitchHint;
             if (!Confirm(this, $"Switch focus to “{t["title"]}”?", hint, Design.SwitchFocus)) return;
             op = "switch";
         }
-        if (!await Send(new { op, previous, target = t["id"], version = t["version"], today = Today })) return;
-        if ((op == "start" || op == "switch") && IsActive && session?["task"]?.ToString() == t["id"]!.ToString()) Expand();
+        var request = new JsonObject { ["op"] = op, ["previous"] = previous, ["target"] = t["id"]!.ToString(),
+            ["version"] = t["version"]!.ToString(), ["today"] = Today };
+        if (minutes.HasValue) request["minutes"] = minutes.Value;
+        if (countUp) request["countUp"] = true;
+        await Send(request);
     }
 
     bool Accept(JsonNode next)
@@ -434,8 +444,9 @@ sealed partial class Agenda : Window
         if ((change || edited) && updateTrayClock != null) tray.ContextMenuStrip?.Close();
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
+        reloadProgress?.Invoke();
         var phaseChanged = previous != null && session != null && Phase(previous) != Phase(session);
-        var finished = previous != null && previous["pause"] == null &&
+        var finished = previous != null && !FocusPlan.CountingUp(previous) && previous["pause"] == null &&
             (long)previous["end"]! - (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)next["offset"]!) is >= -3000 and <= 0;
         if ((bool)next["sounds"]! && previous != null)
         {
@@ -465,10 +476,10 @@ sealed partial class Agenda : Window
                 !OwnedWindows.OfType<Window>().Any(w => w.IsActive))
             {
                 Notify(session == null ? "Session complete" :
-                    Preparing(session) ? $"{Phase(session)} 5 seconds" : Phase(session),
+                    Preparing(session) && !hideTime ? $"{Phase(session)} 5 seconds" : Phase(session),
                     SessionTitle((session ?? previous)!), timeout: 3000);
             }
-            if (session == null) overlay?.Close();
+            if (session == null && !editingSession) overlay?.Close();
         }
         // Tray updates shouldn't create controls that no one can see.
         needsDraw = true;
@@ -491,12 +502,7 @@ sealed partial class Agenda : Window
                     FillBehavior = FillBehavior.Stop
                 });
         }
-        if (change && plannerVisible && session != null)
-        {
-            Appear(player);
-            if (previous != null && (bool)session["resting"]! && session["pause"] == null &&
-                refreshSettings == null && IsActive) Expand();
-        }
+        if (change && plannerVisible && session != null) Appear(timerRow);
         return true;
     }
     static void Chime(string name) => _ = Task.Run(() =>
@@ -508,11 +514,13 @@ sealed partial class Agenda : Window
         catch (InvalidOperationException) { } // No audio device available.
     });
     static bool Preparing(JsonNode s) => (bool)s["preparing"]!;
-    static string Phase(JsonNode s)
+    string Phase(JsonNode s)
     {
         if (s["pause"] != null) return Design.Paused;
+        if (FocusPlan.CountingUp(s)) return "Counting up";
         bool rest = (bool)s["resting"]!;
-        if (Preparing(s)) return rest ? Design.BreakIn : Design.FocusIn;
+        if (Preparing(s)) return hideTime ? (rest ? "Starting break" : "Starting focus") :
+            rest ? Design.BreakIn : Design.FocusIn;
         return rest ? Design.OnBreak : Design.Focusing;
     }
     static string SessionTitle(JsonNode s)
@@ -523,6 +531,8 @@ sealed partial class Agenda : Window
     }
     long Remaining(JsonNode s) => (long)s[Preparing(s) ? "start" : "end"]! - (s["pause"]?.GetValue<long>() ??
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!);
+    long ClockValue(JsonNode s) => !FocusPlan.CountingUp(s) ? Remaining(s) :
+        FocusPlan.Elapsed(s, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!) / 1000 * 1000;
     void ClockChanged(object? sender, EventArgs args) => Dispatcher.InvokeAsync(() =>
     {
         TimeZoneInfo.ClearCachedData();
@@ -560,7 +570,7 @@ sealed partial class Agenda : Window
         return seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" :
             $"{seconds / 60:00}:{seconds % 60:00}";
     }
-    static string RemainingDescription(long remaining)
+    static string TimeDescription(long remaining, bool countUp)
     {
         var time = TimeSpan.FromSeconds(Math.Max(0, (remaining + 999) / 1000));
         static string Unit(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")}";
@@ -568,30 +578,33 @@ sealed partial class Agenda : Window
         var text = hours > 0 ? Unit(hours, "hour") : "";
         if (time.Minutes > 0) text += (text.Length == 0 ? "" : ", ") + Unit(time.Minutes, "minute");
         if (time.Seconds > 0 || text.Length == 0) text += (text.Length == 0 ? "" : ", ") + Unit(time.Seconds, "second");
-        return text + " remaining";
+        return text + (countUp ? " elapsed" : " remaining");
     }
     void UpdateClock()
     {
+        tickProgress?.Invoke();
         if (plannerVisible) updateFocusTime?.Invoke();
         if (session == null) return;
-        var remaining = Remaining(session);
+        bool countUp = FocusPlan.CountingUp(session);
+        var value = ClockValue(session);
         // Re-align to the deadline after resume or a delayed dispatcher turn.
-        if (tick.IsEnabled) tick.Interval = TimeSpan.FromMilliseconds(remaining > 0 ? (remaining - 1) % 1000 + 1 : 1000);
+        if (tick.IsEnabled) tick.Interval = TimeSpan.FromMilliseconds(!countUp && value > 0 ? (value - 1) % 1000 + 1 : 1000);
         var duration = Preparing(session) ? 5000 : (long)session["end"]! - (long)session["start"]!;
-        var label = ClockText(remaining);
+        var label = hideTime ? "" : ClockText(value);
+        var description = hideTime ? "" : TimeDescription(value, countUp);
         updateTrayClock?.Invoke(session, label);
         if (!plannerVisible && overlay == null) return;
-        var fraction = Math.Clamp((double)remaining / Math.Max(1, duration), 0, 1);
+        var fraction = countUp || hideTime ? 0 : Math.Clamp((double)value / Math.Max(1, duration), 0, 1);
         if (overlay != null && largeClock != null)
         {
             largeClock.Text = label;
-            System.Windows.Automation.AutomationProperties.SetName(largeClock, RemainingDescription(remaining));
+            System.Windows.Automation.AutomationProperties.SetName(largeClock, description);
             if (focusDial != null) focusDial.Fraction = fraction;
         }
         if (plannerVisible)
         {
             clockDigits.Text = label;
-            System.Windows.Automation.AutomationProperties.SetName(clock, $"{Phase(session)}, {RemainingDescription(remaining)}");
+            System.Windows.Automation.AutomationProperties.SetName(clock, $"{Phase(session)}, {description}");
             if (miniDial != null) miniDial.Fraction = fraction;
         }
     }
@@ -599,7 +612,11 @@ sealed partial class Agenda : Window
     {
         if (session == null || overlay != null) return;
         overlay = SlideWindow.FullPage(TimerCard(session, true), TimerVisibility);
-        overlay.KeyDown += (_, e) => { if (e.Key == Key.Escape) overlay?.Close(); };
+        overlay.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) overlay?.Close();
+            else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) SessionEntry();
+        };
         overlay.Closed += (_, _) => { overlay = null; focusDial = null; largeClock = null; TimerVisibility(); };
         overlay.Show(); TimerVisibility();
     }
@@ -641,11 +658,29 @@ sealed partial class Agenda : Window
         var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
             expanded ? signal : SessionField(s), expanded ? SessionField(s) : signal);
         bool free = s["task"]!.ToString() == "";
-        var finish = Btn(rest ? Design.SkipBreak : free ? Design.EndSession : Design.FinishTask, () =>
+        var finish = Btn(rest ? Design.SkipBreak : Design.EndSession, () => Control("stop", s),
+            expanded ? SessionField(s) : Surface, signal);
+        if (!rest && !free) finish.ToolTip = "End the timer and leave the task open";
+        var current = SessionTask(s);
+        Button? continueTask = null;
+        if (rest && FocusPlan.Remaining(s) == 0 && (bool?)s["keepOpen"] == true &&
+            s.Root["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t =>
+                t["id"]!.ToString() == s["task"]!.ToString() && !(bool)t["done"]!) is { } previousTask)
         {
-            if (rest || free) { Control("stop", s); return; }
-            FinishTask(s);
-        }, expanded ? SessionField(s) : Surface, signal);
+            // Target the break displayed here, even if a different timer starts remotely.
+            var minutes = StartMinutes(previousTask);
+            continueTask = Btn(FocusPlan.ContinueTask, () =>
+            {
+                var request = new JsonObject { ["op"] = "switch", ["previous"] = s["id"]!.ToString(),
+                    ["target"] = previousTask["id"]!.ToString(), ["version"] = previousTask["version"]!.ToString(),
+                    ["today"] = Today };
+                if (minutes == 0) request["countUp"] = true;
+                else request["minutes"] = minutes;
+                _ = Send(request);
+            }, Brushes.Transparent, signal);
+            DescribeStart(continueTask, minutes, $"End break and continue {previousTask["title"]}");
+            Track(continueTask, "continue");
+        }
         Track(toggle, "toggle");
         Track(finish, "finish");
         if (!expanded)
@@ -659,28 +694,66 @@ sealed partial class Agenda : Window
             expand.ToolTip = Design.ExpandTimer;
             System.Windows.Automation.AutomationProperties.SetName(expand, Design.ExpandTimer);
             miniDial.Children.Add(expand);
+            if (current != null)
+            {
+                TrackTask(expand, current, active: true);
+                if (foundId == current["id"]!.ToString()) foundRow = expand;
+            }
             var details = new StackPanel { Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
             display.Foreground = signal;
             display.FontFamily = Body;
             display.Inlines.Clear();
             display.Inlines.Add(clockDigits);
-            display.Inlines.Add(new System.Windows.Documents.Run("  " + Phase(s)) { FontSize = 14 });
+            display.Inlines.Add(new System.Windows.Documents.Run((hideTime ? "" : "  ") + Phase(s)) { FontSize = 14 });
             details.Children.Add(display);
-            var task = Text(SessionTitle(s), 14);
+            var task = Text(rest && FocusPlan.UpNext(s, Today) is { } next ? $"Up next · {next}" : SessionTitle(s), Design.TaskTitle);
             task.TextWrapping = TextWrapping.NoWrap;
             task.TextTrimming = TextTrimming.CharacterEllipsis;
             task.ToolTip = task.Text;
             details.Children.Add(task);
-            var strip = ReadingRow(details, miniDial, details, toggle, finish, AddButton());
+            var actions = new List<(string, Action)> { ("Capture a distraction", () => SessionEntry()) };
+            if (current != null)
+            {
+                actions.Add(("Where to resume", () => SessionEntry(current)));
+                actions.Add((Design.EditTask, () => Editor(current)));
+                if (current["day"]!.ToString() == "")
+                    actions.Add(("Schedule for today", () => { SelectDay(DateTime.Today); Schedule(current, "Today"); }));
+                else if (string.CompareOrdinal(current["day"]!.ToString(), Today) < 0)
+                    actions.Add(("Move to today", () => Act("moveToday", current)));
+                actions.Add((Design.FinishTask, () => FinishTask(s)));
+            }
+            actions.Add((TimeAction, ToggleTime));
+            var more = MenuButton(Symbol.More, "Session options", actions.ToArray());
+            Track(more, "more");
+            var strip = ReadingRow(details, miniDial, details, toggle, finish, more);
             strip.Margin = new Thickness(14, 8, 14, 8);
-            return new Border { Background = Surface, BorderBrush = Divider,
-                BorderThickness = new Thickness(0, 1, 0, 0), Child = strip };
+            var card = new StackPanel { Children = { strip } };
+            if (continueTask != null) card.Children.Add(continueTask);
+            if (current != null && (!running || current["resumeNote"]?.ToString() is { Length: > 0 }))
+            {
+                var label = Text(current["resumeNote"]?.ToString() is { Length: > 0 } note ?
+                    "Resume: " + note : "Leave a note for when you resume", Design.Metadata, signal);
+                label.TextWrapping = TextWrapping.NoWrap;
+                label.TextTrimming = TextTrimming.CharacterEllipsis;
+                var resume = Btn(label, () => SessionEntry(current), Brushes.Transparent);
+                resume.HorizontalContentAlignment = HorizontalAlignment.Left;
+                System.Windows.Automation.AutomationProperties.SetName(resume, "Where to resume");
+                Track(resume, "note");
+                card.Children.Add(resume);
+            }
+            return new Border { Background = SessionField(s), CornerRadius = new CornerRadius(Design.CardRadius),
+                Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0), Child = card };
         }
         var layout = new DockPanel { Background = Paper };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620 };
         var back = BackToPlan(() => overlay?.Close());
         Track(back, "back");
-        Docked(layout, back, Dock.Top);
+        var capture = Btn("Capture a distraction", () => SessionEntry(), Paper, Accent);
+        capture.ToolTip = "Save to Inbox (Ctrl+K)";
+        var visibility = Btn(TimeAction, ToggleTime, Paper, Muted);
+        Track(capture, "capture");
+        Track(visibility, "time");
+        Docked(layout, ReadingRow(back, back, capture, visibility), Dock.Top);
         void Center(StackPanel parent, TextBlock text)
         {
             text.TextAlignment = TextAlignment.Center;
@@ -690,6 +763,13 @@ sealed partial class Agenda : Window
         heading.TextTrimming = TextTrimming.CharacterEllipsis;
         heading.MaxHeight = 132;
         Center(stack, heading);
+        if (current?["resumeNote"]?.ToString() is { Length: > 0 } savedNote)
+        {
+            var note = Text("Resume: " + savedNote, 16, signal);
+            note.MaxHeight = 74;
+            note.TextTrimming = TextTrimming.CharacterEllipsis;
+            Center(stack, note);
+        }
         if (rest)
         {
             Center(stack, Text(Design.BreakHint, 16, Muted));
@@ -748,12 +828,15 @@ sealed partial class Agenda : Window
         largeClock = Text("", Design.TimerDigits);
         System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         largeClock.TextWrapping = TextWrapping.NoWrap;
-        face.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
+        if (!hideTime) face.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
             Height = 82, HorizontalAlignment = HorizontalAlignment.Center });
-        var end = DateTimeOffset.FromUnixTimeMilliseconds((long)s["end"]! - (long)state!["offset"]!).LocalDateTime;
-        var detail = !running || Preparing(s) ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
-            rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
-        Center(face, Text(detail, Design.Metadata, Muted));
+        if (!hideTime && !FocusPlan.CountingUp(s))
+        {
+            var end = DateTimeOffset.FromUnixTimeMilliseconds((long)s["end"]! - (long)state!["offset"]!).LocalDateTime;
+            var detail = !running || Preparing(s) ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
+                rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
+            Center(face, Text(detail, Design.Metadata, Muted));
+        }
         focusDial.Children.Add(face);
         var dial = new Viewbox { Child = focusDial, Height = Design.DialSize, Margin = new Thickness(0, 22, 0, 26) };
         layout.SizeChanged += (_, _) => dial.Height = Math.Clamp(layout.ActualHeight * 0.4, 212, 540);
@@ -765,13 +848,15 @@ sealed partial class Agenda : Window
         controls.Children.Add(toggle);
         controls.Children.Add(finish);
         stack.Children.Add(controls);
-        if (!rest && !free)
+        if (continueTask != null) stack.Children.Add(continueTask);
+        if (current != null)
         {
-            var endSession = Btn(Design.EndSession, () => Control("stop", s), Paper, Muted);
-            Track(endSession, "stop");
-            endSession.ToolTip = "End the timer and leave the task open";
-            endSession.HorizontalAlignment = HorizontalAlignment.Center;
-            stack.Children.Add(endSession);
+            var finishTask = Btn(Design.FinishTask, () => FinishTask(s), Paper, Muted);
+            var note = Btn("Where to resume", () => SessionEntry(current), Paper, Accent);
+            Track(finishTask, "complete");
+            Track(note, "note");
+            stack.Children.Add(new StackPanel { Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Center, Children = { note, finishTask } });
         }
         layout.Children.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         return layout;
@@ -793,11 +878,16 @@ sealed partial class Agenda : Window
         toggleCalendar = toggleMonth = null;
         if (state["breakPrompt"] is { } prompt)
         {
+            timerRow.Child = null;
             player.Child = null;
             scene.Child = NextTask(prompt.ToString(), tasks);
             return;
         }
-        var inbox = tasks.Where(t => t["day"]!.ToString() == "").ToList();
+        // The pinned player is the active task's row. Keep it reachable while
+        // scrolling, searching, changing days or adding a distraction.
+        var pinned = session == null ? null : SessionTask(session);
+        bool Active(JsonNode task) => task == pinned;
+        var inbox = tasks.Where(t => t["day"]!.ToString() == "" && !Active(t)).ToList();
         if (inboxOpen)
         {
             scene.Child = null;
@@ -818,17 +908,11 @@ sealed partial class Agenda : Window
         if (selected != DateTime.Today && previews?.Count > 0)
             list = list.OrderBy(t => (bool)t["done"]!).ThenBy(t => (int?)t["minute"] ?? 1440)
                 .ThenBy(t => t["title"]!.ToString()).ToList();
-        var log = Call(new { op = "dayLog", day, from = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds(),
-            to = new DateTimeOffset(selected.Date.AddDays(1)).ToUnixTimeMilliseconds() });
+        var log = DayLog(selected);
         long yesterdayMs = 0;
         if (!folded && selected == DateTime.Today && list.All(t => (bool)t["done"]!))
         {
-            var previous = selected.Date.AddDays(-1);
-            var yesterday = Call(new { op = "dayLog",
-                day = previous.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                from = new DateTimeOffset(previous).ToUnixTimeMilliseconds(),
-                to = new DateTimeOffset(selected.Date).ToUnixTimeMilliseconds() });
-            yesterdayMs = (long)yesterday["total"]!;
+            yesterdayMs = (long)DayLog(selected.AddDays(-1))["total"]!;
         }
         list.AddRange(log["completed"]!.AsArray().OfType<JsonNode>());
         var open = list.Where(t => !(bool)t["done"]!).ToList();
@@ -837,14 +921,14 @@ sealed partial class Agenda : Window
         if (suggestion == null) morningId = null;
         var planned = open.Where(t => t["day"]!.ToString() == day || Preview(t)).ToList();
         var minutes = planned.Sum(t => (long)t["minutes"]!);
-        AddCalendar(inbox.Count(t => !(bool)t["done"]!), $"{planned.Count} open · {minutes} min planned",
+        AddCalendar(inbox.Count(t => !(bool)t["done"]!), $"{planned.Count} open" + (minutes > 0 ? $" · {minutes} min estimated" : ""),
             tasks, repeats?["busy"]?.AsArray(), log);
-        SetActions();
         string focused = ShowGoal ? "" : FocusDuration((long)log["total"]!);
-        var welcome = list.Count == 0 && log["entries"]!.AsArray().Count == 0;
+        var welcome = list.Count == 0;
         var celebrate = list.Count > 0 && open.Count == 0 && folded;
         if (session == null && (welcome || celebrate))
         {
+            SetActions();
             scene.Child = OpenDay(list.Count, focused);
             CenterScene();
             completedVisible = false;
@@ -852,8 +936,13 @@ sealed partial class Agenda : Window
         }
         scene.Child = null;
         scene.MinHeight = 0;
+        const string earlier = "Earlier tasks";
         string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
-            t["day"]!.ToString() != day && !Preview(t) ? "Overdue" : t["minute"] == null ? "Anytime" : "Schedule";
+            t["day"]!.ToString() != day && !Preview(t) ? earlier : t["minute"] == null ? "Anytime" : "Schedule";
+        list = list.Where(t => !Active(t) || Preview(t)).OrderBy(t => Group(t) switch
+        {
+            "Schedule" => 0, "Anytime" => 1, earlier => 2, _ => 3
+        }).ToList();
         var times = log["entries"]!.AsArray().OfType<JsonNode>().ToDictionary(e => e["task"]!.ToString());
         var counts = list.GroupBy(Group).ToDictionary(g => g.Key, g => g.Count());
         string section = "";
@@ -863,8 +952,6 @@ sealed partial class Agenda : Window
             bool done = (bool)t["done"]!;
             bool archived = t["id"]!.ToString().StartsWith("history:", StringComparison.Ordinal);
             bool preview = Preview(t);
-            bool active = !preview && !done && session != null && !(bool)session["resting"]! &&
-                session["task"]!.ToString() == t["id"]!.ToString();
             var d = t["day"]!.ToString();
             void ViewTask() => SelectDay(DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture));
             string group = Group(t);
@@ -892,19 +979,34 @@ sealed partial class Agenda : Window
                     if (!folded && open.Count == 0 && FocusDuration(yesterdayMs) is { Length: > 0 } yesterday)
                         rows.Children.Add(Text($"{Design.Yesterday} · {yesterday}", Design.Metadata, Muted));
                 }
-                else if (section == "Overdue" || counts.Keys.Count(k => k != "Completed") > 1)
+                else if (section == earlier)
+                {
+                    var arrow = Chevron(!earlierFolded);
+                    var label = Text($"{earlier} · {counts[group]}", Design.Metadata, Muted);
+                    var toggle = Btn(ReadingRow(label, label, arrow), () =>
+                    {
+                        earlierFolded = !earlierFolded;
+                        Draw();
+                    }, Paper, Muted);
+                    HighlightArrow(toggle, arrow);
+                    toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                    toggle.Padding = new Thickness(0);
+                    System.Windows.Automation.AutomationProperties.SetName(toggle,
+                        $"{label.Text}, {(earlierFolded ? "Show" : "Hide")} earlier tasks");
+                    rows.Children.Add(toggle);
+                }
+                else if (counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime"))
                     rows.Children.Add(SectionLabel(section));
                 groupRows = new StackPanel();
-                if (!done || !folded) rows.Children.Add(groupRows);
+                if (done ? !folded : section != earlier || !earlierFolded) rows.Children.Add(groupRows);
                 if (done && !folded && !completedVisible) Appear(groupRows);
             }
-            if (done && folded) continue;
-            Button? trailing = null;
+            if (done && folded || group == earlier && earlierFolded) continue;
+            FrameworkElement? trailing = null;
             FrameworkElement leading;
-            if (active || preview)
+            if (preview)
             {
-                leading = new Border { Width = Design.DesktopTarget, Child = preview ? Glyph(Symbol.Repeat, Muted) :
-                    Glyph(session!["pause"] != null ? Symbol.Pause : Symbol.Clock, SessionSignal(session)) };
+                leading = new Border { Width = Design.DesktopTarget, Child = Glyph(Symbol.Repeat, Muted) };
             }
             else
             {
@@ -919,29 +1021,14 @@ sealed partial class Agenda : Window
                 leading = check;
             }
             if (preview) trailing = Btn(Design.ViewTask, ViewTask, Brushes.Transparent);
-            else if (active)
-            {
-                trailing = Btn(Glyph(Symbol.Edit, Muted, 18), () => Editor(t), Brushes.Transparent);
-                trailing.Padding = new Thickness(4);
-                trailing.ToolTip = Design.EditTask;
-                System.Windows.Automation.AutomationProperties.SetName(trailing, $"Edit {t["title"]}");
-            }
-            else if (!done)
-            {
-                var play = Btn(Glyph(Symbol.Play, session == null ? Accent : Muted, 19), () => Act("start", t), Brushes.Transparent);
-                play.Padding = new Thickness(4);
-                var name = (session == null ? "Start " : "Switch focus to ") + t["title"];
-                DescribeStart(play, (int)t["minutes"]!, name);
-                System.Windows.Automation.AutomationProperties.SetName(play, name);
-                trailing = play;
-            }
-            var details = TaskDetails(t, group == "Overdue");
-            var meta = TaskDetails(t, group == "Overdue", compact: true);
+            else if (!done) trailing = TaskStart(t);
+            var details = TaskDetails(t, group == earlier);
+            var meta = TaskDetails(t, group == earlier, compact: true);
             if (t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
             Button? move = null;
-            if (group == "Overdue")
+            if (group == earlier)
             {
-                move = Btn(Glyph(Symbol.Calendar, Muted, 19), () => Act("moveToday", t), Brushes.Transparent);
+                move = Btn("Move to today", () => Act("moveToday", t), Brushes.Transparent, Accent);
                 move.Padding = new Thickness(6);
                 move.ToolTip = "Move to today";
                 System.Windows.Automation.AutomationProperties.SetName(move, $"Move to today: {t["title"]}");
@@ -950,6 +1037,14 @@ sealed partial class Agenda : Window
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
             body.Children.Add(title);
+            if (!done && !preview && t["resumeNote"]?.ToString() is { Length: > 0 } note)
+            {
+                var resume = Text("Resume: " + note, Design.Metadata, Accent);
+                resume.TextWrapping = TextWrapping.NoWrap;
+                resume.TextTrimming = TextTrimming.CharacterEllipsis;
+                resume.ToolTip = note;
+                body.Children.Add(resume);
+            }
             var metadata = Text(meta, Design.Metadata, t == suggestion ? Accent : TaskDetail);
             metadata.TextWrapping = TextWrapping.NoWrap;
             metadata.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -971,28 +1066,21 @@ sealed partial class Agenda : Window
                 else if (Series(t) is { } seriesTask) Editor(seriesTask);
                 else ShowProblem("This series is no longer available.", Design.EditTask);
             }
-            var edit = Btn(active ? ReadingRow(body, leading, body) : body, preview ? ViewTask : active ? Expand : Edit, Brushes.Transparent);
-            TrackTask(edit, t, preview, active);
+            var edit = Btn(body, preview ? ViewTask : Edit, Brushes.Transparent);
+            TrackTask(edit, t, preview);
             if (foundId == t["id"]!.ToString()) foundRow = edit;
             edit.Padding = new Thickness(2, 3, 6, 3);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            var namePrefix = active ? $"{Phase(session!)} · {Design.ExpandTimer}: " : preview ? "View " : "Edit ";
-            edit.ToolTip = active ? $"{Design.ExpandTimer} · {details}" : details;
+            var namePrefix = preview ? "View " : "Edit ";
+            if (details.Length > 0) edit.ToolTip = details;
             System.Windows.Automation.AutomationProperties.SetName(edit, namePrefix + title.Text);
             System.Windows.Automation.AutomationProperties.SetHelpText(edit, t == suggestion ? $"{Design.Suggested}. {details}" : details);
-            var row = ReadingRow(edit, active ? null : leading, edit, move, trailing);
+            var row = ReadingRow(edit, leading, edit, move, trailing);
             groupRows.Children.Add(new Border { Padding = new Thickness(6, 6, 8, 6), Margin = new Thickness(0, 0, 0, 6),
                 CornerRadius = new CornerRadius(Design.FieldRadius),
-                Background = active || t == suggestion ? TaskField : done ? Paper : Surface, Child = row });
+                Background = t == suggestion ? TaskField : done ? Paper : Surface, Child = row });
         }
-        foreach (var task in list) times.Remove(task["id"]!.ToString());
-        foreach (var entry in times.Values)
-        {
-            var line = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-            Docked(line, WorkedTime(entry, log), Dock.Right);
-            line.Children.Add(Text(entry["title"]!.ToString(), Design.TaskTitle));
-            rows.Children.Add(line);
-        }
+        SetActions();
         completedVisible = !folded && counts.ContainsKey("Completed");
     }
 
@@ -1101,9 +1189,10 @@ sealed partial class Agenda : Window
         {
             var start = DateTime.Today.AddMinutes((int)slot);
             var end = start.AddMinutes(minutes);
-            parts.Add($"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + Design.NextDay : ""));
+            parts.Add(minutes == 0 ? $"{start:HH:mm}" :
+                $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + Design.NextDay : ""));
         }
-        if (!compact || task["minute"] == null && minutes != Design.DefaultMinutes) parts.Add($"{minutes} min");
+        if (minutes > 0 && (!compact || task["minute"] == null)) parts.Add($"{minutes} min");
         var rule = task["repeat"]!.ToString();
         if (rule != "none") parts.Add(RepeatName(rule));
         return TaskContent.Describe(task, string.Join(" · ", parts));
@@ -1155,26 +1244,16 @@ sealed partial class Agenda : Window
             FontFamily = Body, FontWeight = FontWeights.Normal, FontSize = Design.TaskTitle };
         Field(body, "Task", title);
         var fields = new TaskFields(body, t, Reveal, ClearError);
+        var resumeNote = new TextBox { Text = t?["resumeNote"]?.ToString() ?? "", AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        if (t != null && resumeNote.Text.Length > 0)
+        {
+            Field(body, "Where to resume", resumeNote);
+            resumeNote.TextChanged += ClearValidation;
+        }
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         var details = new StackPanel();
-        if (t == null)
-        {
-            details.Visibility = Visibility.Collapsed;
-            var when = date.SelectedDate is not { } value ? Design.Inbox :
-                value == DateTime.Today ? "Today" : value.ToString("d");
-            var summary = Btn($"{when} · {Design.DefaultMinutes} min   ▾", null);
-            summary.ToolTip = Design.TaskOptions;
-            System.Windows.Automation.AutomationProperties.SetHelpText(summary, Design.TaskOptions);
-            summary.Click += (_, _) =>
-            {
-                summary.Visibility = Visibility.Collapsed;
-                details.Visibility = Visibility.Visible;
-                Reveal(date);
-            };
-            body.Children.Add(summary);
-        }
-        body.Children.Add(details);
         Field(details, "Date · leave empty for Inbox", date);
         // Keyboard focus lands on the template's edit box, not the picker.
         date.Loaded += (_, _) =>
@@ -1185,7 +1264,7 @@ sealed partial class Agenda : Window
         };
         var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
         Field(details, "Start · HH:mm or leave empty for Anytime", start);
-        var duration = new TextBox { Text = t?["minutes"]?.ToString() ?? Design.DefaultMinutes.ToString() };
+        var duration = new TextBox { Text = (int?)t?["minutes"] > 0 ? t!["minutes"]!.ToString() : "" };
         DurationField(details, duration);
         var repeat = new ComboBox { ItemsSource = RepeatRules.Select(rule => new { Value = rule, Label = RepeatName(rule) }),
             DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = t?["repeat"]?.ToString() ?? "none" };
@@ -1196,6 +1275,40 @@ sealed partial class Agenda : Window
             if (date.SelectedDate == null) { repeat.SelectedIndex = 0; start.Clear(); }
         };
         Field(details, "Repeat", repeat);
+        JsonNode? parsed = null;
+        if (t == null)
+        {
+            details.Visibility = Visibility.Collapsed;
+            var summary = Btn("", null);
+            summary.ToolTip = "Review date, time, estimate and repeat. Use a leading \\ to keep a literal title.";
+            System.Windows.Automation.AutomationProperties.SetHelpText(summary, summary.ToolTip.ToString());
+            void Preview()
+            {
+                if (details.Visibility == Visibility.Visible) return;
+                parsed = ParseCapture(title.Text, draftDay);
+                summary.Content = Text((parsed["error"]?.ToString() ?? TaskDetails(parsed, true)) + "   ▾");
+            }
+            title.TextChanged += (_, _) => Preview();
+            Preview();
+            summary.Click += (_, _) =>
+            {
+                summary.Visibility = Visibility.Collapsed;
+                details.Visibility = Visibility.Visible;
+                if (parsed != null && parsed["error"] == null)
+                {
+                    title.Text = parsed["title"]!.ToString();
+                    date.SelectedDate = DateTime.TryParseExact(parsed["day"]!.ToString(), "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDay) ? parsedDay : null;
+                    start.Text = parsed["minute"] is { } slot ? DateTime.Today.AddMinutes((int)slot).ToString("HH:mm") : "";
+                    duration.Text = (int)parsed["minutes"]! > 0 ? parsed["minutes"]!.ToString() : "";
+                    repeat.SelectedValue = parsed["repeat"]!.ToString();
+                }
+                parsed = null;
+                Reveal(date);
+            };
+            body.Children.Add(summary);
+        }
+        body.Children.Add(details);
         title.TextChanged += ClearValidation;
         start.TextChanged += ClearValidation;
         duration.TextChanged += ClearValidation;
@@ -1204,13 +1317,13 @@ sealed partial class Agenda : Window
         footer.Children.Add(actions);
         bool submitting = false;
         bool committed = false;
-        var original = (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue, fields.Notes);
+        var original = (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue, fields.Notes, resumeNote.Text);
         var originalSubtasks = fields.Subtasks;
         dialog.Closing += (_, e) =>
         {
             if (committed) return;
             if (submitting) { e.Cancel = true; return; }
-            if (original != (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue, fields.Notes)
+            if (original != (title.Text, date.SelectedDate, start.Text, duration.Text, repeat.SelectedValue, fields.Notes, resumeNote.Text)
                 || !originalSubtasks.SequenceEqual(fields.Subtasks))
                 e.Cancel = !Confirm(dialog, Design.DiscardChanges, "", "Discard", Design.KeepEditing, true);
         };
@@ -1236,7 +1349,11 @@ sealed partial class Agenda : Window
         {
             if (submitting) return;
             if (string.IsNullOrWhiteSpace(title.Text)) { Invalid(title, "Enter a task name."); return; }
-            if (TaskContent.NameTooLong(title.Text)) { Invalid(title, Design.ShortenTitle); return; }
+            if (parsed?["error"] is { } issue) { Invalid(title, issue.ToString()); return; }
+            var name = parsed?["title"]?.ToString() ?? title.Text.Trim();
+            if (TaskContent.NameTooLong(name)) { Invalid(title, Design.ShortenTitle); return; }
+            if (TaskContent.NotesTooLong(TaskContent.CleanNotes(resumeNote.Text)))
+            { Invalid(resumeNote, "Shorten the resume note to 16 KB or less."); return; }
             if (!fields.Validate(Invalid)) return;
             int? minute = null;
             if (start.Text.Trim() != "")
@@ -1246,7 +1363,9 @@ sealed partial class Agenda : Window
             }
             if (date.SelectedDate == null && (minute.HasValue || repeat.SelectedIndex > 0))
             { Invalid(date, "Choose a date for a time slot or a repeating task."); return; }
-            if (!int.TryParse(duration.Text, out var minutes) || minutes < 1 || minutes > 1440) { Invalid(duration, Design.DurationRange); return; }
+            int minutes = 0;
+            if (!string.IsNullOrWhiteSpace(duration.Text) && (!int.TryParse(duration.Text, out minutes) || minutes < 1 || minutes > 1440))
+            { Invalid(duration, Design.DurationRange); return; }
             bool copy = t != null && !state!["tasks"]!.AsArray().OfType<JsonNode>().Any(item =>
                 item["id"]!.ToString() == t["id"]!.ToString() && item["version"]!.ToString() == t["version"]!.ToString());
             if (copy && !Confirm(dialog, Design.SaveCopy + "?", Design.TaskChanged, Design.SaveCopy, Design.KeepEditing)) return;
@@ -1254,13 +1373,14 @@ sealed partial class Agenda : Window
             {
                 id = copy ? "" : t?["id"]?.ToString() ?? "",
                 version = copy ? "" : t?["version"]?.ToString() ?? "",
-                title = title.Text.Trim(),
+                title = name,
                 notes = fields.Notes,
+                resumeNote = TaskContent.CleanNotes(resumeNote.Text),
                 subtasks = fields.Subtasks,
-                day = date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
-                minute,
-                minutes,
-                repeat = repeat.SelectedValue ?? "none"
+                day = parsed?["day"]?.ToString() ?? date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
+                minute = (int?)parsed?["minute"] ?? minute,
+                minutes = (int?)parsed?["minutes"] ?? minutes,
+                repeat = parsed?["repeat"]?.ToString() ?? repeat.SelectedValue ?? "none"
             };
             if (await Commit(new { op = "save", task }))
             {

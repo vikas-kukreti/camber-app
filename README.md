@@ -12,21 +12,28 @@ tasks and running timers in real time.
 
 ## Plan your day
 
-Open **Today**, select **Add task**, type a name and press **Save**. Choose
-the play icon or **Start focus** beside the task to start its timer. To work without naming a
-task, choose the **25 min** timer. Camber follows your device's light or dark
+Type in the bar at the bottom of **Today** and press Enter or the send arrow.
+Press play beside a task to focus. An estimate is optional. For an untitled
+session, use the clock beside the entry bar. Camber follows your device's light or dark
 appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.
 
-- **Plan ahead.** Tap **Today** or the selected date to reveal the week.
+- **Quick capture.** Try `DSA 45m`, `Buy groceries tomorrow at 6pm`,
+  `Submit assignment Friday` or `Read every night at 9`. Camber recognizes
+  English scheduling phrases at the end of the title on your device. Review
+  the detected details before saving. Start with `\` to keep a literal title.
+  On Android use the capture widget, long-press the launcher icon or share
+  plain text. On Mac, enable **⌥⌘N** in Settings to capture from any app.
+- **Plan ahead.** Open **Upcoming** to see future work. Tap **Today** or the selected date to reveal the week.
   Choose **Month** to see more dates. Tap the heading again to hide the
   calendar. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
 - **Suggestions.** On Today, open **… → Suggestions** to pick a task to focus on,
-  bring an Inbox item into your day or reschedule overdue work. Camber only
-  moves tasks you choose. On desktop, type in the add bar and press Enter
-  to capture a task without opening its details.
+  bring an Inbox item into your day or reschedule earlier work. Recommendations
+  use your schedule and recent focus history locally. Try five minutes if
+  you're having trouble starting. Unfinished work from previous days stays
+  folded under **Earlier tasks** until you choose to review it.
 - **Anytime reminder.** At 9 AM local time, Camber sends one notification
   counting today's open tasks without a start time. Change the time or turn
   it off in **Settings → Anytime reminder** on each device. Allow notifications
@@ -56,18 +63,22 @@ you finish. The illustration stays still with Reduce Motion enabled.
   Tap a completed repeat's title to edit the series. To reopen the latest
   occurrence, tap its checkmark and choose **Undo**. Camber restores the
   original date and keeps the time you spent working.
-- **Built-in Pomodoro timer.** Press play to expand the timer. On a Mac,
+- **Focus.** Start with a task's estimate, a 25-minute fallback or **Count up**
+  for an open-ended session. Count-up has no deadline or automatic breaks.
+  You can hide the digits in focus mode, capture a thought in Inbox without
+  stopping the timer or leave a short resume note on a paused task.
+  On a Mac,
   it fills the Camber window and keeps you in the same Space.
-  Choose **Back to plan** to keep the countdown and controls below your tasks.
+  Choose **Back to plan** to keep the controls with your active task.
   To switch tasks, press play on another task and confirm **Switch focus**.
-  The arrow beside the **25 min** timer opens focus setup. Choose an optional task,
+  Open focus setup beside the timer shortcut. Choose an optional task,
   adjust the minutes in steps of five or type a duration (1–1,440). Preview
   the breaks or skip them for this session. The task's saved duration and
   your break settings stay the same. Turn on **Break every 30 min** in Settings
   to split longer sessions. Focus resumes automatically after each intermediate
   break. **Skip break** starts the next interval early.
-- **Daily focus time.** Each task shows how long you worked on it that day.
-  Use the **25 min** timer to start a Pomodoro without a task. Camber
+- **Focus history.** Open **Progress** to see the week by day and task.
+  Use the clock to start a session without a task. Camber
   records that time under **Other**. Pauses, countdowns and breaks don't count.
   Open **… → Settings** and set a **Daily focus goal** to see a small ring
   beside Today. Select the ring to see your focus time and goal in minutes.
@@ -87,9 +98,9 @@ you finish. The illustration stays still with Reduce Motion enabled.
   minutes without leaving the app you're using. Closing the window keeps
   Camber running. Choose **Open plan** or **Quit Camber** from the menu bar.
 
-By default, when focus ends Camber checks off the task or moves a recurring task
-to its next date. Turn on **Keep tasks open** in Settings to save the time and
-get a **Continue this task** suggestion instead. Choose **Finish task** to check it off early. **End session**
+New installations keep tasks open when a timer ends. Existing installations
+retain the saved **Keep tasks open** setting. Turn it off to check off tasks
+automatically at the end of a countdown. Choose **Finish task** to check the task off yourself. **End session**
 stops the timer and leaves the task open. In Settings, choose a 5- or 10-minute
 break or turn breaks off. When your break ends, start another 25 minutes,
 pick a task, or go back to your plan. Timer sounds pair with a distinct light
@@ -162,10 +173,11 @@ from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag
 
 ## Pair devices
 
-Already using sync? Update your relay and apps to **0.10.25 or later** for
-**Keep tasks open**, automatic intervals and custom session lengths for tasks.
-Notes and subtasks require at
-least 0.10.17. Keep the same `DAY_FILE` and `DAY_TOKEN`. If the relay is
+Already using sync? **Update the relay first, then the apps to 0.10.27 or later**
+for tasks without estimates, resume notes and count-up timers. Stop the old
+relay, back up your plan file and start the new binary with the same
+`DAY_FILE` and `DAY_TOKEN`. Older apps cannot sync while a stopwatch runs.
+If the relay is
 too old, Camber saves your changes locally and pauses sync until you upgrade.
 Update the apps on each device to see the new fields.
 

@@ -8,6 +8,8 @@ use std::{
 };
 use time::{macros::format_description, Date, Duration, Month, Weekday};
 
+mod suggest;
+
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -159,15 +161,19 @@ pub struct Item {
     pub title: String,
     #[serde(deserialize_with = "notes")]
     pub notes: String,
+    #[serde(rename = "resumeNote", deserialize_with = "notes")]
+    pub resume_note: String,
     #[serde(deserialize_with = "subtasks")]
     pub subtasks: Vec<Subtask>,
     #[serde(skip)]
     omitted_notes: bool,
     #[serde(skip)]
+    omitted_resume_note: bool,
+    #[serde(skip)]
     omitted_subtasks: bool,
     pub day: String, // local YYYY-MM-DD; empty = inbox
     pub minute: Option<u16>,
-    pub minutes: u16,
+    pub minutes: u16, // zero = no estimate; starting a timer never fills it in
     pub repeat: String,
     pub done: bool,
     pub version: String,
@@ -179,12 +185,27 @@ pub struct Item {
 }
 
 impl Item {
+    pub fn needs_flexible_focus(&self) -> bool {
+        self.minutes == 0 || !self.resume_note.is_empty()
+    }
+
+    pub fn focus_minutes(&self) -> u16 {
+        if self.minutes == 0 {
+            25
+        } else {
+            self.minutes
+        }
+    }
+
     pub fn has_details(&self) -> bool {
-        !self.notes.is_empty() || !self.subtasks.is_empty()
+        !self.notes.is_empty() || !self.resume_note.is_empty() || !self.subtasks.is_empty()
     }
 
     fn details_conflict(&self, stored: &Self) -> bool {
-        self.has_details() && (self.notes != stored.notes || self.subtasks != stored.subtasks)
+        self.has_details()
+            && (self.notes != stored.notes
+                || self.resume_note != stored.resume_note
+                || self.subtasks != stored.subtasks)
     }
 
     pub fn valid(&self) -> bool {
@@ -193,6 +214,7 @@ impl Item {
 
     fn validate(&self) -> Result<(), &'static str> {
         check_notes(&self.notes)?;
+        check_notes(&self.resume_note)?;
         check_subtasks(&self.subtasks)?;
         if self.title.trim().is_empty() {
             return Err("Enter a task title.");
@@ -200,7 +222,7 @@ impl Item {
         if self.title.len() > 1024 {
             return Err("Task titles cannot exceed 1024 UTF-8 bytes.");
         }
-        if (1..=1440).contains(&self.minutes)
+        if self.minutes <= 1440
             && self.minute.is_none_or(|m| m < 1440)
             && matches!(
                 self.repeat.as_str(),
@@ -263,6 +285,8 @@ impl Item {
             }
         }
         self.day = d.to_string();
+        // The previous occurrence's handoff is retained in its history snapshot.
+        self.resume_note.clear();
         for row in &mut self.subtasks {
             row.done = false;
         }
@@ -283,6 +307,9 @@ pub struct Session {
     #[serde(default)]
     pub since: Option<i64>,
     pub end: i64,
+    /// Stopwatches have no deadline. `end` remains zero, including on resume.
+    #[serde(default, rename = "countUp")]
+    pub count_up: bool,
     pub pause: Option<i64>,
     pub rest: u16,
     pub resting: bool,
@@ -300,7 +327,15 @@ pub struct Session {
 
 impl Session {
     pub fn needs_focus_support(&self) -> bool {
-        self.remaining_focus > 0 || self.keep_open
+        self.remaining_focus > 0 || self.keep_open || self.count_up
+    }
+
+    fn through(&self, at: i64) -> i64 {
+        if self.count_up {
+            at
+        } else {
+            at.min(self.end)
+        }
     }
 
     pub fn planned_end(&self) -> i64 {
@@ -400,7 +435,7 @@ impl History {
 
     fn record(&mut self, s: &Session, at: i64, key: &str) {
         let from = s.since.unwrap_or(s.start);
-        let to = at.min(s.end);
+        let to = s.through(at);
         if !s.resting && s.pause.is_none() && from < to {
             self.spans.insert(
                 key.into(),
@@ -437,8 +472,8 @@ impl History {
     }
 }
 
-// A save from an older editor can omit either field. Keep that distinction
-// through pending-event persistence and replay, but always return both fields
+// A save from an older editor can omit detail fields. Keep that distinction
+// through pending-event persistence and replay, but always return all fields
 // on the board (including tasks loaded from older files).
 mod save_task {
     use super::*;
@@ -449,9 +484,11 @@ mod save_task {
             return Ok(None);
         };
         let omitted_notes = value.get("notes").is_none();
+        let omitted_resume_note = value.get("resumeNote").is_none();
         let omitted_subtasks = value.get("subtasks").is_none();
         let mut task: Item = serde_json::from_value(value).map_err(serde::de::Error::custom)?;
         task.omitted_notes = omitted_notes;
+        task.omitted_resume_note = omitted_resume_note;
         task.omitted_subtasks = omitted_subtasks;
         Ok(Some(task))
     }
@@ -459,7 +496,7 @@ mod save_task {
     pub fn serialize<S: serde::Serializer>(task: &Option<Item>, s: S) -> Result<S::Ok, S::Error> {
         let Some(t) = task
             .as_ref()
-            .filter(|t| t.omitted_notes || t.omitted_subtasks)
+            .filter(|t| t.omitted_notes || t.omitted_resume_note || t.omitted_subtasks)
         else {
             return task.serialize(s);
         };
@@ -467,6 +504,9 @@ mod save_task {
         if let Value::Object(fields) = &mut value {
             if t.omitted_notes {
                 fields.remove("notes");
+            }
+            if t.omitted_resume_note {
+                fields.remove("resumeNote");
             }
             if t.omitted_subtasks {
                 fields.remove("subtasks");
@@ -487,10 +527,30 @@ pub struct Command {
     pub today: String,
     pub rest: u16,
     pub minutes: u16,
+    #[serde(rename = "countUp")]
+    pub count_up: bool,
     pub countdown: bool,
     pub keep_open: bool,
     pub intervals: bool,
     pub cancel_intervals: bool,
+}
+
+impl Command {
+    pub(crate) fn sync_format(&self) -> SyncFormat {
+        if self.count_up || self.task.as_ref().is_some_and(Item::needs_flexible_focus) {
+            SyncFormat::Flexible
+        } else if self.keep_open
+            || self.intervals
+            || self.cancel_intervals
+            || (self.op == "start" && self.minutes > 0)
+        {
+            SyncFormat::Focus
+        } else if self.task.as_ref().is_some_and(Item::has_details) {
+            SyncFormat::Details
+        } else {
+            SyncFormat::Plain
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -515,6 +575,43 @@ struct FocusTotal {
 }
 
 impl Board {
+    pub fn sync_format(&self) -> SyncFormat {
+        if self.needs_flexible_focus() {
+            SyncFormat::Flexible
+        } else if self
+            .session
+            .as_ref()
+            .is_some_and(Session::needs_focus_support)
+        {
+            SyncFormat::Focus
+        } else if self.has_details() {
+            SyncFormat::Details
+        } else {
+            SyncFormat::Plain
+        }
+    }
+
+    pub fn needs_flexible_focus(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.count_up)
+            || self
+                .tasks
+                .values()
+                .chain(self.history.completed.values())
+                .any(Item::needs_flexible_focus)
+    }
+
+    // Downlevel clients require a positive duration, even for archived repeats.
+    // Only adapt the reply's copy; the relay retains the original task.
+    pub fn use_legacy_estimates(&mut self) {
+        for item in self
+            .tasks
+            .values_mut()
+            .chain(self.history.completed.values_mut())
+        {
+            item.minutes = item.focus_minutes();
+        }
+    }
+
     pub fn has_details(&self) -> bool {
         self.tasks
             .values()
@@ -572,7 +669,7 @@ impl Board {
             .filter(|s| !s.resting && s.pause.is_none())
         {
             let start = s.since.unwrap_or(s.start).max(from);
-            let end = s.end.min(to);
+            let end = s.through(to);
             if start < end && start <= now {
                 let ms = now.min(end) - start;
                 let row = entries.entry(&s.task).or_default();
@@ -631,14 +728,23 @@ impl Board {
             carry = row.display_ms % 1000;
         }
         rows.sort_by(|a, b| b.ms.cmp(&a.ms).then_with(|| a.title.cmp(&b.title)));
+        let until = if self
+            .session
+            .as_ref()
+            .is_some_and(|s| s.count_up && s.pause.is_none())
+        {
+            to
+        } else {
+            self.deadline().unwrap_or(now).min(to)
+        };
         serde_json::json!({"completed":completed, "entries":rows, "total":total, "asOf":now,
-            "until":self.deadline().unwrap_or(now).min(to)})
+            "until":until})
     }
 
     pub fn deadline(&self) -> Option<i64> {
         self.session
             .as_ref()
-            .filter(|s| s.pause.is_none())
+            .filter(|s| s.pause.is_none() && !s.count_up)
             .map(|s| if s.preparing { s.start } else { s.end })
     }
 
@@ -690,6 +796,7 @@ impl Board {
                 item.series = None;
                 trim(&mut item.title);
                 trim(&mut item.notes);
+                trim(&mut item.resume_note);
                 trim_subtasks(&mut item.subtasks);
                 item.validate()?;
                 if item.id.is_empty() {
@@ -707,6 +814,9 @@ impl Board {
                     if item.omitted_notes {
                         item.notes.clone_from(&old.notes);
                     }
+                    if item.omitted_resume_note {
+                        item.resume_note.clone_from(&old.resume_note);
+                    }
                     if item.omitted_subtasks {
                         item.subtasks.clone_from(&old.subtasks);
                     }
@@ -719,6 +829,7 @@ impl Board {
                     }
                 }
                 item.omitted_notes = false;
+                item.omitted_resume_note = false;
                 item.omitted_subtasks = false;
                 if item.anchor == 0 || item.anchor > 31 {
                     item.anchor = date(&item.day).map(|d| d.day()).unwrap_or(1);
@@ -746,6 +857,7 @@ impl Board {
                 t.day.clone_from(&prior.day);
                 t.done = false;
                 t.notes = snapshot.notes;
+                t.resume_note = snapshot.resume_note;
                 t.subtasks = snapshot.subtasks;
                 self.history.reversible.remove(&c.target);
                 t.version.clone_from(&e.key);
@@ -775,10 +887,11 @@ impl Board {
                     return Err("Finish or stop the active session first.");
                 }
                 let (task, title, day, minutes) = if c.op == "free" {
-                    if !(1..=1440).contains(&c.minutes) {
+                    if !c.count_up && !(1..=1440).contains(&c.minutes) {
                         return Err("Invalid focus duration");
                     }
-                    (String::new(), "Pomodoro".into(), c.today.clone(), c.minutes)
+                    let title = if c.count_up { "Stopwatch" } else { "Pomodoro" };
+                    (String::new(), title.into(), c.today.clone(), c.minutes)
                 } else {
                     let t = self.tasks.get(&c.target).ok_or(stale)?;
                     if t.done || c.version != t.version {
@@ -786,7 +899,7 @@ impl Board {
                     }
                     // An explicit session length leaves the task's estimate intact.
                     let minutes = match c.minutes {
-                        0 => t.minutes,
+                        0 => t.focus_minutes(),
                         1..=1440 => c.minutes,
                         _ => return Err("Invalid focus duration"),
                     };
@@ -796,8 +909,10 @@ impl Board {
                     return Err(stale);
                 }
                 self.history.reversible.remove(&task);
-                let start = e.at + if c.countdown { COUNTDOWN_MS } else { 0 };
-                let remaining_focus = if c.intervals && c.rest > 0 {
+                let countdown = c.countdown && !c.count_up;
+                let rest = if c.count_up { 0 } else { c.rest };
+                let start = e.at + if countdown { COUNTDOWN_MS } else { 0 };
+                let remaining_focus = if c.intervals && rest > 0 {
                     minutes.saturating_sub(30)
                 } else {
                     0
@@ -810,13 +925,18 @@ impl Board {
                     today: c.today.clone(),
                     start,
                     since: Some(start),
-                    end: start + i64::from(minutes - remaining_focus) * 60_000,
+                    end: if c.count_up {
+                        0
+                    } else {
+                        start + i64::from(minutes - remaining_focus) * 60_000
+                    },
+                    count_up: c.count_up,
                     pause: None,
-                    rest: c.rest,
+                    rest,
                     resting: false,
-                    countdown: c.countdown,
-                    preparing: c.countdown,
-                    keep_open: c.keep_open && c.op == "start",
+                    countdown,
+                    preparing: countdown,
+                    keep_open: (c.keep_open || c.count_up) && c.op == "start",
                     remaining_focus,
                 });
             }
@@ -840,7 +960,9 @@ impl Board {
                         let gap = (e.at - paused).max(0);
                         s.start += gap;
                         s.since = Some(s.start.max(e.at.max(paused)));
-                        s.end += gap;
+                        if !s.count_up {
+                            s.end += gap;
+                        }
                     }
                     "stop" if s.resting && s.remaining_focus > 0 && !c.cancel_intervals => {
                         s.next_focus(e.at);
@@ -873,22 +995,40 @@ pub struct Request {
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SyncEnvelope<T> {
+    WithFlexibleFocus { flexible_focus: T },
     WithFocus { focus_sessions: T },
     WithDetails { task_details: T },
     Plain(T),
 }
 
-impl<T> SyncEnvelope<T> {
-    pub fn new(data: T, protected: bool) -> Self {
-        if protected {
-            Self::WithDetails { task_details: data }
-        } else {
-            Self::Plain(data)
+// Formats are cumulative. A batch must use its newest required format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SyncFormat {
+    Plain,
+    Details,
+    Focus,
+    Flexible,
+}
+
+impl SyncFormat {
+    pub fn wrap<T>(self, data: T) -> SyncEnvelope<T> {
+        match self {
+            Self::Flexible => SyncEnvelope::WithFlexibleFocus {
+                flexible_focus: data,
+            },
+            Self::Focus => SyncEnvelope::WithFocus {
+                focus_sessions: data,
+            },
+            Self::Details => SyncEnvelope::WithDetails { task_details: data },
+            Self::Plain => SyncEnvelope::Plain(data),
         }
     }
+}
 
+impl<T> SyncEnvelope<T> {
     pub fn into_inner(self) -> T {
         match self {
+            Self::WithFlexibleFocus { flexible_focus } => flexible_focus,
             Self::WithFocus { focus_sessions } => focus_sessions,
             Self::WithDetails { task_details } => task_details,
             Self::Plain(data) => data,
@@ -900,6 +1040,8 @@ pub const SYNC_LIMIT: usize = 8 << 20;
 
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
+    #[serde(default)]
+    pub flexible_focus: bool,
     #[serde(default)]
     pub history_sync: bool,
     #[serde(default)]

@@ -63,18 +63,15 @@ sealed partial class Agenda
     {
         var title = task["title"]!.ToString();
         bool done = (bool)task["done"]!;
-        bool active = !done && session != null && !(bool)session["resting"]! &&
-            session["task"]!.ToString() == task["id"]!.ToString();
         var line = new DockPanel();
-        var check = active ? Btn(Glyph(session!["pause"] != null ? Symbol.Pause : Symbol.Clock, SessionSignal(session)),
-            Expand, Brushes.Transparent) : Btn(new Border
+        var check = Btn(new Border
         {
             BorderBrush = done ? Muted : TaskDetail,
             BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
             Child = done ? Glyph(Symbol.Check, Muted, 16) : null
         }, () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
-        AutomationProperties.SetName(check, (active ? Design.ExpandTimer + ": " : done ? "Reopen " : "Complete ") + title);
+        AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);
         var label = Text(title, Design.TaskTitle, done ? Muted : Ink);
         label.MaxHeight = 92;
@@ -85,12 +82,12 @@ sealed partial class Agenda
         var meta = TaskDetails(task, false, compact: true);
         if (meta.Length != 0) body.Children.Add(Text(meta, Design.Metadata, TaskDetail));
         var edit = Btn(body, () => Editor(task), Brushes.Transparent);
-        TrackTask(edit, task, active: active);
+        TrackTask(edit, task);
         if (foundId == task["id"]!.ToString()) foundRow = edit;
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         edit.Padding = new Thickness(0);
         var details = TaskDetails(task, false);
-        edit.ToolTip = $"{title} · {details}";
+        edit.ToolTip = details.Length == 0 ? title : $"{title} · {details}";
         AutomationProperties.SetName(edit, "Edit " + title);
         AutomationProperties.SetHelpText(edit, details);
         if (!done)
@@ -101,12 +98,13 @@ sealed partial class Agenda
             schedule.ToolTip = "Add to " + target;
             AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
             Docked(line, schedule, Dock.Right);
+            Docked(line, TaskStart(task), Dock.Right);
         }
         line.Children.Add(edit);
         rows.Children.Add(new Border {
             Child = line, CornerRadius = new CornerRadius(Design.FieldRadius), Margin = new Thickness(0, 6, 0, 0),
             Padding = new Thickness(6, 6, 8, 6),
-            Background = active ? TaskField : done ? Paper : Surface
+            Background = done ? Paper : Surface
         });
     }
 

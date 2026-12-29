@@ -49,6 +49,95 @@ class OldRelay(BaseHTTPRequestHandler):
         self.send_response_only(422 if "device" not in request else 204)
         self.end_headers()
 
+def flexible_focus(a, b, url, token):
+    # Measure actual action-to-peer visibility across two separate native stores.
+    latencies = []
+    def live(sender, receiver, op, check, **params):
+        start = time.monotonic()
+        state = send(sender, op, **params)
+        peer = expect(receiver, check)
+        elapsed = time.monotonic() - start
+        assert elapsed < 2, (op, elapsed)
+        latencies.append(round(elapsed * 1000))
+        return state, peer
+
+    day = "2026-12-18"
+    def find(state):
+        return next((t for t in state["tasks"] if t["day"] == day), None)
+    _, peer = live(a, b, "save", find, task=dict(title="Sketch", day=day,
+                    minutes=0, repeat="none", notes="Brief", resumeNote="  Draft 2  "))
+    task = find(peer)
+    assert task["minutes"] == 0 and task["resumeNote"] == "Draft 2" and task["notes"] == "Brief"
+
+    def old_sync(events):
+        body = json.dumps(dict(device="previous", revision="", events=events)).encode()
+        request = Request(url + "/sync", body, headers={"Authorization":"Bearer " + token,
+                          "Content-Type":"application/json", "X-Camber-Focus":"1"})
+        with urlopen(request, timeout=5) as response:
+            return json.load(response)
+    old = old_sync([])["board"]["tasks"][task["id"]]
+    assert old["minutes"] == 25
+    old.pop("resumeNote", None)
+    old["title"] = "Pencil sketch"
+    edit = dict(seq=1, key="legacy-edit", at=int(time.time()*1000), command=dict(op="save", task=old))
+    assert old_sync([edit])["ack"] == 1
+    for client in (a, b):
+        task = find(expect(client, lambda s: find(s)["version"] == "legacy-edit"))
+        assert task["minutes"] == 0 and task["resumeNote"] == "Draft 2" and task["notes"] == "Brief"
+
+    args = dict(target=task["id"], version=task["version"])
+    state, peer = live(b, a, "start", lambda s: s["session"], **args)
+    timer = peer["session"]
+    assert timer == state["session"] and timer["end"] - timer["start"] == 25 * 60_000
+    assert find(peer)["minutes"] == 0 and timer["keepOpen"]
+    state, peer = live(a, b, "switch", lambda s: s["session"] and s["session"]["countUp"],
+                       previous=timer["id"], countUp=True, **args)
+    watch = peer["session"]
+    assert watch == state["session"] and watch["keepOpen"] and not watch["preparing"]
+    assert watch["end"] == watch["remainingFocus"] == watch["rest"] == 0
+    try:
+        old_sync([])
+        raise AssertionError("Previous engine received a stopwatch")
+    except HTTPError as error:
+        assert error.code == 426
+    state, peer = live(b, a, "resumeNote", lambda s: find(s)["resumeNote"] == "Page 2",
+                       value="Page 2\n", **args)
+    assert find(peer)["notes"] == "Brief" and peer["session"] == watch
+    send(a, "resumeNote", value="Stale", reject=True, **args)
+    bounds = dict(day=day, **{"from":watch["start"], "to":watch["start"]+86_400_000})
+    log = send(a, "dayLog", **bounds)
+    assert log["total"] > 0 and log["until"] == bounds["to"]
+    assert any(r["running"] and r["task"] == task["id"] for r in log["entries"])
+    sid = watch["id"]
+    state, peer = live(a, b, "pause", lambda s: s["session"]["pause"], target=sid)
+    pause = peer["session"]["pause"]
+    assert pause == state["session"]["pause"]
+    for device in (a,b):
+        assert send(device, "dayLog", **bounds)["total"] == pause - watch["start"]
+    state, peer = live(b, a, "resume", lambda s: not s["session"]["pause"], target=sid)
+    resumed = peer["session"]
+    assert resumed == state["session"] and resumed["end"] == 0
+    state, peer = live(a, b, "stop", lambda s: not s["session"], target=sid)
+    assert not state["breakPrompt"] and not peer["breakPrompt"] and not find(peer)["done"]
+    events = old_sync([])
+    assert events["board"]["session"] is None
+    spans = [s for s in events["board"]["history"]["spans"].values() if s["task"] == task["id"]]
+    assert len(spans) == 2
+    elapsed = max(s["to"] for s in spans) - resumed["start"]
+    assert elapsed > pause - watch["start"]
+    for device in (a, b):
+        log = send(device, "dayLog", **bounds)
+        assert log["total"] == elapsed and not log["entries"][0]["running"]
+        assert find(send(device))["minutes"] == 0
+    task = find(peer)
+    _, peer = live(b, a, "resumeNote", lambda s: find(s)["resumeNote"] == "",
+                   target=task["id"], version=task["version"], value="")
+    assert find(peer)["notes"] == "Brief"
+    _, peer = live(b, a, "free", lambda s: s["session"], countUp=True)
+    assert peer["session"]["title"] == "Stopwatch"
+    live(a, b, "stop", lambda s: not s["session"], target=peer["session"]["id"])
+    print(f"Two-device sync: {len(latencies)} live actions; max observed latency {max(latencies)} ms")
+
 with tempfile.TemporaryDirectory() as folder:
     token = secrets.token_hex(24)
     relay = subprocess.Popen([target / "relay"], cwd=folder, stdout=subprocess.PIPE, text=True,
@@ -78,6 +167,7 @@ with tempfile.TemporaryDirectory() as folder:
         wake = launch("wake", retry=True)
         try:
             assert send(wake)["reminder"] == 540
+            assert send(wake)["keepOpen"]
             assert send(wake)["breakPrompt"] == "rest-1"
             assert send(wake, "dismissBreak", target="rest-0")["breakPrompt"] == "rest-1"
             assert send(wake, "dismissBreak", target="rest-1")["breakPrompt"] is None
@@ -88,6 +178,8 @@ with tempfile.TemporaryDirectory() as folder:
         reminders = launch("reminders")
         try:
             day = "2026-12-13"
+            query = dict(today=day, **{"from":1797120000000, "minute":540})
+            assert send(reminders, "suggestFocus", **query) == dict(task="", minutes=25, reason="")
             def save(title, **fields):
                 return send(reminders, "save", task=dict(title=title, minutes=10, repeat="none") | fields)
             assert save("Inbox", day="")["anytime"] == {}
@@ -95,6 +187,9 @@ with tempfile.TemporaryDirectory() as folder:
             assert save("A", day=day)["anytime"] == {day: 1}
             state = save("B", day=day, repeat="daily")
             assert state["anytime"] == {day: 2}
+            due = next(t for t in state["tasks"] if t["title"] == "Midnight")
+            assert send(reminders, "suggestFocus", **query)["task"] == due["id"]
+            assert send(reminders) == state
             for task in state["tasks"]:
                 if task["title"] in ("A", "B"):
                     state = send(reminders, "done", target=task["id"], version=task["version"], today=day)
@@ -107,9 +202,14 @@ with tempfile.TemporaryDirectory() as folder:
             reminders.wait()
             reminders = launch("reminders")
             assert send(reminders)["reminder"] == 525
-            for key in ("keepOpen", "intervals"):
-                assert not send(reminders)[key]
-                assert send(reminders, key, value=True)[key]
+            assert send(reminders)["keepOpen"] and not send(reminders)["intervals"]
+            assert not send(reminders, "keepOpen", value=False)["keepOpen"]
+            reminders.terminate()
+            reminders.wait()
+            reminders = launch("reminders")
+            assert not send(reminders)["keepOpen"]
+            assert send(reminders, "keepOpen", value=True)["keepOpen"]
+            assert send(reminders, "intervals", value=True)["intervals"]
             assert send(reminders, "goal", minutes=90)["goal"] == 90
             send(reminders, "goal", minutes=1441, reject=True)
             state = save("Coding", day=day, minutes=75, subtasks=[dict(title="Test"), dict(title="Ship")])
@@ -310,6 +410,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert any(r["free"] and r["title"] == "Other" and r["ms"] > 0 for r in result["entries"])
             assert len(send(device)["tasks"]) == 2
         # Preferences are local; the active timer's behavior follows it across devices.
+        send(a, "keepOpen", value=False)
         send(b, "keepOpen", value=True)
         send(b, "intervals", value=True)
         work = send(b, "save", task=dict(send(b)["tasks"][0], minutes=65))["tasks"][0]
@@ -328,6 +429,32 @@ with tempfile.TemporaryDirectory() as folder:
         send(b, "step", target=timer["id"], version=work["version"], reject=True)
         send(a, "stop", target=timer["id"])
         expect(b, lambda s: not s["session"])
+        flexible_focus(a, b, url, token)
+        # Pair a stopwatch started offline. Its pause, work, task and note must
+        # survive both the seed import and a restart, then finish on a peer.
+        seed = launch("seed")
+        try:
+            draft = send(seed, "save", task=dict(title="Offline", minutes=0, repeat="none",
+                         resumeNote="Test the change"))["tasks"][0]
+            watch = send(seed, "start", target=draft["id"], version=draft["version"], countUp=True)["session"]
+            seed_bounds = dict(day=day, **{"from":watch["start"], "to":watch["start"]+86_400_000})
+            expect(seed, lambda _: send(seed, "dayLog", **seed_bounds)["total"] > 0)
+            paused = send(seed, "pause", target=watch["id"])["session"]
+            seed.terminate()
+            seed.wait()
+            seed = launch("seed")
+            assert send(seed)["session"] == paused
+            send(seed, "connect", url=url, token=token)
+            expect(a, lambda s: s["session"] == paused)
+            send(a, "finish", target=watch["id"], version=draft["version"])
+            for client in (a, b, seed):
+                synced = expect(client, lambda s: not s["session"] and any(
+                    t["id"] == draft["id"] and t["done"] for t in s["tasks"]))
+                assert not synced["breakPrompt"]
+                assert send(client, "dayLog", **seed_bounds)["total"] == paused["pause"] - paused["start"]
+        finally:
+            seed.terminate()
+            seed.wait()
         print("Two devices: notes, subtasks, relay upgrade, timers, intervals, offline restart, repeats and undo passed")
     finally:
         for p in (a, b, relay):

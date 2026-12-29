@@ -18,6 +18,20 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+        </activity>
+        <!-- Static shortcuts clear their target task. Keep that separate from open drafts. -->
+        <activity android:name=".Capture" android:exported="true" android:taskAffinity=""
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="app.focuscore.planner.action.CAPTURE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
         </activity>
         <!-- Only this task-free window may cover the keyguard. Never turn the screen on. -->
         <activity android:name=".LockedTimer" android:exported="false"
@@ -26,7 +40,7 @@
             android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".Live" android:foregroundServiceType="specialUse" android:exported="false">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User initiated focus countdown and optional companion for live sessions on paired devices"/>
+                android:value="User initiated focus timer or stopwatch and optional companion for live sessions on paired devices"/>
         </service>
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
@@ -40,6 +54,10 @@
         <receiver android:name=".TodayWidget" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget"/>
+        </receiver>
+        <receiver android:name=".CaptureWidget" android:exported="false" android:label="@string/add_task">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/capture_widget"/>
         </receiver>
     </application>
 </manifest>

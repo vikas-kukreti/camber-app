@@ -1,0 +1,184 @@
+import SwiftUI
+
+enum Destination: String {
+    case day = "Today"
+    case inbox = "Inbox"
+    case upcoming = "Upcoming"
+    case progress = "Progress"
+}
+
+// A live task has exactly one home, in the pinned timer. Keep the same
+// partition for mouse, VoiceOver and arrow-key navigation.
+struct AgendaSections {
+    var open = [Item]()
+    var earlier = [Item]()
+    var completed = [Item]()
+    let previews: Set<String>
+
+    init(_ plan: Plan, destination: Destination, day: String, today: String,
+         previews: Set<String> = [], history: [Item] = []) {
+        self.previews = destination == .day && day != today ? previews : []
+        for item in plan.tasks {
+            let projected = self.previews.contains(item.id)
+            if !projected && plan.session?.isActive(item) == true { continue }
+            switch destination {
+            case .progress: continue
+            case .upcoming:
+                if !item.done && item.day > today { open.append(item) }
+                continue
+            case .inbox:
+                guard item.day.isEmpty else { continue }
+            case .day:
+                if day == today && !item.day.isEmpty && item.day < today && !item.done {
+                    earlier.append(item)
+                    continue
+                }
+                guard item.day == day || projected else { continue }
+            }
+            if item.done { completed.append(item) } else { open.append(item) }
+        }
+        if destination == .day { completed += history }
+        if !self.previews.isEmpty {
+            open.sort { ($0.minute ?? 1440, $0.title) < ($1.minute ?? 1440, $1.title) }
+        }
+    }
+
+    func visible(earlierExpanded: Bool, completedExpanded: Bool) -> [Item] {
+        open + (earlierExpanded ? earlier : []) + (completedExpanded ? completed : [])
+    }
+}
+
+struct WeekReport {
+    struct Day: Identifiable {
+        let date: Date
+        let log: DayLog
+        var id: Date { date }
+    }
+    struct Row: Identifiable {
+        let id: String
+        var title: String
+        var milliseconds: Int64 = 0
+        var running = false
+    }
+    let days: [Day]
+    let rows: [Row]
+    let total: Int64
+    let completed: Int
+
+    init(days: [Day], tasks: [Item]) {
+        self.days = days
+        total = days.reduce(0) { $0 + $1.log.total }
+        let dates = Set(days.map { $0.date.day })
+        completed = tasks.filter { $0.done && dates.contains($0.day) }.count
+            + days.reduce(0) { $0 + $1.log.completed.count }
+        var byTask = [String: Row]()
+        for day in days {
+            for entry in day.log.entries {
+                // A completed repeat uses its historical snapshot ID for the
+                // day. Link it to its series before adding it to the week.
+                let id = day.log.completed.first { $0.id == entry.task }?.series ?? entry.task
+                var row = byTask[id] ?? Row(id: id, title: entry.title)
+                row.title = id.isEmpty ? "Without a task" : entry.title
+                row.milliseconds += entry.ms
+                row.running = row.running || entry.running
+                byTask[id] = row
+            }
+        }
+        rows = byTask.values.sorted {
+            if $0.milliseconds != $1.milliseconds { return $0.milliseconds > $1.milliseconds }
+            return ($0.title, $0.id) < ($1.title, $1.id)
+        }
+    }
+}
+
+struct WeekProgress: View {
+    @ObservedObject var store: Store
+    let open: (Date) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var weeksBack = 0
+    private var muted: Color { Design.muted(scheme) }
+    private var accent: Color { Design.focusSignal(scheme) }
+
+    private var report: WeekReport {
+        let calendar = Calendar.current
+        let date = calendar.date(byAdding: .weekOfYear, value: -weeksBack, to: .now) ?? .now
+        let first = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? date
+        let days: [WeekReport.Day] = (0..<7).compactMap { index in
+            guard let date = calendar.date(byAdding: .day, value: index, to: first) else { return nil }
+            return WeekReport.Day(date: date, log: store.dayLog(date))
+        }
+        return WeekReport(days: days, tasks: store.plan.tasks)
+    }
+
+    private func duration(_ ms: Int64) -> String {
+        if ms > 0 && ms < 60_000 { return "<1 min" }
+        return Design.durationText(Int(ms / 60_000))
+    }
+
+    private func period(_ week: WeekReport) -> some View {
+        let first = week.days.first?.date ?? Date.now
+        let last = week.days.last?.date ?? first
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(weeksBack == 0 ? "This week" : weeksBack == 1 ? "Last week" : first.formatted(.dateTime.year()))
+                    .font(Design.sectionHeading)
+                Text(first.formatted(.dateTime.month().day()) + " – " + last.formatted(.dateTime.month().day()))
+                    .font(.subheadline).foregroundStyle(muted)
+            }
+            Spacer()
+            Button { weeksBack += 1 } label: {
+                Image(systemName: "chevron.backward").frame(width: Design.controlTarget, height: Design.controlTarget)
+            }.accessibilityLabel("Previous week").help("Previous week")
+            Button { weeksBack -= 1 } label: {
+                Image(systemName: "chevron.forward").frame(width: Design.controlTarget, height: Design.controlTarget)
+            }.accessibilityLabel("Next week").help("Next week").disabled(weeksBack == 0).opacity(weeksBack == 0 ? 0.3 : 1)
+        }.buttonStyle(Press())
+    }
+
+    private func chart(_ week: WeekReport, delta: Int64) -> some View {
+        let peak = max(60_000, week.days.map { $0.log.total }.max() ?? 0)
+        return HStack(alignment: .bottom, spacing: 0) {
+            ForEach(week.days) { day in
+                let today = Calendar.current.isDateInToday(day.date)
+                let time = day.log.total + (day.log.entries.contains(where: \.running) ? delta : 0)
+                let label = day.date.formatted(.dateTime.weekday(.wide).month().day()) + ", " + duration(time)
+                Button { open(day.date) } label: {
+                    VStack(spacing: 7) {
+                        Capsule().fill(time > 0 ? accent.opacity(today ? 1 : 0.54) : Design.divider(scheme))
+                            .frame(width: 14, height: max(2, min(76, 76 * CGFloat(time) / CGFloat(peak))))
+                        Text(day.date.formatted(.dateTime.weekday(.narrow))).font(.caption)
+                            .foregroundStyle(today ? accent : muted)
+                        Text(day.date.formatted(.dateTime.day())).font(.subheadline)
+                    }.frame(maxWidth: .infinity, minHeight: 120, alignment: .bottom).contentShape(Rectangle())
+                }.buttonStyle(Press()).accessibilityLabel(label).accessibilityHint("Open day").help(label)
+            }
+        }
+    }
+
+    var body: some View {
+        let week = report
+        let live = week.days.first { $0.log.entries.contains(where: \.running) }
+        VStack(alignment: .leading, spacing: 18) {
+            period(week)
+            LedgerTime(running: live != nil, log: live?.log ?? DayLog(), offset: store.plan.offset) { delta in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(duration(week.total + delta)) focused").font(Design.summaryHeading).monospacedDigit()
+                    Text("\(week.completed) completed").foregroundStyle(muted)
+                    chart(week, delta: delta)
+                }.padding(18).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                Text("Focus by task").font(Design.sectionHeading).accessibilityAddTraits(.isHeader)
+                if week.rows.isEmpty {
+                    Text("No focus time recorded this week.").foregroundStyle(muted)
+                }
+                ForEach(week.rows) { row in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(row.title).font(Design.actionLabel)
+                        Spacer()
+                        Text(duration(row.milliseconds + (row.running ? delta : 0))).monospacedDigit()
+                            .foregroundStyle(row.running ? accent : muted).fixedSize()
+                    }
+                }
+            }
+        }
+    }
+}

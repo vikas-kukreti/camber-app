@@ -6,12 +6,10 @@ private func rgb(_ value: Int) -> Color {
 }
 
 struct Trail: Equatable {
-    static func at(_ date: Date, zone: TimeZone) -> Trail {
-        var calendar = Calendar.autoupdatingCurrent
-        calendar.timeZone = zone
-        switch calendar.component(.hour, from: date) {
-        case Design.blossomHour..<Design.summitHour: return .blossom
-        case Design.summitHour..<Design.auroraHour: return .summit
+    static func forScene(_ scene: FocusScene) -> Trail {
+        switch scene {
+        case .blossom: return .blossom
+        case .summit: return .summit
         default: return .aurora
         }
     }
@@ -119,6 +117,7 @@ private struct TrailArt: View, Animatable {
 }
 
 struct TrailTimer: View {
+    @ObservedObject var store: Store
     let session: Session
     let plan: Plan
     let trail: Trail
@@ -141,24 +140,33 @@ struct TrailTimer: View {
                         .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                 }.accessibilityLabel(Design.backToPlan)
                 Spacer()
-                Label(session.phase, systemImage: session.style.symbol).font(Design.sectionHeading)
+                Label(store.hideTime ? session.style.phase : session.phase, systemImage: session.style.symbol).font(Design.sectionHeading)
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .background(trail.ink.opacity(0.09), in: Capsule())
                 Spacer()
-                Color.clear.frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                TimerTools(store: store, session: session)
             }.buttonStyle(Press()).tint(trail.ink)
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", size: wide ? 21 : 28, relativeTo: .title))
                 .timerTitleLines(wide ? 1 : 2, for: session)
             if let next = plan.afterBreak(session) {
                 Text("\(Design.nextUp) · \(next)").font(.subheadline).lineLimit(1)
-            } else { step }
-            SessionTime(session: session, end: plan.clockEnd(session)) { remaining in
-                let seconds = Int(ceil(remaining))
-                Text(verbatim: TimerStyle.clockText(seconds)).monospacedDigit()
-                    .font(.custom("GoogleSans-Regular", fixedSize: wide ? 50 : 76))
-                    .lineLimit(1).minimumScaleFactor(0.32)
-                    .accessibilityLabel(TimerStyle.remainingDescription(seconds))
+            } else {
+                if let task = plan.tasks.first(where: { session.isActive($0) }), !task.resumeNote.isEmpty {
+                    Button { store.timerSheet = .note(task, session) } label: {
+                        Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(.subheadline)
+                    }.buttonStyle(Press())
+                }
+                step
+            }
+            if !store.hideTime {
+                SessionTime(session: session, end: plan.clockEnd(session)) { remaining in
+                    let seconds = session.seconds(remaining)
+                    Text(verbatim: TimerStyle.clockText(seconds)).monospacedDigit()
+                        .font(.custom("GoogleSans-Regular", fixedSize: wide ? 50 : 76))
+                        .lineLimit(1).minimumScaleFactor(0.32)
+                        .accessibilityLabel(session.timeDescription(seconds))
+                }
             }
         }.multilineTextAlignment(.center).foregroundStyle(trail.ink)
             .padding(.horizontal, 14).padding(.top, wide ? 0 : 6)
@@ -171,7 +179,13 @@ struct TrailTimer: View {
         reaction += 1
     }
 
-    private var scenery: some View {
+    @ViewBuilder private var scenery: some View {
+        if session.countUp || store.hideTime {
+            TrailArt(trail: trail, settled: session.resting || session.pause != nil, waypoint: false, beat: 1, progress: 0)
+        } else { trailProgress }
+    }
+
+    private var trailProgress: some View {
         SessionTime(session: session, end: plan.clockEnd(session)) { remaining in
             let duration = max(1, Double(session.end - session.start) / 1000)
             let elapsed = session.resting ? 1.0 : session.preparing ? 0.0 : max(0, 1 - remaining / duration)
@@ -198,7 +212,7 @@ struct TrailTimer: View {
         let running = session.pause == nil
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
         return VStack(spacing: wide ? 2 : 8) {
-            Text(detail).font(.subheadline).multilineTextAlignment(.center)
+            if !detail.isEmpty { Text(detail).font(.subheadline).multilineTextAlignment(.center) }
             layout {
                 Button(action: toggle) {
                     Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
@@ -211,8 +225,13 @@ struct TrailTimer: View {
                         .background(Trail.secondary, in: Capsule())
                 }
             }
-            if !session.resting && !session.task.isEmpty {
-                Button(action: stop) { Text(Design.endSession).frame(minHeight: Design.mobileTarget) }
+            layout {
+                Button { store.timerSheet = .capture } label: {
+                    Label("Capture", systemImage: "tray.and.arrow.down").frame(minHeight: Design.mobileTarget)
+                }.accessibilityLabel("Capture to Inbox").keyboardShortcut("n")
+                if !session.resting && !session.task.isEmpty {
+                    Button(action: stop) { Text(Design.endSession).frame(minHeight: Design.mobileTarget) }
+                }
             }
         }.buttonStyle(Press()).foregroundStyle(Trail.footerInk).font(Design.actionLabel)
             .padding(.horizontal, 12).padding(.vertical, wide ? 2 : 8)

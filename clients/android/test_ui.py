@@ -252,7 +252,7 @@ def keyboard_and_back():
     expect_field(True)
     wait_for_keyboard()
     find("Save", top=raised)
-    tap("Today · 25 min")
+    tap("Today · No estimate")
     expect_field(False)
     tap("45m")
     expect_field(False)
@@ -466,7 +466,7 @@ def live_update(prefix="", text=False):
 
 
 def choose_daily():
-    tap("Today · 25 min")
+    tap("Today · No estimate")
     expect_field(False)
     tap("Repeat: .*")
     # The accessibility tree can publish the picker before the editor's
@@ -523,6 +523,9 @@ def idle_expiry():
     tap(r"5 min break · Ends .*", owner="com.android.systemui")
     find("Back to plan")
     tap("Skip break")
+    find("Start Idle deadline")
+    find("Focused 01:00")
+    tap("Complete Idle deadline")
     find("All done")
     find(r"\d+ min focused")
     tap("Show completed tasks")
@@ -959,19 +962,20 @@ def check_sheet(name, title, action, night=False):
 
 
 def check_add_alignment(name, inbox=False):
-    bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.Button")
+    bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.ImageButton")
+    entry = find(".*", role="android.widget.EditText")
+    assert entry[0] >= bounds[2] and entry[2] - entry[0] > bounds[2] - bounds[0]
     if not inbox:
-        focus = find("Start a 25-minute Pomodoro", role="android.widget.Button")
+        focus = find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
         assert focus[1::2] == bounds[1::2], (focus, bounds)
+        assert entry[2] <= focus[0]
     with Image.open(out / f"{name}.png") as image:
         button = image.crop(bounds).convert("RGB")
-        # The center band crosses both arms of the plus and the label.
-        # Ignore the button's rounded edge and the canvas outside it.
+        # The plus should be centered inside its touch target.
         w, h = button.size
-        assert sum(n for n, rgb in button.getcolors(w * h) if rgb == (35, 104, 215)) > w * h * .5, name
         fill = button.getpixel((3, h // 2))[0]
         xs = [x for x in range(3, w - 3)
-              if any(abs(button.getpixel((x, y))[0] - fill) > 100 for y in range(h // 2 - 3, h // 2 + 4))]
+              if any(abs(button.getpixel((x, y))[0] - fill) > 55 for y in range(h // 2 - 3, h // 2 + 4))]
         assert xs, name
         left, right = xs[0], w - 1 - xs[-1]
         assert min(left, right) >= w * .06 and abs(left - right) < w * .04, (name, left, right, w)
@@ -993,7 +997,7 @@ def inbox_details():
     find("1 of 2 done")
     capture("inbox-checklist")
     tap("Save")
-    find("25 min · 1/2 subtasks · Notes")
+    find("1/2 subtasks · Notes")
     capture("inbox-two")
     for title in ("Pack a bag", "Plan summer trip"):
         toggle = find("Complete " + title)
@@ -1018,7 +1022,7 @@ def inbox_details():
     tap("Remove Find passport")
     find("1 of 1 done")
     tap("Save")
-    find("25 min · 1/1 subtask · Notes")
+    find("1/1 subtask · Notes")
     tap("Pack a bag")
     tap("Delete task")
     tap("Delete")
@@ -1064,10 +1068,10 @@ def scenario():
     find("Add task")
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
-    find("Add task", role="android.widget.Button")
+    find("Add task", role="android.widget.ImageButton")
     date_bounds = find("Today.*, Show calendar", ("content-desc",))
     assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}").exists
-    find("Start a 25-minute Pomodoro", role="android.widget.Button")
+    find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
     assert not device(text="Show month").exists
     capture("01-empty")
     check_canvas("01-empty", 255)
@@ -1081,7 +1085,7 @@ def scenario():
     # Empty Search offers the same quick capture as the agenda.
     tap("Add task")
     find("Save", role="android.widget.Button")
-    find("Today · 25 min")
+    find("Today · No estimate")
     assert not device(text="45m").exists
     capture("02-editor")
     assert find("Save")[1] > date_bounds[3], "Task editor covered the date"
@@ -1089,7 +1093,7 @@ def scenario():
         find("Write project", ("text",), focused=True, role="android.widget.EditText")
     type_title("Write project brief")
     capture("03-keyboard")
-    tap("Today · 25 min")
+    tap("Today · No estimate")
     expect_field(False)
     tap("45m")
     expect_field(False)
@@ -1142,14 +1146,13 @@ def scenario():
         return idle_expiry()
     for title in ["Review design notes", "Water the plants"]:
         time.sleep(1)  # Let the previous keyboard finish closing.
-        tap("Add task")
-        find("Save")
-        time.sleep(1)
+        left, top, right, bottom = find(".*", role="android.widget.EditText")
+        device.click((left + right) // 2, (top + bottom) // 2)
         type_title(title)
         shell("input", "keyevent", "ENTER")
         find("Start " + title)
     tap("More options")
-    find("3 tasks · 1h 35m planned")
+    find("3 tasks · 45m planned")
     capture("day-menu")
     tap("Done")
     capture("04-plan")
@@ -1248,7 +1251,7 @@ def scenario():
     check_page("09-inbox", 255, page_back)
     check_add_alignment("09-inbox", inbox=True)
     tap("Add to Inbox")
-    find("Inbox · 25 min")
+    find("Inbox · No estimate")
     capture("09-new-inbox")
     type_title("Plan summer trip")
     tap("Save")
@@ -1282,7 +1285,7 @@ def scenario():
     capture("09-search-all")
     check_sheet("09-search-all", "Search open tasks", "Cancel")
     type_title("TRIP")
-    find("Inbox · 25 min")
+    find("Inbox", search_result=True)
     capture("09-search")
     tap("Plan summer trip", search_result=True)
     find("Complete Plan summer trip")
@@ -1383,9 +1386,9 @@ def scenario():
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
     find("Today.*, Show calendar", ("content-desc",), role="android.widget.Button")
-    find("Focus 25m", ("text",))
+    find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
     # The API 34 emulator can apply the 48dp navigation inset a frame later.
-    find("Add task", role="android.widget.Button", max_bottom=1728 - round(48 * 420 / 160))
+    find("Add task", role="android.widget.ImageButton", max_bottom=1728 - round(48 * 420 / 160))
     capture("11-small")
     check_add_alignment("11-small")
     tap("Review design notes")

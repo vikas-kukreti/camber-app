@@ -136,6 +136,7 @@ internal class TaskSearch(
         val term = query.trim()
         matches = if (term.isEmpty()) tasks else tasks.filter { task ->
             task.getString("title").contains(term, ignoreCase = true) ||
+                task.optString("resumeNote").contains(term, ignoreCase = true) ||
                 task.optString("notes").contains(term, ignoreCase = true) ||
                 task.optJSONArray("subtasks")?.let { steps ->
                     (0 until steps.length()).any {

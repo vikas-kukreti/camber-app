@@ -34,6 +34,7 @@ internal fun plannedDuration(minutes: Int) = when {
 }
 
 internal fun Surfaces.phaseDetail(state: JSONObject, s: JSONObject): String {
+    if (s.countUp) return "No time limit"
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
     if (!s.isNull("pause") || s.optBoolean("preparing"))
         return "$duration min " + if (s.getBoolean("resting")) "break" else "focus"
@@ -79,7 +80,11 @@ private fun JSONObject.finishLabel() =
 internal fun Agenda.stopSession(s: JSONObject) {
     app.send(command("stop").put("target", s.getString("id"))) {
         if (!s.getBoolean("resting") && app.view?.isNull("session") == true)
-            notice(if (s.getString("task").isEmpty()) Design.freeEnded else Design.sessionEnded)
+            notice(when {
+                s.getString("task").isNotEmpty() -> Design.sessionEnded
+                s.countUp -> "Stopwatch stopped. Time saved."
+                else -> Design.freeEnded
+            })
     }
 }
 
@@ -94,13 +99,14 @@ internal fun morningTask(state: JSONObject): JSONObject? {
     val today = LocalDate.now().toString()
     val active = state.optJSONObject("session")?.optString("task")
     fun started(task: JSONObject): Boolean {
+        if (task.optString("resumeNote").isNotBlank()) return true
         val steps = task.optJSONArray("subtasks") ?: return false
         val done = (0 until steps.length()).count { steps.getJSONObject(it).optBoolean("done") }
         return done > 0 && done < steps.length()
     }
     return state.tasks().filter {
         !it.getBoolean("done") && it.isNull("minute") && it.getString("day") == today && it.getString("id") != active
-    }.minWithOrNull(compareBy({ !started(it) }, { it.getInt("minutes") }))
+    }.minWithOrNull(compareBy({ !started(it) }, { it.optInt("minutes").takeIf { m -> m > 0 } ?: Design.defaultMinutes }))
 }
 
 internal fun nextOpen(state: JSONObject): List<JSONObject> {
@@ -133,7 +139,7 @@ internal fun nextStep(state: JSONObject, session: JSONObject): String? {
     return null
 }
 
-internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add }
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Options, Capture, Note }
 
 private fun View.emphasizePhase() {
     if (!ValueAnimator.areAnimatorsEnabled()) return
@@ -165,15 +171,17 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject, trail: Trail) =
         end.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
     }
 
-/** One visible tick updates the countdown, trail and optional daily total in the same frame. */
+/** One visible tick updates the time, trail and optional daily total in the same frame. */
 internal class SessionClock(
     activity: Surfaces,
     state: JSONObject,
     session: JSONObject,
     compact: Boolean = false,
+    val hideDigits: Boolean = false,
 ) : TextView(activity) {
-    private val end = session.clockEnd
-    private val duration = (session.getLong("end") - session.getLong("start")).coerceAtLeast(1)
+    private val countUp = session.countUp
+    private val anchor = session.clockAnchor
+    private val duration = if (countUp) 0L else (session.getLong("end") - session.getLong("start")).coerceAtLeast(1)
     private val preparing = session.optBoolean("preparing")
     private val leadIn = if (compact && preparing && session.isNull("pause")) {
         if (session.getBoolean("resting")) Design.breakIn else Design.focusIn
@@ -188,6 +196,7 @@ internal class SessionClock(
     var onGoal: ((Long) -> Unit)? = null
 
     init {
+        if (hideDigits) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         fontFeatureSettings = "tnum"
         includeFontPadding = false
         typeface = activity.regular
@@ -200,16 +209,21 @@ internal class SessionClock(
 
     private fun refresh(schedule: Boolean = true) {
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
-        val remaining = (end - now).coerceAtLeast(0)
-        // Chronometer rounds down, making the clock jump forward on pause and reach zero early.
-        val seconds = (remaining + 999) / 1000
-        text = if (leadIn != null) "$leadIn ${seconds}s" else DateUtils.formatElapsedTime(seconds)
-        progress = if (preparing) 0f else (1f - remaining.toFloat() / duration).coerceIn(0f, 1f)
+        val ms = clockMillis(anchor, now, countUp)
+        val seconds = clockSeconds(ms, countUp)
+        if (!hideDigits) {
+            text = if (leadIn != null) "$leadIn ${seconds}s" else DateUtils.formatElapsedTime(seconds)
+            if (countUp) contentDescription = "$text elapsed"
+        }
+        progress = when {
+            preparing || countUp -> 0f
+            else -> (1f - ms.toFloat() / duration).coerceIn(0f, 1f)
+        }
         onProgress?.invoke(progress)
         onTick?.invoke(now)
         onGoal?.invoke(now)
-        if (schedule && pausedAt == null && remaining > 0)
-            postDelayed(tick, (remaining - 1) % 1000 + 1)
+        if (schedule && pausedAt == null && (countUp || ms > 0))
+            postDelayed(tick, if (countUp) 1000 - ms % 1000 else (ms - 1) % 1000 + 1)
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -307,6 +321,8 @@ internal fun Agenda.timer(
                 }, Design.mobileTarget, Design.controlGap)
             }
         )
+        // An open-ended session has no progress target.
+        if (s.countUp) return@apply
         // The daily total also uses this clock; keep its callback independent.
         val track = FrameLayout(this@timer).apply {
             background = shape(secondary, 2)
@@ -333,7 +349,16 @@ fun Agenda.nextTask(
     val tasks = nextOpen(state)
     fun choice(task: JSONObject, suggested: Boolean): LinearLayout {
         val title = task.getString("title")
-        val details = taskDetails(task, task.getString("day") != today)
+        val metadata = taskDetails(task, task.getString("day") != today)
+        val mode = focusDefault
+        val timing = if (mode == FocusDefault.CountUp) mode.label else "${mode.minutes(task)} min"
+        val details = when {
+            mode == FocusDefault.Estimate && task.optInt("minutes") > 0 -> metadata
+            metadata == "Anytime" || metadata.isBlank() -> timing
+            mode == FocusDefault.Fixed && task.optInt("minutes") == Design.defaultMinutes -> metadata
+            mode == FocusDefault.CountUp -> "$metadata · $timing"
+            else -> "$metadata · $timing focus"
+        }
         return row().apply {
             pad(16, 12)
             controlSurface(if (suggested) actionFill else paper, Design.cardRadius)
@@ -392,8 +417,9 @@ fun Agenda.nextTask(
                     tasks.drop(1).forEach { task -> others.add(choice(task, false), gap = 12) }
                     add(others)
                 }
-                add(button(Design.continueFocus, if (tasks.isEmpty()) actionFill else secondary,
-                    if (tasks.isEmpty()) Color.WHITE else accent) { startPomodoro() }, gap = 14)
+                add(button(if (defaultCountUp) "Count up without a task" else Design.continueFocus,
+                    if (tasks.isEmpty()) actionFill else secondary,
+                    if (tasks.isEmpty()) Color.WHITE else accent) { startTimer(preferredStart(null), "") }, gap = 14)
                 add(button(Design.addTask, Color.TRANSPARENT, accent, create), gap = 8)
             }
         )

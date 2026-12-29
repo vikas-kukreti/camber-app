@@ -1,0 +1,151 @@
+using System;
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace Planner;
+
+sealed partial class Agenda
+{
+    static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
+    {
+        var icon = Glyph(glyph, Muted, 18);
+        if (glyph == Symbol.More) icon.StrokeThickness = 3;
+        var button = Btn(icon, null, Brushes.Transparent);
+        button.Padding = new Thickness(2);
+        button.ToolTip = name;
+        AutomationProperties.SetName(button, name);
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
+            FontFamily = Body, FontSize = 15, MinWidth = 180 };
+        foreach (var (caption, run) in options)
+        {
+            var item = new MenuItem { Header = caption, MinHeight = Design.DesktopTarget };
+            item.Click += (_, _) => run();
+            menu.Items.Add(item);
+        }
+        button.ContextMenu = menu;
+        button.Click += (_, _) => menu.IsOpen = true;
+        button.Unloaded += (_, _) => menu.IsOpen = false;
+        return button;
+    }
+
+    FrameworkElement TaskStart(JsonNode task)
+    {
+        var play = Btn(Glyph(Symbol.Play, session == null ? Accent : Muted, 19), () => Act("start", task), Brushes.Transparent);
+        play.Padding = new Thickness(4);
+        var name = (session == null ? "Start " : "Switch focus to ") + task["title"];
+        DescribeStart(play, StartMinutes(task), name);
+        AutomationProperties.SetName(play, name);
+        var choices = new System.Collections.Generic.List<(string, Action)>
+        {
+            ("Start for 5 min", () => Act("start", task, minutes: 5)),
+            ("Count up", () => Act("start", task, countUp: true))
+        };
+        if (session == null) choices.Add(("Choose duration…", () => ChooseDuration(task)));
+        var options = MenuButton(Symbol.Down, $"Focus options for {task["title"]}", choices.ToArray());
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { play, options } };
+    }
+
+    const string TimerPreferences = @"HKEY_CURRENT_USER\Software\app.focuscore.planner";
+    static readonly int[] DefaultChoices = [5, 10, 15, 20, 25, 30, 45, 60, 90, 0];
+    int preferredMinutes = Registry.GetValue(TimerPreferences, "PreferredMinutes", Design.DefaultMinutes)
+        is int saved && Array.IndexOf(DefaultChoices, saved) >= 0 ? saved : Design.DefaultMinutes;
+    bool hideTime = Registry.GetValue(TimerPreferences, "HideTime", 0) is 1;
+    bool editingSession;
+
+    void StoreTimerPreference(string key, int value)
+    {
+        try { Registry.SetValue(TimerPreferences, key, value); }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+        {
+            ShowProblem("This preference will reset when you restart Camber.", "Timer settings");
+        }
+    }
+
+    int StartMinutes(JsonNode task) => preferredMinutes == 0 ? 0 : FocusPlan.Minutes(task, preferredMinutes);
+    string TimeAction => hideTime ? "Show time" : "Hide time";
+
+    void ToggleTime()
+    {
+        hideTime = !hideTime;
+        StoreTimerPreference("HideTime", hideTime ? 1 : 0);
+        if (overlay != null && session != null) overlay.Content = TimerCard(session, true, false);
+        needsDraw = true;
+        TimerVisibility();
+    }
+
+    // Keep a paused task's place separate from its permanent notes. A captured
+    // distraction goes straight to the Inbox without interrupting the timer.
+    void SessionEntry(JsonNode? task = null)
+    {
+        if (editingSession) return;
+        var note = task != null;
+        var title = note ? "Where to resume" : "Capture a distraction";
+        var body = new StackPanel();
+        var actions = new DockPanel();
+        var dialog = Sheet(title, body, (Window?)overlay ?? this, actions);
+        var original = task?["resumeNote"]?.ToString() ?? "";
+        var input = new TextBox { Text = original, AcceptsReturn = note, TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Field(body, note ? task!["title"]!.ToString() : "Save for later in Inbox", input);
+        if (note) input.MinHeight = 100;
+        var cancel = Btn("Cancel", null, Paper);
+        cancel.IsCancel = true;
+        Docked(actions, cancel, Dock.Left);
+        bool saving = false;
+        dialog.Closing += (_, e) =>
+        {
+            if (dialog.DialogResult == true) return;
+            e.Cancel = saving || (TaskContent.CleanNotes(input.Text) != TaskContent.CleanNotes(original) &&
+                !Confirm(dialog, Design.DiscardChanges, "", "Discard", Design.KeepEditing, true));
+        };
+        var save = Btn(note ? "Save note" : Design.AddToInbox, async () =>
+        {
+            if (saving) return;
+            var value = TaskContent.CleanNotes(input.Text);
+            if (!note && value.Length == 0) { input.Focus(); return; }
+            if (note ? TaskContent.NotesTooLong(value) : TaskContent.NameTooLong(value))
+            {
+                ShowProblem(note ? "Shorten the resume note to 16 KB or less." : Design.ShortenTitle, title);
+                input.Focus();
+                return;
+            }
+            saving = true;
+            input.IsReadOnly = true;
+            actions.IsEnabled = false;
+            bool saved = note
+                ? await Send(new { op = "resumeNote", target = task!["id"], version = task["version"], value })
+                : await Send(new { op = "save", task = new { title = value, day = "", minutes = 0, repeat = "none" } });
+            saving = false;
+            input.IsReadOnly = false;
+            actions.IsEnabled = true;
+            if (saved) dialog.DialogResult = true;
+        }, ActionFill, White);
+        save.IsDefault = true;
+        actions.Children.Add(save);
+        dialog.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.Control) return;
+            e.Handled = true;
+            if (!e.IsRepeat && !saving) save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        dialog.Loaded += (_, _) => { input.Focus(); input.CaretIndex = input.Text.Length; };
+        editingSession = true;
+        try
+        {
+            if (dialog.ShowDialog() == true && overlay == null)
+                ShowNotice(note ? "Resume note saved" : "Added to Inbox");
+        }
+        finally
+        {
+            editingSession = false;
+            if (session == null) overlay?.Close();
+        }
+    }
+}

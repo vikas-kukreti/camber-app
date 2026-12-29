@@ -16,6 +16,8 @@ private extension Countdown.ContentState {
         return time + (resting ? " break" : " focus")
     }
     func detail(_ stale: Bool) -> String {
+        if hideTime == true { return "Time hidden" }
+        if countUp == true { return "Count up" }
         let remaining = remainingFocus ?? 0
         let next = min(30, remaining)
         guard paused == nil, start == nil || stale else {
@@ -32,7 +34,7 @@ private extension Countdown.ContentState {
         return "Ends at \(finish)"
     }
     func phase(_ stale: Bool) -> String {
-        if start != nil && !stale && paused == nil { return resting ? Design.breakIn : Design.focusIn }
+        if start != nil && !stale && paused == nil && hideTime != true { return resting ? Design.breakIn : Design.focusIn }
         return style.phase
     }
 }
@@ -116,9 +118,15 @@ struct LiveTimer: Widget {
 
     @ViewBuilder private func remaining(_ context: ActivityViewContext<Countdown>) -> some View {
         let state = context.state
-        if let seconds = state.paused {
+        if state.hideTime == true {
+            Image(systemName: "eye.slash").accessibilityLabel("Time hidden")
+        } else if let seconds = state.paused {
             Text(verbatim: TimerStyle.clockText(seconds)).lineLimit(1).minimumScaleFactor(0.6)
-                .accessibilityLabel(Text(verbatim: TimerStyle.remainingDescription(seconds)))
+                .accessibilityLabel(Text(verbatim: state.countUp == true
+                    ? TimerStyle.elapsedDescription(seconds) : TimerStyle.remainingDescription(seconds)))
+        } else if state.countUp == true {
+            Text(timerInterval: state.end...Date.distantFuture, countsDown: false, showsHours: true)
+                .lineLimit(1).minimumScaleFactor(0.6)
         } else {
             // The stale transition also runs when the phone suspends the app during preparation.
             let end = context.isStale ? state.end : (state.start ?? state.end)
@@ -131,7 +139,9 @@ struct LiveTimer: Widget {
 // WidgetKit advances the ring while Camber is suspended. Preparation hasn't spent any focus time.
 @ViewBuilder private func progress(_ context: ActivityViewContext<Countdown>, _ scheme: ColorScheme) -> some View {
     let state = context.state
-    if let duration = state.duration, duration > 0 {
+    if state.countUp == true || state.hideTime == true {
+        Circle().stroke(state.style.signal(scheme).opacity(0.36), lineWidth: 2)
+    } else if let duration = state.duration, duration > 0 {
         Group {
             if state.start != nil && !context.isStale {
                 ProgressView(value: 1.0)

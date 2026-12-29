@@ -24,7 +24,7 @@ sealed partial class Agenda
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
-    bool folded = true, completedVisible, moreChoices;
+    bool folded = true, earlierFolded = true, completedVisible, moreChoices;
     string? choicePrompt;
     Action? updateFocusTime;
     readonly List<Button> taskButtons = new();
@@ -112,11 +112,9 @@ sealed partial class Agenda
         return goalButton;
     }
 
-    async void StartPomodoro()
-    {
-        if (await Send(new { op = "free", minutes = Design.DefaultMinutes, today = Today }) &&
-            session?["task"]?.ToString() == "" && IsActive) Expand();
-    }
+    void StartPomodoro() => _ = preferredMinutes == 0
+        ? Send(new { op = "free", countUp = true, today = Today })
+        : Send(new { op = "free", minutes = preferredMinutes, today = Today });
 
     // The owning control supplies the accessible name. Use a 24-unit drawing
     // area so the outlines keep their spacing even on older Windows versions.
@@ -155,16 +153,6 @@ sealed partial class Agenda
         return panel;
     }
 
-    Button AddButton()
-    {
-        var name = inboxOpen ? Design.AddToInbox : Design.AddTask;
-        var button = Btn(Glyph(Symbol.Add, Ink), () => Editor(null, capture: inboxOpen));
-        button.Padding = new Thickness(5);
-        button.ToolTip = name + " (Ctrl+N)";
-        AutomationProperties.SetName(button, name);
-        return button;
-    }
-
     StackPanel Tools(int count, string? planned = null)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -192,9 +180,12 @@ sealed partial class Agenda
         }
         if (inboxOpen || selected != DateTime.Today)
             Option(Symbol.Sun, "Today", () => SelectDay(DateTime.Today));
-        Option(Symbol.Bulb, "Suggestions", Suggestions);
+        Option(Symbol.Calendar, "Upcoming", Upcoming);
         if (!inboxOpen)
             Option(Symbol.Inbox, $"{Design.Inbox}   {count}", () => ShowInbox(true));
+        Option(Symbol.Bulb, "Suggestions", Suggestions);
+        Option(Symbol.Clock, "Progress", Progress);
+        menu.Items.Add(new Separator());
         var settings = Option(Symbol.Settings, "Settings", Settings);
         settings.InputGestureText = "Ctrl+,";
         settings.ToolTip = issue == "" ? state["status"]!.ToString() : issue;
@@ -214,7 +205,7 @@ sealed partial class Agenda
     {
         DismissNotice();
         inboxOpen = false;
-        if (selected != value.Date) folded = true;
+        if (selected != value.Date) folded = earlierFolded = true;
         date = value.Date == DateTime.Today ? null : value.Date;
         Draw();
         viewport.ScrollToTop();
@@ -493,10 +484,13 @@ sealed partial class Agenda
             body.Children.Add(Text(t["title"]!.ToString(), suggested ? Design.SummaryTitle : Design.TaskTitle,
                 suggested ? White : Ink));
             var details = TaskDetails(t, t["day"]!.ToString() != Today);
-            body.Children.Add(Text(details, Design.Metadata, suggested ? White : Muted));
+            var minutes = StartMinutes(t);
+            body.Children.Add(Text(minutes == 0 ? "Count up" : $"{minutes} min focus", Design.Metadata, suggested ? White : Muted));
+            if (resume && t["resumeNote"]?.ToString() is { Length: > 0 } note)
+                body.Children.Add(Text(note, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
             var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Surface);
-            DescribeStart(pick, (int)t["minutes"]!);
+            DescribeStart(pick, minutes);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
             AutomationProperties.SetName(pick,
@@ -505,7 +499,21 @@ sealed partial class Agenda
             return pick;
         }
         if (open.Count == 0) panel.Children.Add(Text(Design.EmptyDay, 16, Muted));
-        if (open.Count > 0) panel.Children.Add(Choice(open[0], true));
+        if (open.Count > 0)
+        {
+            var task = open[0];
+            panel.Children.Add(Choice(task, true));
+            var options = new WrapPanel();
+            options.Children.Add(Btn("5 min", () => Act("start", task, minutes: 5), Paper, Accent));
+            options.Children.Add(Btn("Count up", () => Act("start", task, countUp: true), Paper, Accent));
+            if (task["id"]!.ToString() == preferred)
+                options.Children.Add(Btn(Design.FinishTask, async () =>
+                {
+                    if (await Send(new { op = "done", target = task["id"], version = task["version"], today = Today }))
+                        await Send(new { op = "dismissBreak", target });
+                }, Paper, Muted));
+            panel.Children.Add(options);
+        }
         if (open.Count > 1)
         {
             var others = new StackPanel { Visibility = moreChoices ? Visibility.Visible : Visibility.Collapsed };
@@ -524,8 +532,9 @@ sealed partial class Agenda
             foreach (var t in open.Skip(1)) others.Children.Add(Choice(t, false));
             panel.Children.Add(others);
         }
-        var timer = Btn(Design.ContinueFocus, StartPomodoro, open.Count == 0 ? ActionFill : Secondary, open.Count == 0 ? White : Accent);
-        DescribeStart(timer, Design.DefaultMinutes);
+        var timer = Btn(preferredMinutes == 0 ? "Count up without a task" : $"Focus {preferredMinutes} min without a task",
+            StartPomodoro, open.Count == 0 ? ActionFill : Secondary, open.Count == 0 ? White : Accent);
+        DescribeStart(timer, preferredMinutes);
         var quick = ReadingRow(timer, timer, DurationButton());
         quick.Margin = new Thickness(0, 14, 0, 0);
         panel.Children.Add(quick);
@@ -618,7 +627,7 @@ sealed partial class Agenda
         }
         else
         {
-            var hint = Text(Design.DayHint, 15, Muted);
+            var hint = Text("Try “Buy groceries tomorrow at 6pm” below.", 15, Muted);
             hint.TextAlignment = TextAlignment.Center;
             body.Children.Add(hint);
         }
@@ -627,7 +636,7 @@ sealed partial class Agenda
 
     static TextBlock SectionLabel(string name)
     {
-        var label = Text(name, Design.Metadata, name == "Overdue" ? Danger : Muted);
+        var label = Text(name, Design.Metadata, Muted);
         label.Margin = new Thickness(4, 8, 0, 7);
         return label;
     }

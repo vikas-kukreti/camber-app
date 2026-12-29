@@ -48,7 +48,7 @@ struct Editor: View {
     private var showDetails: Bool { detailsVisible || !original.id.isEmpty }
     private var expanded: Bool { showDetails || contentVisible }
     let sourceDay: String
-    private enum Input: Hashable { case title, minutes, notes, subtask(UUID) }
+    private enum Input: Hashable { case title, minutes, notes, resumeNote, subtask(UUID) }
     @FocusState private var input: Input?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -60,19 +60,23 @@ struct Editor: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
 
-    init(store: Store, item: Item, sourceDay: String, didSave: (() -> Void)? = nil) {
+    init(store: Store, item: Item, sourceDay: String, details: Bool = false, didSave: (() -> Void)? = nil) {
         self.store = store
         self.didSave = didSave
         original = item
         _item = State(initialValue: item)
-        _contentVisible = State(initialValue: !item.notes.isEmpty || !item.subtasks.isEmpty)
-        _duration = State(initialValue: String(item.minutes))
+        _detailsVisible = State(initialValue: details)
+        _contentVisible = State(initialValue: !item.notes.isEmpty || !item.resumeNote.isEmpty || !item.subtasks.isEmpty)
+        _duration = State(initialValue: item.minutes == 0 ? "" : String(item.minutes))
         self.sourceDay = sourceDay
     }
 
     private var dirty: Bool { item.cleaned != original.cleaned || minutes != original.minutes }
-    private var minutes: Int? { Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)) }
-    private var invalidMinutes: Bool { !(1...1440).contains(minutes ?? 0) }
+    private var minutes: Int? {
+        let value = duration.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? 0 : Int(value)
+    }
+    private var invalidMinutes: Bool { !(0...1440).contains(minutes ?? -1) }
     private var recurring: Bool { original.repeat != "none" }
     private var deletionDetails: String {
         var notes = [String]()
@@ -109,7 +113,7 @@ struct Editor: View {
     private var saveShortcut: KeyboardShortcut {
         // Return inserts a newline in notes and advances through the checklist.
         switch input {
-        case .notes, .subtask: return KeyboardShortcut(.return, modifiers: .command)
+        case .notes, .resumeNote, .subtask: return KeyboardShortcut(.return, modifiers: .command)
         default: return .defaultAction
         }
     }
@@ -252,7 +256,7 @@ struct Editor: View {
         } label: {
             HStack(spacing: Design.controlGap) {
                 Image(systemName: "calendar").controlSymbol()
-                Text("\(item.dateLabel) · \(item.minutes) min")
+                Text(item.dateLabel + (item.details.isEmpty ? "" : " · " + item.details))
                     .multilineTextAlignment(.leading)
                 Spacer()
                 Image(systemName: "chevron.down").controlSymbol()
@@ -362,6 +366,13 @@ struct Editor: View {
                     }
                 }
             if item.notesTooLong { Text(Item.shortenNotes).foregroundStyle(Design.danger(scheme)) }
+            if !item.id.isEmpty || !item.resumeNote.isEmpty {
+                TextField("Leave-off note", text: $item.resumeNote, axis: .vertical)
+                    .focused($input, equals: .resumeNote).lineLimit(1...4)
+                if item.resumeNote.utf8.count > Item.notesLimit {
+                    Text("Shorten the leave-off note to 16 KB or less.").foregroundStyle(Design.danger(scheme))
+                }
+            }
             ForEach($item.subtasks) { row in
                 subtaskRow(row)
             }
@@ -436,9 +447,9 @@ struct Editor: View {
                 }
             }
         }
-        LabeledContent(Design.focusDuration) {
+        LabeledContent("Estimate") {
             HStack(spacing: 4) {
-                TextField("Minutes", text: $duration)
+                TextField("Optional", text: $duration)
                     .focused($input, equals: .minutes)
                     .labelsHidden()
                     .multilineTextAlignment(.trailing).frame(maxWidth: 90)
@@ -447,10 +458,15 @@ struct Editor: View {
                         .keyboardType(.numberPad)
                     #endif
                 Text("min").foregroundStyle(Design.muted(scheme))
+                if !duration.isEmpty {
+                    Button { duration = ""; input = nil } label: {
+                        Image(systemName: "xmark.circle")
+                    }.buttonStyle(.plain).accessibilityLabel("Clear estimate").help("Clear estimate")
+                }
             }.frame(minHeight: 24)
         }
         if invalidMinutes { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
-        else if let minutes, store.plan.rest > 0 {
+        else if let minutes, minutes > 0, store.plan.rest > 0 && store.preferredMinutes != 0 {
             Text(store.plan.focusPreview(minutes)).font(.subheadline).foregroundStyle(Design.muted(scheme))
         }
     }
@@ -462,12 +478,13 @@ struct FocusDuration: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var duration = String(Design.defaultMinutes)
+    @State private var countUp = false
     @State private var selected: Item?
     @State private var skipBreaks = false
     @State private var starting = false
     @State private var error = ""
     @FocusState private var typing: Bool
-    private var tasks: [Item] { store.plan.upcomingOpenTasks() }
+    private var tasks: [Item] { store.plan.upcomingOpenTasks() + store.plan.tasks.filter { !$0.done && $0.day.isEmpty } }
     private var changed: Bool {
         guard let selected else { return false }
         return !tasks.contains { $0.id == selected.id && $0.version == selected.version }
@@ -475,6 +492,7 @@ struct FocusDuration: View {
     private var skip: Bool { store.plan.rest > 0 && skipBreaks }
     private var accent: Color { Design.focusSignal(scheme) }
     private var minutes: Int? {
+        if countUp { return 0 }
         guard let value = Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)),
               (1...1440).contains(value) else { return nil }
         return value
@@ -484,7 +502,8 @@ struct FocusDuration: View {
         typing = false
         error = ""
         selected = task
-        duration = String(task?.minutes ?? Design.defaultMinutes)
+        if let task, task.minutes > 0 { duration = String(task.minutes) }
+        else { duration = String(store.preferredMinutes > 0 ? store.preferredMinutes : Design.defaultMinutes) }
     }
 
     private func start() {
@@ -504,7 +523,7 @@ struct FocusDuration: View {
         Menu {
             Button("Without a task") { select(nil) }
             ForEach(tasks) { task in
-                Button("\(task.title) · \(task.dateLabel) · \(task.minutes) min") { select(task) }
+                Button("\(task.title) · \(task.dateLabel)" + (task.minutes > 0 ? " · \(task.minutes) min" : "")) { select(task) }
             }
         } label: {
             HStack(spacing: 10) {
@@ -565,20 +584,28 @@ struct FocusDuration: View {
             ScrollView {
                 VStack(spacing: 14) {
                     taskMenu
-                    dial
-                    HStack {
-                        ForEach([15, 25, 45], id: \.self) { value in
-                            DurationPreset(minutes: value, selected: minutes == value) {
-                                typing = false
-                                duration = String(value)
+                    Picker("Timer", selection: $countUp) {
+                        Text("Countdown").tag(false)
+                        Text("Count up").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden()
+                    if !countUp {
+                        dial
+                        HStack {
+                            ForEach([5, 15, 25, 45], id: \.self) { value in
+                                DurationPreset(minutes: value, selected: minutes == value) {
+                                    typing = false
+                                    duration = String(value)
+                                }
                             }
                         }
                     }
-                    if store.plan.rest > 0 {
+                    if store.plan.rest > 0 && !countUp {
                         Toggle("Skip breaks for this session", isOn: $skipBreaks)
                     }
                     if changed {
                         Text("This task changed. Choose a task again.").foregroundStyle(Design.danger(scheme))
+                    } else if countUp {
+                        Text("Track elapsed time until you stop. No automatic breaks.").foregroundStyle(Design.muted(scheme))
                     } else if let minutes {
                         Text(store.plan.focusPreview(minutes, skipBreaks: skip))
                             .font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -596,8 +623,9 @@ struct FocusDuration: View {
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
         }.padding(20).foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
             .disabled(starting).interactiveDismissDisabled(starting)
+            .onAppear { countUp = store.preferredMinutes == 0; select(nil) }
             #if os(macOS)
-                .frame(width: 400, height: 446)
+                .frame(width: 400, height: 470)
             #else
                 .presentationDetents([.height(480), .large]).presentationDragIndicator(.visible)
             #endif
@@ -706,6 +734,17 @@ struct Preferences: View {
                 }
             }.listRowBackground(Design.surface(scheme))
             Section("Focus") {
+                Picker("Default timer", selection: $store.preferredMinutes) {
+                    ForEach([5, 10, 15, 20, 25, 30, 45, 60, 90], id: \.self) { minutes in
+                        Text(Design.durationText(minutes)).tag(minutes)
+                    }
+                    Text("Count up").tag(0)
+                }.pickerStyle(.menu)
+                Text(store.preferredMinutes == 0 ? "Count up until you stop. Automatic breaks are off for this timer."
+                     : "Tasks with an estimate use it for their countdown.")
+                    .font(.callout).foregroundStyle(Design.muted(scheme))
+                Toggle("Hide timer digits", isOn: $store.hideTime)
+                ScenePicker()
                 Toggle(isOn: Binding(get: { store.plan.keepOpen },
                                      set: { store.send("keepOpen", ["value": $0]) })) {
                     Text("Keep tasks open")
@@ -746,6 +785,11 @@ struct Preferences: View {
                     }
                 }
             }.listRowBackground(Design.surface(scheme))
+            #if os(macOS)
+                Section("Quick capture") {
+                    QuickShortcutSetting(panel: store.quickPanel)
+                }.listRowBackground(Design.surface(scheme))
+            #endif
             Section {
                 LabeledContent(Design.syncDevices, value: store.plan.status)
                 Group {

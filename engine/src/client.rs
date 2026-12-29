@@ -13,6 +13,10 @@ use std::{
 const UPDATE_RELAY: &str =
     "Update your sync relay to sync this plan. Your changes are saved on this device.";
 
+fn keep_open_default() -> bool {
+    true
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Disk {
     device: String,
@@ -37,7 +41,8 @@ struct Disk {
     // Local wall-clock minutes; -1 disables reminders on this device.
     #[serde(default)]
     reminder: Option<i16>,
-    #[serde(default)]
+    // Older plans may have an explicit false. Do not change a saved preference.
+    #[serde(default = "keep_open_default", alias = "keepOpen")]
     keep_open: bool,
     #[serde(default)]
     intervals: bool,
@@ -61,31 +66,19 @@ struct Client {
 }
 
 impl Disk {
-    fn needs_focus_support(&self) -> bool {
-        self.board
-            .session
-            .as_ref()
-            .is_some_and(Session::needs_focus_support)
-            || self
-                .seed
-                .as_ref()
-                .and_then(|b| b.session.as_ref())
-                .is_some_and(Session::needs_focus_support)
-            || self.pending.iter().any(|e| {
-                e.command.keep_open
-                    || e.command.intervals
-                    || e.command.cancel_intervals
-                    || (e.command.op == "start" && e.command.minutes > 0)
-            })
-    }
-
-    fn needs_details(&self) -> bool {
-        self.board.has_details()
-            || self.seed.as_ref().is_some_and(Board::has_details)
-            || self
-                .pending
-                .iter()
-                .any(|e| e.command.task.as_ref().is_some_and(Item::has_details))
+    fn sync_format(&self) -> SyncFormat {
+        let mut format = self.board.sync_format();
+        if let Some(seed) = &self.seed {
+            format = format.max(seed.sync_format());
+        }
+        // The visible board may no longer contain a queued creation or timer.
+        for event in &self.pending {
+            if format == SyncFormat::Flexible {
+                break;
+            }
+            format = format.max(event.command.sync_format());
+        }
+        format
     }
 
     fn can_undo_repeat(&self) -> bool {
@@ -162,7 +155,10 @@ impl Runtime {
             ("Live", "Connected. Your plan is up to date.")
         };
         let mut session = d.board.session.clone();
-        if let Some(timer) = session.as_mut().filter(|timer| timer.task.is_empty()) {
+        if let Some(timer) = session
+            .as_mut()
+            .filter(|timer| timer.task.is_empty() && !timer.count_up)
+        {
             // Existing plans and older relays may still use the legacy label.
             timer.title = "Pomodoro".into();
         }
@@ -181,7 +177,7 @@ impl Runtime {
         if disk.board.session.is_some() {
             self.break_prompt = None;
             self.continue_task = None;
-        } else if let Some(s) = &self.disk.board.session {
+        } else if let Some(s) = self.disk.board.session.as_ref().filter(|s| !s.count_up) {
             let end = s.planned_end();
             if s.pause.is_none()
                 && (s.resting || s.rest > 0 || s.keep_open)
@@ -257,10 +253,12 @@ impl Runtime {
                 let previous = input["previous"].as_str().unwrap_or_default().to_owned();
                 let skip_breaks = input["skipBreaks"] == true;
                 let customized = input.get("minutes").is_some();
+                let note = input["value"].as_str().map(|text| text.trim().to_owned());
                 let mut command: Command =
                     serde_json::from_value(input).map_err(|e| e.to_string())?;
                 command.rest = if skip_breaks { 0 } else { d.rest };
-                if command.op == "free" && d.legacy_relay && !d.url.is_empty() {
+                if command.op == "free" && !command.count_up && d.legacy_relay && !d.url.is_empty()
+                {
                     return Err("Update your sync relay to start a Pomodoro.".into());
                 }
                 if command.op == "undoRepeat" && !d.can_undo_repeat() {
@@ -302,9 +300,9 @@ impl Runtime {
                     }
                     command.op = "done".into();
                     command.target.clone_from(&task.id);
-                } else if matches!(command.op.as_str(), "step" | "moveToday") {
-                    // Translate to versioned saves so older relays still support
-                    // these actions. Never apply a stale tap to the following step.
+                } else if matches!(command.op.as_str(), "step" | "moveToday" | "resumeNote") {
+                    // Translate to a versioned save. Never apply a stale tap to
+                    // the following step or overwrite a newer resume note.
                     d.board.advance(at);
                     let step = command.op == "step";
                     let target = if step {
@@ -324,7 +322,9 @@ impl Runtime {
                         .filter(|t| !t.done && t.version == command.version)
                         .ok_or("This task has changed.")?
                         .clone();
-                    if step {
+                    if command.op == "resumeNote" {
+                        task.resume_note = note.ok_or("Missing resume note.")?;
+                    } else if step {
                         task.subtasks
                             .iter_mut()
                             .find(|s| !s.done)
@@ -339,16 +339,21 @@ impl Runtime {
                     command.op = "save".into();
                     command.task = Some(task);
                 }
-                command.countdown = matches!(command.op.as_str(), "start" | "free");
+                let starting = matches!(command.op.as_str(), "start" | "free");
+                command.count_up &= starting;
+                command.countdown = starting && !command.count_up;
                 command.keep_open = d.keep_open && command.op == "start";
                 let mut duration = command.minutes;
-                if command.op == "start" {
+                if command.count_up {
+                    command.rest = 0;
+                    command.minutes = 0;
+                } else if command.op == "start" {
                     if customized && !(1..=1440).contains(&duration) {
                         return Err("Invalid focus duration".into());
                     }
                     if let Some(task) = d.board.tasks.get(&command.target) {
                         if !customized || task.minutes == duration {
-                            duration = task.minutes;
+                            duration = task.focus_minutes();
                             // A normal start still works on earlier relays.
                             command.minutes = 0;
                         }
@@ -362,14 +367,16 @@ impl Runtime {
         self.commit(d)?;
         if self.issue != UPDATE_RELAY
             || self.disk.url.is_empty()
-            || (!self.disk.needs_details() && !self.disk.needs_focus_support())
+            || self.disk.sync_format() == SyncFormat::Plain
         {
             self.issue.clear();
         }
         Ok(())
     }
     fn merge(&mut self, reply: Reply) -> Result<(), String> {
-        if !reply.task_details && self.disk.needs_details() {
+        if (!reply.task_details && self.disk.sync_format() >= SyncFormat::Details)
+            || (!reply.flexible_focus && self.disk.sync_format() == SyncFormat::Flexible)
+        {
             return Err(UPDATE_RELAY.into());
         }
         let mut d = self.disk.clone();
@@ -408,16 +415,10 @@ impl Runtime {
     }
 }
 
-fn request_body(mut req: Request, protected: bool, focus: bool) -> Result<Vec<u8>, String> {
+fn request_body(mut req: Request, format: SyncFormat) -> Result<Vec<u8>, String> {
     // A batch of 200 full checklists can exceed the relay body limit.
     loop {
-        let payload = if focus {
-            SyncEnvelope::WithFocus {
-                focus_sessions: &req,
-            }
-        } else {
-            SyncEnvelope::new(&req, protected)
-        };
+        let payload = format.wrap(&req);
         let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
         if bytes.len() <= SYNC_LIMIT {
             return Ok(bytes);
@@ -450,8 +451,7 @@ fn network(client: &Client, writer: bool) {
         let d = &rt.disk;
         let (url, token) = (d.url.clone(), d.token.clone());
         let revision = d.revision.clone();
-        let protected = d.needs_details();
-        let focus = d.needs_focus_support();
+        let format = d.sync_format();
         let req = Request {
             device: d.device.clone(),
             revision: if rt.online {
@@ -464,15 +464,18 @@ fn network(client: &Client, writer: bool) {
         };
         drop(rt);
         let exchange = || -> Result<Option<Reply>, String> {
-            let body = request_body(req, protected, focus)?;
+            let body = request_body(req, format)?;
             let res = agent
                 .post(format!("{url}/sync"))
                 .header("Authorization", format!("Bearer {token}"))
                 .header("Content-Type", "application/json")
                 .header("X-Camber-Focus", "1")
+                .header("X-Camber-Flexible", "1")
                 .send(&body)
                 .map_err(|e| match e {
-                    ureq::Error::StatusCode(422) if protected || focus => UPDATE_RELAY.into(),
+                    ureq::Error::StatusCode(422) if format != SyncFormat::Plain => {
+                        UPDATE_RELAY.into()
+                    }
                     _ => e.to_string(),
                 })?;
             if res.status() == 204 {
@@ -526,6 +529,9 @@ fn network(client: &Client, writer: bool) {
 fn dispatch(input: &str) -> Result<Value, String> {
     let mut v: Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let op = v["op"].as_str().unwrap_or("");
+    if op == "parseCapture" {
+        return crate::capture::parse(&v);
+    }
     // A pure calendar query on the caller's snapshot: no store lock, disk or sync.
     if op == "occurrences" {
         let tasks: Vec<Item> =
@@ -541,6 +547,7 @@ fn dispatch(input: &str) -> Result<Value, String> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Disk {
                 device: id(),
                 rest: 5,
+                keep_open: keep_open_default(),
                 ..Default::default()
             },
             Err(_) => return Err("Check access to the saved plan and try again.".into()),
@@ -562,6 +569,9 @@ fn dispatch(input: &str) -> Result<Value, String> {
     }
     let client = CLIENT.get().ok_or("Open the local store first")?;
     let mut rt = client.state.lock().unwrap();
+    if op == "suggestFocus" {
+        return rt.disk.board.suggest_focus(&v);
+    }
     if op == "dayLog" {
         let from = v["from"].as_i64().ok_or("Missing day start")?;
         let to = v["to"].as_i64().ok_or("Missing day end")?;
@@ -668,6 +678,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn queued_stopwatch_requires_support_even_after_stop_and_restart() {
+        let mut disk = Disk {
+            paired: true,
+            ..Default::default()
+        };
+        disk.apply(
+            serde_json::from_value(json!({"op":"free", "countUp":true})).unwrap(),
+            1,
+        )
+        .unwrap();
+        let target = disk.board.session.as_ref().unwrap().id.clone();
+        disk.apply(
+            Command {
+                op: "stop".into(),
+                target,
+                ..Default::default()
+            },
+            2,
+        )
+        .unwrap();
+        let disk: Disk = serde_json::from_slice(&serde_json::to_vec(&disk).unwrap()).unwrap();
+        assert_eq!(disk.board.sync_format(), SyncFormat::Plain);
+        assert_eq!(disk.sync_format(), SyncFormat::Flexible);
+        let req = Request {
+            device: "phone".into(),
+            revision: String::new(),
+            events: disk.pending.clone(),
+            seed: None,
+        };
+        let body = request_body(req, disk.sync_format()).unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        for key in ["device", "task_details", "focus_sessions"] {
+            assert!(body.get(key).is_none());
+        }
+        assert_eq!(
+            body["flexible_focus"]["events"][0]["command"]["countUp"],
+            true
+        );
+    }
+
+    #[test]
     fn pending_details_stay_protected_even_after_the_task_is_deleted() {
         let mut disk = Disk {
             paired: true,
@@ -697,7 +748,7 @@ mod tests {
             events: disk.pending.clone(),
             seed: None,
         };
-        let body = request_body(request, disk.needs_details(), false).unwrap();
+        let body = request_body(request, disk.sync_format()).unwrap();
         assert!(serde_json::from_slice::<Request>(&body).is_err());
         let sync = serde_json::from_slice::<SyncEnvelope<Request>>(&body).unwrap();
         assert_eq!(sync.into_inner().events.len(), 2);

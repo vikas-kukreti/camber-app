@@ -29,14 +29,24 @@
     private func checkFocusOptions() {
         let today = "2026-12-13"
         var plan = Plan()
-        precondition(!plan.keepOpen && !plan.intervals && plan.goal == 0)
+        precondition(!plan.intervals && plan.goal == 0)
         plan.tasks = [
             Item(id: "late", day: "2026-12-12"), Item(id: "timed", day: today, minute: 540),
             Item(id: "closed", day: today, done: true), Item(id: "open", day: today), Item(id: "inbox")
         ]
         precondition(plan.anytimeSuggestion(today: today)?.id == "open")
+        let home = AgendaSections(plan, destination: .day, day: today, today: today)
+        precondition(home.visible(earlierExpanded: false, completedExpanded: false).map(\.id) == ["timed", "open"])
+        precondition(home.earlier.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
+        precondition(home.visible(earlierExpanded: true, completedExpanded: false).last?.id == "late")
+        let quick = Store.parseCapture("Buy groceries tomorrow at 6pm", day: today, today: today)
+        precondition(quick.title == "Buy groceries" && quick.day == "2026-12-14" && quick.minute == 1080)
+        precondition(quick.minutes == 0 && quick.timeRange == "18:00" && quick.details == "18:00")
+        let estimate = Store.parseCapture("Write 45m", day: today, today: today)
+        precondition(estimate.title == "Write" && estimate.minutes == 45 && estimate.day == today)
+        precondition(Store.parseCapture("Read", day: "", today: today).day.isEmpty)
         plan.continueTask = "open"
-        precondition(plan.nextChoices(today: today).map(\.id) == ["open", "late", "timed"])
+        precondition(plan.nextChoices(today: today).map(\.id) == ["open", "timed", "late"])
         plan.continueTask = "inbox"
         precondition(plan.nextChoices(today: today).first?.id == "inbox")
         plan.intervals = true
@@ -55,6 +65,7 @@
         precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
         let active = Item(id: "open", day: today)
         precondition(plan.session?.isActive(active) == true)
+        precondition(AgendaSections(plan, destination: .day, day: today, today: today).open.map(\.id) == ["timed"])
         precondition(plan.session?.isActive(Item(id: "open", day: today, done: true)) == false)
         precondition(plan.session?.isActive(Item(id: "other", day: today)) == false)
         plan.session?.remainingFocus = 15
@@ -96,6 +107,7 @@
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
     func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, settings: Binding<Bool>, calendar: CalendarPull,
+                           destination: Binding<Destination>, earlierExpanded: Binding<Bool>,
                            openPlan: () -> Void, prompt: (Item) -> Void) async {
         // Release assertions trap without a message. Keep the last native
         // checkpoint in the smoke log, including when AppKit terminates early.
@@ -114,6 +126,7 @@
             }
         }
         await waitFor { store.plan.serial > 0 }
+        precondition(store.plan.keepOpen, "New plans should leave a task open after focus")
         checkFocusOptions()
         var sample = Plan()
         sample.anytime = ["2026-12-12": 1, "2026-12-13": 2, "2026-12-14": 1]
@@ -185,8 +198,8 @@
                 precondition(ClockRenderProbe.calendarHeight == Design.weekdayHeight + 6 * Design.controlTarget)
                 return
             }
-            // The date header no longer contains artwork. Check the neutral
-            // task surface on Today, and Pip on empty and finished days.
+            // Today uses plain rows. Verify text on the neutral canvas,
+            // the tinted compact timer and Pip on empty/finished days.
             guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
                 preconditionFailure("Missing plan screenshot")
             }
@@ -198,38 +211,37 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
-            let target = dark ? (16, 31, 60) : (236, 242, 255)
-            let home = ["today", "week", "active"].contains(name)
-            let xs = width * 2 / 5 ..< width * 3 / 5
-            let ys = home ? (height / 8 ..< height * 9 / 11) : (height / 4 ..< height * 2 / 3)
+            let compact = name == "active"
+            let artwork = name == "empty" || name.hasPrefix("finished")
+            let xs = width / 20 ..< width * 19 / 20
+            let ys = height / 12 ..< height * 9 / 10
             let samples = withExtendedLifetime(context) {
-                // Match the card to the rendered canvas. SwiftUI can retain
-                // the previous scheme during a window change.
                 let canvas = Int(pixels[(height / 2 * width + width / 30) * 4])
-                let shades = canvas < 128 ? 25...44 : 234...249
+                let night = canvas < 128
                 var matches = 0
                 for y in ys {
                     for x in xs {
                         let i = (y * width + x) * 4
-                        if home {
-                            let value = Int(pixels[i])
-                            if shades.contains(value), abs(Int(pixels[i + 1]) - value) < 4,
-                               abs(Int(pixels[i + 2]) - value) < 5 { matches += 1 }
-                        } else if abs(Int(pixels[i]) - target.0) < 8,
-                           abs(Int(pixels[i + 1]) - target.1) < 8,
-                           abs(Int(pixels[i + 2]) - target.2) < 8 { matches += 1 }
+                        let red = Int(pixels[i]), blue = Int(pixels[i + 2])
+                        if compact || artwork {
+                            if blue - red > (compact ? 13 : 50) { matches += 1 }
+                        } else if night ? red > 130 : red < 125 { matches += 1 }
                     }
                 }
                 return matches
             }
-            print("Surface samples in \(name): \(samples)")
-            precondition(samples > 1000)
+            print("Foreground samples in \(name), dark: \(dark): \(samples)")
+            precondition(samples > (compact ? 3000 : 350))
         }
         if !restarting {
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
             store.send("goal", ["minutes": 60])
             await waitFor { store.plan.tasks.count == 1 && store.plan.goal == 60 }
+            precondition(store.plan.tasks[0].minutes == 0 && store.plan.tasks[0].details.isEmpty)
+            let recommended = store.suggestFocus()
+            precondition(recommended?.task == store.plan.tasks[0].id && recommended?.minutes == 25)
+            precondition(recommended?.reason.isEmpty == false)
             precondition(!calendar.visible && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
             await capturePlan("today", .aqua)
             calendar.toggleVisibility()
@@ -252,7 +264,7 @@
             calendar.toggleVisibility()
             await waitFor { ClockRenderProbe.calendarHeight == nil }
             window.appearance = nil
-            store.act("start", store.plan.tasks[0])
+            store.start(store.plan.tasks[0])
         }
         await waitFor { store.plan.session != nil }
         let id = store.plan.session!.id
@@ -407,6 +419,17 @@
             store.save(Item(title: "Reschedule", day: yesterday)) {}
             await waitFor { store.plan.tasks.contains { $0.title == "Reschedule" && $0.day == yesterday } }
             let late = store.plan.tasks.first { $0.title == "Reschedule" }!
+            earlierExpanded.wrappedValue = true
+            await capturePlan("earlier", .aqua)
+            earlierExpanded.wrappedValue = false
+            destination.wrappedValue = .upcoming
+            await capturePlan("upcoming", .darkAqua)
+            let upcoming = AgendaSections(store.plan, destination: .upcoming, day: Date.now.day, today: Date.now.day)
+            precondition(upcoming.open.map(\.id) == [saved.id])
+            destination.wrappedValue = .progress
+            await capturePlan("progress", .aqua)
+            destination.wrappedValue = .day
+            window.appearance = nil
             store.act("moveToday", late)
             await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day } }
             store.send("goal", ["minutes": 60])
@@ -434,6 +457,37 @@
             precondition(store.plan.session?.id == focused.id)
             store.stop(focused)
             await waitFor { store.plan.session == nil }
+            store.start(original, minutes: 5)
+            await waitFor { store.plan.session?.task == original.id }
+            let short = store.plan.session!
+            precondition(short.end - short.start == 300_000 && short.keepOpen)
+            store.stop(short)
+            await waitFor { store.plan.session == nil }
+            store.start(original, minutes: 0)
+            await waitFor { store.plan.session?.countUp == true }
+            let watch = store.plan.session!
+            precondition(!watch.preparing && watch.end == 0 && AnytimeReminders.timerRequests(store.plan, now: .now).isEmpty)
+            store.save(Item(title: "Follow up tomorrow")) {}
+            await waitFor { store.plan.tasks.contains { $0.title == "Follow up tomorrow" && $0.day.isEmpty } }
+            store.send("resumeNote", ["target": original.id, "version": original.version, "value": "  Draft the ending  "])
+            await waitFor { store.plan.tasks.contains { $0.id == original.id && $0.resumeNote == "Draft the ending" } }
+            precondition(store.plan.session?.id == watch.id)
+            await waitFor { store.menuClock.remaining >= 1 }
+            store.send("pause", ["target": watch.id])
+            await waitFor { store.plan.session?.pause != nil }
+            precondition(store.plan.session!.frozen == Int(store.menuClock.remaining))
+            store.hideTime = true
+            expanded.wrappedValue = true
+            await capturePlan("quiet", .darkAqua)
+            expanded.wrappedValue = false
+            store.hideTime = false
+            store.send("resume", ["target": watch.id])
+            await waitFor { store.plan.session?.pause == nil && store.menuClock.remaining > 1 }
+            store.stop(watch)
+            await waitFor { store.plan.session == nil }
+            let report = WeekReport(days: [.init(date: .now, log: store.dayLog(.now))], tasks: store.plan.tasks)
+            precondition(report.rows.contains { $0.id == original.id && $0.milliseconds > 0 })
+            precondition(report.total == report.rows.reduce(Int64(0)) { $0 + $1.milliseconds })
             store.startConfigured(nil, minutes: 35, skipBreaks: false, success: {}, failure: { store.error = $0 })
             await waitFor { store.plan.session?.task == "" }
             precondition(store.plan.session?.remainingFocus == 5 && store.plan.session?.rest == 5)

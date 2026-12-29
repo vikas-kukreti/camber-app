@@ -23,7 +23,7 @@ static class TaskContent
     public static bool Matches(JsonNode task, string term)
     {
         bool Contains(JsonNode? value) => value?.ToString().Contains(term, StringComparison.CurrentCultureIgnoreCase) == true;
-        return Contains(task["title"]) || Contains(task["notes"]) ||
+        return Contains(task["title"]) || Contains(task["notes"]) || Contains(task["resumeNote"]) ||
             task["subtasks"] is JsonArray items && items.Any(item => Contains(item?["title"]));
     }
 
@@ -36,6 +36,7 @@ static class TaskContent
             Append($"{done}/{items.Count} " + (items.Count == 1 ? "subtask" : "subtasks"));
         }
         if (!string.IsNullOrWhiteSpace(task["notes"]?.ToString())) Append("Notes");
+        if (!string.IsNullOrWhiteSpace(task["resumeNote"]?.ToString())) Append("Resume note");
         return description;
     }
 }

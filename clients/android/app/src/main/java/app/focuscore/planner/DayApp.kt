@@ -29,17 +29,26 @@ fun command(op: String) = JSONObject().put("op", op).put("today", LocalDate.now(
 
 fun JSONObject.tasks() = getJSONArray("tasks").let { a -> List(a.length()) { a.getJSONObject(it) } }
 
-internal val JSONObject.clockEnd get() = getLong(if (optBoolean("preparing")) "start" else "end")
+internal val JSONObject.countUp get() = optBoolean("countUp")
+
+// The engine shifts start on resume. Always use that synced anchor, including
+// after process death; "since" only covers the most recent history span.
+internal val JSONObject.clockAnchor get() = getLong(if (countUp || optBoolean("preparing")) "start" else "end")
+
+internal fun clockMillis(anchor: Long, now: Long, countUp: Boolean) =
+    (if (countUp) now - anchor else anchor - now).coerceAtLeast(0)
+
+internal fun clockSeconds(ms: Long, countUp: Boolean) = if (countUp) ms / 1000 else (ms + 999) / 1000
 
 fun JSONObject.remaining(s: JSONObject) =
-    (s.clockEnd - s.optLong("pause", System.currentTimeMillis() + getLong("offset")))
-        .coerceAtLeast(0)
+    clockMillis(s.clockAnchor, s.optLong("pause", System.currentTimeMillis() + getLong("offset")), s.countUp)
 
 fun JSONObject.phase() =
     when {
         !isNull("pause") -> Design.paused
         optBoolean("preparing") -> if (getBoolean("resting")) Design.breakIn else Design.focusIn
         getBoolean("resting") -> Design.onBreak
+        countUp -> "Counting up"
         else -> Design.focusing
     }
 
@@ -176,7 +185,7 @@ class DayApp : Application() {
         val nextTask = !state.isNull("breakPrompt")
         val hadPrompt = view?.isNull("breakPrompt") == false
         val now = System.currentTimeMillis() + state.getLong("offset")
-        val finished = before != null && before.isNull("pause") && now - before.getLong("end") in 0..3000L
+        val finished = before != null && !before.countUp && before.isNull("pause") && now - before.getLong("end") in 0..3000L
         val cueKind =
             if (before != null && current != null && before.optBoolean("preparing") &&
                 !current.optBoolean("preparing") && current.isNull("pause") &&
@@ -353,19 +362,19 @@ class Live : Service() {
     private fun updateCard() {
         val current = card ?: return
         if (!current.animates || !power.isInteractive) return
-        val remaining = current.timer.remaining()
-        if (remaining <= 0) {
+        val ms = current.timer.milliseconds()
+        if (!current.timer.countUp && ms == 0L) {
             refresh()
             return
         }
-        manager.notify(1, current.render(remaining))
-        scheduleTick(current, remaining)
+        manager.notify(1, current.render(ms))
+        scheduleTick(current, ms)
     }
 
-    private fun scheduleTick(current: TimerCard, remaining: Long) {
-        if (current.animates && power.isInteractive && remaining > 0) {
-            val delay = current.nextTick(remaining)
-            if (delay < remaining) app.main.postDelayed(tick, delay)
+    private fun scheduleTick(current: TimerCard, ms: Long) {
+        if (current.animates && power.isInteractive) {
+            val delay = current.nextTick(ms)
+            if (current.timer.countUp || delay < ms) app.main.postDelayed(tick, delay)
         }
     }
 
@@ -404,15 +413,16 @@ class Live : Service() {
                 privateMode,
             )
         }
-        val remaining = timer?.remaining() ?: 0L
-        val expired = timer != null && timer.pausedLeft == null && remaining == 0L
+        val ms = timer?.milliseconds() ?: 0L
+        val timed = timer != null && !timer.countUp && timer.pausedMs == null
+        val expired = timed && ms == 0L
         if (foreground && displayed == timer && !force && (!expired || card == null)) return
         displayed = timer
         app.main.removeCallbacks(restore)
         app.main.removeCallbacks(tick)
         app.main.removeCallbacks(deadline)
-        if (timer != null && timer.pausedLeft == null && !expired)
-            scheduleDeadline(remaining, remaining + if (timer.preparing) timer.duration else 0L)
+        if (timed && !expired)
+            scheduleDeadline(ms, ms + if (timer.preparing) timer.duration else 0L)
         else getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
         val n =
             Notification.Builder(this, "timer")
@@ -445,7 +455,7 @@ class Live : Service() {
             n.addAction(Notification.Action.Builder(null, label, intent(op, timer.id)).build())
         }
         n.setDeleteIntent(intent("dismiss", timer.id))
-        if (timer.pausedLeft == null) action("Pause", "pause") else action("Resume", "resume")
+        if (timer.pausedMs == null) action("Pause", "pause") else action("Resume", "resume")
         if (!privateMode && timer.resting) action(Design.skipBreak, "stop")
         else if (!privateMode) {
             if (session.getString("task").isNotEmpty()) action(Design.finishTask, "finish")
@@ -453,9 +463,9 @@ class Live : Service() {
         }
         val current = TimerCard(this, n, timer)
         card = current
-        startForeground(1, current.render(remaining))
+        startForeground(1, current.render(ms))
         foreground = true
-        scheduleTick(current, remaining)
+        scheduleTick(current, ms)
     }
 }
 
@@ -495,21 +505,24 @@ class TodayWidget : AppWidgetProvider() {
                 else (s ?: next)?.getString("title") ?: Design.emptyDay,
             )
             views.setOnClickPendingIntent(R.id.widget, app.open())
+            views.setOnClickPendingIntent(R.id.capture, captureButton(app))
             views.setViewVisibility(
                 R.id.timer,
                 if (s != null) View.VISIBLE else View.GONE,
             )
             if (s != null) {
+                val ms = state.remaining(s)
+                views.setChronometerCountDown(R.id.timer, !s.countUp)
                 views.setChronometer(
                     R.id.timer,
                     // RemoteViews' countdown truncates; display partial seconds like the app.
-                    SystemClock.elapsedRealtime() + state.remaining(s) + 999,
+                    SystemClock.elapsedRealtime() + if (s.countUp) -ms else ms + 999,
                     null,
                     s.isNull("pause"),
                 )
                 if (!s.isNull("pause"))
                     views.setTextViewText(R.id.timer, android.text.format.DateUtils.formatElapsedTime(
-                        (state.remaining(s) + 999) / 1000
+                        clockSeconds(ms, s.countUp)
                     ))
             }
             mgr.updateAppWidget(ids, views)

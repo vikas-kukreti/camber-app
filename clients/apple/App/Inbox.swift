@@ -3,11 +3,35 @@ import SwiftUI
 struct DaySuggestions: View {
     @ObservedObject var store: Store
     let added: (Item) -> Void
-    let focus: (Item) -> Void
+    let focus: (Item, Int?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var saving = false
     @State private var error = ""
+
+    private func recommendation(_ task: Item, _ suggestion: Store.Suggestion) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Design.suggested).font(.subheadline).foregroundStyle(Design.focusSignal(scheme))
+            Text(task.title).font(Design.summaryHeading)
+            if !task.resumeNote.isEmpty {
+                Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(Design.actionLabel)
+            }
+            Text(suggestion.reason).foregroundStyle(Design.muted(scheme))
+            HStack(spacing: 16) {
+                Button { dismiss(); focus(task, suggestion.minutes) } label: {
+                    Label("Start \(suggestion.minutes) min", systemImage: "play")
+                        .padding(.horizontal, 16).frame(minHeight: Design.controlTarget)
+                        .foregroundStyle(.white).background(actionFill, in: Capsule())
+                }
+                if suggestion.minutes != 5 {
+                    Button { dismiss(); focus(task, 5) } label: {
+                        Text("Just 5 min").frame(minHeight: Design.controlTarget).foregroundStyle(Design.focusSignal(scheme))
+                    }
+                }
+            }.buttonStyle(Press()).font(Design.actionLabel).padding(.top, 4)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Design.focusField(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+    }
 
     private func add(_ task: Item) {
         guard !saving else { return }
@@ -37,11 +61,13 @@ struct DaySuggestions: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(task.title).font(Design.taskHeading)
-                        Text((!start && !task.day.isEmpty ? task.dateLabel + " · " : "") + task.details)
-                            .font(.subheadline).foregroundStyle(Design.detailInk(scheme))
+                        let detail = [!start && !task.day.isEmpty ? task.dateLabel : "", task.details].filter { !$0.isEmpty }
+                        if !detail.isEmpty {
+                            Text(detail.joined(separator: " · ")).font(.subheadline).foregroundStyle(Design.detailInk(scheme))
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     Button {
-                        if start { dismiss(); focus(task) }
+                        if start { dismiss(); focus(task, nil) }
                         else { add(task) }
                     } label: {
                         Image(systemName: start ? "play" : "plus").font(.title3).controlSymbol()
@@ -62,7 +88,8 @@ struct DaySuggestions: View {
         let open = store.plan.tasks.filter { !$0.done && $0.id != store.plan.session?.task }
         let overdue = open.filter { !$0.day.isEmpty && $0.day < today }
         let inbox = open.filter { $0.day.isEmpty }
-        let planned = store.plan.session == nil ? Array(open.filter { $0.day == today }.prefix(3)) : []
+        let planned = store.plan.session == nil ? open.filter { $0.day == today } : []
+        let suggestion = planned.isEmpty ? nil : store.suggestFocus()
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
@@ -75,14 +102,17 @@ struct DaySuggestions: View {
                 Text("No suggestions for Today.").foregroundStyle(Design.muted(scheme))
                 Spacer()
             } else {
-                if !overdue.isEmpty || !inbox.isEmpty {
-                    Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
-                }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
-                        group("Overdue", overdue)
+                        if let suggestion, let task = planned.first(where: { $0.id == suggestion.task }) {
+                            recommendation(task, suggestion)
+                        }
+                        group("Today", planned.filter { $0.id != suggestion?.task }, start: true)
+                        if !overdue.isEmpty || !inbox.isEmpty {
+                            Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
+                        }
+                        group("Earlier", overdue)
                         group(Design.inbox, inbox)
-                        group("Focus today", planned, start: true)
                     }
                 }
             }
@@ -189,7 +219,7 @@ struct TaskSearch: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(task.title).font(Design.taskHeading)
-                                        Text(task.dateLabel + "  ·  " + task.details)
+                                        Text(task.dateLabel + (task.details.isEmpty ? "" : "  ·  " + task.details))
                                             .font(.subheadline).foregroundStyle(Design.muted(scheme))
                                     }
                                     Spacer()
@@ -216,111 +246,5 @@ struct TaskSearch: View {
             #if os(macOS)
                 .frame(width: 490, height: 440)
             #endif
-    }
-}
-
-struct InboxList: View {
-    @ObservedObject var store: Store
-    let items: [Item]
-    let date: Date
-    let edit: (Item) -> Void
-    let schedule: (Item) -> Void
-    let toggle: (Item) -> Void
-    let expand: () -> Void
-    let foundID: String?
-    @State private var completed = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-    private var target: String {
-        Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.month().day())
-    }
-    private var background: Color { Design.canvas(scheme) }
-
-    var body: some View {
-        let open = items.filter { !$0.done }
-        let done = items.filter(\.done)
-        LazyVStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Design.inbox).font(Design.pageHeading).accessibilityAddTraits(.isHeader)
-                if !items.isEmpty {
-                    Text("Unscheduled · \(open.count) open").foregroundStyle(Design.muted(scheme))
-                }
-            }.padding(.leading, 6)
-            if items.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Label(Design.emptyInbox, systemImage: "tray").font(Design.sectionHeading)
-                    Text(Design.inboxHint).foregroundStyle(Design.muted(scheme))
-                }.fixedSize(horizontal: false, vertical: true).padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(background, in: RoundedRectangle(cornerRadius: Design.dayRadius))
-            }
-            ForEach(open) { task in
-                row(task).id(task.id)
-                    .overlay {
-                        if task.id == foundID {
-                            RoundedRectangle(cornerRadius: Design.dayRadius).strokeBorder(.tint, lineWidth: 2)
-                                .allowsHitTesting(false)
-                        }
-                    }
-            }
-            if !done.isEmpty {
-                Button { completed.toggle() } label: {
-                    HStack {
-                        Text("Completed · \(done.count)").font(Design.sectionHeading)
-                        Spacer()
-                        Image(systemName: completed ? "chevron.down" : "chevron.forward").controlSymbol()
-                    }.frame(minHeight: Design.controlTarget)
-                }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme))
-                    .accessibilityValue(completed ? "Expanded" : "Collapsed")
-                if completed { ForEach(done) { row($0) } }
-            }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func row(_ task: Item) -> some View {
-        let stacked = typeSize >= .xxLarge
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        let metadata = task.done ? task.contentSummary : task.details
-        return HStack(alignment: stacked ? .top : .center, spacing: 4) {
-            if let session = store.plan.session, session.isActive(task) {
-                Button(action: expand) {
-                    Image(systemName: "chevron.up").controlSymbol().foregroundStyle(session.style.signal(scheme))
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.accessibilityLabel("\(session.phase) · \(task.title). \(Design.expandTimer)").help(Design.expandTimer)
-            } else {
-                Button { toggle(task) } label: {
-                    Image(systemName: task.done ? "checkmark.circle" : "circle")
-                        .font(.title2).controlSymbol().foregroundStyle(Design.muted(scheme))
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
-            }
-            layout {
-                Button { edit(task) } label: {
-                    VStack(alignment: .leading, spacing: Design.taskGap) {
-                        Text(task.title).font(Design.taskHeading).strikethrough(task.done).lineLimit(4)
-                            .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                        if !metadata.isEmpty {
-                            Text(metadata).font(.subheadline).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
-                        }
-                    }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
-                }.help(task.title).accessibilityHint("Edit task")
-                if !task.done {
-                    Button { schedule(task) } label: {
-                        Label(target, systemImage: "calendar.badge.plus")
-                            .font(Design.actionLabel).padding(.horizontal, 10)
-                            .frame(minHeight: Design.controlTarget)
-                            .controlCapsule(Design.selection(scheme), scheme: scheme)
-                    }.accessibilityLabel("Schedule \(task.title) for \(target)").help("Add to \(target)")
-                }
-            }
-        }.buttonStyle(Press())
-            #if os(iOS)
-                .padding(.horizontal, Design.taskGap).padding(.vertical, Design.controlGap)
-            #else
-                .padding(7)
-            #endif
-            .background(task.done ? background : Design.surface(scheme),
-                        in: RoundedRectangle(cornerRadius: Design.fieldRadius))
     }
 }
