@@ -59,6 +59,7 @@ struct PlannerApp: App {
                     }
                 }
                 .onChange(of: phase) { _, phase in
+                    store.syncPhaseChanged(phase)
                     if phase == .active { store.refreshReminders() }
                 }
                 .commands {
@@ -109,6 +110,7 @@ struct PlannerApp: App {
             }.onChange(of: phase) { _, newPhase in
                 guard store.plan.serial > 0 else { return }
                 store.send("visible", ["value": newPhase != .background || store.plan.session != nil])
+                store.syncPhaseChanged(newPhase)
                 if newPhase == .active {
                     store.refreshReminders()
                     store.send("read")
@@ -245,7 +247,7 @@ struct PlannerApp: App {
                 if session.pause == nil && !store.hideTime {
                     Text(store.plan.phaseDetail(session))
                 }
-                if let next = store.plan.afterBreak(session) {
+                if let next = store.breakPreview {
                     Text("\(Design.nextUp) · \(next)")
                 }
                 // Keep each native command's title, symbol and action together.
@@ -259,11 +261,11 @@ struct PlannerApp: App {
                         store.act("finish", task, session: session)
                     }
                 }
-                Button(session.resting ? Design.skipBreak : Design.endSession, systemImage: "stop") {
+                Button(session.stopLabel, systemImage: "stop") {
                     store.stop(session)
                 }
             } else {
-                let tasks = store.plan.nextChoices(today: Date.now.day)
+                let tasks = store.plan.nextChoices(today: Date.now.day, suggested: store.suggestFocus()?.task)
                 if store.plan.breakPrompt != nil { Text(Design.whatsNext) }
                 else { Text(tasks.isEmpty ? Design.emptyDay : "Today · \(tasks.count) open") }
                 ForEach(tasks.prefix(5)) { task in
@@ -348,7 +350,7 @@ private struct LiftTimer: ViewModifier {
                 }
                 .onEnded { drag in
                     let delta = drag.translation
-                    if current(), -delta.height > max(36, abs(delta.width)),
+                    if current(), -delta.height > max(36, abs(delta.width)), drag.predictedEndTranslation.height < -36,
                        -delta.height > 100 || drag.predictedEndTranslation.height < -160 {
                         expanded = true
                     }
@@ -391,7 +393,8 @@ struct PagePull: ViewModifier {
                     }
                     .onEnded { drag in
                         guard accepted == true else { return }
-                        if distance > 100 || (distance > 32 && drag.predictedEndTranslation.height > 180) {
+                        let projected = drag.predictedEndTranslation.height
+                        if projected > 44 && (distance > 100 || (distance > 32 && projected > 180)) {
                             expanded = false
                         }
                     }
@@ -658,6 +661,8 @@ struct Agenda: View {
     @AccessibilityFocusState(for: .voiceOver) private var addFocused: Bool
     @State private var returnToAdd = false
     @State private var settings = false
+    @State private var showSyncFirst = false
+    @State private var prolongedSending = false
     @State private var expanded = false
     @State private var lift = TimerLift()
     @State private var previewPlan = false
@@ -928,6 +933,13 @@ struct Agenda: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
+    private var refreshIdleToday: Bool {
+        guard phase != .background, store.plan.session == nil, !settings,
+              (destination == .day && today) || suggestions || store.plan.breakPrompt != nil else { return false }
+        let currentDay = Date.now.day
+        return store.plan.tasks.contains { !$0.done && $0.day == currentDay }
+    }
+
     private var workspace: some View {
         plan
             .disabled(settings)
@@ -935,12 +947,31 @@ struct Agenda: View {
             .accessibilityHidden(settings)
             .overlay {
                 if settings {
-                    Preferences(store: store, url: store.plan.url, presented: $settings)
+                    Preferences(store: store, url: store.plan.url, presented: $settings, syncFirst: showSyncFirst)
                         .tint(accent)
                         .transition(reduceMotion ? .identity : .move(edge: .bottom))
                 }
             }
             .animation(motion, value: settings)
+            .task(id: refreshIdleToday) {
+                guard refreshIdleToday else { return }
+                // Scheduled work can become the best choice without a plan
+                // edit. Sleep to the wall-clock boundary, independent of ticks.
+                while !Task.isCancelled {
+                    store.refreshSuggestion()
+                    guard let next = Calendar.current.dateInterval(of: .minute, for: .now)?.end else { return }
+                    try? await Task.sleep(for: .seconds(max(0.01, next.timeIntervalSinceNow)))
+                }
+            }
+            .onChange(of: settings) { _, open in
+                if !open { showSyncFirst = false }
+            }
+            .task(id: store.plan.status) {
+                prolongedSending = false
+                guard store.plan.status == "Sending" else { return }
+                try? await Task.sleep(for: .seconds(30))
+                if !Task.isCancelled { prolongedSending = true }
+            }
             .onChange(of: pendingReminder, initial: true) { _, request in
                 if request != nil { openToday() }
             }
@@ -989,18 +1020,9 @@ struct Agenda: View {
             } else if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
             } else if !expanded || previewPlan || store.plan.session == nil {
-                VStack(spacing: 0) {
-                    agenda
-                    #if os(macOS)
-                        UpdateNotice().frame(maxWidth: Design.desktopWidth).padding(.horizontal, Design.desktopGutter)
-                    #endif
-                    if let notice = store.notice { feedback(notice) }
-                    planActions.frame(maxWidth: Design.desktopWidth)
-                        .padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter)
-                        .padding(.vertical, 8)
-                }.tint(accent).foregroundStyle(Design.ink(scheme))
+                planContent
                     .disabled(expanded).accessibilityHidden(expanded)
-                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    .transition(reduceMotion ? .identity : .opacity)
             }
             if expanded || lift.preview, let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
@@ -1015,7 +1037,7 @@ struct Agenda: View {
                     .allowsHitTesting(expanded)
                     .accessibilityHidden(!expanded)
                     .accessibilityAction(.escape) { expanded = false }
-                    .transition(reduceMotion ? .identity : .move(edge: .bottom))
+                    .transition(timerTransition)
                     .zIndex(1)
             }
         }
@@ -1025,6 +1047,15 @@ struct Agenda: View {
         .animation(reduceMotion ? nil : timerMotion, value: expanded && store.plan.session != nil)
         .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
+    }
+
+    private var timerTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        #if os(macOS)
+            return .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)
+        #else
+            return .move(edge: .bottom)
+        #endif
     }
 
     private var plan: some View {
@@ -1158,6 +1189,7 @@ struct Agenda: View {
                     }.accessibilityLabel(Design.backToPlan).keyboardShortcut(.cancelAction)
                 #endif
                 Spacer()
+                if store.plan.syncNeedsAttention { syncRecovery(compact: true) }
                 Button { store.timerSheet = .capture } label: {
                     #if os(macOS)
                         Label("Capture", systemImage: "tray.and.arrow.down").font(Design.actionLabel)
@@ -1191,7 +1223,7 @@ struct Agenda: View {
 
     private func nextTask(_ prompt: String) -> some View {
         let today = Date.now.day
-        let tasks = store.plan.nextChoices(today: today)
+        let tasks = store.plan.nextChoices(today: today, suggested: store.suggestFocus()?.task)
         let choicesOpen = choicePrompt == prompt
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
@@ -1259,15 +1291,16 @@ struct Agenda: View {
         #endif
     }
 
-    private var planActions: some View {
+    private func planActions(solo: Bool) -> some View {
         let showingTimer = store.plan.session != nil && !capturePresented
         return VStack(spacing: 8) {
             if let session = store.plan.session, showingTimer {
                 HStack(spacing: 6) {
-                    activeTimer(session)
+                    activeTimer(session, solo: solo)
                         .modifier(LiftTimer(lift: lift, expanded: $expanded, current: { session.id == store.plan.session?.id }))
                     if !showsDock { addShortcut }
                 }.transition(.opacity)
+                if solo { Spacer(minLength: 0) }
             } else {
                 captureActions.transition(.opacity)
             }
@@ -1450,7 +1483,8 @@ struct Agenda: View {
 
     private func heading(narrow: Bool, log: DayLog) -> some View {
         let isDay = destination == .day
-        let stacked = !desktop && (typeSize.isAccessibilitySize || ((!today || !isDay) && (narrow || typeSize >= .xLarge)))
+        let crowded = !today || !isDay || (showSyncRecovery && store.plan.goal > 0)
+        let stacked = !desktop && (typeSize.isAccessibilitySize || (crowded && (narrow || typeSize >= .xLarge)))
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                              : AnyLayout(HStackLayout(spacing: desktop ? 12 : 5))
         return layout {
@@ -1471,9 +1505,14 @@ struct Agenda: View {
         }
     }
 
+    private var showSyncRecovery: Bool {
+        store.plan.syncNeedsAttention || (store.plan.status == "Sending" && prolongedSending)
+    }
+
     private var headingActions: some View {
         HStack(spacing: 0) {
             searchButton
+            if showSyncRecovery { syncRecovery(compact: false) }
             Menu {
                 if !showsDock {
                     ForEach(Destination.allCases, id: \.self) { item in
@@ -1486,7 +1525,7 @@ struct Agenda: View {
                     }
                     Divider()
                 }
-                Button("What’s next?", systemImage: "lightbulb") { suggestions = true }
+                Button("Suggestions", systemImage: "lightbulb") { suggestions = true }
                 Button("Settings", systemImage: "slider.horizontal.3") {
                     capturing = false
                     settings = true
@@ -1494,8 +1533,6 @@ struct Agenda: View {
                 #if os(iOS)
                     .keyboardShortcut(",")
                 #endif
-                Divider()
-                Text(store.plan.status)
             } label: {
                 Image(systemName: "ellipsis").font(.title3).controlSymbol()
                     .frame(width: actionSize, height: actionSize)
@@ -1506,8 +1543,33 @@ struct Agenda: View {
             #else
                 .buttonStyle(.plain).menuOrder(.fixed)
             #endif
-                .accessibilityLabel("More options").help("More options · \(store.plan.status)")
+                .accessibilityLabel("More options").help("More options")
         }
+    }
+
+    private func syncRecovery(compact: Bool) -> some View {
+        let status = store.plan.syncLabel
+        let symbol: String
+        switch store.plan.status {
+        case "Check token": symbol = "key"
+        case "Offline": symbol = "icloud.slash"
+        case "Sending": symbol = "arrow.triangle.2.circlepath"
+        default: symbol = "exclamationmark.circle"
+        }
+        return Button {
+            capturing = false
+            showSyncFirst = true
+            settings = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).controlSymbol()
+                #if os(macOS)
+                    if !compact { Text(status).font(.subheadline) }
+                #endif
+            }.foregroundStyle(Design.pauseSignal(scheme))
+                .frame(minWidth: actionSize, minHeight: actionSize).contentShape(Rectangle())
+        }.buttonStyle(Press()).accessibilityLabel("Sync: \(status)").accessibilityHint("Open sync settings")
+            .help("Sync: \(status). Open sync settings")
     }
 
     private func calendar(_ repeats: Set<String>) -> some View {
@@ -1535,26 +1597,54 @@ struct Agenda: View {
         }
     }
 
-    private var agenda: some View {
+    private var planContent: some View {
+        let key = day
+        let repeats = destination == .day ? store.occurrences(on: key) : Store.Occurrences()
+        let log = destination == .day ? store.dayLog(selected) : DayLog()
+        let suggested = destination == .day && today && store.plan.session == nil ? store.suggestFocus()?.task : nil
+        let sections = AgendaSections(store.plan, destination: destination, day: key, today: Date.now.day,
+                                      previews: repeats.ids, history: log.completed, suggested: suggested)
+        #if os(macOS)
+            // On a clear Today, split the available space above and below
+            // the same timer strip. Keep it pinned when there are rows to browse.
+            let solo = destination == .day && today && store.plan.session != nil && !capturePresented
+                && !calendarPull.visible && sections.open.isEmpty && sections.earlier.isEmpty
+                && sections.completed.isEmpty && !typeSize.isAccessibilitySize
+        #else
+            let solo = false
+        #endif
+        return VStack(spacing: 0) {
+            agenda(sections, busy: repeats.busy, log: log)
+                .frame(minHeight: solo ? 102 : nil)
+            #if os(macOS)
+                UpdateNotice().frame(maxWidth: Design.desktopWidth).padding(.horizontal, Design.desktopGutter)
+            #endif
+            if let notice = store.notice { feedback(notice) }
+            planActions(solo: solo).frame(maxWidth: Design.desktopWidth)
+                .padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter)
+                .padding(.vertical, 8)
+        }.tint(accent).foregroundStyle(Design.ink(scheme))
+            .animation(reduceMotion ? nil : timerMotion, value: solo)
+    }
+
+    private func agenda(_ sections: AgendaSections, busy: Set<String>, log: DayLog) -> some View {
         #if os(macOS)
             // Let the legacy scrollbar use the trailing page gutter instead of
             // changing all seven column widths when the month stops fitting.
             GeometryReader { available in
-                agendaContent(width: available.size.width, height: available.size.height)
+                agendaContent(sections, busy: busy, log: log, width: available.size.width, height: available.size.height)
             }
         #else
             GeometryReader { available in
-                agendaContent(width: nil, height: available.size.height, narrow: available.size.width < 375)
+                agendaContent(sections, busy: busy, log: log, width: nil, height: available.size.height,
+                              narrow: available.size.width < 375)
             }
         #endif
     }
 
-    private func agendaContent(width: CGFloat?, height: CGFloat, narrow: Bool = false) -> some View {
+    private func agendaContent(_ sections: AgendaSections, busy: Set<String>, log: DayLog,
+                               width: CGFloat?, height: CGFloat, narrow: Bool = false) -> some View {
         let key = day
-        let repeats = destination == .day ? store.occurrences(on: key) : Store.Occurrences()
-        let log = destination == .day ? store.dayLog(selected) : DayLog()
-        let sections = AgendaSections(store.plan, destination: destination, day: key, today: Date.now.day,
-                                      previews: repeats.ids, history: log.completed)
         let visible = sections.visible(earlierExpanded: earlierExpanded, completedExpanded: !folded)
         #if os(macOS)
             let pin = height > 310 && !typeSize.isAccessibilitySize
@@ -1573,7 +1663,7 @@ struct Agenda: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if !pin { header }
                         if destination == .day && calendarPull.visible {
-                            calendar(repeats.busy)
+                            calendar(busy)
                                 .transition(reduceMotion ? .identity : .offset(y: -8).combined(with: .opacity))
                         }
                         if destination == .progress {
@@ -1632,9 +1722,9 @@ struct Agenda: View {
         }
     }
 
-    private func activeTimer(_ session: Session) -> some View {
+    private func activeTimer(_ session: Session, solo: Bool) -> some View {
         let active = store.plan.tasks.first { session.isActive($0) }
-        return TimerCard(store: store, session: session, expand: { expanded = true }, edit: {
+        return TimerCard(store: store, session: session, solo: solo, expand: { expanded = true }, edit: {
             if let active { editTask(active) }
         })
         .background {
@@ -1698,13 +1788,9 @@ struct Agenda: View {
             } else {
                 if empty && destination == .day && (folded || sections.completed.isEmpty) {
                     let sceneHeight = sections.earlier.isEmpty && !calendarPull.visible ? max(0, height - 200) : 0
-                    if sections.earlier.isEmpty {
-                        OpenDay(completed: sections.completed.count, focused: Int(log.total / 60_000))
-                            .frame(minHeight: sceneHeight)
-                    } else {
-                        Text("Nothing scheduled for today").font(Design.sectionHeading).foregroundStyle(muted)
-                            .padding(.vertical, 12)
-                    }
+                    OpenDay(completed: sections.completed.count, focused: log.total, timerLabel: store.timerLabel,
+                            today: today, start: startPomodoro, compact: !sections.earlier.isEmpty)
+                        .frame(minHeight: sceneHeight)
                 }
                 if empty && destination == .inbox && sections.completed.isEmpty {
                     Label(Design.emptyInbox, systemImage: "tray").font(Design.sectionHeading)

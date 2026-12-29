@@ -99,7 +99,7 @@ struct AgendaSections {
     let previews: Set<String>
 
     init(_ plan: Plan, destination: Destination, day: String, today: String,
-         previews: Set<String> = [], history: [Item] = []) {
+         previews: Set<String> = [], history: [Item] = [], suggested: String? = nil) {
         self.previews = destination == .day && day != today ? previews : []
         for item in plan.tasks {
             let projected = self.previews.contains(item.id)
@@ -123,9 +123,13 @@ struct AgendaSections {
         if destination == .day { completed += history }
         if !self.previews.isEmpty {
             open.sort { ($0.minute ?? 1440, $0.title) < ($1.minute ?? 1440, $1.title) }
-            // The featured task precedes projections in both reading and keyboard order.
-            if plan.session == nil, let first = open.firstIndex(where: { !previews.contains($0.id) }), first > 0 {
-                let next = open.remove(at: first)
+        }
+        // Promote one real task in the shared reading and keyboard order.
+        // Keep every other row in its original order, including projections.
+        if destination == .day, plan.session == nil {
+            let preferred = day == today ? suggested.flatMap { id in open.firstIndex { $0.id == id } } : nil
+            if let index = preferred ?? open.firstIndex(where: { !self.previews.contains($0.id) }), index > 0 {
+                let next = open.remove(at: index)
                 open.insert(next, at: 0)
             }
         }

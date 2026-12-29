@@ -57,7 +57,11 @@ sealed partial class Agenda
 
     void PowerChanged(object sender, PowerModeChangedEventArgs args)
     {
-        if (args.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(ScheduleReminder);
+        if (args.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(() =>
+        {
+            ScheduleReminder();
+            RecheckSync();
+        });
     }
 
     // Independent of the visible clock: closing the window keeps the tray running.

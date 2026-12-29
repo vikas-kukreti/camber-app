@@ -16,7 +16,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import org.json.JSONObject
 
-private val Surfaces.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
+internal val Surfaces.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
+internal const val hideFocusDigits = "hideFocusDigits"
 
 internal fun View.focusPress() {
     fun scale(factor: Float) = ObjectAnimator.ofPropertyValuesHolder(this,
@@ -36,7 +37,7 @@ internal fun Agenda.focusScreen(
     state: JSONObject, session: JSONObject, title: String, phaseChanged: Boolean = false, back: () -> Unit,
 ): ScrollView {
     val rest = session.getBoolean("resting")
-    val step = if (rest) upNext(state, session)?.let { "${Design.nextUp} · $it" }
+    val step = if (rest) upNext(state, session, focusPrefs.getBoolean(hideFocusDigits, false))?.let { "${Design.nextUp} · $it" }
         else nextStep(state, session)?.let { "${Design.nextStep} · $it" }
     val hasTask = !rest && session.getString("task").isNotEmpty()
     val task = if (!hasTask) null else state.tasks().find { it.getString("id") == session.getString("task") }
@@ -46,13 +47,13 @@ internal fun Agenda.focusScreen(
     }
     return focusLayout(state, session, Design.backToPlan, back, title, step, check, note, phaseChanged,
         capture = { captureThought() }, toggleTime = { hide ->
-            focusPrefs.edit().putBoolean("hideFocusDigits", hide).apply()
+            focusPrefs.edit().putBoolean(hideFocusDigits, hide).apply()
             app.view?.let { app.listener?.invoke(it) }
         }) {
         add(controls(state, session))
         if (hasTask) add(row().apply {
-            if (!session.isNull("pause")) {
-                val hint = if (note == null) "Add resume note" else "Edit resume note"
+            if (task != null) {
+                val hint = resumeNoteLabel(note != null)
                 add(barButton(if (note == null) "Add note" else "Edit note", R.drawable.note,
                     Color.TRANSPARENT, muted) { resumeNote(session) }.apply {
                     tag = TimerAction.Note
@@ -60,8 +61,19 @@ internal fun Agenda.focusScreen(
                     tooltipText = hint
                 }, 1f)
             }
-            add(button(Design.endSession, Color.TRANSPARENT, muted) { stopSession(session) }
-                .apply { tag = TimerAction.Stop }, 1f)
+            add(column().apply {
+                minimumHeight = dp(Design.mobileTarget)
+                gravity = Gravity.CENTER
+                accessibilityDelegate = buttonRole
+                isFocusable = true
+                buttonFocus(ink)
+                tag = TimerAction.Stop
+                contentDescription = endKeepingTask
+                tooltipText = endKeepingTask
+                setOnClickListener { stopSession(session) }
+                add(label(Design.endSession, 15, muted).apply { gravity = Gravity.CENTER })
+                add(label("Keep task open", 13, muted).apply { gravity = Gravity.CENTER })
+            }, 1f, 10)
         }, gap = 4)
     }
 }
@@ -75,15 +87,21 @@ internal fun Surfaces.focusLayout(
 ): ScrollView {
     val wide = compactHeight && resources.configuration.screenWidthDp >= 520
     val tight = resources.configuration.screenHeightDp < 600
-    val hideTime = focusPrefs.getBoolean("hideFocusDigits", false)
+    val hideTime = focusPrefs.getBoolean(hideFocusDigits, false)
     val tint = signal(session)
-    val phaseText = if (hideTime && session.optBoolean("preparing") && session.isNull("pause"))
-        "Starting soon" else session.phase()
+    val phaseText = session.phaseLabel(hideTime)
     val header = row().apply {
         pad(8, if (wide) 0 else 4)
         square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, ink, back)
             .apply { tag = TimerAction.Back }, Design.mobileTarget)
-        add(android.widget.Space(this@focusLayout), 1f)
+        val warning = state.syncWarning()
+        if (warning.isNotEmpty() && this@focusLayout is Agenda && toggleTime != null) {
+            add(button(warning, Color.TRANSPARENT, Design.pauseSignal(dark), ::reviewSync).apply {
+                textSize = Design.metadata.toFloat()
+                pad(2, 4)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, 1f)
+        } else add(android.widget.Space(this@focusLayout), 1f)
         if (capture != null)
             square(iconButton(R.drawable.capture_thought, "Capture thought", Color.TRANSPARENT, ink, capture)
                 .apply { tag = TimerAction.Capture }, Design.mobileTarget)
@@ -149,20 +167,20 @@ internal fun Surfaces.focusLayout(
                 topMargin = dp(if (wide) 0 else if (step != null) 6 else 20)
             })
             if (!session.countUp && !session.optBoolean("preparing")) {
-                val fill = View(this@focusLayout).apply {
-                    background = shape(tint, 2)
-                    pivotX = 0f
-                    scaleX = clock.progress
-                }
-                clock.onProgress = { fill.scaleX = it }
-                addView(FrameLayout(this@focusLayout).apply {
-                    background = shape(secondary, 2)
-                    addView(fill)
-                }, LinearLayout.LayoutParams(-1, dp(3)).apply {
+                addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(3)).apply {
                     setMargins(dp(30), dp(if (wide) 2 else 12), dp(30), 0)
                 })
             }
-            add(label(phaseDetail(state, session), Design.metadata, muted).apply {
+        }
+        val staysOpen = title != null && !session.countUp && !session.getBoolean("resting") &&
+            session.optString("task").isNotEmpty() && session.optBoolean("keepOpen") && session.optInt("remainingFocus") == 0
+        if (!hideTime || staysOpen) {
+            val detail = when {
+                hideTime -> "Task stays open"
+                staysOpen -> "${phaseDetail(state, session)} · Task stays open"
+                else -> phaseDetail(state, session)
+            }
+            add(label(detail, Design.metadata, muted).apply {
                 gravity = Gravity.CENTER
             }, gap = if (wide) 4 else 14)
         }
@@ -187,4 +205,15 @@ internal fun Surfaces.focusLayout(
             }
         })
     }
+}
+
+internal fun Surfaces.timerProgress(clock: SessionClock, tint: Int) = FrameLayout(this).apply {
+    background = shape(secondary, 2)
+    val fill = View(context).apply {
+        background = shape(tint, 2)
+        pivotX = 0f
+        scaleX = clock.progress
+    }
+    addView(fill)
+    clock.onProgress = { fill.scaleX = it }
 }

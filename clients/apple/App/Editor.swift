@@ -642,6 +642,7 @@ struct Preferences: View {
     @ObservedObject var store: Store
     @State var url: String
     @Binding var presented: Bool
+    let syncFirst: Bool
     @State private var atTop = true
     private enum Discard { case reset, back }
     @State private var discard: Discard?
@@ -661,7 +662,14 @@ struct Preferences: View {
         saving = true
         syncError = ""
         store.send("connect", ["url": url.trimmingCharacters(in: .whitespacesAndNewlines), "token": token],
-                   success: { dismiss() }, failure: { message in
+                   success: {
+                       // A saved configuration still needs a server response.
+                       // Keep this section visible as the engine verifies it.
+                       input = nil
+                       url = store.plan.url
+                       token = ""
+                       saving = false
+                   }, failure: { message in
                        saving = false
                        syncError = message
                    })
@@ -712,6 +720,7 @@ struct Preferences: View {
 
     private var settingsForm: some View {
         Form {
+            if syncFirst { syncSection }
             Section(Design.breakAfter) {
                 Picker(Design.breakAfter, selection: Binding(
                     get: { store.plan.rest },
@@ -789,31 +798,7 @@ struct Preferences: View {
                     QuickShortcutSetting(panel: store.quickPanel)
                 }.listRowBackground(Design.surface(scheme))
             #endif
-            Section {
-                LabeledContent(Design.syncDevices, value: store.plan.status)
-                Group {
-                    Text(store.plan.syncDetail).font(.callout).foregroundStyle(Design.muted(scheme))
-                    #if os(iOS)
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Server URL").font(Design.actionLabel).accessibilityHidden(true)
-                            serverField.textInputAutocapitalization(.never).keyboardType(.URL)
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Pairing token").font(Design.actionLabel).accessibilityHidden(true)
-                            tokenField
-                        }
-                    #else
-                        serverField
-                        tokenField
-                    #endif
-                    if !store.plan.url.isEmpty {
-                        Text(Design.disconnectHint).foregroundStyle(Design.muted(scheme))
-                    }
-                    if !syncError.isEmpty {
-                        Text(syncError).foregroundStyle(Design.danger(scheme))
-                    }
-                }
-            }.listRowBackground(Design.surface(scheme))
+            if !syncFirst { syncSection }
             #if os(iOS)
                 if previewBuild > PreviewUpdates.installed {
                     Section("Update available") {
@@ -822,20 +807,57 @@ struct Preferences: View {
                     }.listRowBackground(Design.surface(scheme))
                 }
             #endif
-            if !store.error.isEmpty { Text(store.error).foregroundStyle(Design.danger(scheme)) }
-            if editingSync {
-                HStack {
-                    Button("Cancel") { discard = .reset }.formAction()
-                    Spacer()
-                    Button("Save sync", action: saveSync).formAction(primary: true)
-                        .keyboardShortcut(.defaultAction)
-                }.buttonStyle(.bordered).listRowBackground(Design.surface(scheme))
+            if !store.error.isEmpty && store.error != store.plan.syncDetail {
+                Text(store.error).foregroundStyle(Design.danger(scheme))
             }
         }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)
             #endif
+    }
+
+    private var syncStatus: String {
+        let plan = store.plan
+        if !plan.issue.isEmpty && plan.status == "Live" { return plan.syncLabel }
+        if plan.url.isEmpty { return plan.status }
+        if plan.syncVerified || plan.status == "Live" { return "\(plan.status) · Server verified" }
+        return "Saved · " + (plan.status == "Sending" ? "Checking…" : plan.status)
+    }
+
+    private var syncSection: some View {
+        Section {
+            LabeledContent(Design.syncDevices, value: syncStatus)
+            Text(store.plan.issue.isEmpty ? store.plan.syncDetail : store.plan.issue).font(.callout)
+                .foregroundStyle(store.plan.syncNeedsAttention ? Design.pauseSignal(scheme) : Design.muted(scheme))
+            #if os(iOS)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Server URL").font(Design.actionLabel).accessibilityHidden(true)
+                    serverField.textInputAutocapitalization(.never).keyboardType(.URL)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Pairing token").font(Design.actionLabel).accessibilityHidden(true)
+                    tokenField.textInputAutocapitalization(.never)
+                }
+            #else
+                serverField
+                tokenField
+            #endif
+            if !store.plan.url.isEmpty {
+                Text(Design.disconnectHint).font(.callout).foregroundStyle(Design.muted(scheme))
+            }
+            if !syncError.isEmpty {
+                Text(syncError).foregroundStyle(Design.danger(scheme))
+            }
+            if editingSync {
+                HStack {
+                    Button("Cancel") { discard = .reset }.formAction()
+                    Spacer()
+                    Button(url.isEmpty && token.isEmpty ? "Disconnect" : "Save sync", action: saveSync)
+                        .formAction(primary: true).keyboardShortcut(.defaultAction)
+                }.buttonStyle(.bordered)
+            }
+        }.listRowBackground(Design.surface(scheme))
     }
 
     private var reminderTime: Binding<Date> {
@@ -855,7 +877,9 @@ struct Preferences: View {
     }
 
     private var tokenField: some View {
-        SecureField("Pairing token", text: $token, prompt: Text("Enter token"))
+        let prompt = store.plan.status == "Check token" ? "Enter the correct token"
+            : store.plan.url.isEmpty ? "Enter token" : "Replace saved token"
+        return SecureField("Pairing token", text: $token, prompt: Text(prompt))
             .focused($input, equals: .token).submitLabel(.done)
             .onSubmit { input = nil }
     }

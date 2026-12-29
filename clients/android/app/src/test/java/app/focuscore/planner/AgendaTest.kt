@@ -299,8 +299,67 @@ class AgendaTest {
     }
 
     private fun View.menu(item: String) {
+        val tab = tree().firstOrNull { it.isShown && it.contentDescription?.toString()?.substringBefore(",") == "Open $item" }
+        if (tab != null) {
+            tab.performClick()
+            return
+        }
         tree().first { it.contentDescription == "More options" }.performClick()
         tree().first { it.contentDescription?.toString()?.substringBefore(" · ") == item }.navigateBack()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun pairingRecoveryAndNotificationPermissionAreVisibleOnlyWhenNeeded() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        fun label(text: String) = root.tree().filterIsInstance<TextView>().firstOrNull { it.isShown && it.text == text }
+        until { app.view != null && root.tree().any { it.contentDescription == Design.addTask } }
+        val saved = app.view!!
+        fun sync(status: String, issue: String = "") {
+            val state = JSONObject(saved.toString()).put("status", status).put("issue", issue)
+                .put("syncDetail", issue).put("url", "https://sync.example.org")
+            app.view = state
+            app.listener!!.invoke(state)
+        }
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val enabled = manager.areNotificationsEnabled()
+        try {
+            sync("Sending")
+            assertTrue(label("Still sending · Check sync") == null)
+            sync("Sending", "Changes are still queued.")
+            assertTrue(label("Still sending · Check sync") != null)
+            sync("Offline")
+            assertTrue(label("Offline · Check sync") != null)
+            sync("Live")
+            assertTrue(label("Offline · Check sync") == null && label("Live") == null)
+            sync("Check token", "The server rejected the pairing token.")
+            label("Sync paused · Check token")!!.performClick()
+            until { label("Pairing token") != null }
+            val form = host.currentPage!!
+            val fields = form.tree().filterIsInstance<EditText>().toList()
+            assertEquals("https://sync.example.org", fields[0].text.toString())
+            assertTrue(fields[1].text.isEmpty())
+            assertTrue(fields.none { it.isSaveEnabled })
+            shadowOf(manager).setNotificationsEnabled(false)
+            val listen = form.tree().filterIsInstance<android.widget.Switch>().single()
+            assertFalse(listen.isChecked)
+            listen.performClick()
+            assertTrue(label("Open notification settings") != null)
+            assertFalse(app.companionEnabled)
+            listen.performClick()
+            assertTrue(label("Open notification settings") == null)
+            fields[1].setText("too short")
+            form.fieldAction!!.performClick()
+            assertTrue(label("The pairing token must be at least 24 characters.") != null)
+            assertEquals("Check token", app.view!!.getString("status"))
+        } finally {
+            shadowOf(manager).setNotificationsEnabled(enabled)
+            app.view = saved
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test
@@ -332,7 +391,7 @@ class AgendaTest {
         assertEquals("", task("Send mail tomorrow")!!.getString("day"))
         assertEquals(watch.getString("id"), session()!!.getString("id"))
         control("Pause")!!.performClick()
-        until { control("Add resume note") != null }
+        until { control("Resume") != null && control("Add resume note") != null }
         control("Add resume note")!!.performClick()
         input().setText("Start at AVL rotations")
         controller.recreate()
@@ -340,7 +399,13 @@ class AgendaTest {
         assertEquals("Start at AVL rotations", input().text.toString())
         save()
         until { control("Resume note: Start at AVL rotations") != null }
+        control("Hide time")!!.performClick()
         control(Design.backToPlan)!!.navigateBack()
+        fun checkHidden() {
+            val clock = view().tree().filterIsInstance<SessionClock>().single()
+            assertTrue(clock.hideDigits && clock.text.isEmpty())
+        }
+        checkHidden()
         assertEquals(1, view().tree().filterIsInstance<TextView>().count { it.isShown && it.text == "Study trees" })
         val player = view().tree().filterIsInstance<TimerHandle>().single()
         fun drag(end: Int) {
@@ -359,17 +424,36 @@ class AgendaTest {
         assertTrue(control(Design.expandTimer) != null)
         drag(MotionEvent.ACTION_UP)
         until { control(Design.backToPlan) != null }
+        assertTrue(control("Show time") != null)
         assertEquals(watch.getString("id"), session()!!.getString("id"))
         control(Design.backToPlan)!!.navigateBack()
         control("Resume")!!.performClick()
         until { session()?.isNull("pause") == true }
+        checkHidden()
+        control(Design.expandTimer)!!.performClick()
+        control("Show time")!!.performClick()
+        control(Design.backToPlan)!!.navigateBack()
+        assertTrue(view().tree().filterIsInstance<SessionClock>().single().text.isNotEmpty())
         assertEquals(watch.getString("id"), session()!!.getString("id"))
-        control(Design.endSession)!!.performClick()
+        assertTrue(control(Design.endSession) == null)
+        control("Timer options")!!.performClick()
+        until { control(endKeepingTask) != null }
+        control(endKeepingTask)!!.performClick()
         until { session() == null && control("Start Study trees") != null }
         assertEquals("Start at AVL rotations", task("Study trees")!!.getString("resumeNote"))
         assertFalse(task("Study trees")!!.getBoolean("done"))
+        // This task sorts first and fits a short gap. The shared recommendation
+        // still prefers the recent, unfinished task with a saved note.
+        val alternative = JSONObject().put("title", "Arrange files").put("day", LocalDate.now().toString())
+            .put("minutes", 5).put("repeat", "none")
+        app.send(command("save").put("task", alternative))
+        until { control("Start Arrange files") != null }
+        assertTrue((control("Start Study trees") as ImageButton).background is StartDial)
+        assertFalse((control("Start Arrange files") as ImageButton).background is StartDial)
         view().menu("Suggestions")
         val suggestions = controller.get().currentPage!!
+        assertTrue(suggestions.tree().filterIsInstance<TextView>().any { it.text == "Study trees" })
+        assertTrue(suggestions.tree().filterIsInstance<TextView>().any { it.text == "Continue where you left off" })
         val list = suggestions.tree().filterIsInstance<android.widget.ListView>().single()
         until { list.childCount > 0 && list.height > 0 }
         assertTrue(list.tree().any { it.contentDescription?.startsWith("Add to today: Send mail tomorrow") == true })
@@ -380,7 +464,7 @@ class AgendaTest {
         assertTrue(view().tree().filterIsInstance<TextView>().any { it.isShown && it.text == "Study trees" })
         control("Back")!!.navigateBack()
         controller.get().focusDefault = FocusDefault.Estimate
-        for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!)) {
+        for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!, task("Arrange files")!!)) {
             controller.get().taskAction("delete", item)
             until { task(item.getString("title")) == null }
         }
@@ -862,6 +946,9 @@ class AgendaTest {
         val root = activity.window.decorView
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
         until { activity.currentPage == null && action("Add task") != null }
+        // The recurring draft scenario ends on the next occurrence, eight days away.
+        root.tree().filterIsInstance<TextView>().first { it.text == "Today" && it.isClickable }.performClick()
+        until { action("Start Review") != null }
         for (name in listOf("Outline", "Draft", "Research")) {
             action("Add task")!!.performClick()
             val form = activity.currentPage!!
@@ -872,15 +959,22 @@ class AgendaTest {
         val start = action("Start Outline")!!
         val search = action(Design.searchTasks)!!
         val idle = listOf("Draft", "Research").associateWith { action("Start $it")!! }
-        val plays = root.tree().filterIsInstance<ImageButton>().filter { it in idle.values || it === start }.toList()
+        val tasks = activity.app.view!!.tasks().filter {
+            it.getString("day") == LocalDate.now().toString() && !it.getBoolean("done")
+        }.associateBy { it.getString("id") }
+        val plays = root.tree().filterIsInstance<ImageButton>().filter {
+            it.contentDescription?.startsWith("Start ") == true && (it.parent as? View)?.tag?.toString().orEmpty() in tasks.keys
+        }.toList()
+        val suggested = tasks.getValue(suggestedFocus().getString("task"))
+        assertEquals(suggested.getString("id"), (plays.first().parent as View).tag)
         assertEquals(activity.paper, plays.first().imageTintList!!.defaultColor)
         assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == activity.ink })
-        for (play in idle.values + start) {
-            assertTrue(play is ImageButton)
+        for (play in plays) {
             val row = play.parent as ViewGroup
             if (play === plays.first()) {
                 assertTrue(play.background is StartDial)
-                assertTrue(row.tree().filterIsInstance<TextView>().any { it.text == "Up next  ·  25 min" })
+                val time = if (suggested.optInt("minutes") == 0) "25 min timer" else durationText(suggested.getInt("minutes"))
+                assertTrue(row.tree().filterIsInstance<TextView>().any { it.text == "Up next  ·  $time" })
                 assertTrue(play.layoutParams.width >= activity.dp(60))
             } else {
                 assertEquals(activity.card, (row.background as TaskSurface).color!!.defaultColor)
@@ -975,7 +1069,7 @@ class AgendaTest {
         // A personal timer default must not replace the saved estimate.
         activity.focusDefault = FocusDefault.Fixed
         activity.app.listener!!.invoke(activity.app.view!!)
-        assertTrue(text("Up next  ·  25 min")!!.isShown && text("45 min planned")!!.isShown)
+        assertTrue(text("Up next  ·  25 min timer")!!.isShown && text("45 min planned")!!.isShown)
         activity.focusDefault = FocusDefault.Estimate
         activity.app.listener!!.invoke(activity.app.view!!)
         assertTrue(text("Up next  ·  45 min")!!.isShown && text("45 min planned")?.isShown != true)
@@ -1017,7 +1111,7 @@ class AgendaTest {
         until { control("Pause") != null }
         verifyNotificationRestore()
         control("Expand timer")!!.performClick()
-        text("End session")!!.performClick()
+        control(endKeepingTask)!!.performClick()
         until { control(Design.backToPlan) == null && control("Start Review") != null }
         assertTrue(text("Review") != null)
         root.menu("Inbox")
@@ -1169,6 +1263,8 @@ class AgendaTest {
     private fun verifyNotificationRestore() {
         val app = RuntimeEnvironment.getApplication() as DayApp
         val manager = app.getSystemService(NotificationManager::class.java)
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        shadowOf(manager).setNotificationsEnabled(true)
         val widgets = shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
         val widget = widgets.createWidget(TodayWidget::class.java, R.layout.widget)
         fun timer() = widgets.getViewFor(widget).findViewById<TextView>(R.id.timer)
@@ -1271,7 +1367,7 @@ class AgendaTest {
         assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
         root().button("Expand timer").performClick()
-        root().button("End session").performClick()
+        root().button(endKeepingTask).performClick()
         until { app.view!!.isNull("session") }
         val overdue =
             JSONObject()
@@ -1285,7 +1381,7 @@ class AgendaTest {
         root().button("Show earlier tasks").performClick()
         root().button("Start Overdue task")
         root().button("More options").performClick()
-        assertTrue(form().tree().filterIsInstance<TextView>().any { it.text.endsWith("45m planned") })
+        assertTrue(form().tree().filterIsInstance<TextView>().any { it.text.endsWith("45m estimated") })
         form().button("Done").navigateBack()
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
@@ -1426,6 +1522,7 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun completedDayKeepsArtworkAboveExpandedHistory() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()

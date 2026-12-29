@@ -67,6 +67,19 @@ sealed partial class Agenda
         else ShowNotice(target == "" ? "Added to Inbox" : "Task added");
     }
 
+    Button TimerOptions() => MenuButton(Symbol.Down, "Timer options",
+        ("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
+        ("Count up", () => _ = Send(new { op = "free", countUp = true, today = Today })),
+        ("Choose duration or task…", ChooseDuration));
+
+    void DescribeFreeTimer(Button button)
+    {
+        var start = preferredMinutes == 0 ? "Start counting up without a task" : $"Start {preferredMinutes} min without a task";
+        AutomationProperties.SetName(button, start);
+        AutomationProperties.SetAcceleratorKey(button, "Ctrl+Shift+P");
+        DescribeStart(button, preferredMinutes, start + " (Ctrl+Shift+P)");
+    }
+
     StackPanel CaptureBar()
     {
         var plus = Btn(Glyph(Symbol.Add, Accent), () =>
@@ -126,21 +139,17 @@ sealed partial class Agenda
         };
         quickFocus = Btn(Glyph(Symbol.Clock, Muted), StartPomodoro, Brushes.Transparent, Muted);
         quickFocus.Padding = new Thickness(4);
-        var setup = MenuButton(Symbol.Down, "Timer options",
-            ("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
-            ("Count up", () => _ = Send(new { op = "free", countUp = true, today = Today })),
-            ("Choose duration or task…", ChooseDuration));
         focusActions = new Border
         {
             Margin = new Thickness(Design.ControlGap, 0, 0, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, setup } }
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, TimerOptions() } }
         };
         var bar = ReadingRow(frame, frame, focusActions);
         bar.Margin = new Thickness(Design.DesktopGutter, 10, Design.DesktopGutter, 18);
         return new StackPanel { Children = { timerRow, preview, bar } };
     }
 
-    void SetActions()
+    void SetActions(bool emptyDay = false)
     {
         player.MaxWidth = Design.DesktopWidth + 2 * Design.DesktopGutter;
         actionsBar ??= CaptureBar();
@@ -156,12 +165,18 @@ sealed partial class Agenda
         AutomationProperties.SetName(captureTitle, name);
         captureTitle.ToolTip = "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
         AutomationProperties.SetHelpText(captureTitle, captureTitle.ToolTip.ToString());
-        focusActions!.Visibility = inboxOpen || session != null ? Visibility.Collapsed : Visibility.Visible;
-        var start = preferredMinutes == 0 ? "Count up without a task" : $"Start a {preferredMinutes}-minute timer";
-        AutomationProperties.SetName(quickFocus!, start);
-        DescribeStart(quickFocus!, preferredMinutes, start + " (Ctrl+Shift+P)");
+        focusActions!.Visibility = emptyDay || inboxOpen || session != null ? Visibility.Collapsed : Visibility.Visible;
+        DescribeFreeTimer(quickFocus!);
         if (player.Child != actionsBar) player.Child = actionsBar;
     }
+
+    static JsonNode SuggestFocus(DateTime now) => Call(new
+    {
+        op = "suggestFocus", today = DayKey(now),
+        from = new DateTimeOffset(now.Date).ToUnixTimeMilliseconds(), minute = now.Hour * 60 + now.Minute
+    });
+
+    static string? SuggestedTask() => SuggestFocus(DateTime.Now)["task"]?.ToString();
 
     void Suggestions()
     {
@@ -172,20 +187,22 @@ sealed partial class Agenda
         close.IsCancel = true;
         var dialog = Sheet("Suggestions", body, this, close);
         dialog.Width = 470;
-        var today = Today;
+        var now = DateTime.Now;
+        var today = DayKey(now);
         var open = state["tasks"]!.AsArray().OfType<JsonNode>().Where(t =>
             !(bool)t["done"]! && t["id"]!.ToString() != session?["task"]?.ToString()).ToList();
         bool saving = false;
         dialog.Closing += (_, e) => e.Cancel = saving;
         JsonNode? focus = null;
         int? recommendedMinutes = null;
-        var now = DateTime.Now;
-        var suggestion = Call(new { op = "suggestFocus", today,
-            from = new DateTimeOffset(now.Date).ToUnixTimeMilliseconds(), minute = now.Hour * 60 + now.Minute });
+        var suggestion = SuggestFocus(now);
         var recommended = open.FirstOrDefault(task => task["id"]!.ToString() == suggestion["task"]?.ToString() &&
             task["day"]!.ToString() == today);
         if (recommended != null && (int?)suggestion["minutes"] is int minutes and >= 5 and <= 60)
         {
+            // An idle plan can stay open past the next scheduled start.
+            // Reuse this answer so Today and the sheet agree without polling.
+            if (!inboxOpen && session == null && selected == now.Date) Draw(suggestion);
             body.Children.Add(SectionLabel("Suggested for today"));
             body.Children.Add(Text(recommended["title"]!.ToString(), Design.SummaryTitle));
             var reason = Text(suggestion["reason"]?.ToString() ?? "", Design.Metadata, Muted);

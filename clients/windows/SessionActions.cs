@@ -13,6 +13,8 @@ namespace Planner;
 
 sealed partial class Agenda
 {
+    const string EndAndKeepOpen = Design.EndSession + " (keep task open)";
+
     static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
     {
         var icon = Glyph(glyph, Muted, 18);
@@ -54,6 +56,7 @@ sealed partial class Agenda
             face = box;
         }
         var play = Btn(face, () => Act("start", task), Brushes.Transparent);
+        TrackFocus(play, (task["id"]!.ToString(), "play"));
         play.Padding = new Thickness(2);
         var name = (session == null ? "Start " : "Switch focus to ") + task["title"];
         DescribeStart(play, featuredMinutes ?? StartMinutes(task), name);
@@ -65,6 +68,7 @@ sealed partial class Agenda
         };
         if (session == null) choices.Add(("Choose duration…", () => ChooseDuration(task)));
         var options = MenuButton(Symbol.Down, $"Focus options for {task["title"]}", choices.ToArray());
+        TrackFocus(options, (task["id"]!.ToString(), "options"));
         return new StackPanel { Orientation = Orientation.Horizontal, Children = { play, options } };
     }
 
@@ -91,6 +95,7 @@ sealed partial class Agenda
     {
         hideTime = !hideTime;
         StoreTimerPreference("HideTime", hideTime ? 1 : 0);
+        RefreshTrayTitle();
         if (overlay != null && session != null) overlay.Content = TimerCard(session, true, false);
         needsDraw = true;
         TimerVisibility();

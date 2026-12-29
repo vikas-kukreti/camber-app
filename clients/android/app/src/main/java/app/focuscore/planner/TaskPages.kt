@@ -16,6 +16,8 @@ import android.text.format.DateFormat
 import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import java.net.URI
+import java.net.URISyntaxException
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -744,10 +746,6 @@ fun Agenda.taskEditor(
     }
 }
 
-private fun NotificationManager.timerImportance() =
-    if (areNotificationsEnabled()) getNotificationChannel("timer")?.importance ?: NotificationManager.IMPORTANCE_NONE
-    else NotificationManager.IMPORTANCE_NONE
-
 private fun Agenda.timerSettings() {
     val manager = getSystemService(NotificationManager::class.java)
     val general =
@@ -755,9 +753,8 @@ private fun Agenda.timerSettings() {
             .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
     val target =
         when {
-            !manager.areNotificationsEnabled() -> general
-            (manager.getNotificationChannel("timer")?.importance ?: 0) <=
-                NotificationManager.IMPORTANCE_MIN ->
+            !notificationsAllowed(manager) || manager.getNotificationChannel("timer") == null -> general
+            timerImportance() <= NotificationManager.IMPORTANCE_MIN ->
                 Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
                     .putExtra(Settings.EXTRA_CHANNEL_ID, "timer")
@@ -794,21 +791,59 @@ private fun Agenda.notificationOptions() {
     formPage("Timer notifications", options).retainInputs = { Bundle().apply { putBoolean("notifications", true) } }
 }
 
-private fun Agenda.syncSettings(state: JSONObject, saved: Bundle? = null) {
+private fun serverError(server: String, current: String): String? {
+    val address = try {
+        URI(server)
+    } catch (_: URISyntaxException) {
+        null
+    }
+    return when {
+        server.isEmpty() -> "Enter the server URL."
+        address == null || address.scheme !in listOf("https", "http") || address.host.isNullOrEmpty() ||
+            address.port == 0 || address.port > 65535 || address.rawAuthority.endsWith(':') ->
+            "Enter a full server URL starting with https:// or http://."
+        address.rawUserInfo != null || address.rawQuery != null || address.rawFragment != null ->
+            "Remove credentials, query parameters and fragments from the server URL."
+        current.isNotEmpty() && current != server.trimEnd('/') -> "Disconnect before changing servers."
+        else -> null
+    }
+}
+
+// Sending includes the first connection attempt, before the relay has confirmed anything.
+private fun JSONObject.syncFeedback(): String {
+    val message = getString("syncDetail")
+    val status = getString("status")
+    return when {
+        status == "On device" -> message
+        status == "Live" && optString("issue").isEmpty() -> message
+        optBoolean("syncVerified") -> "Server connection verified. $message"
+        else -> "Sync settings saved on this device. $message"
+    }
+}
+
+private fun Agenda.syncSettings(
+    state: JSONObject,
+    saved: Bundle?,
+    dismissed: () -> Unit,
+): (JSONObject, Boolean) -> Unit {
+    val current = state.getString("url")
+    val detail = label("", 14, muted).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     val url =
-        field("https://sync.example.com", state.getString("url")).apply {
+        field("https://sync.example.com").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_FULLSCREEN
-            isSaveEnabled = false
-            restoreInput(saved?.getBundle("url"), state.getString("url"))
+            imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_FULLSCREEN or
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            restoreInput(saved?.getBundle("url"), current)
         }
     val token =
         field("").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
-            isSaveEnabled = false
             restoreInput(saved?.getBundle("token"), "")
         }
+    val urlError = validationFor(url)
+    val tokenError = validationFor(token)
     url.setOnEditorActionListener { _, action, _ ->
         if (action == EditorInfo.IME_ACTION_NEXT) token.requestFocus() else false
     }
@@ -823,65 +858,133 @@ private fun Agenda.syncSettings(state: JSONObject, saved: Bundle? = null) {
             minimumHeight = dp(56)
             switchPadding = dp(14)
         }
+    val blocked = submissionError().apply {
+        text = "Background listening is paused. Allow Camber notifications and turn on Live timer."
+    }
+    val notificationSettings = button("Open notification settings") { timerSettings() }
+    val error = submissionError().apply { clearWhenEditing(url, token) }
+    fun showAccess(allowed: Boolean) {
+        blocked.visibility = if (listen.isChecked && !allowed) View.VISIBLE else View.GONE
+        notificationSettings.visibility = blocked.visibility
+    }
+    listen.setOnCheckedChangeListener { _, checked ->
+        error.visibility = View.GONE
+        showAccess(timerImportance() > NotificationManager.IMPORTANCE_NONE)
+        if (checked && blocked.visibility == View.VISIBLE) requestAlerts()
+    }
+    fun disconnect(page: PlannerPage) {
+        prompt("Disconnect this device?")
+            .setMessage("Your plan stays on this device. Sync and background listening will stop.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Disconnect") { _, _ ->
+                if (!page.beginWrite("Disconnecting…")) return@setPositiveButton
+                app.send(command("connect").put("url", "").put("token", ""),
+                    failure = { error.rejected(page, it) }) {
+                    app.companionEnabled = false
+                    page.dismiss()
+                }
+            }
+            .present(destructive = true)
+    }
+    lateinit var form: PlannerPage
     val body =
         column().apply {
-            add(syncLabel(state, detail = true))
-            if (state.getString("url").isNotBlank())
-                add(label(Design.disconnectHint, 14, muted), gap = 6)
-            fun addInput(name: String, input: EditText) {
+            add(detail)
+            fun addInput(name: String, input: EditText, validation: TextView) {
                 input.id = View.generateViewId()
+                input.isSaveEnabled = false
+                input.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                if (Build.VERSION.SDK_INT >= 30) input.importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
                 add(label(name, Design.metadata).apply { labelFor = input.id }, gap = 12)
                 add(input, gap = 5)
+                add(validation, gap = 4)
             }
-            addInput("Server URL", url)
-            addInput("Pairing token", token)
+            addInput("Server URL", url, urlError)
+            addInput("Pairing token", token, tokenError)
             add(listen, gap = 8)
             add(
                 label(
-                    "Show a timer here when you start focus on another device, even when Camber is closed.",
+                    "Receive timers from other devices when Camber is closed. Android shows an ongoing notification, even between timers.",
                     14,
                     muted,
                 )
             )
+            add(blocked, gap = 8)
+            add(notificationSettings, gap = 8)
+            if (current.isNotEmpty()) add(button("Disconnect", card, danger) { disconnect(form) }, gap = 18)
         }
-    fun changed() = url.text.toString() != state.getString("url") ||
+    fun changed() = url.text.toString() != current ||
         token.text.isNotEmpty() || listen.isChecked != app.companionEnabled
-    val error = submissionError().apply { clearWhenEditing(url, token) }
-    listen.setOnCheckedChangeListener { _, _ -> error.visibility = View.GONE }
     val focus = when {
         saved?.getBundle("url")?.getBoolean("focused") == true -> url
         saved?.getBundle("token")?.getBoolean("focused") == true -> token
+        saved == null && state.getString("status") == "Check token" -> token
         else -> null
     }
-    val form = formPage(Design.syncDevices, body, confirmDiscard = ::changed, focus = focus, error = error) { page ->
+    form = formPage(Design.syncDevices, body, dismissed, ::changed, focus, error = error) { page ->
         val server = url.text.toString().trim()
-        if (server.isEmpty() && listen.isChecked && !app.companionEnabled) {
-            error.rejected(page, "Connect a server before listening for sessions.")
+        val secret = token.text.toString().trim()
+        if (current.isNotEmpty() && server.isEmpty() && secret.isEmpty()) {
+            disconnect(page)
             return@formPage
         }
+        val serverProblem = serverError(server, current)
+        val tokenProblem = when {
+            secret.isEmpty() && current.isEmpty() -> "Enter the pairing token."
+            secret.isEmpty() && app.view?.optString("status") == "Check token" &&
+                listen.isChecked == app.companionEnabled -> "Enter a new pairing token."
+            secret.any { it.isISOControl() } -> "Remove line breaks and control characters from the pairing token."
+            secret.isNotEmpty() && secret.toByteArray().size < 24 -> "The pairing token must be at least 24 characters."
+            else -> null
+        }
+        fun TextView.showProblem(reason: String?) {
+            text = reason
+            visibility = if (reason == null) View.GONE else View.VISIBLE
+        }
+        urlError.showProblem(serverProblem)
+        tokenError.showProblem(tokenProblem)
+        if (serverProblem != null || tokenProblem != null) {
+            (if (serverProblem != null) url else token).beginEditing()
+            return@formPage
+        }
+        error.visibility = View.GONE
         if (!page.beginWrite()) return@formPage
-        val listening = listen.isChecked && server.isNotEmpty()
         fun finish() {
-            app.companionEnabled = listening
+            app.companionEnabled = listen.isChecked
             page.dismiss()
         }
-        if (server == state.getString("url") && token.text.isBlank()) finish()
+        // An unchanged server can keep its token without ever reading it back into the UI.
+        if (secret.isEmpty()) finish()
         else
             app.send(
-                command("connect")
-                    .put("url", server)
-                    .put("token", token.text.toString()),
+                command("connect").put("url", server).put("token", secret),
                 failure = { error.rejected(page, it) },
             ) {
+                token.text.clear()
                 finish()
             }
     }
+    token.submitWithKeyboard(form)
+    token.imeOptions = token.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
     form.retainInputs = {
         Bundle().apply {
             putBundle("url", url.inputState())
             putBundle("token", token.inputState())
             putBoolean("listening", listen.isChecked)
         }
+    }
+    return { latest, allowed ->
+        val rejected = latest.getString("status") == "Check token"
+        val message = if (rejected) "The server rejected the saved token. Enter the correct token below and tap Save."
+            else latest.syncFeedback()
+        if (detail.text != message) detail.text = message
+        detail.setTextColor(if (rejected) danger else muted)
+        token.hint = when {
+            rejected -> "Enter a new pairing token"
+            current.isNotEmpty() -> "Leave blank to keep the saved token"
+            else -> ""
+        }
+        showAccess(allowed)
     }
 }
 
@@ -917,28 +1020,6 @@ private class BreakOptions(private val host: Agenda) {
     }
 }
 
-private fun Agenda.syncLabel(state: JSONObject, detail: Boolean = false) =
-    label("", 14, muted).apply {
-        val key = if (detail) "syncDetail" else "status"
-        fun update(value: JSONObject) {
-            text = value.getString(key)
-        }
-        update(state)
-        val observe: (JSONObject) -> Unit = ::update
-        addOnAttachStateChangeListener(
-            object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {
-                    app.syncListener = observe
-                    app.view?.let(::update)
-                }
-
-                override fun onViewDetachedFromWindow(v: View) {
-                    if (app.syncListener === observe) app.syncListener = null
-                }
-            }
-        )
-    }
-
 private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
         controlSurface(Color.TRANSPARENT, 12)
@@ -966,6 +1047,15 @@ private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit)
 
 internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerPage(agenda) {
     private val status = agenda.label("", 14, agenda.muted)
+    private val syncFeedback = agenda.label("", 14, agenda.muted).apply {
+        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        setPadding(0, 0, 0, agenda.dp(10))
+    }
+    private val listeningBlocked = agenda.button("Allow timer notifications for background listening") {
+        agenda.timerSettings()
+    }
+    private var refreshSync: ((JSONObject, Boolean) -> Unit)? = null
+    private var timerAllowed: Boolean? = null
     private val mode = agenda.label("", 14, agenda.muted)
     private val reminder = agenda.label("", 14, agenda.muted)
     private var minute = state.getInt("reminder")
@@ -986,17 +1076,36 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
             requestingAccess = false
             if (agenda.app.quiet.allowed) agenda.app.quiet.enable(true)
         }
+        agenda.app.view?.let(::refresh)
+    }
+
+    fun openSync() = openSync(null)
+
+    private fun openSync(saved: Bundle?) {
+        val state = agenda.app.view ?: return
+        if (agenda.currentPage !== this || closing) return
+        refreshSync = agenda.syncSettings(state, saved) {
+            refreshSync = null
+            refreshNotifications()
+        }
         refreshNotifications()
     }
 
     fun restoreDetail(saved: Bundle) {
         if (saved.getBoolean("notifications")) agenda.notificationOptions()
-        else agenda.syncSettings(agenda.app.view ?: return, saved)
+        else openSync(saved)
     }
 
     fun refresh(state: JSONObject) {
         status.text = state.getString("status")
-        status.setTextColor(if (status.text == "Live") Design.breakSignal(agenda.dark) else agenda.muted)
+        status.setTextColor(when (status.text) {
+            "Live" -> Design.breakSignal(agenda.dark)
+            "Check token" -> agenda.danger
+            else -> agenda.muted
+        })
+        val feedback = if (state.getString("url").isEmpty()) "" else state.syncFeedback()
+        if (syncFeedback.text != feedback) syncFeedback.text = feedback
+        syncFeedback.visibility = if (feedback.isEmpty()) View.GONE else View.VISIBLE
         breaks.select(state.getInt("rest"))
         intervals.isChecked = state.optBoolean("intervals")
         keepOpen.isChecked = state.optBoolean("keepOpen")
@@ -1005,13 +1114,17 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         goal.text = state.optInt("goal").let { if (it == 0) "Off" else "$it min" }
         intervals.isEnabled = state.optInt("rest") > 0
         intervals.alpha = if (intervals.isEnabled) 1f else .5f
-        refreshNotifications()
+        refreshNotifications(state)
     }
 
     private fun NotificationManager.remindersBlocked() = !areNotificationsEnabled() ||
         getNotificationChannel("anytime")?.importance == NotificationManager.IMPORTANCE_NONE
 
     fun refreshNotifications() {
+        agenda.app.view?.let(::refreshNotifications)
+    }
+
+    private fun refreshNotifications(state: JSONObject) {
         if (Build.VERSION.SDK_INT >= 29) quiet.isChecked = agenda.app.quiet.enabled
         val manager = agenda.getSystemService(NotificationManager::class.java)
         reminder.text = when {
@@ -1019,7 +1132,13 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
             manager.remindersBlocked() -> "Blocked"
             else -> agenda.clockText(LocalTime.ofSecondOfDay(minute * 60L))
         }
-        val importance = manager.timerImportance()
+        val importance = agenda.timerImportance()
+        val allowed = importance > NotificationManager.IMPORTANCE_NONE
+        val listening = agenda.app.companionEnabled && state.getString("url").isNotEmpty()
+        listeningBlocked.visibility = if (listening && !allowed) View.VISIBLE else View.GONE
+        refreshSync?.invoke(state, allowed)
+        if (listening && timerAllowed != null && timerAllowed != allowed) agenda.app.reconcile()
+        timerAllowed = allowed
         mode.text = when {
             importance == NotificationManager.IMPORTANCE_NONE -> "Off"
             Build.VERSION.SDK_INT >= 36 &&
@@ -1031,7 +1150,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
 
     init {
         refresh(state)
-        install(agenda.settingsContent(state))
+        install(agenda.settingsContent())
     }
 
     private fun Agenda.settingSwitch(title: String, state: JSONObject, key: String?) =
@@ -1078,7 +1197,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         }
     }
 
-    private fun Agenda.settingsContent(state: JSONObject): ViewGroup {
+    private fun Agenda.settingsContent(): ViewGroup {
         fun group(content: LinearLayout.() -> Unit) = column().apply {
             background = shape(card, Design.bannerRadius)
             pad(14, 4)
@@ -1093,7 +1212,9 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                     column().apply {
                         pad(Design.mobileGutter, 0)
                         add(group {
-                            add(settingRow(Design.syncDevices, status) { syncSettings(app.view ?: state) })
+                            add(settingRow(Design.syncDevices, status) { openSync() })
+                            add(syncFeedback)
+                            add(listeningBlocked)
                         })
                         add(group {
                             add(settingRow("Default focus", focus) {
@@ -1137,8 +1258,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                                 // With notifications blocked, the Live Update options cannot
                                 // take effect. Go straight to the disabled app or channel.
                                 if (Build.VERSION.SDK_INT < 36 ||
-                                    getSystemService(NotificationManager::class.java).timerImportance() ==
-                                        NotificationManager.IMPORTANCE_NONE
+                                    timerImportance() == NotificationManager.IMPORTANCE_NONE
                                 ) timerSettings()
                                 else notificationOptions()
                             })

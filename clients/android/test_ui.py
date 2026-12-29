@@ -280,7 +280,7 @@ def keyboard_and_back():
     find("project", ("text",), focused=False, role="android.widget.EditText")
     edge_back()
     find("Start Write project brief")
-    menu("Inbox")
+    tap("Open Inbox")
     find("Your inbox is clear")
     cancel_back("Back", 0, "back-inbox")
     edge_back()
@@ -317,7 +317,10 @@ def sync_keyboard():
     password(top=lowered, focused=False)
     capture("sync-filled")
     tap("Save")
-    find(r"Enter a full server URL and pairing token\.")
+    find(r"Enter the pairing token\.")
+    password(focused=True)
+    wait_for_keyboard()
+    edge_back()
     find(r"https://sync\.example\.org")
     assert device(text="Save", enabled=True).exists
     capture("sync-error")
@@ -668,14 +671,15 @@ def break_picker():
     tap("Resume")
     find("What’s next\\?")
     find("Back to plan")
-    assert find("Suggested\\. Start Review design notes, 25 min")[1] < find("Focus 25 min without a task")[1]
+    suggested = r"Suggested\. Start (Review design notes|Write project brief|Water the plants), (25|45) min"
+    assert find(suggested)[1] < find("Focus 25 min without a task")[1]
     capture("next-task")
     assert not any(f"pkg={package} " in line and "channel=phase" in line
                    for line in shell("dumpsys", "notification").splitlines() if "NotificationRecord(" in line), \
         "A duplicate notification can cover Back to plan while What's next is visible"
-    tap("(Suggested\\. )?Start Review design notes, 25 min")
+    tap(suggested)
     find("Focusing")
-    tap("End session")
+    tap("End session, keep task open")
     find("Start Review design notes")
 
 
@@ -809,7 +813,7 @@ def locked_timer():
     capture("unlocked-checklist")
     tap("Complete step: Private step")
     assert device(description="Complete step: Private step").wait_gone(timeout=6)
-    tap("End session")
+    tap("End session, keep task open")
     find("Start Private task")
     find(".*1/1 subtask.*")
     restore_break(36, "Private task")
@@ -1038,13 +1042,15 @@ def check_agenda(name):
         assert abs(controls[0][0] - title[0] - inset) <= 2, (controls, title)
         assert all(a[2] <= b[0] and a[1::2] == b[1::2] for a, b in zip(controls, controls[1:]))
         previous = None
-        find(r"Up next\s+·\s+25 min", ("text",))
-        for task in ("Review design notes", "Water the plants", "Write project brief"):
-            bounds = find("Start " + task, role="android.widget.ImageButton")
+        tasks = ("Review design notes", "Water the plants", "Write project brief")
+        rows = sorted(((find("Start " + task, role="android.widget.ImageButton"), task)
+                       for task in tasks), key=lambda row: row[0][1])
+        duration = "45 min" if rows[0][1] == "Write project brief" else "25 min timer"
+        find(r"Up next\s+·\s+" + duration, ("text",))
+        for index, (bounds, task) in enumerate(rows):
             play = image.crop(bounds).convert("RGB")
-            first = task == "Review design notes"
             colors = dict((rgb, n) for n, rgb in play.getcolors(play.width * play.height))
-            if first:
+            if index == 0:
                 assert title[3] < bounds[1] < title[3] + play.height
                 assert play.width > controls[0][3] - controls[0][1]
                 blue = sum(n for (r, g, b), n in colors.items() if b > r + 75)
@@ -1053,7 +1059,7 @@ def check_agenda(name):
                 # The featured task has its own surface. Other tasks form one list.
                 gap = [y for y in range(previous[3], bounds[1])
                        if image.getpixel((image.width // 2, y)) == canvas]
-                if task == "Water the plants":
+                if index == 1:
                     assert abs(len(gap) - play.height / 4) <= 2, (name, gap)
                 else:
                     assert not gap, (name, gap)
@@ -1071,6 +1077,7 @@ def scenario():
     date_bounds = find("Today.*, Show calendar", ("content-desc",))
     assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}").exists
     find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
+    find("Start 25 min", role="android.widget.Button")
     assert not device(text="Show month").exists
     capture("01-empty")
     check_canvas("01-empty", 255)
@@ -1116,7 +1123,7 @@ def scenario():
         find("Expand timer")
         timer_notification("back-preserved")
         tap("Expand timer")
-        tap("End session")
+        tap("End session, keep task open")
         find("Start Write project brief")
         live_update()
         tap("Reopen Write project brief")
@@ -1151,7 +1158,7 @@ def scenario():
         shell("input", "keyevent", "ENTER")
         find("Start " + title)
     tap("More options")
-    find("3 tasks · 45m planned")
+    find("3 tasks · 45m estimated")
     capture("day-menu")
     tap("Done")
     capture("04-plan")
@@ -1173,6 +1180,11 @@ def scenario():
     find("Show time")
     find("Write project brief")
     capture("06-hidden")
+    tap("Back to plan")
+    find("Expand timer")
+    assert not device(textMatches=r"\d{1,2}:\d{2}(:\d{2})?", packageName=package).exists
+    capture("06-hidden-compact")
+    tap("Expand timer")
     tap("Show time")
     find("Hide time")
     tap("Back to plan")
@@ -1232,7 +1244,7 @@ def scenario():
     tap("Switch focus")
     find("Back to plan")
     find("Water the plants")
-    tap("End session")
+    tap("End session, keep task open")
     find(r"Session ended\. Task left open\.")
     find("Start Water the plants")
     tap("Start Write project brief")
@@ -1284,19 +1296,16 @@ def scenario():
     capture("09-inbox-task")
     inbox_details()
     tap("Back")
-    tap("More options")
-    find("Inbox · 1")
+    find("Open Inbox, 1 open")
     capture("09-inbox-count")
-    tap("Suggestions")
+    menu("Suggestions")
     find("Add to today: Plan summer trip, .*")
     capture("today-suggestions")
     tap("Add to today: Plan summer trip, .*")
     tap("Added to Today · Undo")
     find("Add to today: Plan summer trip, .*")
     tap("Done")
-    tap("More options")
-    find("Inbox · 1")
-    tap("Done")
+    find("Open Inbox, 1 open")
     tap("Search open tasks")
     find("All dates and Inbox.*")
     empty_field = wait_for_keyboard()
@@ -1394,7 +1403,7 @@ def scenario():
     check_canvas("10-night", 0)
     check_add_alignment("10-night")
     check_agenda("10-night")
-    menu("Inbox")
+    tap("Open Inbox")
     find("Your inbox is clear")
     capture("inbox-night")
     check_page("inbox-night", 0, page_back)
@@ -1433,7 +1442,7 @@ def scenario():
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
     tap("Expand timer")
-    tap("End session")
+    tap("End session, keep task open")
     find("Add task")
     menu("Settings.*")
     find("Back")

@@ -1,10 +1,14 @@
 import AVFoundation
 import Foundation
+import Network
 import SwiftUI
 import UserNotifications
 
 #if os(iOS)
     import ActivityKit
+#elseif os(macOS)
+    import AppKit
+    import Combine
 #endif
 
 @_silgen_name("day_call") private func dayCall(_ json: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>
@@ -176,8 +180,14 @@ struct Session: Decodable, Identifiable {
     // Count-up has no end. Its origin is shifted by the engine on resume.
     var clockEnd: Int64 { preparing || countUp ? start : end }
     var displayTitle: String { resting ? Design.breakTitle : title }
-    var breakCaption: String {
-        intermediateBreak ? "\(Design.onBreak) · Next: \(min(30, remainingFocus)) min focus" : Design.onBreak
+    var stopLabel: String {
+        resting ? Design.skipBreak : task.isEmpty ? Design.endSession : "End session, keep task open"
+    }
+    func breakCaption(hideTime: Bool, next: String?) -> String? {
+        // Hidden time has a separate phase label. Keep the caption safe
+        // for both the visible strip and its VoiceOver description.
+        if hideTime { return next.map { "\(Design.nextUp) · \($0)" } }
+        return intermediateBreak ? "\(Design.onBreak) · Next: \(min(30, remainingFocus)) min focus" : Design.onBreak
     }
     var frozen: Int? { pause.map { seconds(clockValue(Double(clockEnd - $0) / 1000)) } }
     func clockValue(_ interval: TimeInterval) -> TimeInterval { max(0, countUp ? -interval : interval) }
@@ -256,7 +266,10 @@ struct Plan: Decodable {
     var url = ""
     var status = "On device"
     var syncDetail = ""
+    @FocusValue var syncVerified: Bool
     var issue = ""
+    var syncNeedsAttention: Bool { status == "Offline" || status == "Check token" || !issue.isEmpty }
+    var syncLabel: String { status == "Live" && !issue.isEmpty ? "Review changes" : status }
     var rest = 5
     @FocusValue var keepOpen: Bool
     @FocusValue var intervals: Bool
@@ -278,20 +291,25 @@ extension Plan {
             + tasks.filter { !$0.done && !$0.day.isEmpty && $0.day < today }
     }
 
-    func nextChoices(today: String) -> [Item] {
-        let upcoming = upcomingOpenTasks(today: today)
+    func nextChoices(today: String, suggested: String? = nil) -> [Item] {
+        var upcoming = upcomingOpenTasks(today: today)
+        if let suggested, let index = upcoming.firstIndex(where: { $0.day == today && $0.id == suggested }) {
+            let task = upcoming.remove(at: index)
+            upcoming.insert(task, at: 0)
+        }
         guard let continueTask, let task = tasks.first(where: { $0.id == continueTask && !$0.done })
         else { return upcoming }
         return [task] + upcoming.filter { $0.id != continueTask }
     }
 
-    func afterBreak(_ session: Session) -> String? {
+    func afterBreak(_ session: Session, today: String = Date.now.day,
+                    suggested: @autoclosure () -> String? = nil) -> String? {
         guard session.resting else { return nil }
         if session.intermediateBreak { return session.title }
         if session.keepOpen, let task = tasks.first(where: { $0.id == session.task && !$0.done }) {
             return task.title
         }
-        return upcomingOpenTasks().first?.title
+        return nextChoices(today: today, suggested: suggested()).first?.title
     }
 
     func anytimeSuggestion(today: String) -> Item? {
@@ -346,6 +364,8 @@ final class Store: ObservableObject {
     private var cuePlayers: [String: AVAudioPlayer] = [:]
     #if os(macOS)
         let menuClock = MenuClock()
+        private var wakeObserver: AnyCancellable?
+        private var lastRecheck: Date?
         @MainActor private lazy var timerPopup = TimerPopup()
         @MainActor lazy var quickPanel = QuickPanel()
     #endif
@@ -372,6 +392,7 @@ final class Store: ObservableObject {
         return task.minutes
     }
     private(set) var promptAfterFocus = false
+    private(set) var breakPreview: String?
     struct Notice: Identifiable {
         let id = UUID()
         let message: String
@@ -382,9 +403,18 @@ final class Store: ObservableObject {
     }
     @Published var notice: Notice?
     private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
+    private var wasBackgrounded = false
+    private var pathMonitor: NWPathMonitor?
+    private var hasInitialPath = false
 
     init() {
         openPlan()
+        #if os(macOS)
+            // The menu bar can outlive the window, including through sleep.
+            wakeObserver = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.recheckSync() }
+        #endif
         #if !FOCUS_SMOKE_TEST
             let center = UNUserNotificationCenter.current()
             reminders.openToday = { [weak self] in self?.anytimeOpened = UUID() }
@@ -393,6 +423,41 @@ final class Store: ObservableObject {
                 if granted { DispatchQueue.main.async { self?.refreshReminders() } }
             }
         #endif
+    }
+
+    func syncPhaseChanged(_ phase: ScenePhase) {
+        if phase == .background { wasBackgrounded = true }
+        // Returning via .inactive is normal. Ignore ordinary focus changes.
+        guard phase == .active, wasBackgrounded else { return }
+        wasBackgrounded = false
+        recheckSync()
+    }
+
+    private func watchConnection(_ paired: Bool) {
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        hasInitialPath = false
+        guard paired else { return }
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self, weak monitor] _ in
+            guard let self, let monitor, self.pathMonitor === monitor else { return }
+            // Opening the plan already verifies the first path. A subsequent
+            // Wi-Fi or cellular change can leave a held relay request stale.
+            if self.hasInitialPath { self.send("recheckSync") }
+            self.hasInitialPath = true
+        }
+        monitor.start(queue: .main)
+    }
+
+    private func recheckSync() {
+        guard !plan.url.isEmpty else { return }
+        #if os(macOS)
+            // Wake and activation can arrive together, in either order.
+            if let lastRecheck, abs(lastRecheck.timeIntervalSinceNow) < 2 { return }
+            lastRecheck = .now
+        #endif
+        send("recheckSync")
     }
 
     func retryOpen() {
@@ -455,20 +520,34 @@ final class Store: ObservableObject {
                     minutes: result.minutes, repeat: result.repeat)
     }
 
-    struct Suggestion: Decodable {
+    struct Suggestion: Decodable, Equatable {
         let task: String
         let minutes: Int
         let reason: String
     }
+    // The recommendation uses the local minute and the last two weeks of
+    // focus history. Share one lookup across Today, Suggestions and the menu.
+    private var lastSuggestion: (serial: Int64, from: Date, minute: Int, result: Suggestion?)?
     func suggestFocus(now: Date = .now) -> Suggestion? {
+        guard plan.serial > 0, plan.session == nil || plan.session?.resting == true else { return nil }
         let calendar = Calendar.current
         let from = calendar.startOfDay(for: now)
         let minute = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        if let cached = lastSuggestion, cached.serial == plan.serial, cached.from == from, cached.minute == minute {
+            return cached.result
+        }
         let fields: [String: Any] = ["op": "suggestFocus", "today": now.day, "minute": minute,
                                      "from": Int64(from.timeIntervalSince1970 * 1000)]
-        guard let result: Suggestion = try? Store.decode(JSONSerialization.data(withJSONObject: fields)),
-              !result.task.isEmpty, (5...60).contains(result.minutes) else { return nil }
-        return result
+        let result: Suggestion? = try? Store.decode(JSONSerialization.data(withJSONObject: fields))
+        let valid = result.flatMap { !$0.task.isEmpty && (5...60).contains($0.minutes) ? $0 : nil }
+        lastSuggestion = (plan.serial, from, minute, valid)
+        return valid
+    }
+
+    func refreshSuggestion() {
+        guard plan.session == nil else { return }
+        let previous = lastSuggestion?.result
+        if suggestFocus() != previous { objectWillChange.send() }
     }
 
     struct Occurrences: Decodable {
@@ -661,6 +740,18 @@ final class Store: ObservableObject {
             }
             logs.removeAll(keepingCapacity: true)
             plan = update
+            if old.url.isEmpty != update.url.isEmpty { watchConnection(!update.url.isEmpty) }
+            #if os(iOS)
+                let oldPreview = breakPreview
+            #endif
+            // Rank for the minute focus can resume, even if a scheduled
+            // task starts during the break. Share the snapshot with ActivityKit.
+            breakPreview = update.session.flatMap { session in
+                guard session.resting else { return nil }
+                let end = session.pause.map { Date.now.addingTimeInterval(Double(session.end - $0) / 1000) }
+                    ?? update.end(session)
+                return update.afterBreak(session, today: end.day, suggested: suggestFocus(now: end)?.task)
+            }
             if update.session != nil && old.session?.id != update.session?.id {
                 notice = nil
                 choosingDuration = false
@@ -675,7 +766,6 @@ final class Store: ObservableObject {
                     menuClock.update(update)
                 }
             #endif
-            if update.issue != old.issue { error = update.issue }
             let expired = old.session.flatMap { previous -> Session? in
                 guard !previous.countUp, previous.pause == nil, previous.id != update.session?.id,
                     old.end(previous) <= Date.now else { return nil }
@@ -703,7 +793,7 @@ final class Store: ObservableObject {
                 refreshReminders()
             }
             #if os(iOS)
-                if timerChanged || update.session.map({ update.afterBreak($0) != old.afterBreak($0) }) == true {
+                if timerChanged || breakPreview != oldPreview {
                     updateActivity()
                 }
             #endif
@@ -718,6 +808,7 @@ final class Store: ObservableObject {
     #if os(iOS)
         private func updateActivity() {
             let current = plan
+            let next = breakPreview
             Task { @MainActor in
                 for activity in Activity<Countdown>.activities
                 where activity.attributes.session != current.session?.rootID {
@@ -731,7 +822,7 @@ final class Store: ObservableObject {
                         title: s.title, end: s.countUp ? current.clockEnd(s) : current.end(s),
                         paused: s.frozen, resting: s.resting, start: s.preparing ? current.clockEnd(s) : nil,
                         duration: s.countUp ? nil : Double(s.end - s.start) / 1000, breakMinutes: s.rest,
-                        nextTask: current.afterBreak(s), remainingFocus: s.remainingFocus, leadIn: s.leadIn,
+                        nextTask: next, remainingFocus: s.remainingFocus, leadIn: s.leadIn,
                         countUp: s.countUp, hideTime: self.hideTime),
                     staleDate: s.pause == nil && !s.countUp ? current.clockEnd(s) : nil)
                 if let active = Activity<Countdown>.activities.first(where: { $0.attributes.session == s.rootID })

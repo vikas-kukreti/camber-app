@@ -12,9 +12,80 @@ use std::{
 
 const UPDATE_RELAY: &str =
     "Update your sync relay to sync this plan. Your changes are saved on this device.";
+const CHECK_TOKEN: &str =
+    "The server rejected the pairing token. Check the token in Sync devices. Your changes are saved here.";
+const QUEUE_WARNING_MS: i64 = 30_000;
+const QUEUE_WARNING: &str =
+    "Changes are still queued on this device. Check your connection and server URL. Camber will retry automatically.";
+const CONFLICT: &str = "An action conflicted with a more recent change. Review your plan.";
+const SIZE_LIMIT: &str = "This plan exceeds the sync relay's size limit.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SyncError {
+    Network,
+    Token,
+    Unconfirmed,
+    Blocked(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Connection {
+    Checking,
+    Online,
+    Failed(SyncError),
+}
 
 fn keep_open_default() -> bool {
     true
+}
+
+fn validate_connection(server: &str, token: &str) -> Result<(), &'static str> {
+    if server.is_empty() && token.is_empty() {
+        return Ok(());
+    }
+    if server.is_empty() || token.is_empty() {
+        return Err("Enter a full server URL and pairing token.");
+    }
+    const BAD_URL: &str = "Enter a full server URL starting with https:// or http://.";
+    let uri: ureq::http::Uri = server.parse().map_err(|_| BAD_URL)?;
+    let authority = uri.authority().ok_or(BAD_URL)?;
+    let host = authority.host();
+    if !matches!(uri.scheme_str(), Some("http" | "https")) || host.is_empty() {
+        return Err(BAD_URL);
+    }
+    if authority.as_str().contains('@') || server.contains(['?', '#']) {
+        return Err("Remove credentials, query parameters and fragments from the server URL.");
+    }
+    if host.starts_with('[')
+        && host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::Ipv6Addr>()
+            .is_err()
+    {
+        return Err(BAD_URL);
+    }
+    if host != authority.as_str() && authority.port_u16().is_none_or(|port| port == 0) {
+        return Err("Use a server port between 1 and 65535.");
+    }
+    if token.chars().any(char::is_control) {
+        return Err("Remove line breaks and control characters from the pairing token.");
+    }
+    if token.len() < 24 {
+        return Err("The pairing token must be at least 24 characters.");
+    }
+    Ok(())
+}
+
+// Retain the last confirmed relay's outbox while a new URL is unverified.
+// Returning after a failed pairing must still replay edits, including deletes,
+// against the original device's sequence.
+#[derive(Clone, Serialize, Deserialize)]
+struct PreviousRelay {
+    url: String,
+    device: String,
+    seq: u64,
+    pending: Vec<Event>,
+    legacy_relay: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -22,10 +93,16 @@ struct Disk {
     device: String,
     board: Board,
     pending: Vec<Event>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queued_since: Option<i64>,
     #[serde(default)]
     seed: Option<Board>,
     #[serde(default)]
     paired: bool,
+    #[serde(default)]
+    paired_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    previous_relay: Option<PreviousRelay>,
     #[serde(default)]
     legacy_relay: bool,
     #[serde(default)]
@@ -54,8 +131,12 @@ struct Runtime {
     path: PathBuf,
     disk: Disk,
     visible: bool,
-    online: bool,
-    issue: String,
+    connection: Connection,
+    generation: u64,
+    poll_agent: Option<ureq::Agent>,
+    write_agent: Option<ureq::Agent>,
+    queue_delayed: bool,
+    conflict: bool,
     serial: u64,
     break_prompt: Option<String>,
     continue_task: Option<String>,
@@ -66,6 +147,68 @@ struct Client {
 }
 
 impl Disk {
+    fn pair(&mut self, url: &str) {
+        // Disconnect only clears credentials. A token correction, restart or
+        // return to the same URL must never re-import a stale local snapshot.
+        if url.is_empty() || self.paired_url == url {
+            return;
+        }
+        if let Some(previous) = self.previous_relay.take() {
+            self.device = previous.device;
+            self.seq = previous.seq;
+            self.paired_url = previous.url;
+            self.legacy_relay = previous.legacy_relay;
+            self.seed = None;
+            let edits = std::mem::replace(&mut self.pending, previous.pending);
+            for mut event in edits {
+                self.seq += 1;
+                event.seq = self.seq;
+                self.pending.push(event);
+            }
+            if self.paired_url == url {
+                return;
+            }
+        }
+        if self.paired && self.seed.is_none() && !self.paired_url.is_empty() {
+            self.previous_relay = Some(PreviousRelay {
+                url: std::mem::take(&mut self.paired_url),
+                device: std::mem::take(&mut self.device),
+                seq: self.seq,
+                pending: std::mem::take(&mut self.pending),
+                legacy_relay: self.legacy_relay,
+            });
+        }
+        // The snapshot already incorporates every old pending edit. Use a
+        // fresh identity on a different server and queue only later edits.
+        if self.paired {
+            self.device = id();
+        }
+        self.paired = true;
+        self.paired_url = url.to_owned();
+        self.legacy_relay = false;
+        self.seq = 0;
+        self.pending.clear();
+        self.seed = Some(self.board.clone());
+    }
+
+    fn queued(&self) -> bool {
+        self.seed.is_some() || !self.pending.is_empty()
+    }
+
+    fn track_queue(&mut self, at: i64) {
+        // Keep one device-clock timestamp across edits and restarts. Older
+        // stores have only event timestamps, which include the relay offset.
+        if !self.queued() {
+            self.queued_since = None;
+        } else if self.queued_since.is_none_or(|since| since > at) {
+            let first = self
+                .pending
+                .first()
+                .map(|e| e.at.saturating_sub(self.offset));
+            self.queued_since = Some(first.unwrap_or(at).min(at));
+        }
+    }
+
     fn sync_format(&self) -> SyncFormat {
         let mut format = self.board.sync_format();
         if let Some(seed) = &self.seed {
@@ -73,7 +216,7 @@ impl Disk {
         }
         // The visible board may no longer contain a queued creation or timer.
         for event in &self.pending {
-            if format == SyncFormat::Flexible {
+            if format == SyncFormat::GuardedFinish {
                 break;
             }
             format = format.max(event.command.sync_format());
@@ -104,8 +247,82 @@ static CLIENT: OnceLock<Client> = OnceLock::new();
 static NETWORK: Once = Once::new();
 
 impl Runtime {
+    fn new(path: PathBuf, mut disk: Disk) -> Self {
+        // Older connected plans stored the URL only alongside the token.
+        if disk.paired_url.is_empty() && !disk.url.is_empty() {
+            disk.paired_url.clone_from(&disk.url);
+        }
+        disk.track_queue(now());
+        Self {
+            path,
+            disk,
+            visible: true,
+            connection: Connection::Checking,
+            generation: 0,
+            poll_agent: None,
+            write_agent: None,
+            queue_delayed: false,
+            conflict: false,
+            serial: 1,
+            break_prompt: None,
+            continue_task: None,
+        }
+    }
+
     fn clock(&self) -> i64 {
         now() + self.disk.offset
+    }
+    fn recheck(&mut self) {
+        // Cancel the held poll, including its socket. Let the single writer
+        // finish any in-flight batch and process its acknowledgement once.
+        if let Some(poll) = self.poll_agent.take() {
+            poll.shutdown();
+        }
+        self.write_agent = None;
+        self.connection = Connection::Checking;
+    }
+    fn queue_deadline(&self) -> Option<i64> {
+        if self.queue_delayed || self.disk.url.is_empty() {
+            return None;
+        }
+        self.disk
+            .queued_since
+            .map(|t| t.saturating_add(QUEUE_WARNING_MS))
+    }
+    fn sync_status(&self) -> (&'static str, &'static str, &'static str) {
+        if self.disk.url.is_empty() {
+            return (
+                "On device",
+                "Use the same server and pairing token on each device.",
+                "",
+            );
+        }
+        let (status, detail) = match self.connection {
+            Connection::Failed(SyncError::Token) => return ("Check token", CHECK_TOKEN, CHECK_TOKEN),
+            Connection::Failed(SyncError::Blocked(issue)) => return ("Offline", issue, issue),
+            Connection::Failed(SyncError::Unconfirmed) => (
+                "Offline",
+                "The server didn't confirm sync. Check the server URL. Camber will retry automatically.",
+            ),
+            Connection::Failed(SyncError::Network) => (
+                "Offline",
+                if self.disk.queued() {
+                    "Changes are queued on this device. Check your connection and server URL. Camber will retry automatically."
+                } else {
+                    "Can't reach the server. Check your connection and server URL. Camber will retry automatically."
+                },
+            ),
+            Connection::Checking => ("Sending", "Checking the server and pairing token…"),
+            Connection::Online if self.disk.queued() => ("Sending", "Syncing your changes…"),
+            Connection::Online => ("Live", "Connected to the server. Your plan is up to date."),
+        };
+        if self.queue_delayed {
+            (status, QUEUE_WARNING, QUEUE_WARNING)
+        } else if self.conflict && self.connection == Connection::Online {
+            (status, CONFLICT, CONFLICT)
+        } else {
+            (status, detail, "")
+        }
     }
     fn view(&self) -> Value {
         let d = &self.disk;
@@ -139,21 +356,7 @@ impl Runtime {
                 *anytime.entry(&task.day).or_insert(0) += 1;
             }
         }
-        let (status, detail) = if d.url.is_empty() {
-            (
-                "On device",
-                "Use the same server and pairing token on each device.",
-            )
-        } else if !self.online {
-            (
-                "Offline",
-                "Changes are saved here and will sync when connected.",
-            )
-        } else if !d.pending.is_empty() || d.seed.is_some() {
-            ("Sending", "Syncing your changes…")
-        } else {
-            ("Live", "Connected. Your plan is up to date.")
-        };
+        let (status, detail, issue) = self.sync_status();
         let mut session = d.board.session.clone();
         if let Some(timer) = session
             .as_mut()
@@ -167,10 +370,12 @@ impl Runtime {
             "keepOpen":d.keep_open,"intervals":d.intervals,"goal":d.goal,
             "continueTask":self.continue_task.as_ref().filter(|id| d.board.tasks.get(*id).is_some_and(|t| !t.done)),
             "repeatUndo":d.can_undo_repeat().then(|| d.board.history.reversible()),
-            "url":d.url,"rest":d.rest,"sounds":!d.muted,"issue":self.issue,"breakPrompt":self.break_prompt,
-            "status":status,"syncDetail":if self.issue.is_empty() {detail} else {&self.issue}})
+            "url":d.url,"rest":d.rest,"sounds":!d.muted,"issue":issue,"breakPrompt":self.break_prompt,
+            "status":status,"syncDetail":detail,"syncPending":d.queued(),
+            "syncVerified":self.connection == Connection::Online})
     }
-    fn commit(&mut self, disk: Disk) -> Result<(), String> {
+    fn commit(&mut self, mut disk: Disk) -> Result<(), String> {
+        disk.track_queue(now());
         persist(&self.path, &disk)?;
         // A local prompt, not a new shared session. Include a device that slept
         // through the entire break, but never prompt on pause, skip or switch.
@@ -187,12 +392,15 @@ impl Runtime {
                 self.continue_task = s.keep_open.then(|| s.task.clone());
             }
         }
+        self.queue_delayed &= disk.queued();
         self.disk = disk;
         self.serial += 1;
         Ok(())
     }
     fn edit(&mut self, input: Value) -> Result<(), String> {
         let mut d = self.disk.clone();
+        let connecting = input["op"] == "connect";
+        let mut plan_edit = false;
         match input["op"].as_str().unwrap_or("") {
             "connect" => {
                 let server = input["url"].as_str().unwrap_or("").trim();
@@ -200,21 +408,11 @@ impl Runtime {
                 let token = input["token"].as_str().unwrap_or("").trim();
                 // Only two empty fields mean disconnect. A token without its
                 // server is an incomplete edit, not a request to unpair.
-                if server.is_empty() != token.is_empty()
-                    || (!server.is_empty()
-                        && !(url.starts_with("https://") || url.starts_with("http://")))
-                {
-                    return Err("Enter a full server URL and pairing token.".into());
-                }
+                validate_connection(server, token)?;
                 if !d.url.is_empty() && d.url != url && !url.is_empty() {
                     return Err("Disconnect before changing servers.".into());
                 }
-                // Import the current local plan once, not a lifetime of past
-                // sessions. New edits queue behind this immutable snapshot.
-                if !url.is_empty() && !d.paired {
-                    d.paired = true;
-                    d.seed = Some(d.board.clone());
-                }
+                d.pair(url);
                 d.url = url.into();
                 d.repeat_undo = false;
                 d.token = if url.is_empty() {
@@ -223,7 +421,6 @@ impl Runtime {
                     token.into()
                 };
                 d.revision.clear();
-                self.online = false;
             }
             "sounds" => d.muted = !input["value"].as_bool().ok_or("Missing sound setting")?,
             "keepOpen" => d.keep_open = input["value"].as_bool().ok_or("Missing task setting")?,
@@ -249,6 +446,7 @@ impl Runtime {
                 };
             }
             _ => {
+                plan_edit = true;
                 let at = self.clock();
                 let previous = input["previous"].as_str().unwrap_or_default().to_owned();
                 let skip_breaks = input["skipBreaks"] == true;
@@ -299,7 +497,8 @@ impl Runtime {
                         command.version.clone_from(&task.version);
                     }
                     command.op = "done".into();
-                    command.target.clone_from(&task.id);
+                    command.expected_session = Some(command.target);
+                    command.target = task.id.clone();
                 } else if matches!(command.op.as_str(), "step" | "moveToday" | "resumeNote") {
                     // Translate to a versioned save. Never apply a stale tap to
                     // the following step or overwrite a newer resume note.
@@ -365,25 +564,30 @@ impl Runtime {
             }
         }
         self.commit(d)?;
-        if self.issue != UPDATE_RELAY
-            || self.disk.url.is_empty()
-            || self.disk.sync_format() == SyncFormat::Plain
-        {
-            self.issue.clear();
+        if plan_edit || connecting {
+            self.conflict = false;
+        }
+        if connecting {
+            // Invalidate even a held request for the same URL and token.
+            self.generation += 1;
+            self.recheck();
         }
         Ok(())
     }
-    fn merge(&mut self, reply: Reply) -> Result<(), String> {
+    fn merge(&mut self, reply: Reply) -> Result<(), SyncError> {
         if (!reply.task_details && self.disk.sync_format() >= SyncFormat::Details)
-            || (!reply.flexible_focus && self.disk.sync_format() == SyncFormat::Flexible)
+            || (!reply.flexible_focus && self.disk.sync_format() >= SyncFormat::Flexible)
         {
-            return Err(UPDATE_RELAY.into());
+            return Err(SyncError::Blocked(UPDATE_RELAY));
         }
         let mut d = self.disk.clone();
         if reply.ack < d.seq - d.pending.len() as u64 || reply.ack > d.seq {
-            return Err("Relay history does not match this device".into());
+            return Err(SyncError::Blocked(
+                "Sync history differs. Check that the server has the right plan for this device.",
+            ));
         }
         d.seed = None;
+        d.previous_relay = None;
         d.legacy_relay = !reply.history_sync;
         d.repeat_undo = reply.repeat_undo;
         let old = d.board;
@@ -404,57 +608,69 @@ impl Runtime {
             let _ = d.board.apply(e);
         }
         d.board.advance(reply.now);
-        self.commit(d)?;
-        if self.issue == UPDATE_RELAY {
-            self.issue.clear();
-        }
-        if reply.conflict {
-            self.issue = "An action conflicted with a more recent change. Review your plan.".into()
-        }
+        self.commit(d).map_err(|_| {
+            SyncError::Blocked(
+                "Can't save the synced plan. Check storage space and permissions on this device.",
+            )
+        })?;
+        self.conflict |= reply.conflict;
         Ok(())
     }
 }
 
-fn request_body(mut req: Request, format: SyncFormat) -> Result<Vec<u8>, String> {
+fn request_body(mut req: Request, format: SyncFormat) -> Result<Vec<u8>, SyncError> {
     // A batch of 200 full checklists can exceed the relay body limit.
     loop {
         let payload = format.wrap(&req);
-        let bytes = serde_json::to_vec(&payload).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec(&payload).map_err(|_| SyncError::Unconfirmed)?;
         if bytes.len() <= SYNC_LIMIT {
             return Ok(bytes);
         }
         if req.events.is_empty() || (req.seed.is_none() && req.events.len() == 1) {
-            return Err("This plan exceeds the sync relay's size limit.".into());
+            return Err(SyncError::Blocked(SIZE_LIMIT));
         }
         req.events.truncate(req.events.len() / 2);
     }
 }
 
-// A held request for inbound changes and a separate lane for outgoing actions.
-// Neither owns the state lock during DNS, TLS or a network wait.
-fn network(client: &Client, writer: bool) {
-    let agent = ureq::Agent::config_builder()
+fn sync_agent(writer: bool) -> ureq::Agent {
+    ureq::Agent::config_builder()
         .max_redirects(0)
+        .timeout_resolve(Some(Duration::from_secs(6)))
         .timeout_connect(Some(Duration::from_secs(6)))
         .timeout_global(Some(Duration::from_secs(if writer { 15 } else { 260 })))
         .build()
-        .new_agent();
+        .new_agent()
+}
+
+// Two fixed workers. Verification and writes share the short request lane.
+// Neither owns the state lock during DNS, TLS or a network wait.
+fn network(client: &Client, writer: bool) {
     let mut delay = 1;
     loop {
         let mut rt = client.state.lock().unwrap();
         while !rt.visible
             || rt.disk.url.is_empty()
-            || writer == (rt.disk.pending.is_empty() && rt.disk.seed.is_none())
+            || writer != (rt.connection != Connection::Online || rt.disk.queued())
         {
             rt = client.changed.wait(rt).unwrap();
         }
+        let agent = if writer {
+            &mut rt.write_agent
+        } else {
+            &mut rt.poll_agent
+        }
+        .get_or_insert_with(|| sync_agent(writer))
+        .clone();
         let d = &rt.disk;
+        let generation = rt.generation;
         let (url, token) = (d.url.clone(), d.token.clone());
         let revision = d.revision.clone();
         let format = d.sync_format();
+        let sending_events = !d.pending.is_empty() && d.seed.is_none();
         let req = Request {
             device: d.device.clone(),
-            revision: if rt.online {
+            revision: if rt.connection == Connection::Online {
                 revision.clone()
             } else {
                 String::new()
@@ -463,7 +679,7 @@ fn network(client: &Client, writer: bool) {
             seed: d.seed.clone(),
         };
         drop(rt);
-        let exchange = || -> Result<Option<Reply>, String> {
+        let exchange = || -> Result<Option<Reply>, SyncError> {
             let body = request_body(req, format)?;
             let res = agent
                 .post(format!("{url}/sync"))
@@ -473,53 +689,80 @@ fn network(client: &Client, writer: bool) {
                 .header("X-Camber-Flexible", "1")
                 .send(&body)
                 .map_err(|e| match e {
+                    ureq::Error::StatusCode(401 | 403) => SyncError::Token,
+                    ureq::Error::StatusCode(413) => SyncError::Blocked(SIZE_LIMIT),
                     ureq::Error::StatusCode(422) if format != SyncFormat::Plain => {
-                        UPDATE_RELAY.into()
+                        SyncError::Blocked(UPDATE_RELAY)
                     }
-                    _ => e.to_string(),
+                    _ => SyncError::Network,
                 })?;
-            if res.status() == 204 {
+            // Only a long poll can confirm "no change". An empty response
+            // cannot verify a server or acknowledge a seed or event batch.
+            if res.status() == 204 && !writer {
                 return Ok(None);
+            }
+            if res.status() != 200 {
+                return Err(SyncError::Unconfirmed);
             }
             res.into_body()
                 .into_with_config()
                 .limit(16 << 20)
                 .read_json()
                 .map(Some)
-                .map_err(|e| e.to_string())
+                .map_err(|_| SyncError::Unconfirmed)
         };
         let result = exchange();
         let mut rt = client.state.lock().unwrap();
-        if rt.disk.url != url || rt.disk.token != token || rt.disk.revision != revision {
+        if rt.generation != generation || rt.disk.revision != revision {
+            delay = 1;
             continue;
         }
         // The long poll can race the reply to our own write. Only the
         // writer knows whether its operation conflicted.
-        if !writer && !rt.disk.pending.is_empty() {
+        // Only this worker can install the next poll agent. A missing agent
+        // means recheckSync invalidated this poll, even on the same revision.
+        if !writer
+            && (rt.poll_agent.is_none() || rt.disk.queued() || rt.connection != Connection::Online)
+        {
+            continue;
+        }
+        if writer && rt.write_agent.is_none() && matches!(result, Err(SyncError::Network)) {
+            // A network change interrupted a write. Retry on the fresh
+            // connection immediately instead of backing off on the old one.
+            delay = 1;
             continue;
         }
         let result = result.and_then(|reply| {
             if let Some(r) = reply {
+                // A seed can fill the whole request. Otherwise the server must
+                // advance the acknowledgement before we send the next batch.
+                if sending_events && r.ack == rt.disk.seq - rt.disk.pending.len() as u64 {
+                    return Err(SyncError::Unconfirmed);
+                }
                 rt.merge(r)
             } else {
                 Ok(())
             }
         });
-        if matches!(&result, Err(e) if e == UPDATE_RELAY) && rt.issue != UPDATE_RELAY {
-            rt.issue = UPDATE_RELAY.into();
-            rt.serial += 1;
-        }
-        if rt.online != result.is_ok() {
-            rt.online = result.is_ok();
+        let connection = match result {
+            Ok(()) => Connection::Online,
+            Err(error) => Connection::Failed(error),
+        };
+        if rt.connection != connection {
+            rt.connection = connection;
             rt.serial += 1
         }
         client.changed.notify_all();
         if result.is_err() {
-            let _guard = client
+            let (guard, _) = client
                 .changed
                 .wait_timeout(rt, Duration::from_secs(delay))
                 .unwrap();
-            delay = (delay * 2).min(60);
+            delay = if guard.generation == generation && guard.write_agent.is_some() {
+                (delay * 2).min(60)
+            } else {
+                1
+            };
         } else {
             delay = 1;
         }
@@ -552,18 +795,8 @@ fn dispatch(input: &str) -> Result<Value, String> {
             },
             Err(_) => return Err("Check access to the saved plan and try again.".into()),
         };
-        let rt = Runtime {
-            path,
-            disk,
-            visible: true,
-            online: false,
-            issue: String::new(),
-            serial: 1,
-            break_prompt: None,
-            continue_task: None,
-        };
         let _ = CLIENT.set(Client {
-            state: Mutex::new(rt),
+            state: Mutex::new(Runtime::new(path, disk)),
             changed: Condvar::new(),
         });
     }
@@ -587,8 +820,11 @@ fn dispatch(input: &str) -> Result<Value, String> {
     }
     if op == "wait" {
         while Some(rt.serial) == v["serial"].as_u64() {
-            if let Some(end) = rt.disk.board.deadline() {
-                let delay = end - rt.clock();
+            // One extra wake-up per delayed queue, even without another edit
+            // or network response. Timer deadlines use the relay clock.
+            let timer = rt.disk.board.deadline().map(|end| end - rt.clock());
+            let warning = rt.queue_deadline().map(|end| end - now());
+            if let Some(delay) = timer.into_iter().chain(warning).min() {
                 if delay <= 0 {
                     break;
                 }
@@ -602,6 +838,11 @@ fn dispatch(input: &str) -> Result<Value, String> {
             }
         }
     }
+    if rt.queue_deadline().is_some_and(|end| end <= now()) {
+        rt.queue_delayed = true;
+        rt.serial += 1;
+        client.changed.notify_all();
+    }
     if rt.disk.board.deadline().is_some_and(|t| t <= rt.clock()) {
         let mut d = rt.disk.clone();
         d.board.advance(rt.clock());
@@ -610,6 +851,13 @@ fn dispatch(input: &str) -> Result<Value, String> {
     }
     match op {
         "open" | "read" | "wait" => {}
+        "recheckSync" => {
+            if !rt.disk.url.is_empty() && rt.connection != Connection::Checking {
+                rt.recheck();
+                rt.serial += 1;
+                client.changed.notify_all();
+            }
+        }
         "dismissBreak" => {
             if rt.break_prompt.is_some() && rt.break_prompt.as_deref() == v["target"].as_str() {
                 rt.break_prompt = None;
@@ -676,6 +924,173 @@ pub extern "system" fn Java_app_focuscore_planner_Engine_call(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validate_server_and_token_before_changing_a_connection() {
+        let valid = "0123456789abcdefghijklmn";
+        for server in [
+            "https://sync.example.com/private/",
+            "http://localhost",
+            "http://127.0.0.1:5123",
+            "https://[::1]:5123",
+        ] {
+            assert_eq!(validate_connection(server, valid), Ok(()), "{server}");
+        }
+        assert_eq!(validate_connection("", ""), Ok(()));
+        for server in [
+            "https://",
+            "http:///sync",
+            "https://:443",
+            "example.com",
+            "ftp://sync",
+            "http://bad host",
+            "http://localhost:0",
+            "http://localhost:65536",
+            "https://localhost:",
+            "http://localhost:bad",
+            "https://[]",
+            "https://user:secret@sync.example.com",
+            "http://user@localhost",
+            "https://sync.example.com/path?secret=1",
+            "https://sync.example.com/#fragment",
+        ] {
+            assert!(validate_connection(server, valid).is_err(), "{server}");
+        }
+        for token in [
+            "",
+            "short",
+            "0123456789abcdefghijklm",
+            "0123456789abc\ndefghijklmn",
+        ] {
+            assert!(validate_connection("https://sync.example.com", token)
+                .unwrap_err()
+                .contains("pairing token"));
+        }
+    }
+
+    #[test]
+    fn recheck_interrupts_a_held_poll_without_waiting_for_a_server_response() {
+        use std::{io::Read, net::TcpListener, sync::mpsc};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/sync", listener.local_addr().unwrap());
+        let mut rt = Runtime::new(PathBuf::new(), Disk::default());
+        let poll = sync_agent(false);
+        rt.poll_agent = Some(poll.clone());
+        let (tx, rx) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let failed = poll.post(url).send(b"{}").is_err();
+            let _ = tx.send(failed);
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream.read_exact(&mut [0; 4]).unwrap();
+        rt.recheck();
+        assert!(rx.recv_timeout(Duration::from_secs(3)).unwrap());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn finish_guard_survives_restart_and_is_never_sent_as_an_unguarded_checkmark() {
+        let mut disk = Disk {
+            paired: true,
+            ..Default::default()
+        };
+        let create = serde_json::from_value(json!({
+            "op":"save","task":{"title":"Read","minutes":25,"repeat":"none"}
+        }))
+        .unwrap();
+        disk.apply(create, 1).unwrap();
+        let task = disk.pending[0].key.clone();
+        let start = serde_json::from_value(json!({
+            "op":"start","target":task,"version":task
+        }))
+        .unwrap();
+        disk.apply(start, 2).unwrap();
+        let session = disk.pending[1].key.clone();
+        let finish = serde_json::from_value(json!({
+            "op":"done","target":task,"version":task,"expectedSession":session
+        }))
+        .unwrap();
+        disk.apply(finish, 3).unwrap();
+        let disk: Disk = serde_json::from_value(json!(disk)).unwrap();
+        let request = Request {
+            device: "phone".into(),
+            revision: String::new(),
+            events: disk.pending.clone(),
+            seed: None,
+        };
+        let body = request_body(request, disk.sync_format()).unwrap();
+        let wire: Value = serde_json::from_slice(&body).unwrap();
+        assert!(wire.get("device").is_none());
+        assert_eq!(
+            wire["guarded_finish"]["events"][2]["command"]["expectedSession"],
+            session
+        );
+        let decoded: SyncEnvelope<Request> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            decoded.into_inner().events[2]
+                .command
+                .expected_session
+                .as_ref(),
+            Some(&session)
+        );
+    }
+
+    #[test]
+    fn legacy_connected_plan_keeps_its_url_and_sequence_after_disconnect() {
+        let disk = Disk {
+            paired: true,
+            device: "tablet".into(),
+            seq: 10,
+            url: "https://one.example".into(),
+            ..Default::default()
+        };
+        let mut disk = Runtime::new(PathBuf::new(), disk).disk;
+        disk.url.clear();
+        let mut disk: Disk = serde_json::from_value(json!(disk)).unwrap();
+        disk.pair("https://one.example");
+        assert_eq!(disk.device, "tablet");
+        assert_eq!(disk.seq, 10);
+        assert!(!disk.queued());
+        disk.pair("https://another.example");
+        assert_ne!(disk.device, "tablet");
+        assert_eq!(disk.seq, 0);
+        assert!(disk.seed.is_some());
+    }
+
+    #[test]
+    fn old_queued_events_use_device_time_and_keep_their_warning_until_acknowledged() {
+        let mut disk = Disk {
+            url: "https://example.com".into(),
+            paired: true,
+            offset: 60_000,
+            ..Default::default()
+        };
+        let first = now() - QUEUE_WARNING_MS;
+        disk.apply(
+            serde_json::from_value(json!({"op":"free","countUp":true})).unwrap(),
+            first + disk.offset,
+        )
+        .unwrap();
+        let mut rt = Runtime::new(PathBuf::new(), disk);
+        assert_eq!(rt.queue_deadline(), Some(first + QUEUE_WARNING_MS));
+        rt.disk.offset = 0;
+        rt.disk.track_queue(now());
+        assert_eq!(rt.disk.queued_since, Some(first));
+        rt.queue_delayed = true;
+        assert!(rt.queue_deadline().is_none());
+        rt.connection = Connection::Online;
+        assert_eq!(rt.sync_status(), ("Sending", QUEUE_WARNING, QUEUE_WARNING));
+        assert_eq!(rt.view()["syncVerified"], true);
+        rt.connection = Connection::Failed(SyncError::Token);
+        assert_eq!(rt.sync_status(), ("Check token", CHECK_TOKEN, CHECK_TOKEN));
+        assert_eq!(rt.view()["syncVerified"], false);
+        rt.disk.pending.clear();
+        rt.disk.track_queue(now());
+        assert_eq!(rt.disk.queued_since, None);
+    }
 
     #[test]
     fn queued_stopwatch_requires_support_even_after_stop_and_restart() {
@@ -753,22 +1168,16 @@ mod tests {
         let sync = serde_json::from_slice::<SyncEnvelope<Request>>(&body).unwrap();
         assert_eq!(sync.into_inner().events.len(), 2);
 
-        let mut runtime = Runtime {
-            path: PathBuf::new(),
-            disk,
-            visible: true,
-            online: false,
-            issue: String::new(),
-            serial: 0,
-            break_prompt: None,
-            continue_task: None,
-        };
+        let mut runtime = Runtime::new(PathBuf::new(), disk);
         let old_reply = serde_json::from_value(json!({
             "history_sync":true,"repeat_undo":true,"revision":"old","ack":2,
             "board":{"tasks":{},"session":null},"now":3,"conflict":false
         }))
         .unwrap();
-        assert_eq!(runtime.merge(old_reply).unwrap_err(), UPDATE_RELAY);
+        assert_eq!(
+            runtime.merge(old_reply).unwrap_err(),
+            SyncError::Blocked(UPDATE_RELAY)
+        );
         assert_eq!(runtime.disk.pending.len(), 2);
     }
 }

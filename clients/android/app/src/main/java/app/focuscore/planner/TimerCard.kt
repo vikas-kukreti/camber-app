@@ -19,6 +19,14 @@ internal val needsTextCountdown by lazy {
     Build.MANUFACTURER.lowercase() in textOnlyIslands || Build.BRAND.lowercase() in textOnlyIslands
 }
 
+// No plan details, relay addresses or raw error text in system notifications.
+internal fun JSONObject.timerSyncWarning(): String? = when {
+    optString("status") == "Check token" -> "Check sync token"
+    optString("status") == "Offline" -> "Sync offline"
+    optString("issue").isNotBlank() -> "Check sync"
+    else -> null
+}
+
 internal data class TimerDisplay(
     val id: String,
     val title: String,
@@ -34,6 +42,7 @@ internal data class TimerDisplay(
     val nextTask: String? = null,
     val privateMode: Boolean = false,
     val countUp: Boolean = false,
+    val syncWarning: String? = null,
 ) {
     companion object {
         fun from(
@@ -44,6 +53,7 @@ internal data class TimerDisplay(
             text: Boolean,
             nextTask: String? = null,
             privateMode: Boolean = false,
+            syncWarning: String? = null,
         ): TimerDisplay {
             val anchor = session.clockAnchor
             val countUp = session.countUp
@@ -64,6 +74,7 @@ internal data class TimerDisplay(
                 nextTask.takeUnless { privateMode },
                 privateMode,
                 countUp,
+                syncWarning.takeUnless { privateMode },
             )
         }
     }
@@ -115,7 +126,8 @@ internal class TimerCard(
             else -> "Ends at $finish"
         }
         builder.setColor(accent).setContentTitle(title).setContentText(detail)
-        if (!timer.resting && !timer.countUp) builder.setSubText(length)
+        if (timer.syncWarning != null && !timer.privateMode) builder.setSubText(timer.syncWarning)
+        else if (!timer.resting && !timer.countUp) builder.setSubText(length)
         if (Build.VERSION.SDK_INT >= 31) builder.setCategory(Notification.CATEGORY_STOPWATCH)
         if (Build.VERSION.SDK_INT >= 36 && timer.promote) {
             if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {

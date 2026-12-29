@@ -125,6 +125,9 @@ impl Board {
                     block <= gap,
                     work.recent,
                     Reverse(block),
+                    // Preserve the original BTreeMap tie-break independent
+                    // of insertion order, title collation or UI sorting.
+                    task.id.as_str(),
                 );
                 (priority, task, block, resume, habitual)
             })
@@ -275,6 +278,23 @@ mod tests {
             json!({"task":"draft","minutes":45,"reason":"Continue where you left off"})
         );
         assert_eq!(json!(b), before);
+    }
+
+    #[test]
+    fn tied_scores_use_the_same_id_across_devices() {
+        let a = task("a", 10);
+        let z = task("z", 10);
+        let mut left = plan(vec![a.clone(), z.clone()]);
+        let right = plan(vec![z, a]);
+        left.tasks.get_mut("a").unwrap().title = "Zebra".into();
+        assert_eq!(suggest(&left, 600)["task"], "z");
+        assert_eq!(suggest(&left, 600), suggest(&right, 600));
+
+        // A real priority difference must win before the final tie-break.
+        worked(&mut left, "a", 0, 570, 10);
+        assert_eq!(suggest(&left, 600)["task"], "a");
+        left.tasks.get_mut("z").unwrap().minute = Some(600);
+        assert_eq!(suggest(&left, 600)["task"], "z");
     }
 
     #[test]

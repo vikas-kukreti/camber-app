@@ -30,7 +30,7 @@ sealed partial class Agenda
 
     void DurationField(StackPanel body, TextBox duration, CheckBox? skip = null)
     {
-        if (skip == null) Field(body, "Estimate in minutes · optional", duration);
+        if (skip == null) Field(body, "Estimated total focus time in minutes · optional", duration);
         var presets = new UniformGrid { Rows = 1 };
         foreach (int n in new[] { 5, 15, 25, 45 })
         {
@@ -53,14 +53,16 @@ sealed partial class Agenda
             if (skip == null && string.IsNullOrWhiteSpace(duration.Text))
             {
                 preview.Foreground = Muted;
-                preview.Text = preferredMinutes == 0 ? "No estimate. Play counts up until you stop." :
-                    $"No estimate. Play starts a {preferredMinutes}-minute session.";
+                preview.Text = preferredMinutes == 0 ? "Play counts up until you stop." :
+                    $"Play uses your default {preferredMinutes}-minute timer.";
                 AutomationProperties.SetHelpText(duration, preview.Text);
                 return;
             }
             bool valid = int.TryParse(duration.Text, out var minutes) && minutes is >= 1 and <= 1440;
             preview.Foreground = valid ? Muted : Danger;
-            preview.Text = valid ? FocusPlan.Preview(state!, minutes, skip?.IsChecked == true) : Design.DurationRange;
+            preview.Text = !valid ? Design.DurationRange :
+                skip == null && preferredMinutes == 0 ? "Play counts up until you stop, even with an estimate." :
+                FocusPlan.Preview(state!, minutes, skip?.IsChecked == true);
             AutomationProperties.SetHelpText(duration, preview.Text);
         }
         duration.TextChanged += (_, _) => Refresh();
@@ -284,8 +286,13 @@ sealed partial class Agenda
         var timerLabel = Text("Default timer");
         body.Children.Add(ReadingRow(timerLabel, timerLabel, defaults));
         var description = Text("", Design.Metadata, Muted);
-        void Describe() => description.Text = preferredMinutes == 0 ? "Count up until you stop. Automatic breaks are off." :
-            "For tasks with an estimate, Play uses that time instead.";
+        void Describe()
+        {
+            description.Text = preferredMinutes == 0 ?
+                "On this device, Play counts up even for tasks with estimates. No automatic breaks." :
+                "On this device, Play uses the task’s total focus estimate. Without an estimate, it starts this timer.";
+            AutomationProperties.SetHelpText(defaults, description.Text);
+        }
         Describe();
         body.Children.Add(description);
         defaults.SelectionChanged += (_, _) =>

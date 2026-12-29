@@ -72,7 +72,7 @@ struct FocusScreen: View {
                     .lineLimit(5).minimumScaleFactor(0.88)
                 #endif
             if session.resting {
-                if let next = store.plan.afterBreak(session) {
+                if let next = store.breakPreview {
                     Text("\(Design.nextUp) · \(next)").font(.subheadline).foregroundStyle(Design.muted(scheme))
                 }
             } else {
@@ -108,7 +108,7 @@ struct FocusScreen: View {
                     Label(finishLabel, systemImage: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
                         .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
                         .background(Design.selection(scheme), in: Capsule())
-                }
+                }.help(session.resting || session.task.isEmpty ? finishLabel : "Complete the task and end focus")
             }
             if !session.resting && !session.task.isEmpty {
                 layout {
@@ -119,8 +119,11 @@ struct FocusScreen: View {
                         }
                     }
                     Button { store.stop(session) } label: {
-                        Text(Design.endSession).frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                    }.help("End session, keep task open")
+                        VStack(spacing: 2) {
+                            Text(Design.endSession)
+                            Text("Keep task open").font(.caption)
+                        }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                    }.accessibilityLabel(session.stopLabel).help(session.stopLabel)
                 }.foregroundStyle(Design.muted(scheme))
             }
         }.font(Design.actionLabel).buttonStyle(FocusPress()).frame(maxWidth: 400)
@@ -135,8 +138,13 @@ struct FocusScreen: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     info
-                    Spacer(minLength: 0)
+                    #if os(iOS)
+                        Spacer(minLength: 0)
+                    #endif
                     actions
+                    #if os(macOS)
+                        Spacer(minLength: 0)
+                    #endif
                 }
             }
         }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)

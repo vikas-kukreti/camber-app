@@ -27,7 +27,7 @@ struct TimerTools: View {
                 Divider()
                 if let edit { Button(Design.editTask, systemImage: "pencil", action: edit) }
                 Button("Leave-off note…", systemImage: "note.text") { store.timerSheet = .note(task, session) }
-                Button("End session, keep task open", systemImage: "stop") { store.stop(session) }
+                Button(session.stopLabel, systemImage: "stop") { store.stop(session) }
             }
         } label: {
             Image(systemName: "ellipsis").font(.title3)

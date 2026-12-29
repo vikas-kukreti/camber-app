@@ -9,7 +9,16 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import org.json.JSONObject
+
+internal fun suggestedFocus(now: ZonedDateTime = ZonedDateTime.now()): JSONObject {
+    val day = now.toLocalDate()
+    return Engine.run(command("suggestFocus")
+        .put("today", day.toString())
+        .put("from", day.atStartOfDay(now.zone).toInstant().toEpochMilli())
+        .put("minute", now.toLocalTime().toSecondOfDay() / 60))
+}
 
 internal class GoalRing(private val host: Agenda, private val tint: Int = host.accent) : View(host) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -127,9 +136,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
         today = LocalDate.now().toString()
         val active = state.optJSONObject("session")?.getString("task")
         val open = state.tasks().filter { !it.getBoolean("done") && it.getString("id") != active }
-        val recommendation = if (active == null) Engine.run(command("suggestFocus")
-            .put("from", LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli())
-            .put("minute", java.time.LocalTime.now().toSecondOfDay() / 60)) else null
+        val recommendation = if (active == null) suggestedFocus() else null
         val task = open.find { it.getString("id") == recommendation?.optString("task") }
         pick.removeAllViews()
         if (task != null && recommendation != null) with(host) {
@@ -145,6 +152,14 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }, gap = 12)
             pick.add(label(recommendation.getString("reason"), Design.metadata, muted), gap = 4)
+            task.optString("resumeNote").takeIf { it.isNotBlank() }?.let { note ->
+                pick.add(label(note, Design.metadata, ink).apply {
+                    leading(R.drawable.note, muted)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    contentDescription = "Resume note: $note"
+                }, gap = 6)
+            }
             pick.add(row().apply {
                 add(button("Start $duration min", actionFill, android.graphics.Color.WHITE) { start(duration) }, 1f)
                 if (duration != 5) add(button("Try 5 min", android.graphics.Color.TRANSPARENT, accent) { start(5) }, 1f)

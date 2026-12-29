@@ -1,5 +1,7 @@
 package app.focuscore.planner
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
@@ -15,6 +17,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Space
 import org.json.JSONObject
 import kotlin.math.abs
@@ -27,10 +30,12 @@ internal class TimerOutline(host: Agenda, private val player: TimerHandle) : Vie
 
     override fun getOutline(view: View, outline: Outline) {
         val bottom = player.getChildAt(0)?.let { player.height - it.paddingBottom } ?: player.height
-        val left = ((player.left + gutter) * collapsed).toInt()
-        val right = view.width - ((view.width - player.right + gutter) * collapsed).toInt()
+        // Let the sides open early, then ease back into the card on the return trip.
+        val inset = collapsed * collapsed
+        val left = ((player.left + gutter) * inset).toInt()
+        val right = view.width - ((view.width - player.right + gutter) * inset).toInt()
         val height = view.height - ((view.height - bottom) * collapsed).toInt()
-        outline.setRoundRect(left, 0, right, height, radius * (collapsed * 3).coerceAtMost(1f))
+        outline.setRoundRect(left, 0, right, height, radius * collapsed * (2f - collapsed))
     }
 }
 
@@ -42,18 +47,22 @@ internal class TimerHandle(context: Context, private val expand: () -> Unit) : F
     private var downY = 0f
     private var tracking = false
     private var dragging = false
+    private var settle: ObjectAnimator? = null
 
     override fun onViewRemoved(child: View) {
         super.onViewRemoved(child)
         // A remote session change must not inherit a drag on the previous timer.
         tracking = false
         dragging = false
+        settle?.cancel()
         translationY = 0f
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                settle?.cancel()
+                translationY = 0f
                 downX = event.rawX
                 downY = event.rawY
                 tracking = childCount > 0
@@ -79,14 +88,19 @@ internal class TimerHandle(context: Context, private val expand: () -> Unit) : F
         if (!dragging && tracking && event.actionMasked == MotionEvent.ACTION_MOVE) onInterceptTouchEvent(event)
         if (!tracking) return false
         when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (android.animation.ValueAnimator.areAnimatorsEnabled())
+            MotionEvent.ACTION_MOVE -> if (dragging && ValueAnimator.areAnimatorsEnabled())
                 translationY = -((downY - event.rawY).coerceIn(0f, height.toFloat()) * .12f)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
                 tracking = false
-                translationY = 0f
-                if (dragging && event.actionMasked == MotionEvent.ACTION_UP &&
-                    downY - event.rawY > slop * 4 && childCount > 0)
-                    expand()
+                val released = dragging && event.actionMasked == MotionEvent.ACTION_UP
+                // Settle the lifted card underneath the expanding sheet without snapping it back first.
+                if (released && translationY != 0f && ValueAnimator.areAnimatorsEnabled()) {
+                    settle = ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, 0f).apply {
+                        duration = Design.pressMs.toLong()
+                        start()
+                    }
+                } else translationY = 0f
+                if (released && downY - event.rawY > slop * 4 && childCount > 0) expand()
             }
         }
         return true
@@ -104,7 +118,7 @@ internal fun Agenda.currentTask(
     task: JSONObject, session: JSONObject, clock: SessionClock,
     expand: () -> Unit, edit: () -> Unit, addLabel: String, capture: () -> Unit,
 ) = compactPlayer(session, clock, expand, addLabel, capture, task, edit,
-    finishLabel = Design.endSession, finish = { stopSession(session) })
+    finishLabel = endKeepingTask, finish = { stopSession(session) })
 
 /** One player for a task, free focus, a stopwatch or a break. */
 internal fun Agenda.compactPlayer(
@@ -119,145 +133,182 @@ internal fun Agenda.compactPlayer(
     val note = task?.optString("resumeNote").orEmpty()
     val contextLine = note.ifBlank { task?.nextStepTitle().orEmpty() }
     val target = Design.mobileTarget
-    val config = resources.configuration
-    // Four full touch targets flank the text. On a small phone give each
-    // edge two controls, leaving the middle wide enough for hours and minutes.
-    val textWidth = config.screenWidthDp - 2 * Design.mobileGutter - 4 * target - 12
-    val stacked = textWidth < 110 * config.fontScale
-    val noteButton = paused && task != null && textWidth - target >= 125 * config.fontScale
-    val leading = FrameLayout(this@compactPlayer).apply {
-        // Keep the unchecked circle aligned with the task rows above the player.
-        addView(ImageView(this@compactPlayer).apply {
-            if (task == null) {
-                setImageDrawable(icon(R.drawable.chevron, ink))
-                rotation = 180f
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            } else background = shape(Color.TRANSPARENT, 12, tint)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(dp(Design.mobileIcon), dp(Design.mobileIcon), Gravity.CENTER))
-        buttonFocus(tint)
-        if (task == null) {
-            // The adjacent title is the keyboard and screen reader target.
-            setOnClickListener { expand() }
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            isFocusable = false
-        } else {
-            contentDescription = "Complete $title"
-            tooltipText = contentDescription
+    val status = session.phaseLabel(clock.hideDigits)
+    val caption = label(title, Design.taskTitle).apply {
+        tag = "session-caption"
+        contentDescription = "$status · $title"
+        maxLines = if (compactHeight) 1 else 2
+        ellipsize = TextUtils.TruncateAt.END
+        paint.isFakeBoldText = true
+    }
+    val summary = column().apply {
+        buttonFocus(tint, 12)
+        isFocusable = true
+        minimumHeight = dp(target)
+        gravity = Gravity.CENTER_VERTICAL
+        pad(8, 2)
+        contentDescription = Design.expandTimer
+        tag = TimerAction.Expand
+        setOnClickListener { expand() }
+        if (edit != null) {
+            tooltipText = "Expand timer · Hold to edit"
+            setOnLongClickListener { edit(); true }
+            setOnContextClickListener {
+                if (paused) resumeNote(session) else edit()
+                true
+            }
+        }
+        accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                buttonRole.onInitializeAccessibilityNodeInfo(host, info)
+                if (edit == null) return
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK.id, Design.editTask))
+                if (paused) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.id, resumeNoteLabel(note.isNotBlank())))
+            }
+        }
+        add(caption)
+        add(playerTiming(status, tint, clock), gap = 2)
+        if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
+            maxLines = if (note.isNotBlank()) 2 else 1
+            ellipsize = TextUtils.TruncateAt.END
+            if (note.isNotBlank()) contentDescription = "Resume note: $note"
+        }, gap = 2)
+        if (!clock.hideDigits && !session.countUp && !session.optBoolean("preparing"))
+            addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(4) })
+    }
+    val toggleLabel = label(if (paused) "Resume" else "Pause", 15, paper).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val toggleIcon = ImageView(this@compactPlayer).apply {
+        setImageDrawable(icon(if (paused) R.drawable.play_solid else R.drawable.pause_solid, paper))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val actions = row().apply {
+        add(row().apply {
+            tag = TimerAction.Toggle
+            minimumHeight = dp(target)
+            gravity = Gravity.CENTER
+            background = InsetDrawable(shape(ink, 24), dp(3))
             isFocusable = true
             accessibilityDelegate = buttonRole
-            tag = TimerAction.Finish
-            setOnClickListener { complete(task, session.getString("id")) }
-        }
-        focusPress()
-    }
-    val end = iconButton(R.drawable.stop, finishLabel, Color.TRANSPARENT, ink, finish).apply {
-        tag = if (task != null) TimerAction.Stop else TimerAction.Finish
-    }
-    val toggle = FrameLayout(this@compactPlayer).apply {
-        // Keep the arc with the transport as the countdown shrinks. A stopwatch
-        // has no target; the daily total and goal keep their own clock callbacks.
-        if (!session.countUp) {
-            val ring = GoalRing(this@compactPlayer, tint)
-            ring.progress = 1f - clock.progress
-            clock.onProgress = { ring.progress = 1f - it }
-            addView(ring)
-        }
-        addView(iconButton(if (paused) R.drawable.play_solid else R.drawable.pause_solid,
-            if (paused) "Resume" else "Pause", ink, paper) {
-            app.send(command(if (paused) "resume" else "pause").put("target", session.getString("id")))
-        }.apply {
-            tag = TimerAction.Toggle
-            background = InsetDrawable(shape(ink, 22), dp(if (session.countUp) 2 else 5))
+            contentDescription = toggleLabel.text
+            tooltipText = contentDescription
+            buttonFocus(paper)
             focusPress()
-        })
+            setOnClickListener { toggleSession(session) }
+            square(toggleIcon, Design.mobileIcon)
+            add(toggleLabel, gap = 5)
+        }, 1f)
+        val end = if (task == null) iconButton(
+            if (finishLabel == Design.finishTask) R.drawable.check else R.drawable.stop,
+            finishLabel, Color.TRANSPARENT, ink, finish)
+            else iconButton(R.drawable.check, "Complete $title", Color.TRANSPARENT, tint) {
+                complete(task, session.getString("id"))
+            }
+        square(end.apply {
+            tag = TimerAction.Finish
+            background = InsetDrawable(shape(tint, 22).apply { alpha = if (dark) 42 else 24 }, dp(5))
+            focusPress()
+        }, target)
+        if (task != null) square(iconButton(R.drawable.more, "Timer options", Color.TRANSPARENT, ink) {
+            timerOptions(session, note.isNotBlank(), edit, finishLabel, finish)
+        }.apply { tag = TimerAction.Options; focusPress() }, target)
+        square(iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply {
+            tag = TimerAction.Add
+            focusPress()
+        }, target)
         if (phaseChanged) emphasizePhase()
     }
-    val plus = iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply {
-        tag = TimerAction.Add
-        background = InsetDrawable(shape(ink, 12).apply { alpha = if (dark) 28 else 16 }, dp(6))
-        buttonFocus(ink, 14)
-        focusPress()
-    }
     setPadding(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(if (compactHeight) 3 else 8))
-    add(row().apply {
-        tag = task?.getString("id")
-        val surface = shape(phaseField(session), Design.cardRadius)
-        background = if (compactHeight || task == null) surface else
-            LayerDrawable(arrayOf(surface, shape(tint, 2).apply { alpha = 78 })).apply {
-                setLayerSize(1, dp(26), dp(3))
-                setLayerGravity(1, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-                setLayerInsetTop(1, dp(4))
-            }
-        pad(4, if (compactHeight) 3 else 8)
-        if (stacked) add(column().apply {
-            square(leading, target)
-            square(end, target)
-        }) else square(leading, target)
-        add(column().apply {
-            buttonFocus(tint, 12)
-            accessibilityDelegate = buttonRole
-            isFocusable = true
-            minimumHeight = dp(target)
+    add(object : LinearLayout(this@compactPlayer) {
+        // Reserve the same space for both states so pausing never moves a control.
+        private val controlsWidth = dp(target) * actions.childCount
+        private val labelWidth = toggleLabel.paint.measureText("Resume").toInt() + dp(24)
+        private val pillWidth = labelWidth + dp(Design.mobileIcon + 5)
+        private val summaryWidth = dp(16) + (caption.textSize * if (session.countUp) 9f else 7.5f).toInt()
+
+        init {
+            tag = task?.getString("id")
+            isBaselineAligned = false
             gravity = Gravity.CENTER_VERTICAL
-            contentDescription = Design.expandTimer
-            tag = TimerAction.Expand
-            setOnClickListener { expand() }
-            if (edit != null) {
-                tooltipText = "Expand timer · Hold to edit"
-                setOnLongClickListener { edit(); true }
-                val noteShortcut = paused && !noteButton
-                setOnContextClickListener {
-                    if (noteShortcut) resumeNote(session) else edit()
-                    true
+            pad(6, if (compactHeight) 3 else 8)
+            val surface = shape(phaseField(session), Design.cardRadius)
+            background = if (compactHeight) surface else
+                LayerDrawable(arrayOf(surface, shape(tint, 2).apply { alpha = 78 })).apply {
+                    setLayerSize(1, dp(26), dp(3))
+                    setLayerGravity(1, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                    setLayerInsetTop(1, dp(4))
                 }
-                accessibilityDelegate = object : View.AccessibilityDelegate() {
-                    override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                        buttonRole.onInitializeAccessibilityNodeInfo(host, info)
-                        info.addAction(AccessibilityNodeInfo.AccessibilityAction(
-                            AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK.id, Design.editTask))
-                        if (noteShortcut) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
-                            AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.id, "Leave a note"))
-                    }
-                }
-            }
-            add(label(title, Design.taskTitle).apply {
-                tag = "session-caption"
-                contentDescription = "${session.phase()} · $title"
-                maxLines = if (stacked && contextLine.isBlank() && !compactHeight) 2 else 1
-                ellipsize = TextUtils.TruncateAt.END
-                paint.isFakeBoldText = true
-            })
-            if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                if (note.isNotBlank()) contentDescription = "Resume note: $note"
-            }, gap = 2)
-            add(playerTiming(session, clock), gap = 2)
-        }, 1f, 4)
-        if (noteButton) {
-            square(iconButton(R.drawable.note, "Leave a note", Color.TRANSPARENT, muted) {
-                resumeNote(session)
-            }.apply {
-                tag = TimerAction.Note
-                tooltipText = note.ifBlank { "Leave a note" }
-            }, target)
+            add(summary)
+            add(actions)
         }
-        if (stacked) add(column().apply {
-            square(toggle, target)
-            square(plus, target)
-        }) else {
-            square(end, target)
-            square(toggle, target)
-            square(plus, target)
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+            val stacked = available < controlsWidth + summaryWidth
+            val otherButtons = controlsWidth - dp(target)
+            val strip = when {
+                stacked -> available
+                available >= summaryWidth + otherButtons + pillWidth -> otherButtons + pillWidth
+                else -> controlsWidth
+            }
+            orientation = if (stacked) VERTICAL else HORIZONTAL
+            val space = strip - otherButtons
+            toggleLabel.visibility = if (space >= labelWidth) VISIBLE else GONE
+            toggleIcon.visibility = if (space in labelWidth until pillWidth) GONE else VISIBLE
+            summary.layoutParams.width = if (stacked) available else available - strip
+            actions.layoutParams.width = strip
+            (actions.layoutParams as LayoutParams).topMargin = if (stacked) dp(4) else 0
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     })
 }
 
+private fun Agenda.timerOptions(
+    session: JSONObject, hasNote: Boolean, edit: (() -> Unit)?, finishLabel: String, finish: () -> Unit,
+) {
+    if (currentPage != null) return
+    val page = PlannerPage(this, Presentation.Sheet)
+    var pending: (() -> Unit)? = null
+    fun option(label: String, action: TimerAction, run: () -> Unit) =
+        button(label, Color.TRANSPARENT, ink) {
+            if (!page.closing) {
+                pending = run
+                page.dismiss()
+            }
+        }.apply {
+            tag = action
+            contentDescription = label
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            pad(4, 10)
+        }
+    page.install(column().apply {
+        pad(Design.mobileGutter, 12)
+        add(sheetHeader("Timer options", sheetAction("Done", page::dismiss)))
+        val options = column().apply {
+            add(option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) })
+            if (edit != null) add(option(Design.editTask, TimerAction.Edit, edit))
+            divider(.6f)
+            add(option(finishLabel, TimerAction.Stop, finish))
+        }
+        addView(ScrollView(this@timerOptions).apply { addView(options) }, LinearLayout.LayoutParams(-1, -2, 1f))
+    })
+    page.onClosed = {
+        // Do not open an editor or stop another timer if a sync replaced this session.
+        if (app.view?.optJSONObject("session")?.optString("id") == session.optString("id")) pending?.invoke()
+    }
+    page.show()
+}
+
 /** Reflow the two labels together instead of shrinking or clipping a long clock. */
-private fun Agenda.playerTiming(session: JSONObject, clock: SessionClock): LinearLayout {
-    val tint = signal(session)
-    val status = session.phase()
+private fun Agenda.playerTiming(status: String, tint: Int, clock: SessionClock): LinearLayout {
+    if (clock.hideDigits) return row().apply {
+        add(label(status, Design.metadata, tint))
+        // Keep the clock attached and visible to Android so Progress and the goal still tick.
+        addView(clock, LinearLayout.LayoutParams(0, 0))
+    }
     val phase = label(if (status == Design.onBreak) "Remaining" else status, Design.metadata, tint)
     clock.apply {
         textSize = 15f

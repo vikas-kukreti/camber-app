@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -71,6 +72,7 @@ sealed partial class Agenda : Window
     Action? refreshSettings;
     SlideWindow? settingsPage;
     SlideWindow? overlay;
+    string? expandedNext;
     bool needsDraw;
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized &&
         (overlay == null || overlay.Previewing) && (settingsPage == null || settingsPage.Previewing);
@@ -212,7 +214,7 @@ sealed partial class Agenda : Window
         viewport.Content = content;
         viewport.SizeChanged += (_, _) => CenterScene();
         header.SizeChanged += (_, _) => CenterScene();
-        var shell = ReadingColumn(viewport, viewport, notice, player);
+        var shell = ReadingColumn(viewport, viewport, SyncRecovery(), notice, player);
         var opening = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         Content = opening;
@@ -284,10 +286,11 @@ sealed partial class Agenda : Window
         {
             var s = menuSession = session;
             phase.Visible = toggle.Visible = stop.Visible = s != null;
-            finish.Visible = s != null && !(bool)s["resting"]! && s["task"]!.ToString() != "";
+            var hasTask = s != null && SessionTask(s) != null;
+            finish.Visible = hasTask;
             if (s == null) return;
             ShowTrayTime(s, ClockText(ClockValue(s)));
-            stop.Text = (bool)s["resting"]! ? Design.SkipBreak : Design.EndSession;
+            stop.Text = (bool)s["resting"]! ? Design.SkipBreak : hasTask ? EndAndKeepOpen : Design.EndSession;
         };
         tray.ContextMenuStrip.Opened += (_, _) =>
         {
@@ -325,6 +328,8 @@ sealed partial class Agenda : Window
         reminder.Tick += (_, _) => ScheduleReminder();
         Microsoft.Win32.SystemEvents.PowerModeChanged += PowerChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
+        NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
+        Closed += (_, _) => NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
         Microsoft.Win32.SystemEvents.TimeChanged += ClockChanged;
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += PreferencesChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= PreferencesChanged;
@@ -388,6 +393,15 @@ sealed partial class Agenda : Window
     void NotifyUpdate(string message) => Notify(Brand.Name, message);
     void Restore() { Show(); WindowState = WindowState.Normal; Activate(); }
     async Task<bool> Send(object input) => Accept(await Task.Run(() => Call(input)));
+    void RecheckSync()
+    {
+        if (state?["url"]?.ToString() is { Length: > 0 })
+            _ = Send(new { op = "recheckSync" });
+    }
+    void NetworkChanged(object? sender, NetworkAvailabilityEventArgs args)
+    {
+        if (args.IsAvailable) Dispatcher.InvokeAsync(RecheckSync);
+    }
     async void Control(string op, JsonNode s)
     {
         if (await Send(new { op, target = s["id"] }) && op == "stop" && session == null && !(bool)s["resting"]!)
@@ -396,10 +410,11 @@ sealed partial class Agenda : Window
     }
     // The session's parent is the plan snapshot that built this control.
     // Looking up the task on the latest state could finish a newer edit.
-    static JsonNode? SessionTask(JsonNode s)
+    static JsonNode? SessionTask(JsonNode s, bool includeRetained = false)
     {
         var id = s["task"]!.ToString();
-        if (id == "" || (bool)s["resting"]!) return null;
+        if (id == "" || (bool)s["resting"]! &&
+            (!includeRetained || FocusPlan.Remaining(s) > 0 || (bool?)s["keepOpen"] != true)) return null;
         return s.Root["tasks"]!.AsArray().OfType<JsonNode>()
             .FirstOrDefault(t => t["id"]!.ToString() == id && !(bool)t["done"]!);
     }
@@ -436,13 +451,16 @@ sealed partial class Agenda : Window
         var previous = session;
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
+        refreshSync?.Invoke();
+        refreshOverlaySync?.Invoke();
         ScheduleReminder();
         var change = previous?["id"]?.ToString() != session?["id"]?.ToString();
         // A duration or repeat edit can change the version without changing
         // any session fields. Refresh persistent controls in that case too.
         var edited = !change && (overlay != null || updateTrayClock != null) &&
             previous != null && session != null &&
-            SessionTask(previous)?["version"]?.ToString() != SessionTask(session)?["version"]?.ToString();
+            SessionTask(previous, includeRetained: true)?["version"]?.ToString() !=
+            SessionTask(session, includeRetained: true)?["version"]?.ToString();
         if ((change || edited) && updateTrayClock != null) tray.ContextMenuStrip?.Close();
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
@@ -458,10 +476,7 @@ sealed partial class Agenda : Window
             else if (session == null && finished) Chime("complete");
         }
         if (change || phaseChanged || previous?["title"]?.ToString() != session?["title"]?.ToString())
-        {
-            var label = session == null ? Brand.Name : Phase(session) + " · " + SessionTitle(session);
-            tray.Text = label[..Math.Min(62, label.Length)];
-        }
+            RefreshTrayTitle();
         if (prompt)
         {
             promptHeading = previous?["rest"]?.GetValue<int>() == 0 ? "Focus complete" : Design.BreakComplete;
@@ -485,10 +500,14 @@ sealed partial class Agenda : Window
         }
         // Tray updates shouldn't create controls that no one can see.
         needsDraw = true;
-        if (overlay != null && session != null &&
-            (change || edited || !JsonNode.DeepEquals(previous, session) ||
-             (bool)session["resting"]! && FocusPlan.UpNext(previous!, Today) != FocusPlan.UpNext(session, Today)))
-            overlay.Content = TimerCard(session, true, change || previous == null || Phase(previous) != Phase(session));
+        if (overlay != null && session != null)
+        {
+            // The engine can only suggest from its current plan. Compare with
+            // what was displayed, even when the session itself hasn't changed.
+            var upcoming = BreakPreview(session);
+            if (change || edited || !JsonNode.DeepEquals(previous, session) || expandedNext != upcoming)
+                overlay.Content = TimerCard(session, true, change || phaseChanged, upcoming);
+        }
         TimerVisibility();
         if (!change && phaseChanged && plannerVisible && previous != null && session != null &&
             SystemParameters.ClientAreaAnimation && clock.Inlines.LastInline is System.Windows.Documents.Run phase)
@@ -525,11 +544,17 @@ sealed partial class Agenda : Window
             rest ? Design.BreakIn : Design.FocusIn;
         return rest ? Design.OnBreak : Design.Focusing;
     }
-    static string SessionTitle(JsonNode s)
+    void RefreshTrayTitle()
+    {
+        var label = session == null ? Brand.Name : Phase(session) + " · " + SessionTitle(session);
+        tray.Text = label[..Math.Min(62, label.Length)];
+    }
+    string SessionTitle(JsonNode s)
     {
         if (!(bool)s["resting"]!) return s["title"]!.ToString();
         int next = Math.Min(FocusPlan.Interval, FocusPlan.Remaining(s));
-        return next > 0 ? $"{Design.NextUp} · {next} min · {s["title"]}" : Design.BreakTitle;
+        if (next == 0) return Design.BreakTitle;
+        return hideTime ? $"{Design.NextUp} · {s["title"]}" : $"{Design.NextUp} · {next} min · {s["title"]}";
     }
     long Remaining(JsonNode s) => (long)s[Preparing(s) ? "start" : "end"]! - (s["pause"]?.GetValue<long>() ??
         DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state!["offset"]!);
@@ -619,7 +644,14 @@ sealed partial class Agenda : Window
             if (e.Key == Key.Escape) overlay?.Close();
             else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) SessionEntry();
         };
-        overlay.Closed += (_, _) => { overlay = null; focusDial = null; largeClock = null; TimerVisibility(); };
+        overlay.Closed += (_, _) =>
+        {
+            overlay = null;
+            refreshOverlaySync = null;
+            focusDial = null;
+            largeClock = null;
+            TimerVisibility();
+        };
         overlay.Show(); TimerVisibility();
     }
     static Button BackToPlan(Action close)
@@ -635,39 +667,56 @@ sealed partial class Agenda : Window
     static SolidColorBrush SessionSignal(JsonNode s) => s["pause"] != null ? Paused :
         (bool)s["resting"]! ? Resting : Accent;
 
-    FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal = true)
+    // Updates can reorder tasks or replace timer controls. Keep focus on the
+    // same action and item, even when its caption changes from Pause to Resume.
+    void TrackFocus(Control button, object key)
     {
-        // A status update replaces the card. Keep keyboard focus on the same
-        // action, even when its caption changes from Pause to Resume.
-        void Track(Control button, string action)
+        button.Tag = key;
+        if (Keyboard.FocusedElement is not Control previous || !Equals(previous.Tag, key)) return;
+        // WPF re-evaluates focus at Input priority after detaching a control.
+        // Wait for that handoff without overriding a newer user selection.
+        Dispatcher.InvokeAsync(() =>
         {
-            button.Tag = (s["id"]!.ToString(), expanded, action);
-            if (Keyboard.FocusedElement is not Control previous || !Equals(previous.Tag, button.Tag)) return;
-            // WPF re-evaluates focus at Input priority after detaching a card.
-            // Wait for that handoff without overriding a newer user selection.
-            Dispatcher.InvokeAsync(() =>
-            {
-                var owner = Window.GetWindow(button);
-                var focused = Keyboard.FocusedElement;
-                if (button.IsVisible && owner?.IsActive == true &&
-                    (focused == null || focused == owner || focused == previous))
-                    button.Focus();
-            }, DispatcherPriority.Background);
-        }
+            var owner = Window.GetWindow(button);
+            var focused = Keyboard.FocusedElement;
+            if (button.IsVisible && owner?.IsActive == true &&
+                (focused == null || focused == owner || focused == previous))
+                button.Focus();
+        }, DispatcherPriority.Background);
+    }
+
+    string? BreakPreview(JsonNode s)
+    {
+        if (!(bool)s["resting"]!) return null;
+        var end = FocusPlan.LocalEnd(s, DateTimeOffset.Now);
+        return FocusPlan.UpNext(s, DayKey(end), () => SuggestFocus(end)["task"]?.ToString(), hideTime);
+    }
+
+    FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal = true) =>
+        TimerCard(s, expanded, reveal, BreakPreview(s));
+
+    FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal, string? upcoming)
+    {
+        void Track(Control button, string action) => TrackFocus(button, (s["id"]!.ToString(), expanded, action));
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
+        if (expanded) expandedNext = upcoming;
         var signal = SessionSignal(s);
         var title = s["title"]!.ToString();
-        var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
-            expanded ? signal : SessionField(s), expanded ? SessionField(s) : signal);
-        bool free = s["task"]!.ToString() == "";
-        var finish = Btn(rest ? Design.SkipBreak : Design.EndSession, () => Control("stop", s),
-            expanded ? SessionField(s) : Surface, signal);
-        if (!rest && !free) finish.ToolTip = "End the timer and leave the task open";
         var current = SessionTask(s);
+        bool emphasizeToggle = expanded && current == null;
+        var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
+            emphasizeToggle ? signal : SessionField(s), emphasizeToggle ? SessionField(s) : signal);
+        void Stop() => Control("stop", s);
+        var finish = current == null
+            ? Btn(rest ? Design.SkipBreak : Design.EndSession, Stop, expanded ? SessionField(s) : Surface, signal)
+            : Btn(Design.FinishTask, () => FinishTask(s), signal, SessionField(s));
+        if (current != null)
+        {
+            finish.ToolTip = "Mark the task complete and end the timer";
+            System.Windows.Automation.AutomationProperties.SetHelpText(finish, finish.ToolTip.ToString());
+        }
         Button? continueTask = null;
-        if (rest && FocusPlan.Remaining(s) == 0 && (bool?)s["keepOpen"] == true &&
-            s.Root["tasks"]!.AsArray().OfType<JsonNode>().FirstOrDefault(t =>
-                t["id"]!.ToString() == s["task"]!.ToString() && !(bool)t["done"]!) is { } previousTask)
+        if (rest && SessionTask(s, includeRetained: true) is { } previousTask)
         {
             // Target the break displayed here, even if a different timer starts remotely.
             var minutes = StartMinutes(previousTask);
@@ -684,7 +733,7 @@ sealed partial class Agenda : Window
             Track(continueTask, "continue");
         }
         Track(toggle, "toggle");
-        Track(finish, "finish");
+        Track(finish, current == null ? "stop" : "complete");
         if (!expanded)
         {
             var display = clock;
@@ -708,12 +757,14 @@ sealed partial class Agenda : Window
             display.Inlines.Add(clockDigits);
             display.Inlines.Add(new System.Windows.Documents.Run((hideTime ? "" : "  ") + Phase(s)) { FontSize = 14 });
             details.Children.Add(display);
-            var task = Text(rest && FocusPlan.UpNext(s, Today) is { } next ? $"Up next · {next}" : SessionTitle(s), Design.TaskTitle);
+            var task = Text(upcoming == null ? SessionTitle(s) : $"{Design.NextUp} · {upcoming}", Design.TaskTitle);
             task.TextWrapping = TextWrapping.NoWrap;
             task.TextTrimming = TextTrimming.CharacterEllipsis;
             task.ToolTip = task.Text;
             details.Children.Add(task);
-            var actions = new List<(string, Action)> { ("Capture a distraction", () => SessionEntry()) };
+            var actions = new List<(string, Action)>();
+            if (current != null) actions.Add((EndAndKeepOpen, Stop));
+            actions.Add(("Capture a distraction", () => SessionEntry()));
             if (current != null)
             {
                 actions.Add(("Where to resume", () => SessionEntry(current)));
@@ -722,10 +773,10 @@ sealed partial class Agenda : Window
                     actions.Add(("Schedule for today", () => { SelectDay(DateTime.Today); Schedule(current, "Today"); }));
                 else if (string.CompareOrdinal(current["day"]!.ToString(), Today) < 0)
                     actions.Add(("Move to today", () => Act("moveToday", current)));
-                actions.Add((Design.FinishTask, () => FinishTask(s)));
             }
             actions.Add((TimeAction, ToggleTime));
             var more = MenuButton(Symbol.More, "Session options", actions.ToArray());
+            if (current != null) System.Windows.Automation.AutomationProperties.SetHelpText(more, EndAndKeepOpen);
             Track(more, "more");
             var strip = ReadingRow(details, miniDial, details, toggle, finish, more);
             strip.Margin = new Thickness(14, 8, 14, 8);
@@ -756,6 +807,9 @@ sealed partial class Agenda : Window
         Track(capture, "capture");
         Track(visibility, "time");
         Docked(layout, ReadingRow(back, back, capture, visibility), Dock.Top);
+        var recovery = SyncRecovery(expanded: true);
+        Track(recovery, "sync");
+        Docked(layout, recovery, Dock.Top);
         void Center(StackPanel parent, TextBlock text)
         {
             text.TextAlignment = TextAlignment.Center;
@@ -775,7 +829,7 @@ sealed partial class Agenda : Window
         if (rest)
         {
             Center(stack, Text(Design.BreakHint, 16, Muted));
-            if (FocusPlan.UpNext(s, Today) is { } upcoming)
+            if (upcoming != null)
                 Center(stack, Text($"{Design.NextUp} · {upcoming}", Design.Metadata, Muted));
         }
         else if (SessionTask(s) is { } active && active["subtasks"] is JsonArray { Count: > 0 } steps)
@@ -805,7 +859,7 @@ sealed partial class Agenda : Window
             }
             else Center(stack, Text("All steps complete", Design.Metadata, Muted));
         }
-        if (!rest && FocusPlan.Remaining(s) > 0)
+        if (!hideTime && !rest && FocusPlan.Remaining(s) > 0)
             Center(stack, Text($"{FocusPlan.Remaining(s)} min of focus left after this interval", Design.Metadata, Muted));
         focusDial = new Dial(Design.DialSize, Design.DialStroke, signal, reveal);
         var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(34, 0, 34, 0) };
@@ -834,7 +888,7 @@ sealed partial class Agenda : Window
             Height = 82, HorizontalAlignment = HorizontalAlignment.Center });
         if (!hideTime && !FocusPlan.CountingUp(s))
         {
-            var end = DateTimeOffset.FromUnixTimeMilliseconds((long)s["end"]! - (long)state!["offset"]!).LocalDateTime;
+            var end = FocusPlan.LocalEnd(s, DateTimeOffset.Now);
             var detail = !running || Preparing(s) ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
                 rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
             Center(face, Text(detail, Design.Metadata, Muted));
@@ -853,12 +907,12 @@ sealed partial class Agenda : Window
         if (continueTask != null) stack.Children.Add(continueTask);
         if (current != null)
         {
-            var finishTask = Btn(Design.FinishTask, () => FinishTask(s), Paper, Muted);
+            var stop = Btn(EndAndKeepOpen, Stop, Paper, Muted);
             var note = Btn("Where to resume", () => SessionEntry(current), Paper, Accent);
-            Track(finishTask, "complete");
+            Track(stop, "stop");
             Track(note, "note");
             stack.Children.Add(new StackPanel { Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center, Children = { note, finishTask } });
+                HorizontalAlignment = HorizontalAlignment.Center, Children = { note, stop } });
         }
         layout.Children.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         return layout;
@@ -867,7 +921,7 @@ sealed partial class Agenda : Window
     void CenterScene() => scene.MinHeight = scene.Child == null || calendarOpen || state?["breakPrompt"] != null
         ? 0 : Math.Max(0, viewport.ActualHeight - header.ActualHeight - (shortPlan ? 22 : 36));
 
-    void Draw()
+    void Draw(JsonNode? focusSuggestion = null)
     {
         if (state == null) return;
         needsDraw = false;
@@ -922,6 +976,11 @@ sealed partial class Agenda : Window
             t["id"]!.ToString() == morningId && t["day"]!.ToString() == day && t["minute"] == null) : null;
         if (suggestion == null) morningId = null;
         var planned = open.Where(t => t["day"]!.ToString() == day || Preview(t)).ToList();
+        // Ask only while drawing an idle Today with a choice of tasks. Play
+        // still uses the task estimate or this device's timer preference.
+        if (session == null && selected == DateTime.Today)
+            FocusPlan.PromoteSuggestion(planned, day, null,
+                focusSuggestion == null ? SuggestedTask : () => focusSuggestion["task"]?.ToString());
         var firstAction = session == null ? planned.FirstOrDefault(t => !Preview(t)) : null;
         var minutes = planned.Sum(t => (long)t["minutes"]!);
         AddCalendar(inbox.Count(t => !(bool)t["done"]!), $"{planned.Count} open" + (minutes > 0 ? $" · {minutes} min estimated" : ""),
@@ -931,7 +990,7 @@ sealed partial class Agenda : Window
         var celebrate = list.Count > 0 && open.Count == 0 && folded;
         if (session == null && (welcome || celebrate))
         {
-            SetActions();
+            SetActions(emptyDay: welcome);
             scene.Child = OpenDay(list.Count, focused);
             CenterScene();
             completedVisible = false;
@@ -940,8 +999,8 @@ sealed partial class Agenda : Window
         scene.Child = null;
         scene.MinHeight = 0;
         const string earlier = "Earlier tasks";
-        // Only read-only repeat previews can precede the first actionable task.
-        // Put them in the list below it, keeping the order of all other rows.
+        // Promote exactly one row before grouping and registering keyboard
+        // navigation. Stable sorting preserves the remaining schedule order.
         string Group(JsonNode t) => t == firstAction ? Design.NextUp : (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day && !Preview(t) ? earlier : t["minute"] == null ? "Anytime" : "Schedule";
         list = list.Where(t => !Active(t) || Preview(t)).OrderBy(t => Group(t) switch
@@ -1036,6 +1095,7 @@ sealed partial class Agenda : Window
                     Child = done ? Glyph(Symbol.Check, Muted, 16) : null
                 }, () => Toggle(t), Brushes.Transparent);
                 check.Padding = new Thickness(4);
+                TrackFocus(check, (t["id"]!.ToString(), "toggle"));
                 check.ToolTip = done ? "Reopen task" : "Complete task";
                 System.Windows.Automation.AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + t["title"]);
                 leading = check;
@@ -1068,7 +1128,8 @@ sealed partial class Agenda : Window
                     title.LineHeight = compactPlan ? 26 : 28;
                     title.MaxHeight = 2 * title.LineHeight;
                 });
-                var timing = duration == 0 ? "Count up" : $"{duration} min focus";
+                var timing = duration == 0 ? "Count up" : (int)t["minutes"]! == 0 ?
+                    $"{duration} min timer" : $"{duration} min estimated";
                 var next = Text($"{Design.NextUp} · {timing}", Design.Metadata, Accent);
                 body.Children.Add(next);
                 details = details.Length == 0 ? next.Text : $"{next.Text} · {details}";
@@ -1108,7 +1169,11 @@ sealed partial class Agenda : Window
             edit.Padding = new Thickness(2, 3, 6, 3);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             var namePrefix = preview ? "View " : "Edit ";
-            if (featured) edit.ToolTip = $"{title.Text}\n{details}";
+            if (featured)
+            {
+                details += "\nCtrl+Enter to start";
+                edit.ToolTip = $"{title.Text}\n{details}";
+            }
             else if (details.Length > 0) edit.ToolTip = details;
             System.Windows.Automation.AutomationProperties.SetName(edit, namePrefix + title.Text);
             System.Windows.Automation.AutomationProperties.SetHelpText(edit, t == suggestion ? $"{Design.Suggested}. {details}" : details);
@@ -1248,7 +1313,7 @@ sealed partial class Agenda : Window
         }
         if (minutes > 0 && featuredMinutes != minutes)
         {
-            if (featuredMinutes.HasValue) parts.Add($"{minutes} min planned");
+            if (featuredMinutes.HasValue) parts.Add($"{minutes} min estimated");
             else if (!compact || task["minute"] == null) parts.Add($"{minutes} min");
         }
         var rule = task["repeat"]!.ToString();
@@ -1473,7 +1538,9 @@ sealed partial class Agenda : Window
         actions.Children.Add(save);
         dialog.Loaded += (_, _) => title.Focus(); dialog.ShowDialog();
     }
-    void Settings()
+    void Settings() => Settings(openSync: false);
+
+    void Settings(bool openSync)
     {
         if (state == null || refreshSettings != null || overlay != null) return;
         var layout = new DockPanel { Background = Paper };
@@ -1485,7 +1552,6 @@ sealed partial class Agenda : Window
         dialog.Foreground = Ink;
         var back = BackToPlan(dialog.Close);
         Docked(layout, back, Dock.Top);
-        dialog.Loaded += (_, _) => back.Focus();
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(); } };
         var body = new StackPanel { MaxWidth = 620, Margin = new Thickness(24, 0, 24, 24) };
         layout.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
@@ -1493,10 +1559,9 @@ sealed partial class Agenda : Window
         var token = new PasswordBox();
         bool savingSync = false;
         bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
-        bool saved = false;
         dialog.Closing += (_, e) =>
         {
-            e.Cancel = savingSync || (!saved && EditingSync() &&
+            e.Cancel = savingSync || (EditingSync() &&
                 !Confirm(dialog, Design.DiscardChanges, Design.SyncDevices, "Discard", Design.KeepEditing, true));
         };
         var heading = Text("Settings", Design.PageTitle);
@@ -1505,27 +1570,53 @@ sealed partial class Agenda : Window
         var refreshFocus = FocusSettings(body);
         ReminderSetting(body);
         WindowsNotifications(body);
-        var sync = new StackPanel();
+        var sync = new StackPanel { Margin = new Thickness(0, 22, 0, 0) };
         var summary = Text("");
+        summary.Margin = new Thickness(0, 0, 0, 6);
+        sync.Children.Add(summary);
         var detail = Text("", 14, Muted);
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(detail, System.Windows.Automation.AutomationLiveSetting.Polite);
         sync.Children.Add(detail);
+        bool saved = false;
+        void DescribeSync()
+        {
+            var status = state["status"]!.ToString();
+            var label = status == "Live" ? "Server connection verified" : status;
+            summary.Text = $"{Design.SyncDevices}   ·   {label}";
+            var result = !saved || status == "Live" ? "" : status == "On device" ?
+                "Sync disconnected. " : "Settings saved on this device. ";
+            detail.Text = result + state["syncDetail"];
+            detail.Foreground = status == "Check token" || state["issue"]!.ToString() != "" ? Danger : Muted;
+            System.Windows.Automation.AutomationProperties.SetHelpText(token, status == "Check token" ? detail.Text : "");
+            System.Windows.Automation.AutomationProperties.SetHelpText(url, status == "Check token" ? "" : detail.Text);
+        }
         refreshSettings = () =>
         {
-            summary.Text = $"{Design.SyncDevices}   ·   {state["status"]}";
-            detail.Text = state["syncDetail"]!.ToString();
+            DescribeSync();
             refreshFocus();
         };
         refreshSettings();
         Field(sync, "Server URL", url);
         Field(sync, "Pairing token", token);
-        if (url.Text != "") sync.Children.Add(Text(Design.DisconnectHint, Design.Metadata, Muted));
-        summary.Margin = new Thickness(0, 22, 0, 6);
-        body.Children.Add(summary);
+        var disconnect = Text(Design.DisconnectHint, Design.Metadata, Muted);
+        sync.Children.Add(disconnect);
         body.Children.Add(sync);
+        void FocusSync()
+        {
+            if (state["status"]!.ToString() == "Check token") token.Focus();
+            else url.Focus();
+            sync.BringIntoView();
+        }
+        dialog.Loaded += (_, _) =>
+        {
+            if (openSync) FocusSync();
+            else back.Focus();
+        };
         var syncError = Text("", Design.Metadata, Danger);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(syncError, System.Windows.Automation.AutomationLiveSetting.Polite);
         body.Children.Add(syncError);
-        var done = Btn("Save sync", async () =>
+        var done = Btn("Save sync", null, ActionFill, White);
+        done.Click += async (_, _) =>
         {
             if (savingSync || !EditingSync()) return;
             savingSync = true;
@@ -1542,11 +1633,21 @@ sealed partial class Agenda : Window
                 return;
             }
             Accept(result);
-            saved = true;
-            dialog.Close();
-        }, ActionFill, White);
-        void RefreshAction()
+            // Saving writes the credentials locally. Leave the server status
+            // visible while the engine checks them in the background.
+            url.Text = state["url"]!.ToString();
+            token.Clear();
+            RefreshAction(justSaved: true);
+            FocusSync();
+        };
+        void RefreshAction(bool justSaved = false)
         {
+            if (saved != justSaved)
+            {
+                saved = justSaved;
+                DescribeSync();
+            }
+            disconnect.Visibility = state["url"]!.ToString() == "" ? Visibility.Collapsed : Visibility.Visible;
             syncError.Visibility = Visibility.Collapsed;
             done.Visibility = EditingSync() ? Visibility.Visible : Visibility.Collapsed;
         }

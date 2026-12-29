@@ -32,6 +32,7 @@ sealed partial class Agenda
     void TrackTask(Button edit, JsonNode task, bool preview = false, bool active = false)
     {
         taskButtons.Add(edit);
+        if (!active) TrackFocus(edit, (task["id"]!.ToString(), preview ? "preview" : "edit"));
         edit.PreviewKeyDown += (_, e) =>
         {
             if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down)
@@ -153,6 +154,54 @@ sealed partial class Agenda
         return panel;
     }
 
+    Action? refreshSync, refreshOverlaySync;
+    void OpenSync()
+    {
+        if (overlay == null) { Settings(openSync: true); return; }
+        // Leave full screen without stopping the session. Settings belongs to
+        // the planner so a timer ending cannot close an in-progress token edit.
+        overlay.Closed += (_, _) => Dispatcher.InvokeAsync(() => Settings(openSync: true));
+        overlay.Close();
+    }
+
+    Button SyncRecovery(bool expanded = false)
+    {
+        var message = Text("", Design.Metadata, Danger);
+        var action = Text("", Design.Metadata, Accent);
+        action.Margin = new Thickness(12, 0, 0, 0);
+        var button = Btn(ReadingRow(message, message, action), OpenSync, Surface);
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        button.Margin = new Thickness(Design.DesktopGutter, 4, Design.DesktopGutter, 0);
+        button.MaxWidth = Design.DesktopWidth;
+        button.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(button, AutomationLiveSetting.Polite);
+        void Refresh()
+        {
+            var status = state!["status"]!.ToString();
+            var issue = state["issue"]!.ToString();
+            if (status is not ("Offline" or "Check token") && issue == "")
+            {
+                button.Visibility = Visibility.Collapsed;
+                return;
+            }
+            message.Text = status switch
+            {
+                "Check token" => "Sync · Check token",
+                "Offline" when issue == "" => "Sync offline · Retrying automatically",
+                _ => issue
+            };
+            action.Text = status == "Check token" ? "Update token" : "Sync settings";
+            button.ToolTip = state["syncDetail"]!.ToString();
+            AutomationProperties.SetName(button, $"{message.Text}. {action.Text}");
+            AutomationProperties.SetHelpText(button, button.ToolTip.ToString());
+            button.Visibility = Visibility.Visible;
+        }
+        if (expanded) refreshOverlaySync = Refresh;
+        else refreshSync = Refresh;
+        if (state != null) Refresh();
+        return button;
+    }
+
     StackPanel Tools(int count, string? planned = null)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -162,12 +211,11 @@ sealed partial class Agenda
         AutomationProperties.SetName(search, Design.SearchTasks);
         actions.Children.Add(search);
 
-        var issue = state!["issue"]!.ToString();
-        var dots = Glyph(Symbol.More, issue == "" ? Ink : Danger);
+        var dots = Glyph(Symbol.More, Ink);
         dots.StrokeThickness = 3;
         var more = Btn(dots, null, Paper);
         more.Padding = new Thickness(6);
-        more.ToolTip = issue == "" ? "More options" : issue;
+        more.ToolTip = "More options";
         AutomationProperties.SetName(more, "More options");
         var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom,
             FontFamily = Body, FontSize = 15, MinWidth = 216 };
@@ -188,7 +236,6 @@ sealed partial class Agenda
         menu.Items.Add(new Separator());
         var settings = Option(Symbol.Settings, "Settings", Settings);
         settings.InputGestureText = "Ctrl+,";
-        settings.ToolTip = issue == "" ? state["status"]!.ToString() : issue;
         if (planned != null)
         {
             menu.Items.Add(new Separator());
@@ -469,7 +516,7 @@ sealed partial class Agenda
         panel.Children.Add(heading);
         panel.Children.Add(Text(Design.WhatsNext, Design.PageTitle));
         var preferred = state!["continueTask"]?.ToString();
-        var open = FocusPlan.Choices(tasks, Today, preferred).ToList();
+        var open = FocusPlan.NextChoices(tasks, Today, preferred, SuggestedTask);
         if (choicePrompt != target)
         {
             choicePrompt = target;
@@ -496,6 +543,7 @@ sealed partial class Agenda
                 body.Children.Add(Text(note, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
             var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Surface);
+            TrackFocus(pick, (target, t["id"]!.ToString(), "choice"));
             DescribeStart(pick, minutes);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             pick.Margin = new Thickness(0, 12, 0, 0);
@@ -615,7 +663,9 @@ sealed partial class Agenda
     {
         var body = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 16, 0, 16) };
-        body.Children.Add(Desk(completed > 0));
+        var desk = new Viewbox { Child = Desk(completed > 0), StretchDirection = StretchDirection.DownOnly };
+        OnArrangePlan(() => desk.Height = shortPlan ? 100 : 144);
+        body.Children.Add(desk);
         var title = Text(completed > 0 ? Design.AllDone : Design.EmptyDay, Design.EmptyTitle);
         title.TextAlignment = TextAlignment.Center;
         title.Margin = new Thickness(0, 14, 0, 6);
@@ -633,9 +683,18 @@ sealed partial class Agenda
         }
         else
         {
-            var hint = Text("Try “Buy groceries tomorrow at 6pm” below.", 15, Muted);
+            var hint = Text("Add a task below or focus without one.", 15, Muted);
             hint.TextAlignment = TextAlignment.Center;
             body.Children.Add(hint);
+            var label = preferredMinutes == 0 ? "Start counting up" : $"Start {preferredMinutes} min";
+            var start = Btn(IconLabel(Symbol.Play, label, White), StartPomodoro, ActionFill, White);
+            DescribeFreeTimer(start);
+            TrackFocus(start, (day, "free"));
+            body.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 10, 0, 0), Children = { start, TimerOptions() }
+            });
         }
         return body;
     }

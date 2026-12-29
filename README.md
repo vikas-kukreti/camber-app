@@ -20,9 +20,10 @@ you finish. The illustration stays still with Reduce Motion enabled.
 
 On Mac, iPhone and Android, use the bottom bar to open **Today**, **Inbox**,
 **Upcoming** or **Progress**. In short phone windows you can find these
-shortcuts in **…**. **Up next** shows the first available task and the
-timer that play will start. The dial shows how much of an hour you've
-planned, up to a full circle. **Count up** leaves the dial open.
+shortcuts in **…**. On Today, **Up next** and **Suggestions** use your
+schedule, recent work and resume notes to pick the same task. The dial shows
+the duration that play will start, up to a full hour. **Count up** leaves
+the dial open. On an empty day, use the start button to focus without a task.
 
 - **Quick capture.** Try `DSA 45m`, `Buy groceries tomorrow at 6pm`,
   `Submit assignment Friday` or `Read every night at 9`. Camber recognizes
@@ -78,7 +79,9 @@ planned, up to a full circle. **Count up** leaves the dial open.
   it fills the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the controls with your active task.
   On Android and Apple devices, tap the compact timer or swipe up on it
-  to return to fullscreen focus. On Android, hold the active title to edit the task.
+  to return to fullscreen focus. On Android, tap the checkmark to finish
+  the task. Open **…** on the timer to edit the task, leave a resume note or
+  end the session with the task still open.
   To switch tasks, press play on another task and confirm **Switch focus**.
   Open focus setup beside the timer shortcut. On Android, you can also
   hold a task's play button to adjust its timer before starting. Choose an optional task,
@@ -149,7 +152,9 @@ On Android, swipe back once to hide the keyboard. Swipe again to leave the
 editor. If you changed the task, Camber asks whether to discard your edits.
 
 In **Settings → Sync devices**, turn on **Listen for sessions in the background** on Android to receive remote
-starts while the app is closed. Android may delay delivery in Doze mode. After
+starts while the app is closed. Allow notifications and keep the **Live timer**
+channel enabled. Android shows an ongoing notification while listening and
+may delay delivery in Doze mode. After
 a force-stop, reopen the app to reconnect.
 
 The iOS preview includes Live Activities and local alerts. It syncs while the
@@ -183,8 +188,9 @@ from [the previous app](https://github.com/vikas-kukreti/camber-app/releases/tag
 
 ## Pair devices
 
-Already using sync? **Update the relay first, then the apps to 0.10.27 or later**
-for tasks without estimates, resume notes and count-up timers. Stop the old
+Already using sync? **Update the relay first, then the apps to 0.10.30 or later.**
+This protects a newer timer on the same task if a device sends a delayed
+**Finish task** after working offline. Stop the old
 relay, back up your plan file and start the new binary with the same
 `DAY_FILE` and `DAY_TOKEN`. Older apps cannot sync while a stopwatch runs.
 If the relay is
@@ -208,6 +214,10 @@ engine/target/release/relay
 Save the generated `DAY_TOKEN` and reuse it when you restart the relay.
 Enter the same server URL and token in **Settings → Sync devices** on each device.
 On Android, open **… → Settings** from Today.
+Wait for **Live** on each device. This confirms that the device has exchanged
+data with the server. To check the handoff, start a timer on one device and
+pause it on the other. If you see **Check token**, re-enter the server's
+pairing token. **Offline** retries automatically.
 
 The relay listens on `127.0.0.1:5123` by default. Use an HTTPS reverse proxy for
 remote access or set `DAY_BIND` to a private VPN address and port. The relay

@@ -1,6 +1,7 @@
 """Exercise the actual C boundary in separate processes against a disposable relay."""
 import ctypes
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from contextlib import ExitStack
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -48,6 +49,251 @@ class OldRelay(BaseHTTPRequestHandler):
         self.server.received.append(request)
         self.send_response_only(422 if "device" not in request else 204)
         self.end_headers()
+
+class TestRelay(BaseHTTPRequestHandler):
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        status = self.server.status
+        if request["revision"] and not request["events"]:
+            # Hold the first poll across a credential change. It returns an
+            # error for the previous connection, with the very same revision.
+            if not self.server.poll.is_set():
+                self.server.poll.set()
+                self.server.release.wait(6)
+                status = 401
+            else:
+                self.server.repoll.set()
+                self.server.finish.wait(6)
+                status = 204
+        if request["events"]:
+            self.server.writes += 1
+            if self.server.writes == 1:
+                self.server.writing.set()
+                self.server.allow_ack.wait(6)
+                event, = request["events"]
+                key = event["key"]
+                self.server.board["tasks"][key] = dict(event["command"]["task"], id=key, version=key)
+                self.server.ack = event["seq"]
+        self.send_response_only(status)
+        self.end_headers()
+        if status == 200:
+            # A plain legacy reply: no capability flags or history.
+            board = request["seed"] or self.server.board
+            self.server.board = board
+            self.wfile.write(json.dumps(dict(board=board, ack=self.server.ack, conflict=False,
+                                  revision="same", now=int(time.time()*1000))).encode())
+
+def sync_feedback(launch, folder, token):
+    with ThreadingHTTPServer(("127.0.0.1", 0), TestRelay) as server:
+        server.poll, server.release = threading.Event(), threading.Event()
+        server.repoll, server.finish = threading.Event(), threading.Event()
+        server.writing, server.allow_ack = threading.Event(), threading.Event()
+        server.writes = server.ack = 0
+        server.status = 403
+        url = f"http://127.0.0.1:{server.server_port}"
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        client = launch("feedback")
+        try:
+            local = send(client, "save", task=dict(title="Local", minutes=10, repeat="none"))
+            assert local["status"] == "On device" and not local["syncVerified"]
+            assert not local["syncPending"] and send(client, "recheckSync") == local
+            def connect(token):
+                state = send(client, "connect", url=url, token=token)
+                assert state["status"] == "Sending" and not state["syncVerified"]
+                assert token not in json.dumps(state)
+            connect(token)
+            rejected = expect(client, lambda s: s["status"] == "Check token")
+            assert "token" in rejected["syncDetail"] == rejected["issue"]
+            assert not rejected["syncVerified"] and token not in json.dumps(rejected)
+            assert rejected["syncPending"]
+            assert send(client, "sounds", value=False)["issue"] == rejected["issue"]
+            server.status = 204
+            connect(token)
+            state = expect(client, lambda s: s["status"] == "Offline")
+            assert not state["syncVerified"] and "confirm" in state["syncDetail"]
+            client.terminate()
+            client.wait()
+
+            # Reopen just before the warning threshold. A waiting observer
+            # must see the warning without another edit or a countdown tick.
+            path = Path(folder, "feedback.json")
+            disk = json.loads(path.read_text())
+            assert disk["seed"] and disk["queued_since"] > 0
+            disk["queued_since"] = int(time.time()*1000) - 29_000
+            path.write_text(json.dumps(disk))
+            server.status = 503
+            client = launch("feedback")
+            state = expect(client, lambda s: s["status"] == "Offline")
+            assert "connection" in state["syncDetail"] and not state["syncVerified"]
+            if not state["issue"]:
+                state = send(client, "wait", serial=state["serial"])
+            assert "queued" in state["issue"] == state["syncDetail"]
+            assert state["tasks"] == local["tasks"]
+
+            # No new connect call: retries recover and acknowledge the seed.
+            server.status = 200
+            state = expect(client, lambda s: s["status"] == "Live")
+            assert state["syncVerified"] and not state["issue"]
+            assert not state["syncPending"]
+            assert state["tasks"] == local["tasks"] and server.poll.wait(3)
+            assert "queued_since" not in json.loads(path.read_text())
+            server.status = 403
+            connect(token + "-wrong")
+            denied = expect(client, lambda s: s["status"] == "Check token")
+            assert not denied["syncVerified"]
+            server.status = 200
+            connect(token + "-new")
+            state = expect(client, lambda s: s["status"] == "Live")
+            assert server.repoll.wait(3)
+            server.release.set()
+            assert state == send(client)
+
+            # Fresh checks bypass the old poll and any failure backoff. A new
+            # poll must be listening before the held request is released.
+            server.repoll.clear()
+            server.status = 503
+            check = send(client, "recheckSync")
+            assert check["status"] == "Sending" and not check["syncVerified"] and not check["syncPending"]
+            expect(client, lambda s: s["status"] == "Offline")
+            server.status = 200
+            send(client, "recheckSync")
+            expect(client, lambda s: s["status"] == "Live")
+            assert server.repoll.wait(3)
+
+            # A network notification while a write is in flight must not
+            # discard its acknowledgement or duplicate the outgoing batch.
+            send(client, "save", task=dict(title="Writing", minutes=5, repeat="none"))
+            assert server.writing.wait(3)
+            server.repoll.clear()
+            check = send(client, "recheckSync")
+            assert check["syncPending"] and not check["syncVerified"]
+            assert send(client, "recheckSync") == check
+            server.allow_ack.set()
+            state = expect(client, lambda s: s["status"] == "Live")
+            assert not state["syncPending"] and server.repoll.wait(3) and server.writes == 1
+            assert len(state["tasks"]) == 2
+            # A 200 response with no acknowledgement progress must not
+            # publish Live or discard the outstanding local edit.
+            pending = send(client, "save", task=dict(title="Queued", minutes=5, repeat="none"))
+            assert pending["status"] == "Sending" and pending["syncVerified"]
+            unconfirmed = expect(client, lambda s: s["status"] == "Offline")
+            assert not unconfirmed["syncVerified"] and unconfirmed["tasks"] == pending["tasks"]
+            assert len(json.loads(path.read_text())["pending"]) == 1
+            state = send(client, "connect", url="", token="")
+            assert state["status"] == "On device" and not state["syncVerified"]
+        finally:
+            server.allow_ack.set()
+            server.release.set()
+            server.finish.set()
+            client.terminate()
+            client.wait()
+            server.shutdown()
+            worker.join()
+
+def pairing_and_finish(launch, folder, token, seq):
+    with ExitStack() as cleanup:
+        def track(child):
+            cleanup.callback(child.wait)
+            cleanup.callback(child.terminate)
+            return child
+        def fresh(name):
+            relay = track(subprocess.Popen([target / "relay"], cwd=folder, stdout=subprocess.PIPE,
+                text=True, env=dict(os.environ, DAY_BIND="127.0.0.1:0", DAY_TOKEN=token,
+                                    DAY_FILE=f"{name}-{seq}.json")))
+            return "http://" + relay.stdout.readline().split()[-1]
+        def live(client):
+            state = expect(client, lambda s: s["status"] == "Live")
+            assert state["syncVerified"] and not state["syncPending"]
+            return state
+        def pair(client, url):
+            send(client, "connect", url=url, token=token)
+            return live(client)
+        def disconnect(client):
+            state = send(client, "connect", url="", token="")
+            assert state["status"] == "On device" and not state["syncVerified"]
+        def wrong(client, url):
+            send(client, "connect", url=url, token=token + "-wrong")
+            state = expect(client, lambda s: s["status"] == "Check token")
+            assert state["syncPending"] and not state["syncVerified"]
+        def save(client, title, task=None):
+            task = task or dict(minutes=10, repeat="none")
+            state = send(client, "save", task=dict(task, title=title))
+            return next(t for t in state["tasks"] if t["title"] == title)
+
+        original, fresh_url = fresh("original"), fresh("fresh")
+        name = f"migrating-{seq}"
+        path = Path(folder, name + ".json")
+        def disk():
+            return json.loads(path.read_text())
+        a = track(launch(name))
+        task = save(a, "Local")
+        pair(a, original)
+        if seq:
+            task = save(a, "Edited", task)
+            live(a)
+        previous = disk()
+        assert previous["seq"] == seq
+        disconnect(a)
+        a.terminate()
+        a.wait()
+        a = track(launch(name))
+        if seq:
+            task = save(a, "Offline edit", task)
+        wrong(a, fresh_url)
+        transfer = disk()
+        assert transfer["seq"] == 0 and transfer["device"] != previous["device"]
+        assert transfer["seed"]["tasks"][task["id"]] == task
+        task = save(a, "While correcting token", task)
+        a.terminate()
+        a.wait()
+        a = track(launch(name))
+        expect(a, lambda s: s["status"] == "Check token")
+        assert pair(a, fresh_url)["tasks"] == [task]
+        assert disk()["device"] == transfer["device"] and disk()["seq"] == 1
+        assert not disk().get("previous_relay")
+        b = track(launch(f"peer-{seq}"))
+        assert pair(b, fresh_url)["tasks"] == [task]
+
+        # A failed attempt at a different URL must not strand the original
+        # outbox. Returning must also respect remote deletions while away.
+        deleted = save(b, "Remove remotely")
+        expect(a, lambda s: len(s["tasks"]) == 2)
+        disconnect(a)
+        task = save(a, "Before failed move", task)
+        wrong(a, original)
+        task = save(a, "After failed move", task)
+        send(b, "delete", target=deleted["id"], version=deleted["version"])
+        live(b)
+        disconnect(a)
+        assert pair(a, fresh_url + "/")["tasks"] == [task]
+        assert disk()["device"] == transfer["device"] and disk()["seq"] == 3
+        expect(b, lambda s: s["tasks"] == [task])
+
+        # A checked-off session on an offline phone must not finish another
+        # device's replacement timer, even for an unchanged task.
+        args = dict(target=task["id"], version=task["version"])
+        first = send(b, "start", **args)["session"]["id"]
+        expect(a, lambda s: s["session"] and s["session"]["id"] == first)
+        send(a, "visible", value=False)
+        offline = send(a, "finish", target=first)
+        assert offline["tasks"][0]["done"] and offline["syncPending"]
+        assert disk()["pending"][0]["command"]["expectedSession"] == first
+        a.terminate()
+        a.wait()
+        send(b, "stop", target=first)
+        second = send(b, "start", **args)["session"]["id"]
+        live(b)
+        a = track(launch(name))
+        state = live(a)
+        assert state["session"]["id"] == second and state["tasks"] == [task]
+        assert "conflict" in state["issue"]
+        assert send(a, "sounds", value=False)["issue"] == state["issue"]
+        assert send(a, "goal", minutes=15)["issue"] == state["issue"]
+        assert send(b)["session"]["id"] == second
+        send(a, "finish", target=second)
+        assert not live(a)["issue"]
+        expect(b, lambda s: not s["session"] and s["tasks"][0]["done"])
 
 def flexible_focus(a, b, url, token):
     # Measure actual action-to-peer visibility across two separate native stores.
@@ -156,6 +402,9 @@ with tempfile.TemporaryDirectory() as folder:
 
     a, b = launch("a"), launch("b")
     try:
+        sync_feedback(launch, folder, token)
+        for seq in (0, 1):
+            pairing_and_finish(launch, folder, token, seq)
         # Reopen after sleeping through a break. Dismissing is local and a late
         # callback from another session must not dismiss the current prompt.
         path = Path(folder, "wake.json")
@@ -282,12 +531,23 @@ with tempfile.TemporaryDirectory() as folder:
             send(a, "connect", url="", token="")
             old.shutdown()
             worker.join()
+        send(a, "connect", url=url, token=token + "-wrong")
+        denied = expect(a, lambda s: s["status"] == "Check token")
+        assert not denied["syncVerified"] and "token" in denied["issue"]
+        assert denied["tasks"][0]["notes"] == "Offline"
         for device in [a, b]:
-            send(device, "connect", url=url, token=token)
-            expect(device, lambda s: s["status"] == "Live")
+            saved = send(device, "connect", url=url, token=token)
+            assert saved["status"] == "Sending" and not saved["syncVerified"]
+            live = expect(device, lambda s: s["status"] == "Live")
+            assert live["syncVerified"] and not live["issue"]
         for incomplete in (dict(url="", token=token), dict(url=url, token=""), dict(url="/", token="")):
             assert "pairing token" in send(a, "connect", reject=True, **incomplete)["error"]
             assert send(a)["url"] == url
+        for invalid in (dict(url=url, token="short"), dict(url="http:///sync", token=token),
+                        dict(url=url + "/?key=bad", token=token)):
+            error = send(a, "connect", reject=True, **invalid)["error"]
+            assert "Disconnect" not in error and token not in error
+            assert send(a)["syncVerified"] and send(a)["url"] == url
         synced = expect(b, lambda s: len(s["tasks"]) == 1)["tasks"][0]
         assert synced["title"] == "Before pairing" and synced["notes"] == "Offline" and synced["subtasks"] == rows
         # Send the legacy protocol directly to the upgraded relay.

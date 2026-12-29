@@ -3,6 +3,7 @@ package app.focuscore.planner
 import android.app.*
 import android.appwidget.*
 import android.content.*
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -52,10 +53,22 @@ fun JSONObject.phase() =
         else -> Design.focusing
     }
 
+internal fun Context.notificationsAllowed(manager: NotificationManager) =
+    (Build.VERSION.SDK_INT < 33 ||
+        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+        manager.areNotificationsEnabled()
+
+internal fun Context.timerImportance(): Int {
+    val manager = getSystemService(NotificationManager::class.java)
+    if (!notificationsAllowed(manager)) return NotificationManager.IMPORTANCE_NONE
+    return manager.getNotificationChannel("timer")?.importance ?: NotificationManager.IMPORTANCE_NONE
+}
+
 class DayApp : Application() {
     val main = Handler(Looper.getMainLooper())
     internal val reminders by lazy { AnytimeReminders(this) }
     internal val quiet by lazy { QuietFocus(this) }
+    internal val syncRecovery by lazy { SyncRecovery(this) }
     private val io = Executors.newSingleThreadExecutor()
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
@@ -66,11 +79,9 @@ class DayApp : Application() {
     var agendaFocused = false
     // System Back can finish the root activity even while the app stays alive.
     var selectedDate: LocalDate? = null
-    var syncListener: ((JSONObject) -> Unit)? = null
     // Natural starts, breaks and completions pair the chime with a haptic while a plan is visible.
     var cue: ((String) -> Unit)? = null
     var live: Live? = null
-    private var syncing = true
     private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
     // Some OEMs substitute the title for Android's built-in chip chronometer.
     var textCountdown: Boolean
@@ -123,6 +134,7 @@ class DayApp : Application() {
                         if (view == null) {
                             openError = state.getString("error")
                             reminders.finishBroadcasts()
+                            syncRecovery.openFailed()
                             openingChanged?.invoke()
                         } else message(state.getString("error"))
                     }
@@ -206,7 +218,7 @@ class DayApp : Application() {
             cue?.invoke(cueKind)
         }
         val issue = state.getString("issue")
-        if (issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)
+        if (agendaFocused && issue.isNotEmpty() && issue != view?.optString("issue")) message(issue)
         view = state
         openingChanged?.invoke()
         if ((hadPrompt && !nextTask) || (current != null && before == null) ||
@@ -224,7 +236,6 @@ class DayApp : Application() {
         reminders.update(state)
         lockListener?.invoke(state)
         listener?.invoke(state)
-        syncListener?.invoke(state)
         TodayWidget.update(this, state)
     }
 
@@ -255,20 +266,22 @@ class DayApp : Application() {
     fun reconcile() {
         val state = view ?: return
         quiet.update(if (live != null) state.optJSONObject("session") else null)
-        val needed =
-            !state.isNull("session") || (companionEnabled && state.getString("url").isNotEmpty())
+        // Keep an active timer running, but never listen silently between sessions.
+        val needed = !state.isNull("session") ||
+            (companionEnabled && state.getString("url").isNotEmpty() &&
+                timerImportance() > NotificationManager.IMPORTANCE_NONE)
         if (needed && live == null && listener != null) {
             try {
                 startForegroundService(Intent(this, Live::class.java))
             } catch (_: IllegalStateException) {
                 message("Open the app to resume the live notification.")
             }
-        } else if (!needed) live?.stopSelf() else live?.refresh()
-        val visible = needed || listener != null || state.optString("status") == "Sending"
-        if (syncing != visible) {
-            syncing = visible
-            send(command("visible").put("value", visible))
-        }
+        } else if (needed) live?.refresh()
+        // A retry job may open a plan with a remote session. Only an actual timer
+        // service or the visible agenda may keep the connection open indefinitely.
+        syncRecovery.update(state, live = needed && live != null)
+        // Hand any last write to JobScheduler before releasing the foreground service.
+        if (!needed) live?.stopSelf()
     }
 }
 
@@ -283,6 +296,7 @@ class Live : Service() {
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private var card: TimerCard? = null
     private var displayed: TimerDisplay? = null
+    private var idleDetail: String? = null
     private var foreground = false
     private val restore = Runnable {
         val timer = card?.timer ?: return@Runnable
@@ -324,6 +338,7 @@ class Live : Service() {
         getSystemService(AlarmManager::class.java).cancel(intent("wake", ""))
         stopForeground(STOP_FOREGROUND_REMOVE)
         app.live = null
+        app.view?.let { app.syncRecovery.update(it, live = false) }
         super.onDestroy()
     }
 
@@ -346,7 +361,9 @@ class Live : Service() {
             (i.action == "pause" || i.action == "resume" || !keyguard.isKeyguardLocked))
             app.send(command(i.action!!).put("target", i.getStringExtra("target")))
         // A late alarm can recreate the service after the session already ended.
-        if (displayed == null && app.view != null) app.reconcile()
+        // A sticky restart can also restore a real timer without a visible agenda.
+        if (displayed == null) app.reconcile()
+        else app.view?.let { app.syncRecovery.update(it, live = true) }
         return START_STICKY
     }
 
@@ -394,10 +411,8 @@ class Live : Service() {
         val session = state?.optJSONObject("session")
         val privateMode = !power.isInteractive || keyguard.isKeyguardLocked
         val timer = session?.let {
-            val importance = manager.getNotificationChannel("timer")?.importance ?: 0
-            val enabled =
-                manager.areNotificationsEnabled() &&
-                    importance > NotificationManager.IMPORTANCE_NONE
+            val importance = timerImportance()
+            val enabled = importance > NotificationManager.IMPORTANCE_NONE
             val promote =
                 enabled &&
                     importance > NotificationManager.IMPORTANCE_MIN &&
@@ -411,13 +426,23 @@ class Live : Service() {
                 promote && app.textCountdown,
                 if (!privateMode && it.getBoolean("resting")) upNext(state, it) else null,
                 privateMode,
+                syncWarning = state.timerSyncWarning(),
             )
         }
         val ms = timer?.milliseconds() ?: 0L
         val timed = timer != null && !timer.countUp && timer.pausedMs == null
         val expired = timed && ms == 0L
-        if (foreground && displayed == timer && !force && (!expired || card == null)) return
+        val detail = if (timer != null) null else when (state?.optString("status")) {
+            "Live" -> "Listening for sessions on your devices"
+            "Offline" -> "Offline · Waiting to reconnect"
+            "Check token" -> "Check the pairing token in Sync devices"
+            "Sending" -> if (state.optBoolean("syncVerified")) "Syncing changes…" else "Checking the connection…"
+            "On device" -> "Sync is off"
+            else -> "Starting Camber…"
+        }
+        if (foreground && displayed == timer && idleDetail == detail && !force && (!expired || card == null)) return
         displayed = timer
+        idleDetail = detail
         app.main.removeCallbacks(restore)
         app.main.removeCallbacks(tick)
         app.main.removeCallbacks(deadline)
@@ -446,7 +471,7 @@ class Live : Service() {
         if (timer == null) {
             card = null
             n.setContentTitle(getString(R.string.app_name))
-                .setContentText("Listening for sessions on your devices")
+                .setContentText(detail)
             startForeground(1, n.build())
             foreground = true
             return
@@ -481,13 +506,14 @@ class TodayWidget : AppWidgetProvider() {
             val ids = mgr.getAppWidgetIds(ComponentName(app, TodayWidget::class.java))
             if (ids.isEmpty()) return
             val s = state.optJSONObject("session")
-            val next =
-                state.tasks().firstOrNull {
-                    !it.getBoolean("done") &&
-                        it.getString("day").let { d ->
-                            d.isNotEmpty() && d <= LocalDate.now().toString()
-                        }
+            val next = if (s != null) null else {
+                val open = state.tasks().filterNot { it.getBoolean("done") }
+                val suggested = if (open.isEmpty()) "" else suggestedFocus().optString("task")
+                val today = LocalDate.now().toString()
+                open.firstOrNull { it.getString("id") == suggested } ?: open.firstOrNull {
+                    it.getString("day").let { day -> day.isNotEmpty() && day <= today }
                 }
+            }
             val views = RemoteViews(app.packageName, R.layout.widget)
             val tint = when {
                 s != null && !s.isNull("pause") -> R.color.pause_signal

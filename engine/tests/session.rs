@@ -43,6 +43,30 @@ fn plan(repeat: &str) -> Board {
     b
 }
 
+#[test]
+fn finish_is_bound_to_the_original_session_even_on_the_same_task_version() {
+    let mut b = plan("none");
+    let first = b.session.as_ref().unwrap().id.clone();
+    let finish: Event = serde_json::from_value(json!({
+        "at":2000,"seq":1,"key":"offline",
+        "command":{"op":"done","target":"write","version":"write","expectedSession":first}
+    }))
+    .unwrap();
+    let mut unchanged = b.clone();
+    unchanged.apply(&finish).unwrap();
+    assert!(unchanged.tasks["write"].done && unchanged.session.is_none());
+
+    action(&mut b, "stop", 3000, &first).unwrap();
+    assert!(b.apply(&finish).is_err());
+    action(&mut b, "start", 4000, "write").unwrap();
+    let before = json!(b);
+    assert!(b.apply(&finish).is_err());
+    assert_eq!(json!(b), before);
+    // Old queued checkmarks and task-list completion still use task versions.
+    action(&mut b, "done", 5000, "write").unwrap();
+    assert!(b.tasks["write"].done && b.session.is_none());
+}
+
 fn intervals(keep_open: bool) -> Board {
     let mut b = plan("daily");
     b.session = None;

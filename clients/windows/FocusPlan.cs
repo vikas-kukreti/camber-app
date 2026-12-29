@@ -49,18 +49,47 @@ static class FocusPlan
             .OrderByDescending(Preferred).ThenByDescending(t => t["day"]!.ToString() == today);
     }
 
-    public static string? UpNext(JsonNode session, string today)
+    // Both Today and Choices put today's open tasks first, except for a
+    // retained task from a previous session. Move just the recommended row.
+    public static void PromoteSuggestion(List<JsonNode> open, string today, string? retained, Func<string?> suggest)
+    {
+        if (open.Count < 2 || open[0]["id"]!.ToString() == retained ||
+            open[1]["day"]!.ToString() != today || suggest() is not { Length: > 0 } id) return;
+        int index = open.FindIndex(t => t["day"]!.ToString() == today && t["id"]!.ToString() == id);
+        if (index <= 0) return;
+        var task = open[index];
+        open.RemoveAt(index);
+        open.Insert(0, task);
+    }
+
+    public static List<JsonNode> NextChoices(IEnumerable<JsonNode> tasks, string today, string? retained, Func<string?> suggest)
+    {
+        var open = Choices(tasks, today, retained).ToList();
+        PromoteSuggestion(open, today, retained, suggest);
+        return open;
+    }
+
+    public static DateTime LocalEnd(JsonNode session, DateTimeOffset now)
+    {
+        var end = (long)session["end"]!;
+        // A paused timer would finish this much later if resumed now.
+        return session["pause"] is { } pause ? now.AddMilliseconds(end - (long)pause).LocalDateTime :
+            DateTimeOffset.FromUnixTimeMilliseconds(end - (long)session.Root["offset"]!).LocalDateTime;
+    }
+
+    public static string? UpNext(JsonNode session, string today, Func<string?> suggest, bool hideTime = false)
     {
         int remaining = Remaining(session);
         if (remaining > 0)
         {
+            if (hideTime) return $"{session["title"]} · resumes after this break";
             var next = Math.Min(remaining, Interval);
             var total = remaining > next ? $" ({remaining} min left)" : "";
             return $"{session["title"]} · {next} min{total} · resumes after this break";
         }
         var preferred = (bool?)session["keepOpen"] == true ? session["task"]?.ToString() : null;
         var tasks = session.Root["tasks"]!.AsArray().OfType<JsonNode>();
-        return Choices(tasks, today, preferred).FirstOrDefault()?["title"]?.ToString();
+        return NextChoices(tasks, today, preferred, suggest).FirstOrDefault()?["title"]?.ToString();
     }
 
     public static JsonNode? MorningTask(JsonNode plan, string today) =>

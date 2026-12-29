@@ -19,6 +19,40 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class TimerCardTest {
     @Test
+    fun pendingWritesScheduleARetryWithoutOptingInToListening() {
+        val app = RuntimeEnvironment.getApplication() as DayApp
+        val scheduler = app.getSystemService(android.app.job.JobScheduler::class.java)
+        val recovery = SyncRecovery(app)
+        val state = JSONObject().put("url", "https://sync.example.org").put("status", "Offline")
+            .put("syncPending", true)
+        assertFalse(app.companionEnabled)
+        recovery.update(state, live = false)
+        val pending = scheduler.allPendingJobs.single { it.service.className == PendingSyncJob::class.java.name }
+        assertTrue(pending.isPersisted)
+        assertTrue(pending.extras.isEmpty)
+        assertNotNull(pending.requiredNetwork)
+        assertEquals(android.app.job.JobInfo.BACKOFF_POLICY_EXPONENTIAL, pending.backoffPolicy)
+        recovery.update(state.put("syncPending", false), live = false)
+        assertNull(scheduler.getPendingJob(pending.id))
+        assertFalse(app.companionEnabled)
+    }
+
+    @Test
+    fun activeSyncWarningsNeverExposeDetailsOrAppearOnTheLockScreen() {
+        val state = JSONObject().put("status", "Live").put("issue", "")
+        assertNull(state.timerSyncWarning())
+        state.put("status", "Check token").put("issue", "Private server detail")
+        assertEquals("Check sync token", state.timerSyncWarning())
+        val session = JSONObject().put("id", "a").put("title", "Writing")
+            .put("start", 0L).put("end", 300000L).put("resting", false)
+        for (locked in listOf(true, false)) {
+            val display = TimerDisplay.from(session, 0, true, false, false, privateMode = locked,
+                syncWarning = state.timerSyncWarning())
+            assertEquals(if (locked) null else "Check sync token", display.syncWarning)
+        }
+    }
+
+    @Test
     fun lockedCardsAndCompletionAlertsOmitTaskNames() {
         val app = RuntimeEnvironment.getApplication() as DayApp
         val session = JSONObject().put("id", "a").put("title", "Private project")

@@ -32,6 +32,9 @@ internal fun plannedDuration(minutes: Int) = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
+internal fun JSONObject.phaseLabel(hideTime: Boolean) =
+    if (hideTime && optBoolean("preparing") && isNull("pause")) "Starting soon" else phase()
+
 internal fun Surfaces.phaseDetail(state: JSONObject, s: JSONObject): String {
     if (s.countUp) return "No time limit"
     val duration = (s.getLong("end") - s.getLong("start")) / 60000
@@ -109,18 +112,30 @@ internal fun morningTask(state: JSONObject): JSONObject? {
 }
 
 internal fun nextOpen(state: JSONObject): List<JSONObject> {
-    val today = LocalDate.now().toString()
     val session = state.optJSONObject("session")
+    // A task may become due during a break. Use its expected end for
+    // the preview so it agrees with the picker when the break ends.
+    val now = java.time.ZonedDateTime.now()
+    val at = if (session?.optBoolean("resting") == true) {
+        val left = session.optLong("end") - session.optLong("pause", System.currentTimeMillis() + state.optLong("offset"))
+        now.plus(java.time.Duration.ofMillis(left.coerceAtLeast(0)))
+    } else now
+    val today = at.toLocalDate().toString()
     val first = if (session?.optBoolean("resting") == true && session.optBoolean("keepOpen"))
         session.optString("task") else state.optString("continueTask", "")
-    return state.tasks().filter {
+    val open = state.tasks().filter {
         !it.getBoolean("done") && (it.getString("id") == first ||
             it.getString("day").let { day -> day.isNotEmpty() && day <= today })
-    }.sortedByDescending { first.isNotEmpty() && it.getString("id") == first }
+    }
+    if (open.size < 2) return open
+    val preferred = if (first.isNotEmpty() && open.any { it.getString("id") == first }) first
+        else suggestedFocus(at).optString("task")
+    return open.sortedByDescending { it.getString("id") == preferred }
 }
 
-internal fun upNext(state: JSONObject, session: JSONObject): String? {
+internal fun upNext(state: JSONObject, session: JSONObject, hideTime: Boolean = false): String? {
     if (session.optInt("remainingFocus") > 0) {
+        if (hideTime) return session.getString("title")
         val minutes = minOf(30, session.getInt("remainingFocus"))
         return "${session.getString("title")} · $minutes min"
     }
@@ -142,7 +157,10 @@ internal fun JSONObject.nextStepTitle(): String? {
     return null
 }
 
-internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note }
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note, Options, Edit }
+
+internal const val endKeepingTask = "End session, keep task open"
+internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) "Edit resume note" else "Add resume note"
 
 internal fun View.emphasizePhase() {
     if (!ValueAnimator.areAnimatorsEnabled()) return
@@ -152,12 +170,16 @@ internal fun View.emphasizePhase() {
         .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
 }
 
+internal fun Surfaces.toggleSession(s: JSONObject) {
+    val op = if (s.isNull("pause")) "pause" else "resume"
+    app.send(command(op).put("target", s.getString("id")))
+}
+
 internal fun Surfaces.pauseButton(s: JSONObject): View {
     val running = s.isNull("pause")
     val title = if (running) "Pause" else "Resume"
     return barButton(title, if (running) R.drawable.pause else R.drawable.play, ink, paper) {
-        val op = if (running) "pause" else "resume"
-        app.send(command(op).put("target", s.getString("id")))
+        toggleSession(s)
     }.apply { tag = TimerAction.Toggle; focusPress() }
 }
 
@@ -174,7 +196,7 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject) =
         end.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
     }
 
-/** One visible tick updates the time, progress and optional daily total in the same frame. */
+/** One tick drives the timer and daily totals, even when the player hides the digits. */
 internal class SessionClock(
     activity: Surfaces,
     state: JSONObject,
@@ -194,8 +216,10 @@ internal class SessionClock(
     var onProgress: ((Float) -> Unit)? = null
     var onTick: ((Long) -> Unit)? = null
     var onGoal: ((Long) -> Unit)? = null
+    val hideDigits = activity.focusPrefs.getBoolean(hideFocusDigits, false)
 
     init {
+        if (hideDigits) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         fontFeatureSettings = "tnum"
         includeFontPadding = false
         typeface = activity.regular
@@ -209,9 +233,11 @@ internal class SessionClock(
     private fun refresh(schedule: Boolean = true) {
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
         val ms = clockMillis(anchor, now, countUp)
-        val seconds = clockSeconds(ms, countUp)
-        text = if (leadIn) "${seconds}s" else DateUtils.formatElapsedTime(seconds)
-        if (countUp) contentDescription = "$text elapsed"
+        if (!hideDigits) {
+            val seconds = clockSeconds(ms, countUp)
+            text = if (leadIn) "${seconds}s" else DateUtils.formatElapsedTime(seconds)
+            if (countUp) contentDescription = "$text elapsed"
+        }
         progress = when {
             preparing || countUp -> 0f
             else -> (1f - ms.toFloat() / duration).coerceIn(0f, 1f)

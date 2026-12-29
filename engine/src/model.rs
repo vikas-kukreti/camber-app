@@ -523,6 +523,10 @@ pub struct Command {
     #[serde(with = "save_task")]
     pub task: Option<Item>,
     pub target: String,
+    // Timer Finish is conditional on this exact session. Ordinary task-list
+    // checkmarks and pre-existing events have no session precondition.
+    #[serde(rename = "expectedSession", skip_serializing_if = "Option::is_none")]
+    pub expected_session: Option<String>,
     pub version: String,
     pub today: String,
     pub rest: u16,
@@ -537,7 +541,9 @@ pub struct Command {
 
 impl Command {
     pub(crate) fn sync_format(&self) -> SyncFormat {
-        if self.count_up || self.task.as_ref().is_some_and(Item::needs_flexible_focus) {
+        if self.expected_session.is_some() {
+            SyncFormat::GuardedFinish
+        } else if self.count_up || self.task.as_ref().is_some_and(Item::needs_flexible_focus) {
             SyncFormat::Flexible
         } else if self.keep_open
             || self.intervals
@@ -867,6 +873,16 @@ impl Board {
                 if t.version != c.version {
                     return Err(stale);
                 }
+                if let Some(expected) = &c.expected_session {
+                    if t.done
+                        || !self
+                            .session
+                            .as_ref()
+                            .is_some_and(|s| !s.resting && s.task == c.target && s.id == *expected)
+                    {
+                        return Err(stale);
+                    }
+                }
                 self.history.reversible.remove(&c.target);
                 if c.op == "delete" {
                     self.tasks.remove(&c.target);
@@ -995,6 +1011,7 @@ pub struct Request {
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SyncEnvelope<T> {
+    WithGuardedFinish { guarded_finish: T },
     WithFlexibleFocus { flexible_focus: T },
     WithFocus { focus_sessions: T },
     WithDetails { task_details: T },
@@ -1008,11 +1025,15 @@ pub enum SyncFormat {
     Details,
     Focus,
     Flexible,
+    GuardedFinish,
 }
 
 impl SyncFormat {
     pub fn wrap<T>(self, data: T) -> SyncEnvelope<T> {
         match self {
+            Self::GuardedFinish => SyncEnvelope::WithGuardedFinish {
+                guarded_finish: data,
+            },
             Self::Flexible => SyncEnvelope::WithFlexibleFocus {
                 flexible_focus: data,
             },
@@ -1028,6 +1049,7 @@ impl SyncFormat {
 impl<T> SyncEnvelope<T> {
     pub fn into_inner(self) -> T {
         match self {
+            Self::WithGuardedFinish { guarded_finish } => guarded_finish,
             Self::WithFlexibleFocus { flexible_focus } => flexible_focus,
             Self::WithFocus { focus_sessions } => focus_sessions,
             Self::WithDetails { task_details } => task_details,

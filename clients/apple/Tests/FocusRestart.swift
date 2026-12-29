@@ -39,6 +39,9 @@
         precondition(home.visible(earlierExpanded: false, completedExpanded: false).map(\.id) == ["timed", "open"])
         precondition(home.earlier.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
         precondition(home.visible(earlierExpanded: true, completedExpanded: false).last?.id == "late")
+        let ranked = AgendaSections(plan, destination: .day, day: today, today: today, suggested: "open")
+        precondition(ranked.visible(earlierExpanded: false, completedExpanded: false).map(\.id) == ["open", "timed"])
+        precondition(plan.nextChoices(today: today, suggested: "open").first?.id == ranked.open.first?.id)
         let quick = Store.parseCapture("Buy groceries tomorrow at 6pm", day: today, today: today)
         precondition(quick.title == "Buy groceries" && quick.day == "2026-12-14" && quick.minute == 1080)
         precondition(quick.minutes == 0 && quick.timeRange == "18:00" && quick.details == "18:00")
@@ -79,6 +82,9 @@
         precondition(plan.session?.isActive(active) == true)
         precondition(plan.session?.rootID == "first")
         precondition(plan.afterBreak(plan.session!) == "Writing")
+        precondition(plan.session?.breakCaption(hideTime: true, next: "Writing") == "\(Design.nextUp) · Writing")
+        precondition(plan.session?.breakCaption(hideTime: true, next: nil) == nil)
+        precondition(plan.session?.breakCaption(hideTime: false, next: "Writing")?.contains("15 min") == true)
         let preparing = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(1805))
         precondition(preparing.map(\.identifier) == chain.map(\.identifier))
         plan.session = session("first:15", start: 2115, end: 3015)
@@ -481,6 +487,7 @@
             expanded.wrappedValue = true
             await capturePlan("quiet", .darkAqua)
             expanded.wrappedValue = false
+            await capturePlan("paused-note", .darkAqua)
             store.hideTime = false
             store.send("resume", ["target": watch.id])
             await waitFor { store.plan.session?.pause == nil && store.menuClock.remaining > 1 }
