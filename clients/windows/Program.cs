@@ -95,17 +95,21 @@ sealed partial class Agenda : Window
     static readonly SolidColorBrush Paper = Swatch(Design.Canvas), Ink = Swatch(Design.Ink),
         Muted = Swatch(Design.Muted), CalendarMuted = Swatch(Design.CalendarMuted), Surface = Swatch(Design.Surface),
         Divider = Swatch(Design.Divider), Edge = Swatch(Design.Edge), Danger = Swatch(Design.Danger),
-        TaskField = Swatch(Design.TaskField), TaskDetail = Swatch(Design.TaskDetail),
+        TaskDetail = Swatch(Design.TaskDetail),
         Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
         White = Brushes.White, Accent = Swatch(Design.FocusSignal),
         Paused = Swatch(Design.PauseSignal), Resting = Swatch(Design.BreakSignal),
         FocusField = Swatch(Design.FocusField), PauseField = Swatch(Design.PauseField), BreakField = Swatch(Design.BreakField);
+    static Color NextTint => dark ? Color.FromRgb(25, 52, 88) : Color.FromRgb(216, 232, 255);
+    static readonly LinearGradientBrush NextFill = new(FocusField.Color, NextTint, new Point(), new Point(1, 1));
     void ApplyAppearance()
     {
         var next = SystemDark();
         if (dark == next) return;
         dark = next;
         foreach (var (brush, role) in palette) brush.Color = (Color)ColorConverter.ConvertFromString(role(dark));
+        NextFill.GradientStops[0].Color = FocusField.Color;
+        NextFill.GradientStops[1].Color = NextTint;
         LoadDesk();
     }
     void PreferencesChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args) =>
@@ -197,12 +201,10 @@ sealed partial class Agenda : Window
         var content = new StackPanel { MaxWidth = Design.DesktopWidth };
         SizeChanged += (_, e) =>
         {
-            // Leave room for a task above the compact timer in short windows.
-            // Reflow the existing heading without replacing focused controls.
-            if (!e.HeightChanged) return;
+            // Reflow the heading and first task without replacing focused controls.
             shortPlan = e.NewSize.Height < 600;
             content.Margin = new Thickness(Design.DesktopGutter, shortPlan ? 12 : 26, Design.DesktopGutter, 10);
-            arrangeHeading?.Invoke();
+            arrangePlan?.Invoke();
         };
         content.Children.Add(header);
         content.Children.Add(scene);
@@ -873,7 +875,7 @@ sealed partial class Agenda : Window
         taskButtons.Clear();
         header.Children.Clear(); rows.Children.Clear();
         scene.MinHeight = 0;
-        arrangeHeading = null;
+        arrangePlan = null;
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
         toggleCalendar = toggleMonth = null;
         if (state["breakPrompt"] is { } prompt)
@@ -938,26 +940,32 @@ sealed partial class Agenda : Window
         scene.Child = null;
         scene.MinHeight = 0;
         const string earlier = "Earlier tasks";
-        string Group(JsonNode t) => (bool)t["done"]! ? "Completed" :
+        // Only read-only repeat previews can precede the first actionable task.
+        // Put them in the list below it, keeping the order of all other rows.
+        string Group(JsonNode t) => t == firstAction ? Design.NextUp : (bool)t["done"]! ? "Completed" :
             t["day"]!.ToString() != day && !Preview(t) ? earlier : t["minute"] == null ? "Anytime" : "Schedule";
         list = list.Where(t => !Active(t) || Preview(t)).OrderBy(t => Group(t) switch
         {
-            "Schedule" => 0, "Anytime" => 1, earlier => 2, _ => 3
+            Design.NextUp => -1, "Schedule" => 0, "Anytime" => 1, earlier => 2, _ => 3
         }).ToList();
         var times = log["entries"]!.AsArray().OfType<JsonNode>().ToDictionary(e => e["task"]!.ToString());
         var counts = list.GroupBy(Group).ToDictionary(g => g.Key, g => g.Count());
         string section = "";
-        var groupRows = new StackPanel();
+        StackPanel groupRows = rows;
         foreach (var t in list)
         {
+            bool featured = t == firstAction;
             bool done = (bool)t["done"]!;
             bool archived = t["id"]!.ToString().StartsWith("history:", StringComparison.Ordinal);
             bool preview = Preview(t);
             var d = t["day"]!.ToString();
             void ViewTask() => SelectDay(DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture));
             string group = Group(t);
-            if (group != section)
+            bool newSection = group != section;
+            bool hidden = done && folded || group == earlier && earlierFolded;
+            if (!featured && newSection)
             {
+                bool sameSurface = section == "Schedule" && group == "Anytime";
                 section = group;
                 if (done)
                 {
@@ -996,13 +1004,24 @@ sealed partial class Agenda : Window
                         $"{label.Text}, {(earlierFolded ? "Show" : "Hide")} earlier tasks");
                     rows.Children.Add(toggle);
                 }
-                else if (counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime"))
-                    rows.Children.Add(SectionLabel(section));
-                groupRows = new StackPanel();
-                if (done ? !folded : section != earlier || !earlierFolded) rows.Children.Add(groupRows);
-                if (done && !folded && !completedVisible) Appear(groupRows);
+                if (!sameSurface && !hidden)
+                {
+                    groupRows = new StackPanel();
+                    rows.Children.Add(new Border
+                    {
+                        Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius),
+                        Child = groupRows, Margin = new Thickness(0, 0, 0, 6)
+                    });
+                    if (done && !completedVisible) Appear(groupRows);
+                }
+                if (group is "Schedule" or "Anytime" && counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime"))
+                {
+                    var label = SectionLabel(section);
+                    label.Margin = new Thickness(18, 12, 18, 0);
+                    groupRows.Children.Add(label);
+                }
             }
-            if (done && folded || group == earlier && earlierFolded) continue;
+            if (hidden) continue;
             FrameworkElement? trailing = null;
             FrameworkElement leading;
             if (preview)
@@ -1021,11 +1040,12 @@ sealed partial class Agenda : Window
                 System.Windows.Automation.AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + t["title"]);
                 leading = check;
             }
+            int? featuredMinutes = featured ? StartMinutes(t) : null;
             if (preview) trailing = Btn(Design.ViewTask, ViewTask, Brushes.Transparent);
-            else if (!done) trailing = TaskStart(t, t == firstAction);
-            var details = TaskDetails(t, group == earlier);
-            var meta = TaskDetails(t, group == earlier, compact: true);
-            if (t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
+            else if (!done) trailing = TaskStart(t, featuredMinutes);
+            var details = TaskDetails(t, group == earlier, featuredMinutes: featuredMinutes);
+            var meta = TaskDetails(t, group == earlier, compact: true, featuredMinutes: featuredMinutes);
+            if (!featured && t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
             Button? move = null;
             if (group == earlier)
             {
@@ -1038,6 +1058,21 @@ sealed partial class Agenda : Window
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
             body.Children.Add(title);
+            if (featuredMinutes is int duration)
+            {
+                title.FontWeight = FontWeights.SemiBold;
+                title.TextTrimming = TextTrimming.CharacterEllipsis;
+                OnArrangePlan(() =>
+                {
+                    title.FontSize = compactPlan ? 20 : 22;
+                    title.LineHeight = compactPlan ? 26 : 28;
+                    title.MaxHeight = 2 * title.LineHeight;
+                });
+                var timing = duration == 0 ? "Count up" : $"{duration} min focus";
+                var next = Text($"{Design.NextUp} · {timing}", Design.Metadata, Accent);
+                body.Children.Add(next);
+                details = details.Length == 0 ? next.Text : $"{next.Text} · {details}";
+            }
             if (!done && !preview && t["resumeNote"]?.ToString() is { Length: > 0 } note)
             {
                 var resume = Text("Resume: " + note, Design.Metadata, Accent);
@@ -1046,7 +1081,7 @@ sealed partial class Agenda : Window
                 resume.ToolTip = note;
                 body.Children.Add(resume);
             }
-            var metadata = Text(meta, Design.Metadata, t == suggestion ? Accent : TaskDetail);
+            var metadata = Text(meta, Design.Metadata, featured ? Muted : t == suggestion ? Accent : TaskDetail);
             metadata.TextWrapping = TextWrapping.NoWrap;
             metadata.TextTrimming = TextTrimming.CharacterEllipsis;
             if (times.TryGetValue(t["id"]!.ToString(), out var time))
@@ -1073,13 +1108,31 @@ sealed partial class Agenda : Window
             edit.Padding = new Thickness(2, 3, 6, 3);
             edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             var namePrefix = preview ? "View " : "Edit ";
-            if (details.Length > 0) edit.ToolTip = details;
+            if (featured) edit.ToolTip = $"{title.Text}\n{details}";
+            else if (details.Length > 0) edit.ToolTip = details;
             System.Windows.Automation.AutomationProperties.SetName(edit, namePrefix + title.Text);
             System.Windows.Automation.AutomationProperties.SetHelpText(edit, t == suggestion ? $"{Design.Suggested}. {details}" : details);
             var row = ReadingRow(edit, leading, edit, move, trailing);
-            groupRows.Children.Add(new Border { Padding = new Thickness(6, 6, 8, 6), Margin = new Thickness(0, 0, 0, 6),
-                CornerRadius = new CornerRadius(Design.CardRadius),
-                Background = t == firstAction ? FocusField : t == suggestion ? TaskField : done ? Paper : Surface, Child = row });
+            if (featured)
+            {
+                var feature = new Border { Background = NextFill, Child = row,
+                    CornerRadius = new CornerRadius(Design.BannerRadius), Padding = new Thickness(6, 4, 8, 4) };
+                OnArrangePlan(() =>
+                {
+                    feature.MinHeight = compactPlan ? 84 : 100;
+                    feature.Margin = new Thickness(0, 0, 0, compactPlan ? 8 : 12);
+                });
+                rows.Children.Add(feature);
+            }
+            else
+            {
+                if (!newSection) groupRows.Children.Add(new Border
+                {
+                    Background = Divider, Height = 1, Margin = new Thickness(55, 0, 18, 0)
+                });
+                row.Margin = new Thickness(6, 6, 8, 6);
+                groupRows.Children.Add(row);
+            }
         }
         SetActions();
         completedVisible = !folded && counts.ContainsKey("Completed");
@@ -1172,7 +1225,7 @@ sealed partial class Agenda : Window
     }
     static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
-    static string TaskDetails(JsonNode task, bool showDay, bool compact = false)
+    static string TaskDetails(JsonNode task, bool showDay, bool compact = false, int? featuredMinutes = null)
     {
         var parts = new List<string>();
         if (showDay)
@@ -1193,10 +1246,14 @@ sealed partial class Agenda : Window
             parts.Add(minutes == 0 ? $"{start:HH:mm}" :
                 $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + Design.NextDay : ""));
         }
-        if (minutes > 0 && (!compact || task["minute"] == null)) parts.Add($"{minutes} min");
+        if (minutes > 0 && featuredMinutes != minutes)
+        {
+            if (featuredMinutes.HasValue) parts.Add($"{minutes} min planned");
+            else if (!compact || task["minute"] == null) parts.Add($"{minutes} min");
+        }
         var rule = task["repeat"]!.ToString();
         if (rule != "none") parts.Add(RepeatName(rule));
-        return TaskContent.Describe(task, string.Join(" · ", parts));
+        return TaskContent.Describe(task, string.Join(" · ", parts), showResume: !featuredMinutes.HasValue || !compact);
     }
 
     void Editor(JsonNode? t, bool capture = false)

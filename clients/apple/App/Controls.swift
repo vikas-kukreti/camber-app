@@ -86,12 +86,14 @@ struct BackToPlan: View {
 }
 
 struct Press: ButtonStyle {
+    var scale: CGFloat = 0.98
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
+            .scaleEffect(configuration.isPressed && !reduced ? scale : 1)
+            .opacity(configuration.isPressed ? 0.76 : 1)
             .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
             #if os(macOS)
                 .modifier(MacHover())
@@ -615,22 +617,20 @@ struct TimerCard: View {
     #if os(macOS)
     private var controls: some View {
         let running = session.pause == nil
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
         return layout {
             Button {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
-                Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
-                    .foregroundStyle(Design.canvas(scheme)).padding(.horizontal, 16).frame(minHeight: 42)
-                    .controlCapsule(Design.ink(scheme), scheme: scheme, primary: true)
-                    .frame(minHeight: Design.mobileTarget)
+                Label(running ? "Pause" : "Resume", systemImage: running ? "pause.fill" : "play.fill")
+                    .foregroundStyle(Design.canvas(scheme)).padding(.horizontal, 12).frame(minHeight: 32)
+                    .background(Design.ink(scheme), in: RoundedRectangle(cornerRadius: 10))
             }
             Button(action: finish) {
-                Text(finishLabel).padding(.horizontal, 15).frame(minHeight: 42)
-                    .foregroundStyle(signal).controlCapsule(Design.canvas(scheme), scheme: scheme)
-                    .frame(minHeight: Design.mobileTarget)
+                Text(finishLabel).padding(.horizontal, 12).frame(minHeight: 32)
+                    .foregroundStyle(signal).background(signal.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
             }
-        }.buttonStyle(Press()).font(Design.actionLabel)
+        }.buttonStyle(Press()).font(.body.weight(.medium))
     }
 
     #endif
@@ -647,7 +647,7 @@ struct TimerCard: View {
             let size = Design.mobileClock
         #else
             let digits = label
-            let size: CGFloat = 21
+            let size: CGFloat = 18
         #endif
         return Text(verbatim: digits).monospacedDigit()
             .font(.custom("GoogleSans-Regular", fixedSize: size))
@@ -692,8 +692,8 @@ struct TimerCard: View {
             Button { expand?() } label: {
                 HStack(spacing: stripGap) {
                     #if os(macOS)
-                        progress.frame(width: 44, height: 44)
-                            .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal))
+                        progress.frame(width: 36, height: 36)
+                            .overlay(Image(systemName: "chevron.up").font(.body.weight(.medium)).foregroundStyle(signal))
                     #else
                         Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal)
                             .frame(width: 24, height: Design.mobileTarget).accessibilityHidden(true)
@@ -705,7 +705,7 @@ struct TimerCard: View {
                             stripCaption
                         #else
                             Text(session.intermediateBreak ? session.breakCaption : session.displayTitle)
-                                .lineLimit(1).font(Design.taskHeading)
+                                .lineLimit(1).font(.body.weight(.medium))
                             compactTime.foregroundStyle(signal)
                         #endif
                     }
@@ -719,28 +719,29 @@ struct TimerCard: View {
                 Button {
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
-                    Image(systemName: running ? "pause" : "play")
-                        .font(.system(size: 18)).controlSymbol()
-                        .foregroundStyle(Design.canvas(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .background(Design.ink(scheme), in: Circle())
+                    Image(systemName: running ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Design.canvas(scheme)).frame(width: 46, height: 40)
+                        .background(Design.ink(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                        .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         .contentTransition(reduced ? .identity : .symbolEffect(.replace))
                         .animation(reduced ? nil : Design.arrivalMotion, value: running)
-                }.accessibilityLabel(running ? "Pause" : "Resume")
+                }.buttonStyle(Press(scale: 0.93)).accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) {
                     Image(systemName: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
-                        .font(.system(size: 18)).controlSymbol()
-                        .foregroundStyle(Design.ink(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .controlCapsule(Design.selection(scheme), scheme: scheme)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(signal).frame(width: 40, height: 40)
+                        .background(signal.opacity(0.11), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                        .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                 }.accessibilityLabel(finishLabel).accessibilityRemoveTraits(.isSelected)
             #endif
-            TimerTools(store: store, session: session, edit: edit)
+            TimerTools(store: store, session: session, edit: edit).foregroundStyle(signal)
         }.buttonStyle(Press())
             #if os(iOS)
-                .padding(.leading, 4).padding(.trailing, Design.controlGap)
+                .padding(.horizontal, 4).padding(.vertical, 7)
             #else
-                .padding(.horizontal, 10)
+                .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 7)
             #endif
-            .padding(.vertical, 10)
     }
     private var stripGap: CGFloat {
         #if os(iOS)
@@ -846,6 +847,71 @@ struct FocusGoal: View {
     }
 }
 
+// Round just the ends of each section. Keep each item a single lazy row so
+// keyboard selection and scroll-to-result still address the original IDs.
+struct AgendaRowSurface: ViewModifier {
+    let first: Bool
+    let last: Bool
+    let inset: CGFloat
+    var hovered = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
+
+    func body(content: Content) -> some View {
+        let top = first ? Design.cardRadius : 0
+        let bottom = last ? Design.cardRadius : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                           bottomTrailingRadius: bottom, topTrailingRadius: top)
+        content
+            .background(hovered ? Design.selection(scheme) : Design.surface(scheme), in: shape)
+            .overlay(alignment: .bottom) {
+                if !last {
+                    Rectangle().fill(Design.divider(scheme).opacity(0.85)).frame(height: 1 / scale)
+                        .padding(.leading, inset).padding(.trailing, 16)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
+    }
+}
+
+private struct MinuteTicks: Shape {
+    func path(in rect: CGRect) -> Path {
+        var ticks = Path()
+        let radius = min(rect.width, rect.height) / 2
+        for index in 0..<60 {
+            let angle = CGFloat(index) * .pi / 30
+            let inner = radius - (index.isMultiple(of: 5) ? 4 : 2)
+            let x = sin(angle), y = -cos(angle)
+            ticks.move(to: CGPoint(x: rect.midX + x * inner, y: rect.midY + y * inner))
+            ticks.addLine(to: CGPoint(x: rect.midX + x * radius, y: rect.midY + y * radius))
+        }
+        return ticks
+    }
+}
+
+// A static preview of the configured session, independent of the live clock.
+private struct StartDial: View {
+    let minutes: Int
+    let compact: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let size: CGFloat = compact ? 54 : 66
+        let accent = Design.focusSignal(scheme)
+        ZStack {
+            MinuteTicks().stroke(accent.opacity(0.48), lineWidth: 0.9)
+            if minutes > 0 {
+                Circle().inset(by: 1).trim(from: 0, to: min(1, CGFloat(minutes) / 60))
+                    .stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            Circle().fill(actionFill).padding(8)
+            Image(systemName: "play.fill").font(.system(size: compact ? 16 : 20))
+                .foregroundStyle(.white).offset(x: 1)
+        }.frame(width: size, height: size)
+    }
+}
+
 struct TaskRow: View {
     let task: Item
     let preview: Bool
@@ -853,23 +919,39 @@ struct TaskRow: View {
     let schedule: String?
     let switching: Bool
     let suggested: Bool
-    let primary: Bool
+    let focusMinutes: Int?
+    let compact: Bool
+    let first: Bool
+    let last: Bool
     let breakMinutes: Int
     let worked: WorkedTime?
     let edit: () -> Void
     let act: (String) -> Void
     @State private var hovered = false
     @ScaledMetric(relativeTo: .subheadline) private var detailSize = Design.metadata
+    @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var featured: Bool { focusMinutes != nil }
+    private var small: Bool { compact || typeSize >= .xxLarge }
+    private var estimate: String {
+        guard let minutes = focusMinutes else { return "" }
+        return minutes > 0 ? Design.durationText(minutes) : "Count up"
+    }
     private var metadata: String {
         var parts = [String]()
         if suggested { parts.append(Design.suggested) }
         if overdue { parts.append(task.dateLabel) }
         if let range = task.timeRange { parts.append(range) }
-        if breakMinutes > 0 {
-            parts.append("\(task.minutes)m + \((task.minutes + 29) / 30) × \(breakMinutes)m breaks")
-        } else if task.minute == nil && !task.done && task.minutes > 0 {
+        let minutes = focusMinutes ?? task.minutes
+        if task.minutes > 0 && task.minutes != minutes {
+            parts.append("\(Design.durationText(task.minutes)) planned")
+        }
+        if minutes > 0 && breakMinutes > 0 {
+            let prefix = featured ? "" : "\(minutes)m + "
+            parts.append(prefix + "\((minutes + 29) / 30) × \(breakMinutes)m breaks")
+        } else if task.minute == nil && !task.done && task.minutes > 0 && !featured {
             parts.append(Design.plannedDuration(task.minutes))
         }
         if task.repeat != "none" { parts.append(task.repeat.capitalized) }
@@ -883,8 +965,14 @@ struct TaskRow: View {
     private var title: some View {
         let detail = metadata
         return Button(action: edit) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(task.title).font(Design.taskHeading).lineSpacing(2).strikethrough(task.done)
+            VStack(alignment: .leading, spacing: featured ? 5 : 3) {
+                if featured {
+                    Text("\(Design.nextUp) · \(estimate)").font(.subheadline.weight(.medium))
+                        .foregroundStyle(Design.focusSignal(scheme))
+                }
+                Text(task.title)
+                    .font(featured ? .system(size: titleSize, weight: .semibold, design: .rounded) : Design.taskHeading)
+                    .lineSpacing(2).strikethrough(task.done)
                     .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
                 if !detail.isEmpty || !task.notes.isEmpty {
                     HStack(spacing: 5) {
@@ -901,16 +989,42 @@ struct TaskRow: View {
                         .font(.subheadline).foregroundStyle(Design.focusSignal(scheme))
                 }
                 worked
-            }.multilineTextAlignment(.leading)
+            }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
                 .contentShape(Rectangle())
         }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
     }
 
-    var body: some View {
+    @ViewBuilder private var play: some View {
+        if let focusMinutes {
+            StartDial(minutes: focusMinutes, compact: small)
+        } else {
+            Image(systemName: "play.fill").font(.system(size: 13))
+                .foregroundStyle(switching ? Design.muted(scheme) : Design.ink(scheme))
+                .frame(width: 34, height: 34)
+                .background(Design.selection(scheme), in: Circle())
+                .frame(width: Design.controlTarget, height: Design.controlTarget)
+        }
+    }
+
+    @ViewBuilder private func surface<Content: View>(_ content: Content) -> some View {
+        if featured {
+            let gradient = LinearGradient(colors: [.clear, Design.focusSignal(scheme).opacity(hovered ? 0.16 : 0.09)],
+                                          startPoint: .leading, endPoint: .trailing)
+            content.frame(minHeight: small ? 88 : 110)
+                .background {
+                    RoundedRectangle(cornerRadius: Design.bannerRadius).fill(Design.focusField(scheme))
+                        .overlay { RoundedRectangle(cornerRadius: Design.bannerRadius).fill(gradient) }
+                }
+        } else {
+            content.modifier(AgendaRowSurface(first: first, last: last,
+                                             inset: 4 + Design.controlTarget + Design.taskGap, hovered: hovered))
+        }
+    }
+
+    private var content: some View {
         let muted = Design.muted(scheme)
-        let field = primary ? Design.focusField(scheme) : hovered ? Design.selection(scheme) : Design.surface(scheme)
-        HStack(spacing: Design.taskGap) {
+        return HStack(spacing: Design.taskGap) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(muted)
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
@@ -927,32 +1041,41 @@ struct TaskRow: View {
             if !task.done && (overdue || schedule != nil) {
                 let target = schedule ?? "Today"
                 Button { act(overdue ? "moveToday" : "schedule") } label: {
-                    Text(target).font(Design.actionLabel).foregroundStyle(Design.focusSignal(scheme))
+                    Group {
+                        if small && (target != "Today" || typeSize.isAccessibilitySize) {
+                            Image(systemName: "calendar.badge.plus").controlSymbol()
+                        } else {
+                            Text(target).font(Design.actionLabel)
+                        }
+                    }.foregroundStyle(Design.focusSignal(scheme))
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.accessibilityLabel("Move \(task.title) to \(target)").help("Move to \(target)")
             }
             if preview {
                 Button(action: edit) {
-                    Text(Design.viewTask).font(Design.actionLabel).foregroundStyle(.tint)
-                        .frame(minHeight: Design.controlTarget)
-                }
+                    Group {
+                        if small {
+                            Image(systemName: "arrow.up.forward").controlSymbol()
+                        } else {
+                            Text(Design.viewTask).font(Design.actionLabel)
+                        }
+                    }.foregroundStyle(.tint).frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
+                }.accessibilityLabel(Design.viewTask).help(Design.viewTask)
             } else if !task.done {
-                Button {
-                    act("start")
-                } label: {
-                    Image(systemName: "play.fill").font(.system(size: 15))
-                        .foregroundStyle(primary ? Design.canvas(scheme) : switching ? muted : Design.ink(scheme))
-                        .frame(width: primary ? 40 : 36, height: primary ? 40 : 36)
-                        .background(primary ? Design.focusSignal(scheme) : Design.selection(scheme), in: Circle())
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                        .contentShape(Rectangle())
-                }.buttonStyle(Press())
+                Button { act("start") } label: { play }
+                    .buttonStyle(Press(scale: 0.92))
                     .accessibilityLabel((switching ? "Switch focus to " : "Start ") + task.title)
+                    .accessibilityValue(estimate)
                     .help(switching ? Design.switchFocus : Design.startFocus)
             }
         }.buttonStyle(Press())
-            .padding(4)
-            .background(field, in: RoundedRectangle(cornerRadius: Design.cardRadius))
+            .padding(.leading, featured && !small ? 8 : 4)
+            .padding(.trailing, featured ? (small ? 12 : 18) : 8)
+            .padding(.vertical, featured ? 12 : 6)
+    }
+
+    var body: some View {
+        surface(content)
             .contextMenu {
                 Button(preview ? Design.viewTask : Design.editTask, systemImage: "pencil", action: edit)
                 if overdue { Button("Move to Today", systemImage: "calendar.badge.plus") { act("moveToday") } }

@@ -113,10 +113,10 @@ class FocusScreenTest {
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
         timer.layout(0, 0, width, timer.measuredHeight)
         val lines = timer.nodes().filterIsInstance<TextView>().toList()
-        assertEquals(listOf("1:00:00", "Write project brief"), lines.map { it.text.toString() })
-        assertEquals("Paused · Write project brief", lines.last().contentDescription)
+        assertEquals(listOf("Write project brief", "Paused", "1:00:00"), lines.map { it.text.toString() })
+        assertEquals("Paused · Write project brief", lines.first().contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
-        assertEquals(Design.pauseSignal(host.dark), lines.first().currentTextColor)
+        assertEquals(Design.pauseSignal(host.dark), lines.last().currentTextColor)
         run {
             val view = host.focusScreen(state, session, "Write project brief") {}
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),

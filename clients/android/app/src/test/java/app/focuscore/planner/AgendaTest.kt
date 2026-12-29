@@ -172,8 +172,12 @@ class AgendaTest {
         tab("Inbox").performClick()
         assertEquals("Keep in Inbox", input.text.toString())
         tab("Upcoming").performClick()
-        val pageUpcoming = host.currentPage!!
-        pageUpcoming.tree().filterIsInstance<TextView>().single { it.text == "Plan tomorrow" }.navigateBack()
+        assertTrue(host.currentPage == null && tab("Upcoming").isSelected)
+        tab("Progress").performClick()
+        assertTrue(host.currentPage == null && tab("Progress").isSelected)
+        assertTrue(root.tree().filterIsInstance<TextView>().any { it.isShown && it.text == "This week" })
+        tab("Upcoming").performClick()
+        root.tree().filterIsInstance<TextView>().single { it.text == "Plan tomorrow" }.performClick()
         assertTrue(root.tree().any { it.contentDescription == Design.addTask })
         assertTrue(input.text.isEmpty())
         tab("Today").performClick()
@@ -300,6 +304,7 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun captureAndResumeKeepOneLiveStopwatchAndAnOpenTask() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val app = controller.get().app
@@ -315,6 +320,7 @@ class AgendaTest {
         control("Save task")!!.performClick()
         until { control("Start Study trees") != null }
         assertEquals(0, task("Study trees")!!.getInt("minutes"))
+        assertTrue(view().tree().filterIsInstance<TextView>().any { it.isShown && it.text == "Up next  ·  Count up" })
         control("Start Study trees")!!.performClick()
         until { control("Capture thought") != null }
         val watch = session()!!
@@ -370,10 +376,9 @@ class AgendaTest {
         suggestions.dismiss()
         until { controller.get().currentPage == null }
         view().menu("Progress")
-        val progress = controller.get().currentPage!!
-        assertTrue(progress.tree().filterIsInstance<TextView>().any { it.text == "Study trees" })
-        progress.dismiss()
-        until { controller.get().currentPage == null }
+        assertEquals(null, controller.get().currentPage)
+        assertTrue(view().tree().filterIsInstance<TextView>().any { it.isShown && it.text == "Study trees" })
+        control("Back")!!.navigateBack()
         controller.get().focusDefault = FocusDefault.Estimate
         for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!)) {
             controller.get().taskAction("delete", item)
@@ -873,11 +878,14 @@ class AgendaTest {
         for (play in idle.values + start) {
             assertTrue(play is ImageButton)
             val row = play.parent as ViewGroup
-            val surface = row.background as android.graphics.drawable.GradientDrawable
-            assertEquals(if (play === plays.first()) Design.focusField(activity.dark) else activity.card, surface.color!!.defaultColor)
-            assertEquals(activity.dp(Design.cardRadius).toFloat(), surface.cornerRadius)
-            assertEquals(activity.dp(4), row.paddingTop)
-            assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
+            if (play === plays.first()) {
+                assertTrue(play.background is StartDial)
+                assertTrue(row.tree().filterIsInstance<TextView>().any { it.text == "Up next  ·  25 min" })
+                assertTrue(play.layoutParams.width >= activity.dp(60))
+            } else {
+                assertEquals(activity.card, (row.background as TaskSurface).color!!.defaultColor)
+                assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
+            }
         }
         start.performClick()
         until { action(Design.backToPlan) != null }
@@ -896,7 +904,7 @@ class AgendaTest {
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.width)
         assertEquals(0, params.marginStart)
         assertEquals(0, params.marginEnd)
-        assertEquals(activity.dp(8), params.topMargin)
+        assertEquals(0, params.topMargin)
         assertTrue(root.tree().filterIsInstance<TextView>().none { it.text.endsWith(" planned") })
         assertTrue(action("Finish task") == null && action("Complete Outline") != null)
         assertEquals(activity.muted, (switch as ImageButton).imageTintList!!.defaultColor)
@@ -921,6 +929,7 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun startFromTodayAndLeaveFullscreenWithoutCancelling() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
@@ -953,9 +962,23 @@ class AgendaTest {
             .filterIsInstance<TextView>()
             .first { it.text.toString() == "Save" }
             .performClick()
-        until { activity.currentPage == null && text("45 min") != null }
+        until { activity.currentPage == null && text("Up next  ·  45 min") != null }
         assertTrue(text("0 of 1 done") == null)
         quiet(control("Start Review")!!)
+        control("Start Review")!!.performLongClick()
+        val options = activity.currentPage!!
+        assertTrue(options.tree().any { it.contentDescription == "Focus on: Review" })
+        assertTrue(options.tree().filterIsInstance<EditText>().single().text.toString() == "45")
+        options.dismiss()
+        until { activity.currentPage == null }
+        assertTrue(activity.app.view!!.isNull("session"))
+        // A personal timer default must not replace the saved estimate.
+        activity.focusDefault = FocusDefault.Fixed
+        activity.app.listener!!.invoke(activity.app.view!!)
+        assertTrue(text("Up next  ·  25 min")!!.isShown && text("45 min planned")!!.isShown)
+        activity.focusDefault = FocusDefault.Estimate
+        activity.app.listener!!.invoke(activity.app.view!!)
+        assertTrue(text("Up next  ·  45 min")!!.isShown && text("45 min planned")?.isShown != true)
         control("Start Review")!!.performClick()
         until { control(Design.backToPlan) != null }
         assertTrue(text("Focus in") != null)
@@ -1227,10 +1250,8 @@ class AgendaTest {
         assertEquals(45, review()!!.getInt("minutes"))
         assertEquals(today.plusDays(1).toString(), review()!!.getString("day"))
         root().menu("Upcoming")
-        form().button("Weekly review")
-        form().dismiss()
-        until { controller.get().currentPage == null }
-        root().button("View").performClick()
+        assertEquals(null, controller.get().currentPage)
+        root().button("Open Tomorrow: Weekly review").performClick()
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
         root().button("Undo").performClick()

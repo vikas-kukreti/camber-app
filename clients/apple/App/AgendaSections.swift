@@ -26,36 +26,67 @@ struct PlanDock: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var selection
 
+    #if os(macOS)
+        private let height: CGFloat = 32
+        private let radius: CGFloat = 9
+    #else
+        private let height = Design.mobileTarget
+        private let radius = Design.mobileTarget / 2
+    #endif
+
+    private func label(_ item: Destination, active: Bool) -> some View {
+        let name = item == .day && active && !today ? "Day" : item.rawValue
+        let icon = Image(systemName: item.symbol)
+            #if os(macOS)
+                .font(.body)
+            #else
+                .font(.title3).controlSymbol()
+            #endif
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                icon
+                if desktop || active {
+                    Text(name)
+                        #if os(macOS)
+                            .font(.body)
+                        #else
+                            .font(Design.actionLabel)
+                        #endif
+                        .lineLimit(1).transition(.opacity)
+                }
+            }.padding(.horizontal, 6)
+            icon
+        }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Destination.allCases, id: \.self) { item in
                 let active = destination == item
-                let label = item == .day && active && !today ? "Day" : item.rawValue
                 let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
                 Button { open(item) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: item.symbol).font(.title3).controlSymbol()
-                        if desktop || active {
-                            Text(label).font(Design.actionLabel).lineLimit(1).minimumScaleFactor(0.75)
-                                .transition(.opacity)
-                        }
-                    }
-                    .foregroundStyle(active ? Design.focusSignal(scheme) : Design.muted(scheme))
-                    .frame(minWidth: Design.controlTarget, maxWidth: active && !desktop ? 126 : .infinity,
-                           minHeight: Design.controlTarget)
-                    .background {
-                        if active {
-                            Capsule().fill(Design.focusSignal(scheme).opacity(0.13))
-                                .matchedGeometryEffect(id: "selected", in: selection)
-                        }
-                    }.contentShape(Capsule())
-                }.buttonStyle(Press())
+                    label(item, active: active)
+                        .foregroundStyle(active ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .frame(minWidth: Design.controlTarget, maxWidth: active && !desktop ? 126 : .infinity,
+                               minHeight: height)
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: radius).fill(Design.focusSignal(scheme).opacity(0.13))
+                                    .matchedGeometryEffect(id: "selected", in: selection)
+                            }
+                        }.contentShape(Rectangle())
+                }.buttonStyle(Press(scale: 0.95))
                     .layoutPriority(active && !desktop ? 1 : 0)
                     .accessibilityLabel("Open \(name)").help(name)
                     .accessibilityAddTraits(active && (item != .day || today) ? .isSelected : [])
             }
-        }.padding(5).background(Design.surface(scheme), in: Capsule())
-            .animation(reduced ? nil : .smooth(duration: 0.3), value: destination)
+        }
+        #if os(macOS)
+            .frame(maxWidth: 448)
+        #else
+            .padding(4).background(Design.surface(scheme), in: Capsule())
+        #endif
+        .animation(reduced ? nil : .smooth(duration: 0.26), value: destination)
     }
 }
 
@@ -92,6 +123,11 @@ struct AgendaSections {
         if destination == .day { completed += history }
         if !self.previews.isEmpty {
             open.sort { ($0.minute ?? 1440, $0.title) < ($1.minute ?? 1440, $1.title) }
+            // The featured task precedes projections in both reading and keyboard order.
+            if plan.session == nil, let first = open.firstIndex(where: { !previews.contains($0.id) }), first > 0 {
+                let next = open.remove(at: first)
+                open.insert(next, at: 0)
+            }
         }
     }
 

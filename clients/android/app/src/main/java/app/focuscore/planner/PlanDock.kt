@@ -9,12 +9,20 @@ import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+internal enum class PlanTab(val title: String, val icon: Int) {
+    Day("Today", R.drawable.sun),
+    Inbox(Design.inbox, R.drawable.inbox),
+    Upcoming("Upcoming", R.drawable.calendar),
+    Progress("Progress", R.drawable.progress_week),
+}
 
 /** Keep the four destinations in the same order as the selected label changes. */
 @android.annotation.SuppressLint("ViewConstructor") // Constructed with the plan's navigation actions.
 internal class PlanDock(
-    private val host: Agenda, today: () -> Unit, inbox: () -> Unit,
-    upcoming: () -> Unit, progress: () -> Unit,
+    private val host: Agenda, open: (PlanTab) -> Unit,
 ) : LinearLayout(host) {
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = host.accent
@@ -31,9 +39,7 @@ internal class PlanDock(
     }
     private var selected = -1
     private var animateSelection = false
-    private val names = listOf("Today", Design.inbox, "Upcoming", "Progress")
-    private val icons = listOf(R.drawable.sun, R.drawable.inbox, R.drawable.calendar, R.drawable.progress_week)
-    private val tabs = listOf(today, inbox, upcoming, progress).mapIndexed { index, open ->
+    private val tabs = PlanTab.entries.map { destination ->
         with(host) {
             row().apply {
                 gravity = Gravity.CENTER
@@ -45,12 +51,12 @@ internal class PlanDock(
                 square(ImageView(host).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, 22)
-                add(label(names[index], Design.metadata).apply {
+                add(label(destination.title, Design.metadata).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     maxLines = 1
                     setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
                 }, gap = 6)
-                setOnClickListener { open() }
+                setOnClickListener { open(destination) }
                 focusPress()
             }
         }.also { addView(it, LayoutParams(0, host.dp(Design.mobileTarget), 1f)) }
@@ -63,19 +69,28 @@ internal class PlanDock(
         setPadding(inset, inset, inset, inset)
     }
 
-    fun bind(inbox: Boolean, count: Int, today: Boolean) {
-        val next = if (inbox) 1 else 0
-        val day = if (today || inbox) "Today" else "Day"
+    fun bind(destination: PlanTab, count: Int, date: LocalDate) {
+        val next = destination.ordinal
+        val today = date == LocalDate.now()
+        val day = if (today) "Today" else "Day"
         (tabs[0].getChildAt(1) as TextView).apply { if (text != day) text = day }
         for ((i, tab) in tabs.withIndex()) {
-            val name = if (i == 1 && count > 0) "Inbox, $count open" else names[i]
+            val item = PlanTab.entries[i]
+            val name = when {
+                item == PlanTab.Inbox && count > 0 -> "Inbox, $count open"
+                item == PlanTab.Day && !today -> {
+                    val value = date.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
+                    if (item == destination) "Today, viewing $value" else value
+                }
+                else -> item.title
+            }
             tab.contentDescription = "Open $name"
             tab.tooltipText = name
             val active = i == next
-            tab.isSelected = active && (i != 0 || today)
+            tab.isSelected = active
             if (selected == next) continue
             val tint = if (active) host.accent else host.muted
-            (tab.getChildAt(0) as ImageView).setImageDrawable(host.icon(icons[i], tint))
+            (tab.getChildAt(0) as ImageView).setImageDrawable(host.icon(item.icon, tint))
             (tab.getChildAt(1) as TextView).apply {
                 visibility = if (active) VISIBLE else GONE
                 setTextColor(tint)

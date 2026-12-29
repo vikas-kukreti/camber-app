@@ -687,7 +687,7 @@ def focus_options():
     menu("Settings.*")
     tap("Break every 30 min")
     tap("Keep tasks open")
-    tap("Do Not Disturb during focus")
+    tap_setting("Do Not Disturb during focus")
     tap_setting("Daily focus goal")
     tap("60 min")
     capture("focus-options")
@@ -1033,31 +1033,32 @@ def check_agenda(name):
         assert abs(title[0] - right) <= 3, (name, title[0], right)
         night = name == "10-night"
         surface = (29, 29, 30) if night else (246, 246, 247)
-        primary = (16, 31, 60) if night else (236, 242, 255)
         controls = [find("Open " + label, ("content-desc",)) for label in ("Today", "Inbox.*", "Upcoming", "Progress")]
         inset = (controls[0][3] - controls[0][1]) * 5 / 48
         assert abs(controls[0][0] - title[0] - inset) <= 2, (controls, title)
         assert all(a[2] <= b[0] and a[1::2] == b[1::2] for a, b in zip(controls, controls[1:]))
         previous = None
+        find(r"Up next\s+·\s+25 min", ("text",))
         for task in ("Review design notes", "Water the plants", "Write project brief"):
             bounds = find("Start " + task, role="android.widget.ImageButton")
-            if previous is None:
-                assert bounds[1] - title[3] < title[3] - title[1], (name, bounds, title)
-            else:
-                # A task with recorded focus time has an extra line, so the
-                # gutter can sit away from the midpoint between play buttons.
-                gap = [y for y in range(previous[3], bounds[1])
-                       if image.getpixel((image.width // 2, y)) == canvas]
-                assert gap and gap[-1] - gap[0] + 1 == len(gap), (name, gap)
-                assert abs(len(gap) - (bounds[3] - bounds[1]) / 6) <= 2, (name, gap)
-            previous = bounds
             play = image.crop(bounds).convert("RGB")
             first = task == "Review design notes"
             colors = dict((rgb, n) for n, rgb in play.getcolors(play.width * play.height))
-            background = colors.get(primary if first else surface, 0) / (play.width * play.height)
-            assert .35 < background < .65, (name, task, background)
-            blue = sum(n for (r, g, b), n in colors.items() if b > r + 75)
-            assert (blue > 30) == first, (name, task, blue)
+            if first:
+                assert title[3] < bounds[1] < title[3] + play.height
+                assert play.width > controls[0][3] - controls[0][1]
+                blue = sum(n for (r, g, b), n in colors.items() if b > r + 75)
+                assert blue > play.width * play.height * .2, (name, task, blue)
+            else:
+                # The featured task has its own surface. Other tasks form one list.
+                gap = [y for y in range(previous[3], bounds[1])
+                       if image.getpixel((image.width // 2, y)) == canvas]
+                if task == "Water the plants":
+                    assert abs(len(gap) - play.height / 4) <= 2, (name, gap)
+                else:
+                    assert not gap, (name, gap)
+                assert .35 < colors.get(surface, 0) / (play.width * play.height) < .65
+            previous = bounds
 
 
 def scenario():
@@ -1203,6 +1204,24 @@ def scenario():
     find("Paused", ("text",))
     assert device(text="Write project brief").count == 1
     capture("06-paused-card")
+    tap("Open Upcoming")
+    find("Plan tomorrow")
+    find("Add task for tomorrow")
+    find("Resume")
+    capture("06-upcoming")
+    tap("Open Progress")
+    find("This week")
+    find("Add task for today")
+    capture("06-progress")
+    tap("Previous week")
+    find("Next week")
+    tap("Open Inbox")
+    find("Add to Inbox")
+    tap("Open Progress")
+    tap("Next week")
+    find("This week")
+    tap("Open Today")
+    find("Paused · Write project brief")
     tap("Resume")
     find("Pause")
     tap("Switch focus to Water the plants")
@@ -1420,8 +1439,8 @@ def scenario():
     find("Back")
     capture("12-settings")
     check_canvas("12-settings", 0)
-    tap("Timer sounds")
-    tap("10 min")
+    tap_setting("Timer sounds")
+    tap_setting("10 min")
     tap_setting("Sync devices")
     find("Listen for sessions in the background")
     capture("13-sync")
@@ -1434,6 +1453,8 @@ def scenario():
     menu("Settings.*")
     find("Break after focus")
     assert device(text="10 min", selected=True).exists, "Break length was not saved"
+    if not device(text="Timer sounds").exists:
+        device(scrollable=True, packageName=package).scroll.to(text="Timer sounds")
     assert device(text="Timer sounds", checked=False).exists, "Timer mute was not saved"
 
 

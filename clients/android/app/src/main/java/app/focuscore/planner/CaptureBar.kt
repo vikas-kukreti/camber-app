@@ -1,12 +1,14 @@
 package app.focuscore.planner
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import java.time.LocalDate
@@ -83,6 +85,18 @@ internal class CaptureBar(
     }
     private var running = false
     init {
+        // A remote start can arrive mid-sentence. Let the focused field finish
+        // that draft, then yield its place when Back dismisses the keyboard.
+        var keyboardOpen = false
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION")
+            val open = if (Build.VERSION.SDK_INT >= 30) insets.isVisible(WindowInsets.Type.ime())
+                else insets.systemWindowInsetBottom > host.dp(100)
+            // A field left focused after Back would also reappear on a later remote start.
+            if (keyboardOpen && !open && (running || field.isInTouchMode)) field.clearFocus()
+            keyboardOpen = open
+            insets
+        }
         field.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
             entry.foreground = if (focused) host.focusOutline(host.accent, 24) else null
             root.requestApplyInsets()
@@ -120,12 +134,12 @@ internal class CaptureBar(
         timer.visibility = if (day.isEmpty() || !empty || running) View.GONE else View.VISIBLE
         send.visibility = if (empty) View.GONE else View.VISIBLE
         plus.contentDescription = when {
-            !empty -> "Edit task details"
+            running || !empty -> "Edit task details"
             day.isEmpty() -> Design.addToInbox
             else -> Design.addTask
         }
         plus.tooltipText = plus.contentDescription
-        plus.setImageDrawable(host.icon(if (empty) R.drawable.add else R.drawable.calendar, host.accent))
+        plus.setImageDrawable(host.icon(if (empty && !running) R.drawable.add else R.drawable.calendar, host.accent))
         val parsed = if (empty) null else host.quickParse(text, day)
         hint.visibility = if (parsed?.optBoolean("parsed") == true) View.VISIBLE else View.GONE
         if (hint.visibility == View.VISIBLE && parsed != null) {

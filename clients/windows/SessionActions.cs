@@ -35,16 +35,28 @@ sealed partial class Agenda
         return button;
     }
 
-    FrameworkElement TaskStart(JsonNode task, bool primary = false)
+    FrameworkElement TaskStart(JsonNode task, int? featuredMinutes = null)
     {
-        var triangle = Glyph(Symbol.Play, primary ? Paper : session == null ? Ink : Muted, 17);
+        bool primary = featuredMinutes.HasValue;
+        var triangle = Glyph(Symbol.Play, primary ? Paper : session == null ? Ink : Muted, primary ? 22 : 17);
         triangle.Fill = triangle.Stroke;
-        var face = new Border { Width = primary ? 40 : 36, Height = primary ? 40 : 36,
-            CornerRadius = new CornerRadius(20), Background = primary ? Accent : Secondary, Child = triangle };
+        int size = primary ? 50 : 36;
+        FrameworkElement face = new Border { Width = size, Height = size,
+            CornerRadius = new CornerRadius(size / 2), Background = primary ? Accent : Secondary, Child = triangle };
+        if (featuredMinutes is int minutes)
+        {
+            var dial = new Dial(76, 2, Accent)
+            {
+                MinuteMarks = true, Fraction = Math.Min(1, minutes / 60d), Children = { face }
+            };
+            var box = new Viewbox { Child = dial };
+            OnArrangePlan(() => box.Width = box.Height = compactPlan ? 62 : 76);
+            face = box;
+        }
         var play = Btn(face, () => Act("start", task), Brushes.Transparent);
         play.Padding = new Thickness(2);
         var name = (session == null ? "Start " : "Switch focus to ") + task["title"];
-        DescribeStart(play, StartMinutes(task), name);
+        DescribeStart(play, featuredMinutes ?? StartMinutes(task), name);
         AutomationProperties.SetName(play, name);
         var choices = new System.Collections.Generic.List<(string, Action)>
         {

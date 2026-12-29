@@ -3,7 +3,6 @@ package app.focuscore.planner
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.os.SystemClock
-import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
@@ -145,7 +144,7 @@ internal fun JSONObject.nextStepTitle(): String? {
 
 internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note }
 
-private fun View.emphasizePhase() {
+internal fun View.emphasizePhase() {
     if (!ValueAnimator.areAnimatorsEnabled()) return
     scaleX = .94f
     scaleY = .94f
@@ -186,9 +185,7 @@ internal class SessionClock(
     private val anchor = session.clockAnchor
     private val duration = if (countUp) 0L else (session.getLong("end") - session.getLong("start")).coerceAtLeast(1)
     private val preparing = session.optBoolean("preparing")
-    private val leadIn = if (compact && preparing && session.isNull("pause")) {
-        if (session.getBoolean("resting")) Design.breakIn else Design.focusIn
-    } else null
+    private val leadIn = compact && preparing && session.isNull("pause")
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
@@ -213,7 +210,7 @@ internal class SessionClock(
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
         val ms = clockMillis(anchor, now, countUp)
         val seconds = clockSeconds(ms, countUp)
-        text = if (leadIn != null) "$leadIn ${seconds}s" else DateUtils.formatElapsedTime(seconds)
+        text = if (leadIn) "${seconds}s" else DateUtils.formatElapsedTime(seconds)
         if (countUp) contentDescription = "$text elapsed"
         progress = when {
             preparing || countUp -> 0f
@@ -246,104 +243,8 @@ internal fun Agenda.timer(
     phaseChanged: Boolean,
     capture: () -> Unit,
     expand: () -> Unit,
-) =
-    column().apply {
-        pad(Design.mobileGutter, 0)
-        val color = signal(s)
-        val running = s.isNull("pause")
-        val rest = s.getBoolean("resting")
-        val title = if (rest) Design.breakTitle else s.getString("title")
-        val caption = if (rest) Design.onBreak else title
-        fun act(op: String) {
-            app.send(command(op).put("target", s.getString("id")))
-        }
-        add(
-            row().apply {
-                background = shape(phaseField(s), Design.cardRadius)
-                val inset = dp(if (compactHeight) 2 else 8)
-                setPaddingRelative(dp(2), inset, dp(4), inset)
-                square(iconButton(R.drawable.chevron, Design.expandTimer, Color.TRANSPARENT, ink, expand).apply {
-                    rotation = 180f
-                    tag = TimerAction.Expand
-                }, Design.mobileTarget)
-                add(
-                    column().apply {
-                        controlSurface(Color.TRANSPARENT, 10)
-                        buttonFocus(color, 10)
-                        accessibilityDelegate = buttonRole
-                        setOnClickListener { expand() }
-                        // Reserve a full line before autosizing long hour counts.
-                        addView(clock.apply {
-                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                            setAutoSizeTextTypeUniformWithConfiguration(
-                                dp(12), dp(Design.mobileClock), 1, android.util.TypedValue.COMPLEX_UNIT_PX,
-                            )
-                            setTextColor(color)
-                        }, LinearLayout.LayoutParams(-1, dp(30)))
-                        add(label(caption, Design.metadata, ink).apply {
-                            tag = "session-caption"
-                            maxLines = if (!compactHeight && resources.configuration.fontScale > 1.3f) 2 else 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            contentDescription = "${s.phase()} · $title"
-                        }, gap = 2)
-                    },
-                    1f,
-                    2,
-                )
-                square(
-                    iconButton(
-                        if (running) R.drawable.pause else R.drawable.play,
-                        if (running) "Pause" else "Resume",
-                        ink,
-                        paper,
-                    ) {
-                        act(if (running) "pause" else "resume")
-                    }.apply {
-                        tag = TimerAction.Toggle
-                        focusPress()
-                        if (phaseChanged) emphasizePhase()
-                    },
-                    Design.mobileTarget,
-                    2,
-                )
-                if (rest || s.getString("task").isEmpty()) square(
-                    iconButton(
-                        R.drawable.stop,
-                        s.finishLabel(),
-                        secondary,
-                        ink,
-                    ) {
-                        finishSession(state, s)
-                    }.apply { tag = TimerAction.Finish },
-                    Design.mobileTarget,
-                    2,
-                )
-                square(iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply {
-                    tag = TimerAction.Add
-                }, Design.mobileTarget, 2)
-            }
-        )
-        // An open-ended session has no progress target.
-        if (s.countUp) {
-            setPadding(paddingLeft, 0, paddingRight, dp(8))
-            return@apply
-        }
-        // The daily total also uses this clock; keep its callback independent.
-        val track = FrameLayout(this@timer).apply {
-            background = shape(secondary, 2)
-            clipToOutline = true
-            val fill = View(this@timer).apply {
-                setBackgroundColor(color)
-                pivotX = 0f
-                scaleX = clock.progress
-            }
-            addView(fill, FrameLayout.LayoutParams(-1, dp(2)))
-            clock.onProgress = { fill.scaleX = it }
-        }
-        addView(track, LinearLayout.LayoutParams(-1, dp(2)).apply {
-            setMargins(dp(Design.mobileGutter), -dp(2), dp(Design.mobileGutter), dp(8))
-        })
-    }
+) = compactPlayer(s, clock, expand, addLabel, capture, phaseChanged = phaseChanged,
+    finishLabel = s.finishLabel(), finish = { finishSession(state, s) })
 
 fun Agenda.nextTask(
     state: JSONObject,

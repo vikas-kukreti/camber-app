@@ -27,7 +27,7 @@ static class TaskContent
             task["subtasks"] is JsonArray items && items.Any(item => Contains(item?["title"]));
     }
 
-    public static string Describe(JsonNode task, string description)
+    public static string Describe(JsonNode task, string description, bool showResume = true)
     {
         void Append(string text) => description = description.Length == 0 ? text : $"{description} · {text}";
         if (task["subtasks"] is JsonArray { Count: > 0 } items)
@@ -36,7 +36,7 @@ static class TaskContent
             Append($"{done}/{items.Count} " + (items.Count == 1 ? "subtask" : "subtasks"));
         }
         if (!string.IsNullOrWhiteSpace(task["notes"]?.ToString())) Append("Notes");
-        if (!string.IsNullOrWhiteSpace(task["resumeNote"]?.ToString())) Append("Resume note");
+        if (showResume && !string.IsNullOrWhiteSpace(task["resumeNote"]?.ToString())) Append("Resume note");
         return description;
     }
 }

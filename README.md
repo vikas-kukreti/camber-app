@@ -20,7 +20,9 @@ you finish. The illustration stays still with Reduce Motion enabled.
 
 On Mac, iPhone and Android, use the bottom bar to open **Today**, **Inbox**,
 **Upcoming** or **Progress**. In short phone windows you can find these
-shortcuts in **…**. The blue play button marks the first available task on the day.
+shortcuts in **…**. **Up next** shows the first available task and the
+timer that play will start. The dial shows how much of an hour you've
+planned, up to a full circle. **Count up** leaves the dial open.
 
 - **Quick capture.** Try `DSA 45m`, `Buy groceries tomorrow at 6pm`,
   `Submit assignment Friday` or `Read every night at 9`. Camber recognizes
@@ -78,7 +80,8 @@ shortcuts in **…**. The blue play button marks the first available task on the
   On Android and Apple devices, tap the compact timer or swipe up on it
   to return to fullscreen focus. On Android, hold the active title to edit the task.
   To switch tasks, press play on another task and confirm **Switch focus**.
-  Open focus setup beside the timer shortcut. Choose an optional task,
+  Open focus setup beside the timer shortcut. On Android, you can also
+  hold a task's play button to adjust its timer before starting. Choose an optional task,
   adjust the minutes in steps of five or type a duration (1–1,440). Preview
   the breaks or skip them for this session. The task's saved duration and
   your break settings stay the same. Turn on **Break every 30 min** in Settings

@@ -416,6 +416,7 @@ abstract class Surfaces : Activity() {
 
     fun sheetHeader(title: String, action: View) = row().apply {
         add(label(title, Design.summaryTitle).apply {
+            paint.isFakeBoldText = true
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             maxLines = if (compactHeight) 2 else 3
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -427,6 +428,8 @@ abstract class Surfaces : Activity() {
         square(pageBack(back), Design.mobileTarget)
         add(label("", 24).apply {
             text = title
+            paint.isFakeBoldText = true
+            letterSpacing = -.015f
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             maxLines = 2
             setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
@@ -494,7 +497,10 @@ internal fun Agenda.formPage(
                 pad(Design.mobileGutter, 0)
                 add(button("Cancel", Color.TRANSPARENT, muted, page::cancel).apply { pad(3, 5) })
                 if (stacked) add(Space(this@formPage), 1f)
-                else add(label(name, Design.taskTitle).apply { gravity = Gravity.CENTER }, 1f)
+                else add(label(name, Design.taskTitle).apply {
+                    gravity = Gravity.CENTER
+                    paint.isFakeBoldText = true
+                }, 1f)
                 if (done != null) add(done)
             })
         } else add(pageHeader(name, done, page::cancel))
