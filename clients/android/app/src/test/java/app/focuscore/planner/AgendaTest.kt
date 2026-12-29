@@ -298,6 +298,13 @@ class AgendaTest {
         until { session() == null && control("Start Study trees") != null }
         assertEquals("Start at AVL rotations", task("Study trees")!!.getString("resumeNote"))
         assertFalse(task("Study trees")!!.getBoolean("done"))
+        view().menu("Suggestions")
+        val suggestions = controller.get().currentPage!!
+        val list = suggestions.tree().filterIsInstance<android.widget.ListView>().single()
+        until { list.childCount > 0 && list.height > 0 }
+        assertTrue(list.tree().any { it.contentDescription?.startsWith("Add to today: Send mail tomorrow") == true })
+        suggestions.dismiss()
+        until { controller.get().currentPage == null }
         view().menu("Progress")
         val progress = controller.get().currentPage!!
         assertTrue(progress.tree().filterIsInstance<TextView>().any { it.text == "Study trees" })

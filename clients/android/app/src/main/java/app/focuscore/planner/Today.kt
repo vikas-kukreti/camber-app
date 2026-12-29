@@ -149,12 +149,13 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
                 add(button("Start $duration min", actionFill, android.graphics.Color.WHITE) { start(duration) }, 1f)
                 if (duration != 5) add(button("Try 5 min", android.graphics.Color.TRANSPARENT, accent) { start(5) }, 1f)
             }, gap = 12)
-            pick.add(View(host).apply { minimumHeight = dp(12) })
         }
         val planned = if (active == null) open.filter { it.getString("day") == today && it !== task }.take(3) else emptyList()
         choices = open.filter { it.getString("day") < today }.sortedBy { it.getString("day").isEmpty() } + planned
         empty.text = if (task == null) "No suggestions right now." else ""
-        if (task != null && choices.isNotEmpty()) pick.addView(host.label("Other tasks", Design.metadata, host.muted))
+        if (task != null && choices.isNotEmpty()) with(host) {
+            pick.add(label("Other tasks", Design.metadata, muted), gap = 20)
+        }
         adapter.notifyDataSetChanged()
     }
 
