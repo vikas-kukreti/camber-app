@@ -88,6 +88,10 @@ class TimerCardTest {
     fun switchingToStopwatchCancelsTheAlarmAndChangesWidgetDirection() {
         val app = RuntimeEnvironment.getApplication() as DayApp
         val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        // Anytime reminders are independent of the service's deadline.
+        fun deadlines() = alarms.scheduledAlarms.count {
+            it.operation?.let { intent -> shadowOf(intent).savedIntent.action == "wake" } == true
+        }
         val widgets = shadowOf(AppWidgetManager.getInstance(app))
         val widget = widgets.createWidget(TodayWidget::class.java, R.layout.widget)
         fun clock() = widgets.getViewFor(widget).findViewById<Chronometer>(R.id.timer)
@@ -102,11 +106,11 @@ class TimerCardTest {
             service.get().refresh()
             TodayWidget.update(app, state)
             assertTrue(clock().isCountDown)
-            assertEquals(1, alarms.scheduledAlarms.size)
+            assertEquals(1, deadlines())
             session.put("id", "b").put("countUp", true).put("end", 0)
             service.get().refresh()
             TodayWidget.update(app, state)
-            assertTrue(alarms.scheduledAlarms.isEmpty())
+            assertEquals(0, deadlines())
             assertFalse(clock().isCountDown)
             session.put("pause", now + 15999)
             TodayWidget.update(app, state)

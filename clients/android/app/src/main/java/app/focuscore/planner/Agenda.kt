@@ -542,6 +542,8 @@ class Agenda : Surfaces() {
     private fun planner(plan: Plan) =
         column().apply {
             setBackgroundColor(paper)
+            // Wait for an explicit tap before focusing the quick entry field.
+            isFocusableInTouchMode = true
             plannerInsets({ plan.capture.field.hasFocus() }, ::setPadding)
             add(plan.toolbar)
             add(plan.pinned)
@@ -564,7 +566,6 @@ class Agenda : Surfaces() {
                 },
             )
             add(plan.player)
-            add(plan.actions)
         }
 
     private fun showInbox(open: Boolean) {
@@ -1099,6 +1100,7 @@ class Agenda : Surfaces() {
         surface.totals = if (estimate > 0) "$count · ${plannedDuration(estimate)} planned" else count
         header(surface, inbox, state, value, all, projected("busy"))
         surface.capture.bind(day, s != null)
+        if (surface.actions.parent == null) surface.root.add(surface.actions)
         val empty = !inbox && items.isEmpty() && s == null && log?.optLong("total") == 0L
         if (empty) {
             content.list.gravity = Gravity.CENTER_VERTICAL

@@ -298,6 +298,11 @@ class AgendaTest {
         until { session() == null && control("Start Study trees") != null }
         assertEquals("Start at AVL rotations", task("Study trees")!!.getString("resumeNote"))
         assertFalse(task("Study trees")!!.getBoolean("done"))
+        view().menu("Progress")
+        val progress = controller.get().currentPage!!
+        assertTrue(progress.tree().filterIsInstance<TextView>().any { it.text == "Study trees" })
+        progress.dismiss()
+        until { controller.get().currentPage == null }
         controller.get().focusDefault = FocusDefault.Estimate
         for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!)) {
             controller.get().taskAction("delete", item)
@@ -1150,6 +1155,10 @@ class AgendaTest {
         until { controller.get().currentPage == null && review() != null }
         assertEquals(45, review()!!.getInt("minutes"))
         assertEquals(today.plusDays(1).toString(), review()!!.getString("day"))
+        root().menu("Upcoming")
+        form().button("Weekly review")
+        form().dismiss()
+        until { controller.get().currentPage == null }
         root().button("View").performClick()
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
