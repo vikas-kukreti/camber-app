@@ -187,18 +187,32 @@ final class CalendarPull {
 }
 
 #if os(iOS)
+    private enum TabPanKey: EnvironmentKey {
+        static let defaultValue: ((UIPanGestureRecognizer) -> Void)? = nil
+    }
+
+    extension EnvironmentValues {
+        var tabPan: ((UIPanGestureRecognizer) -> Void)? {
+            get { self[TabPanKey.self] }
+            set { self[TabPanKey.self] = newValue }
+        }
+    }
+
     // Resolve both axes in one recognizer. A second drag on the date buttons
     // can win the upward gesture before the scroll view sees it.
     struct CalendarPan: UIViewRepresentable {
-        let pull: CalendarPull
+        var pull: CalendarPull?
         let reduced: Bool
-        let page: (CGFloat) -> Void
+        var page: ((CGFloat) -> Void)?
+        @Environment(\.tabPan) private var tabPan
 
         final class Anchor: UIView, UIGestureRecognizerDelegate {
             var pull: CalendarPull?
             var reduced = false
             var page: ((CGFloat) -> Void)?
+            var tabPan: ((UIPanGestureRecognizer) -> Void)?
             private var horizontal = false
+            private var pagingTabs = false
             private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(handleCalendarPan(_:)))
 
             override func didMoveToWindow() {
@@ -215,15 +229,17 @@ final class CalendarPull {
             }
 
             override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-                guard let scroll = pan.view as? UIScrollView, let pull else { return false }
+                guard let scroll = pan.view as? UIScrollView else { return false }
                 let velocity = pan.velocity(in: scroll)
                 horizontal = abs(velocity.x) > abs(velocity.y)
                 if horizontal {
                     let point = pan.location(in: self)
                     let delta = pan.translation(in: self)
-                    return bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
+                    let onCalendar = pull != nil && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
+                    pagingTabs = !onCalendar
+                    return onCalendar || (tabPan != nil && abs(velocity.x) > 1.35 * abs(velocity.y))
                 }
-                guard scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
+                guard let pull, scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
                 // Let short windows scroll to the final week rather than
                 // intercepting every upward swipe as a request to collapse.
                 if pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
@@ -235,6 +251,7 @@ final class CalendarPull {
             @objc private func handleCalendarPan(_ gesture: UIPanGestureRecognizer) {
                 let translation = gesture.translation(in: window)
                 if horizontal {
+                    if pagingTabs { tabPan?(gesture); return }
                     if gesture.state == .ended && abs(translation.x) > 26 { page?(translation.x) }
                     return
                 }
@@ -253,6 +270,7 @@ final class CalendarPull {
             view.pull = pull
             view.reduced = reduced
             view.page = page
+            view.tabPan = tabPan
         }
     }
 #endif

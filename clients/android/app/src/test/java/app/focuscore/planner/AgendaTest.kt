@@ -186,6 +186,96 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun horizontalPanesShareOneDockAndBackReturnsToToday() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val activity = controller.get()
+        val root = activity.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { root.tree().any { it.contentDescription == Design.addTask } }
+        val pager = root.tree().filterIsInstance<TabPager>().single()
+        val dock = root.tree().filterIsInstance<PlanDock>().single()
+        val input = root.tree().filterIsInstance<EditText>().single()
+        input.setText("Keep this draft")
+        val today = pager.getChildAt(0)
+        fun check(tab: PlanTab) {
+            main.idleFor(Duration.ofMillis(450))
+            assertTrue("Selected $tab", dock.getChildAt(tab.ordinal).isSelected)
+            assertEquals(1, pager.childCount)
+            assertEquals(0f, pager.getChildAt(0).translationX, .01f)
+            assertTrue(root.tree().none { it.contentDescription == "Back" })
+            assertTrue(root.tree().filterIsInstance<PlanDock>().single() === dock)
+            assertTrue(activity.currentPage == null)
+        }
+        fun swipe(distance: Int, dy: Int = 0, cancel: Boolean = false) {
+            val start = android.os.SystemClock.uptimeMillis()
+            for (index in 0..6) {
+                val action = when (index) {
+                    0 -> MotionEvent.ACTION_DOWN
+                    6 -> if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP
+                    else -> MotionEvent.ACTION_MOVE
+                }
+                val x = (if (distance > 0) .2f else .8f) * pager.width + distance * index / 6f
+                val y = pager.height * .45f + dy * index / 6f
+                val event = MotionEvent.obtain(start, start + index * 50L, action, x, y, 0)
+                pager.dispatchTouchEvent(event)
+                event.recycle()
+                if (index == 4 && cancel) {
+                    main.idleFor(Duration.ofMillis(32))
+                    assertTrue(pager.getChildAt(0).translationX < 0)
+                    val preview = pager.getChildAt(1)
+                    assertEquals(pager.width, preview.width)
+                    assertEquals(pager.height, preview.height)
+                    assertEquals(pager.getChildAt(0).x + pager.width, preview.x, .01f)
+                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, preview.importantForAccessibility)
+                    assertEquals(0f, dock.translationX, .01f)
+                    assertEquals(0f, (dock.parent as View).translationX, .01f)
+                }
+            }
+        }
+        ShadowUiAutomation.setAnimationScaleCompat(1f)
+        check(PlanTab.Day)
+        swipe(166)
+        check(PlanTab.Day)
+        swipe(-40)
+        check(PlanTab.Day)
+        swipe(-175, 215)
+        check(PlanTab.Day)
+        swipe(-240, cancel = true)
+        check(PlanTab.Day)
+        swipe(-240)
+        check(PlanTab.Inbox)
+        assertTrue(input.text.isEmpty())
+        input.setText("Inbox draft")
+        swipe(-220)
+        check(PlanTab.Upcoming)
+        swipe(-220)
+        check(PlanTab.Progress)
+        swipe(-200)
+        check(PlanTab.Progress)
+        swipe(245)
+        check(PlanTab.Upcoming)
+        dock.getChildAt(3).performClick()
+        assertTrue(pager.getChildAt(0).translationX > 0)
+        check(PlanTab.Progress)
+        pager.dragTo(PlanTab.Day, .38f)
+        assertTrue(pager.getChildAt(0).translationX > 0)
+        pager.cancelDrag()
+        check(PlanTab.Progress)
+        @Suppress("DEPRECATION")
+        activity.onBackPressed()
+        assertTrue(pager.getChildAt(0).translationX < 0)
+        check(PlanTab.Day)
+        assertTrue(today === pager.getChildAt(0))
+        assertEquals("Keep this draft", input.text.toString())
+        ShadowUiAutomation.setAnimationScaleCompat(0f)
+        swipe(-240)
+        check(PlanTab.Inbox)
+        assertEquals("Inbox draft", input.text.toString())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun durationChooserValidatesAndSurvivesRotation() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView
@@ -462,7 +552,7 @@ class AgendaTest {
         view().menu("Progress")
         assertEquals(null, controller.get().currentPage)
         assertTrue(view().tree().filterIsInstance<TextView>().any { it.isShown && it.text == "Study trees" })
-        control("Back")!!.navigateBack()
+        control("Open Today")!!.performClick()
         controller.get().focusDefault = FocusDefault.Estimate
         for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!, task("Arrange files")!!)) {
             controller.get().taskAction("delete", item)
@@ -1124,7 +1214,7 @@ class AgendaTest {
         until { activity.currentPage == null && control("Complete Inbox idea") != null }
         assertTrue(control("Start Inbox idea") == null)
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
-        control("Back")!!.navigateBack()
+        control("Open Today")!!.performClick()
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
@@ -1150,7 +1240,7 @@ class AgendaTest {
         assertTrue(text("Inbox idea") != null && text("Review") == null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
-        control("Back")!!.navigateBack()
+        root.tree().filterIsInstance<PlanDock>().single().getChildAt(0).performClick()
         assertTrue(text("Your day is open") != null)
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
@@ -1362,7 +1452,7 @@ class AgendaTest {
         val session = app.view!!.getJSONObject("session").getString("id")
         root().menu("Inbox")
         root().button("Schedule Inbox idea for Today")
-        root().button("Back").navigateBack()
+        root().button("Open Today").performClick()
         val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
         assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))

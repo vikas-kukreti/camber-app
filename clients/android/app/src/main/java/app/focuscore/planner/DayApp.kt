@@ -424,7 +424,8 @@ class Live : Service() {
                 enabled,
                 promote,
                 promote && app.textCountdown,
-                if (!privateMode && it.getBoolean("resting")) upNext(state, it) else null,
+                if (!privateMode && it.getBoolean("resting"))
+                    upNext(state, it, focusPrefs.getBoolean(hideFocusDigits, false)) else null,
                 privateMode,
                 syncWarning = state.timerSyncWarning(),
             )

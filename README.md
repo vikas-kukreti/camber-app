@@ -19,7 +19,9 @@ appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.
 
 On Mac, iPhone and Android, use the bottom bar to open **Today**, **Inbox**,
-**Upcoming** or **Progress**. In short phone windows you can find these
+**Upcoming** or **Progress**. On phones, swipe left or right across the page
+to switch tabs. The timer stays in place. Android Back returns directly to
+the day you were viewing. In short phone windows you can find these
 shortcuts in **…**. On Today, **Up next** and **Suggestions** use your
 schedule, recent work and resume notes to pick the same task. The dial shows
 the duration that play will start, up to a full hour. **Count up** leaves

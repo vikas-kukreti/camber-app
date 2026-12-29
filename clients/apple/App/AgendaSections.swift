@@ -63,7 +63,13 @@ struct PlanDock: View {
         HStack(spacing: 0) {
             ForEach(Destination.allCases, id: \.self) { item in
                 let active = destination == item
-                let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
+                #if os(iOS)
+                    let restoresDay = UIDevice.current.userInterfaceIdiom == .phone && item == .day && !today
+                #else
+                    let restoresDay = false
+                #endif
+                let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" :
+                    restoresDay ? "Day" : item.rawValue
                 Button { open(item) } label: {
                     label(item, active: active)
                         .foregroundStyle(active ? Design.focusSignal(scheme) : Design.muted(scheme))
@@ -78,7 +84,8 @@ struct PlanDock: View {
                 }.buttonStyle(Press(scale: 0.95))
                     .layoutPriority(active && !desktop ? 1 : 0)
                     .accessibilityLabel("Open \(name)").help(name)
-                    .accessibilityAddTraits(active && (item != .day || today) ? .isSelected : [])
+                    .accessibilityHint(active && restoresDay ? "Return to Today" : "")
+                    .accessibilityAddTraits(active && (item != .day || today || restoresDay) ? .isSelected : [])
             }
         }
         #if os(macOS)

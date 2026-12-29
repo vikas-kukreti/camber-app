@@ -8,7 +8,8 @@ import android.window.OnBackAnimationCallback
 /** Keep navigation and any side effects out of the reversible part of a swipe. */
 @TargetApi(34)
 internal class BackMotion(
-    private val activeSlide: () -> Slide,
+    private val activeSlide: () -> Slide?,
+    private val tabs: () -> TabPager?,
     private val preview: () -> Unit = {},
     private val clearPreview: () -> Unit = {},
     private val openCalendar: () -> WeekStrip? = { null },
@@ -19,7 +20,7 @@ internal class BackMotion(
     private var start = 0f
 
     override fun onBackStarted(backEvent: BackEvent) {
-        if (slide.closing) return
+        if (slide?.closing == true) return
         folding = null
         if (!ValueAnimator.areAnimatorsEnabled()) return
         folding = openCalendar()
@@ -28,8 +29,9 @@ internal class BackMotion(
             start = it.progress
             return
         }
+        val pane = slide ?: return
         preview()
-        start = slide.interrupt()
+        start = pane.interrupt()
     }
 
     override fun onBackProgressed(backEvent: BackEvent) {
@@ -40,7 +42,11 @@ internal class BackMotion(
             else it.alpha = 1 - progress
             return
         }
-        slide.drag(start + (1f - start) * progress * .5f, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
+        tabs()?.let {
+            it.dragTo(PlanTab.Day, progress)
+            return
+        }
+        slide?.drag(start + (1f - start) * progress * .5f, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
     }
 
     override fun onBackCancelled() {
@@ -50,11 +56,12 @@ internal class BackMotion(
             if (it === openCalendar()) it.settle(it.expanded)
             return
         }
-        slide.restore(clearPreview)
+        tabs()?.cancelDrag()
+        slide?.restore(clearPreview)
     }
 
     override fun onBackInvoked() {
-        if (slide.closing) return
+        if (slide?.closing == true) return
         // The destination owns the rest of the motion, starting at the current offset.
         folding?.alpha = 1f
         folding = null
@@ -64,7 +71,7 @@ internal class BackMotion(
     fun reset() {
         folding?.alpha = 1f
         folding = null
-        slide.reset()
+        slide?.reset()
         clearPreview()
     }
 }

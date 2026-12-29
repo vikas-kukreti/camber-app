@@ -16,7 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import org.json.JSONObject
 
-internal val Surfaces.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
+internal val Context.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
 internal const val hideFocusDigits = "hideFocusDigits"
 
 internal fun View.focusPress() {

@@ -450,6 +450,25 @@ private struct NextTaskChoice: View {
 }
 
 #if os(iOS)
+// Only page placement reads the live drag. Keep task rows, the dock and
+// the running timer out of per-frame updates.
+@Observable
+private final class TabDrag {
+    var distance: CGFloat = 0
+}
+
+private struct TabOffset: ViewModifier {
+    let drag: TabDrag
+    let position: Int
+    let width: CGFloat
+    let animated: Bool
+
+    func body(content: Content) -> some View {
+        content.offset(x: CGFloat(position) * width + (animated ? drag.distance : 0))
+            .animation(animated ? .smooth(duration: 0.26) : nil, value: position)
+    }
+}
+
 private struct CompletionCheck: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appeared = false
@@ -640,6 +659,16 @@ struct Agenda: View {
     @ObservedObject var store: Store
     #if os(iOS)
         @State private var dayShift: CGFloat = 0
+        @State private var tabDrag = TabDrag()
+        @State private var inboxFolded = true
+        @FocusState private var focusedPage: Destination?
+        private var navigating: Bool {
+            get { focusedPage == destination }
+            nonmutating set { focusedPage = newValue ? destination : nil }
+        }
+        private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    #else
+        @FocusState private var navigating: Bool
     #endif
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
@@ -671,7 +700,6 @@ struct Agenda: View {
     @State private var folded = true
     @State private var earlierExpanded = false
     @State private var highlighted: String?
-    @FocusState private var navigating: Bool
     @Environment(\.layoutDirection) private var direction
     #if os(macOS)
         private let desktop = true
@@ -1309,6 +1337,10 @@ struct Agenda: View {
                     PlanDock(destination: destination, today: today, inboxCount: inbox.filter { !$0.done }.count,
                              desktop: desktop) { item in
                         closeCapture()
+                        #if os(iOS)
+                            // Returning to the day tab restores its date. Reselecting goes to Today.
+                            if phone && item != destination { destination = item; return }
+                        #endif
                         if item == .day { choose(.now) }
                         else { destination = item }
                     }
@@ -1481,7 +1513,7 @@ struct Agenda: View {
             #endif
     }
 
-    private func heading(narrow: Bool, log: DayLog) -> some View {
+    private func heading(_ destination: Destination, narrow: Bool, log: DayLog) -> some View {
         let isDay = destination == .day
         let crowded = !today || !isDay || (showSyncRecovery && store.plan.goal > 0)
         let stacked = !desktop && (typeSize.isAccessibilitySize || (crowded && (narrow || typeSize >= .xLarge)))
@@ -1597,14 +1629,19 @@ struct Agenda: View {
         }
     }
 
-    private var planContent: some View {
+    private func pageData(_ destination: Destination) -> (AgendaSections, Set<String>, DayLog) {
         let key = day
         let repeats = destination == .day ? store.occurrences(on: key) : Store.Occurrences()
         let log = destination == .day ? store.dayLog(selected) : DayLog()
         let suggested = destination == .day && today && store.plan.session == nil ? store.suggestFocus()?.task : nil
         let sections = AgendaSections(store.plan, destination: destination, day: key, today: Date.now.day,
                                       previews: repeats.ids, history: log.completed, suggested: suggested)
+        return (sections, repeats.busy, log)
+    }
+
+    private var planContent: some View {
         #if os(macOS)
+            let (sections, busy, log) = pageData(destination)
             // On a clear Today, split the available space above and below
             // the same timer strip. Keep it pinned when there are rows to browse.
             let solo = destination == .day && today && store.plan.session != nil && !capturePresented
@@ -1614,10 +1651,21 @@ struct Agenda: View {
             let solo = false
         #endif
         return VStack(spacing: 0) {
-            agenda(sections, busy: repeats.busy, log: log)
-                .frame(minHeight: solo ? 102 : nil)
             #if os(macOS)
+                // Keep the legacy scrollbar in the gutter so month columns stay fixed.
+                GeometryReader { available in
+                    agendaContent(destination, sections, busy: busy, log: log,
+                                  width: available.size.width, height: available.size.height)
+                }.frame(minHeight: solo ? 102 : nil)
                 UpdateNotice().frame(maxWidth: Design.desktopWidth).padding(.horizontal, Design.desktopGutter)
+            #else
+                GeometryReader { available in
+                    if phone {
+                        tabPages(size: available.size)
+                    } else {
+                        mobilePage(destination, size: available.size)
+                    }
+                }
             #endif
             if let notice = store.notice { feedback(notice) }
             planActions(solo: solo).frame(maxWidth: Design.desktopWidth)
@@ -1627,32 +1675,84 @@ struct Agenda: View {
             .animation(reduceMotion ? nil : timerMotion, value: solo)
     }
 
-    private func agenda(_ sections: AgendaSections, busy: Set<String>, log: DayLog) -> some View {
-        #if os(macOS)
-            // Let the legacy scrollbar use the trailing page gutter instead of
-            // changing all seven column widths when the month stops fitting.
-            GeometryReader { available in
-                agendaContent(sections, busy: busy, log: log, width: available.size.width, height: available.size.height)
+    #if os(iOS)
+        private func mobilePage(_ page: Destination, size: CGSize) -> some View {
+            let (sections, busy, log) = pageData(page)
+            return agendaContent(page, sections, busy: busy, log: log,
+                                 width: nil, height: size.height, narrow: size.width < 375)
+        }
+
+        private func tabPages(size: CGSize) -> some View {
+            let pages = Destination.allCases
+            let current = pages.firstIndex(of: destination)!
+            let sign = direction == .leftToRight ? 1 : -1
+            let enabled = showsDock && !capturePresented && !expanded && !settings && phase == .active
+            // Stable page identities retain vertical scroll and the selected
+            // progress week. Only the foreground page participates in input.
+            return ZStack {
+                ForEach(pages, id: \.self) { page in
+                    let active = page == destination
+                    let position = (pages.firstIndex(of: page)! - current) * sign
+                    mobilePage(page, size: size)
+                        .frame(width: size.width, height: size.height)
+                        .environment(\.tabPan, enabled && active ? swipeTab : nil)
+                        .disabled(!active).allowsHitTesting(active).accessibilityHidden(!active)
+                        .environment(\.layoutDirection, direction)
+                        .modifier(TabOffset(drag: tabDrag, position: position, width: size.width,
+                                            animated: showsDock && !reduceMotion))
+                        // Drag translation is in physical window coordinates.
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+            }.clipped()
+                .onChange(of: enabled) { _, _ in tabDrag.distance = 0 }
+                .onChange(of: destination) { _, _ in tabDrag.distance = 0 }
+                .onDisappear { tabDrag.distance = 0 }
+        }
+
+        private func swipeTab(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view, view.bounds.width > 0 else { return }
+            let pages = Destination.allCases
+            let index = pages.firstIndex(of: destination)!
+            let width = view.bounds.width
+            let dx = gesture.translation(in: view.window).x
+            let next = index + ((dx < 0) == (direction == .leftToRight) ? 1 : -1)
+            switch gesture.state {
+            case .began, .changed:
+                if !reduceMotion {
+                    tabDrag.distance = pages.indices.contains(next) ? min(width, max(-width, dx)) : 0
+                }
+            case .ended:
+                let projected = dx + gesture.velocity(in: view.window).x * 0.16
+                if pages.indices.contains(next), abs(dx) > 20, dx * projected > 0, abs(projected) > width * 0.3 {
+                    tabDrag.distance = 0
+                    destination = pages[next]
+                    return
+                }
+                fallthrough
+            default:
+                withAnimation(motion) { tabDrag.distance = 0 }
             }
-        #else
-            GeometryReader { available in
-                agendaContent(sections, busy: busy, log: log, width: nil, height: available.size.height,
-                              narrow: available.size.width < 375)
-            }
+        }
+    #endif
+
+    private func completedFolded(_ page: Destination) -> Binding<Bool> {
+        #if os(iOS)
+            if phone && page == .inbox { return $inboxFolded }
         #endif
+        return $folded
     }
 
-    private func agendaContent(_ sections: AgendaSections, busy: Set<String>, log: DayLog,
+    private func agendaContent(_ page: Destination, _ sections: AgendaSections, busy: Set<String>, log: DayLog,
                                width: CGFloat?, height: CGFloat, narrow: Bool = false) -> some View {
         let key = day
-        let visible = sections.visible(earlierExpanded: earlierExpanded, completedExpanded: !folded)
+        let visible = sections.visible(earlierExpanded: earlierExpanded, completedExpanded: !completedFolded(page).wrappedValue)
         #if os(macOS)
             let pin = height > 310 && !typeSize.isAccessibilitySize
         #else
             // CalendarPan needs its date header inside the scroll view.
             let pin = false
         #endif
-        let header = heading(narrow: narrow, log: log).padding(.top, desktop ? 22 : 14)
+        let header = heading(page, narrow: narrow, log: log).padding(.top, desktop ? 22 : 14)
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if pin {
@@ -1662,14 +1762,14 @@ struct Agenda: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         if !pin { header }
-                        if destination == .day && calendarPull.visible {
+                        if page == .day && calendarPull.visible {
                             calendar(busy)
                                 .transition(reduceMotion ? .identity : .offset(y: -8).combined(with: .opacity))
                         }
-                        if destination == .progress {
+                        if page == .progress {
                             WeekProgress(store: store, open: choose)
                         } else {
-                            taskList(sections, log: log, height: height, compact: narrow || height < 350)
+                            taskList(page, sections, log: log, height: height, compact: narrow || height < 350)
                                 #if os(iOS)
                                 .keyframeAnimator(initialValue: CGFloat.zero, trigger: key) { content, offset in
                                     content.offset(x: reduceMotion ? 0 : offset)
@@ -1685,37 +1785,56 @@ struct Agenda: View {
                         .frame(width: width)
                         .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
                         .id("top").animation(motion, value: calendarPull.visible)
-                        .keyframeAnimator(initialValue: CGFloat.zero, trigger: destination) { content, distance in
+                        #if os(iOS)
+                            .background {
+                                if phone && page != .day { CalendarPan(reduced: reduceMotion) }
+                            }
+                        #endif
+                        .keyframeAnimator(initialValue: CGFloat.zero, trigger: page) { content, distance in
                             content.offset(y: reduceMotion ? 0 : distance)
                         } keyframes: { _ in
                             MoveKeyframe(8)
                             CubicKeyframe(CGFloat.zero, duration: Double(Design.arrivalMs) / 1000)
                         }
                 }
-                .focusable()
-                .focused($navigating)
+                .focusable(page == destination)
+                #if os(iOS)
+                    .focused($focusedPage, equals: page)
+                #else
+                    .focused($navigating)
+                #endif
                 .focusEffectDisabled()
                 .onAppear { if desktop && !expanded { navigating = true } }
                 .onChange(of: expanded) { _, open in
                     if desktop && !open { navigating = true }
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
-                    navigate(key, choices: visible, previews: sections.previews)
+                    page == destination ? navigate(key, choices: visible, previews: sections.previews) : .ignored
                 }
                 .onChange(of: highlighted) { _, id in
-                    if let id { proxy.scrollTo(id, anchor: .center) }
+                    if page == destination, let id { proxy.scrollTo(id, anchor: .center) }
                 }
-                .onChange(of: day) { _, _ in proxy.scrollTo("top", anchor: .top) }
+                .onChange(of: day) { _, _ in
+                    #if os(iOS)
+                        if phone && page != .day { return }
+                    #endif
+                    proxy.scrollTo("top", anchor: .top)
+                }
                 .onChange(of: destination) { _, _ in
+                    guard page == destination else { return }
                     closeCapture()
                     highlighted = nil
+                    suggestedAnytime = nil
+                    #if os(iOS)
+                        if focusedPage != nil { focusedPage = page }
+                        if phone { return }
+                    #endif
                     folded = true
                     earlierExpanded = false
-                    suggestedAnytime = nil
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
                 }
                 .onChange(of: found, initial: true) { _, task in
-                    guard let task else { return }
+                    guard page == destination, let task else { return }
                     proxy.scrollTo(task.id, anchor: .center)
                 }
             }
@@ -1778,7 +1897,9 @@ struct Agenda: View {
         }.buttonStyle(Press()).accessibilityLabel(label).accessibilityValue("\(count), \(expanded ? "Expanded" : "Collapsed")")
     }
 
-    private func taskList(_ sections: AgendaSections, log: DayLog, height: CGFloat, compact: Bool) -> some View {
+    private func taskList(_ destination: Destination, _ sections: AgendaSections,
+                          log: DayLog, height: CGFloat, compact: Bool) -> some View {
+        let folded = completedFolded(destination)
         let times = Dictionary(uniqueKeysWithValues: log.entries.map { ($0.task, $0) })
         let noSession = store.plan.session == nil
         let empty = sections.open.isEmpty && noSession
@@ -1786,7 +1907,7 @@ struct Agenda: View {
             if destination == .upcoming {
                 upcoming(sections.open)
             } else {
-                if empty && destination == .day && (folded || sections.completed.isEmpty) {
+                if empty && destination == .day && (folded.wrappedValue || sections.completed.isEmpty) {
                     let sceneHeight = sections.earlier.isEmpty && !calendarPull.visible ? max(0, height - 200) : 0
                     OpenDay(completed: sections.completed.count, focused: log.total, timerLabel: store.timerLabel,
                             today: today, start: startPomodoro, compact: !sections.earlier.isEmpty)
@@ -1796,24 +1917,24 @@ struct Agenda: View {
                     Label(Design.emptyInbox, systemImage: "tray").font(Design.sectionHeading)
                     Text(Design.inboxHint).foregroundStyle(muted)
                 }
-                rows(sections.open, compact: compact, previews: sections.previews, times: times, log: log)
+                rows(destination, sections.open, compact: compact, previews: sections.previews, times: times, log: log)
                 if !sections.earlier.isEmpty {
                     disclosure("Earlier", count: sections.earlier.count, expanded: earlierExpanded) {
                         earlierExpanded.toggle()
                     }
                     if earlierExpanded {
-                        rows(sections.earlier, compact: compact, earlier: true, times: times, log: log)
+                        rows(destination, sections.earlier, compact: compact, earlier: true, times: times, log: log)
                     }
                 }
                 if !sections.completed.isEmpty {
-                    disclosure("Completed", count: sections.completed.count, expanded: !folded) {
-                        folded.toggle()
+                    disclosure("Completed", count: sections.completed.count, expanded: !folded.wrappedValue) {
+                        folded.wrappedValue.toggle()
                     }
-                    if !folded { rows(sections.completed, compact: compact, times: times, log: log) }
+                    if !folded.wrappedValue { rows(destination, sections.completed, compact: compact, times: times, log: log) }
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
-            .animation(motion, value: folded).animation(motion, value: earlierExpanded)
+            .animation(motion, value: folded.wrappedValue).animation(motion, value: earlierExpanded)
     }
 
     private func upcoming(_ items: [Item]) -> some View {
@@ -1856,7 +1977,7 @@ struct Agenda: View {
         }
     }
 
-    private func rows(_ tasks: [Item], compact: Bool, earlier: Bool = false, previews: Set<String> = [],
+    private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, earlier: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog) -> some View {
         let featured = destination == .day && !earlier && store.plan.session == nil
             ? tasks.first { !$0.done && !previews.contains($0.id) }?.id : nil

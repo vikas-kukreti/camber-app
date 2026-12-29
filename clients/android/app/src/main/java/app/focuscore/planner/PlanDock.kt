@@ -104,6 +104,16 @@ internal class PlanDock(
         }
     }
 
+    fun preview(destination: PlanTab?, fraction: Float) {
+        val from = tabs.getOrNull(selected) ?: return
+        val to = destination?.let { tabs[it.ordinal] } ?: from
+        glide.cancel()
+        animateSelection = false
+        leftEdge = from.left + (to.left - from.left) * fraction
+        rightEdge = from.right + (to.right - from.right) * fraction
+        invalidate()
+    }
+
     private fun place(fraction: Float) {
         val tab = tabs.getOrNull(selected) ?: return
         leftEdge = startLeft + (tab.left - startLeft) * fraction

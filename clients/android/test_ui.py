@@ -192,9 +192,10 @@ def edge_back():
     raise AssertionError("System UI did not recognize the edge gesture")
 
 
-def cancel_back(label, axis, name, direction=1):
+def cancel_back(label, axis, name, direction=1, *, stationary=()):
     # Hold a real gesture open. A plain Back key or an on-release animation cannot pass.
     before = find(label)
+    anchors = {item: find(item) for item in stationary}
     # On a busy emulator System UI can time out before the first MOVE arrives.
     # Retry only gestures that never reached Android's Back dispatcher.
     for attempt in range(4):
@@ -212,6 +213,8 @@ def cancel_back(label, axis, name, direction=1):
             print("Back progress:", label, before, during, flush=True)
             shot = name if moved else f"{name}-miss-{attempt}"
             (out / f"{shot}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+            for item, bounds in anchors.items():
+                assert find(item) == bounds, f"{item} moved during Back"
             if not moved:
                 log = shell("logcat", "-d", "-s", "CoreBackPreview", "WindowOnBackDispatcher",
                             "BackAnimationController", "EdgeBackGestureHandler", "ShellBackPreview")
@@ -228,6 +231,49 @@ def cancel_back(label, axis, name, direction=1):
         if moved:
             return
     raise AssertionError("System UI did not recognize the edge gesture")
+
+
+def check_tab(title):
+    assert device(packageName=package, description="Open " + title, selected=True).exists(timeout=5), title
+    assert not device(packageName=package, description="Back").exists, f"Redundant Back on {title}"
+    if title == "Today":
+        return find("Today.*, Show calendar", ("content-desc",))
+    return find(title, ("text",), role="android.widget.TextView")
+
+
+def swipe_tab(destination, *, reverse=False, y=None):
+    width, height = device.window_size()
+    # Stay clear of System UI's edge gestures, the date strip and the dock.
+    start, end = width * 4 // 5, width // 5
+    if reverse:
+        start, end = end, start
+    if y is None:
+        y = height // 2
+    shell("input", "swipe", start, y, end, y, 350)
+    time.sleep(.55)  # Also wait when the expected destination is the current tab.
+    check_tab(destination)
+
+
+def tab_back():
+    play = find("Start Write project brief")
+    swipe_tab("Inbox", y=(play[1] + play[3]) // 2)
+    find("Your inbox is clear")
+    # Progress has a different immediate predecessor and adjacent tab. Back
+    # should preview the agenda even here, bypassing both of them.
+    tap("Open Progress")
+    check_tab("Progress")
+    cancel_back("Progress", 0, "back-progress", stationary=("Open Today", "Open Progress"))
+    check_tab("Progress")
+    find("This week")
+    # The preview is deliberately hidden from accessibility. Look for Today's
+    # blue featured task in the revealed strip at its original vertical position.
+    with Image.open(out / "back-progress.png") as image:
+        strip = image.crop((0, play[1], image.width // 4, play[3])).convert("RGB")
+        blue = sum(n for n, (r, g, b) in strip.getcolors(strip.width * strip.height) if b - r > 12)
+        assert blue > strip.width * strip.height // 8, "Back did not reveal Today's task"
+    edge_back()
+    check_tab("Today")
+    assert find("Start Write project brief") == play
 
 
 def keyboard_and_back():
@@ -279,12 +325,7 @@ def keyboard_and_back():
     cancel_back("Cancel", 1, "back-search")
     find("project", ("text",), focused=False, role="android.widget.EditText")
     edge_back()
-    find("Start Write project brief")
-    tap("Open Inbox")
-    find("Your inbox is clear")
-    cancel_back("Back", 0, "back-inbox")
-    edge_back()
-    find("Start Write project brief")
+    tab_back()
 
 
 def sync_keyboard():
@@ -624,8 +665,10 @@ def restore_break(seconds, title):
     subprocess.run(["adb", "shell", "-T", f"run-as {package} sh -c 'cat > files/plan.json'"],
                    input=json.dumps(plan).encode(), timeout=15, check=True)
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
-    find("Skip break")
+    find("Skip break", role="android.widget.ImageButton")
     tap("Expand timer")
+    # The compact player and fullscreen timer both show the break title.
+    find("Back to plan", role="android.widget.ImageButton")
     find("Time for a break")
 
 
@@ -918,15 +961,14 @@ def check_canvas(name, channel):
         assert gutter.getextrema() == ((channel, channel),) * 3, (name, gutter.getextrema())
 
 
-def check_page(name, channel, header):
-    # Inbox shares the agenda header. Its list starts on the unshaded canvas.
-    back = find("Back", role="android.widget.ImageButton")
-    assert back == header, (name, back, header)
+def check_inbox(name, channel):
+    heading = check_tab("Inbox")
     with Image.open(out / f"{name}.png") as image:
         for x in (0, image.width - 8):
             edge = image.crop((x, image.height // 5, x + 8, image.height // 3)).convert("RGB")
             assert edge.getextrema() == ((channel, channel),) * 3, (name, edge.getextrema())
         check_bars(image, channel == 0)
+    return heading
 
 
 def check_sheet(name, title, action, night=False):
@@ -1067,6 +1109,68 @@ def check_agenda(name):
             previous = bounds
 
 
+def timer_tabs():
+    timer = find("Expand timer")
+    resume = find("Resume")
+
+    def check_player(add):
+        assert find("Expand timer") == timer and find("Resume") == resume, "Paused timer moved"
+        find(add, role="android.widget.ImageButton")
+
+    swipe_tab("Today", reverse=True)  # No wrap from the first tab.
+    swipe_tab("Inbox")
+    check_player("Add to Inbox")
+    inbox = find("Your inbox is clear")
+    dock = find("Open Inbox")
+    # Hold a short drag above touch slop. A slow release must snap back,
+    # with the controls anchored even while the body is moving.
+    width, height = device.window_size()
+    x, y = width // 2, height // 2
+    try:
+        shell(f"""cmd input motionevent DOWN {x} {y}
+            for dx in {width // 30} {width // 15} {width // 10}; do
+                cmd input motionevent MOVE $(({x} + dx)) {y}
+            done""")
+        time.sleep(.3)
+        assert find("Your inbox is clear")[0] > inbox[0] + 10
+        assert find("Open Inbox") == dock
+        check_player("Add to Inbox")
+    finally:
+        shell("cmd", "input", "motionevent", "UP", x + width // 10, y)
+    time.sleep(.55)
+    check_tab("Inbox")
+    assert find("Your inbox is clear") == inbox
+    swipe_tab("Upcoming")
+    find("Plan tomorrow")
+    check_player("Add task for tomorrow")
+    capture("06-upcoming")
+    swipe_tab("Progress")
+    find("This week")
+    check_player("Add task for today")
+    capture("06-progress")
+    swipe_tab("Progress")  # No wrap from the last tab.
+    tap("Previous week")
+    find("Next week")
+    swipe_tab("Upcoming", reverse=True)
+    swipe_tab("Inbox", reverse=True)
+    swipe_tab("Today", reverse=True)
+    find("Switch focus to Water the plants")
+    check_player("Add task")
+    tap("Open Inbox")
+    check_tab("Inbox")
+    tap("Open Upcoming")
+    check_tab("Upcoming")
+    shell("input", "keyevent", "BACK")
+    check_tab("Today")
+    find("Switch focus to Water the plants")
+    tap("Open Progress")
+    tap("Next week")
+    find("This week")
+    tap("Open Today")
+    check_tab("Today")
+    check_player("Add task")
+
+
 def scenario():
     shell("cmd", "uimode", "night", "no")
     shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
@@ -1155,7 +1259,18 @@ def scenario():
         left, top, right, bottom = find(".*", role="android.widget.EditText")
         device.click((left + right) // 2, (top + bottom) // 2)
         type_title(title)
-        shell("input", "keyevent", "ENTER")
+        if title == "Review design notes":
+            shell("input", "keyevent", "BACK")
+            expect_field(False)
+            check_tab("Today")
+            swipe_tab("Inbox")
+            find("Add to Inbox", ("hint",), role="android.widget.EditText")
+            assert not device(text=title, packageName=package).exists, "Day draft leaked into Inbox"
+            swipe_tab("Today", reverse=True)
+            find(title, ("text",), focused=False, role="android.widget.EditText")
+            tap("Save task")
+        else:
+            shell("input", "keyevent", "ENTER")
         find("Start " + title)
     tap("More options")
     find("3 tasks · 45m estimated")
@@ -1216,23 +1331,7 @@ def scenario():
     find("Paused", ("text",))
     assert device(text="Write project brief").count == 1
     capture("06-paused-card")
-    tap("Open Upcoming")
-    find("Plan tomorrow")
-    find("Add task for tomorrow")
-    find("Resume")
-    capture("06-upcoming")
-    tap("Open Progress")
-    find("This week")
-    find("Add task for today")
-    capture("06-progress")
-    tap("Previous week")
-    find("Next week")
-    tap("Open Inbox")
-    find("Add to Inbox")
-    tap("Open Progress")
-    tap("Next week")
-    find("This week")
-    tap("Open Today")
+    timer_tabs()
     find("Paused · Write project brief")
     tap("Resume")
     find("Pause")
@@ -1284,8 +1383,7 @@ def scenario():
     tap("Open Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
-    page_back = find("Back", role="android.widget.ImageButton")
-    check_page("09-inbox", 255, page_back)
+    inbox_heading = check_inbox("09-inbox", 255)
     check_add_alignment("09-inbox", inbox=True)
     tap("Add to Inbox")
     find("Inbox · No estimate")
@@ -1295,7 +1393,8 @@ def scenario():
     find("Complete Plan summer trip")
     capture("09-inbox-task")
     inbox_details()
-    tap("Back")
+    tap("Open Today")
+    check_tab("Today")
     find("Open Inbox, 1 open")
     capture("09-inbox-count")
     menu("Suggestions")
@@ -1406,14 +1505,15 @@ def scenario():
     tap("Open Inbox")
     find("Your inbox is clear")
     capture("inbox-night")
-    check_page("inbox-night", 0, page_back)
+    assert check_inbox("inbox-night", 0) == inbox_heading
     tap("Search open tasks")
     wait_for_keyboard()
     capture("search-night")
     check_sheet("search-night", "Search open tasks", "Cancel", night=True)
     tap("Cancel")
     find("Your inbox is clear")
-    tap("Back")
+    shell("input", "keyevent", "BACK")
+    check_tab("Today")
     find("Start Review design notes")
     shell("wm", "size", "864x1728")
     shell("wm", "density", "420")
