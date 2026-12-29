@@ -45,7 +45,7 @@ def cue(name, length, rms_db, strikes):
 
 if __name__ == "__main__":
     # A single clear tap to start, a warm settling sound for rest, and a brighter
-    # answering tap at the end. Keep the same identity across the three trails.
+    # answering tap at the end. Keep the same identity across devices.
     cue("focus", 0.46, -29.5, [(0, 712, 0.086, 1, 1)])
     cue("break", 0.74, -30, [(0, 594, 0.12, 0.72, 2.2), (0.085, 396, 0.144, 1, 3)])
     cue("complete", 0.89, -28, [(0, 528, 0.13, 0.82, 1.4), (0.15, 792, 0.154, 1, 1.1)])

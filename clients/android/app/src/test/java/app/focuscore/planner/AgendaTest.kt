@@ -397,7 +397,7 @@ class AgendaTest {
             val root = host.window.decorView
             fun checkWindow(toggle: String) {
                 assertTrue(!host.isFinishing)
-                assertEquals(1, root.tree().count { it is TrailView })
+                assertEquals(1, root.tree().count { it is SessionClock })
                 val labels = root.tree().flatMap { sequenceOf(it.contentDescription, (it as? TextView)?.text) }
                     .filterNotNull().joinToString()
                 assertTrue(labels, toggle in labels && "Unlock" in labels && "Hide timer" in labels)
@@ -530,7 +530,7 @@ class AgendaTest {
 
     @Test
     @Config(qualifiers = "w320dp-h640dp-mdpi")
-    fun narrowTrailKeepsTimingLabels() {
+    fun narrowFocusKeepsTimingLabels() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val now = System.currentTimeMillis()
         val session = JSONObject().put("task", "").put("resting", false).put("rest", 15)
@@ -538,7 +538,7 @@ class AgendaTest {
         val state = JSONObject().put("offset", 0)
         for (paused in listOf(false, true)) {
             if (paused) session.put("pause", now)
-            val timer = controller.get().trailScreen(state, session, Trail.at(), "Sample") {}
+            val timer = controller.get().focusScreen(state, session, "Sample") {}
             assertTrue(timer.tree().filterIsInstance<SessionClock>().single().text.isNotBlank())
             val labels = timer.tree().filterIsInstance<TextView>().map { it.text.toString() }.toList()
             assertTrue(session.phase() in labels)
@@ -550,7 +550,7 @@ class AgendaTest {
     @Test
     @Config(qualifiers = "w640dp-h320dp-land-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun landscapeTrailFitsBesideItsControls() {
+    fun landscapeClockFitsBesideItsControls() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val now = System.currentTimeMillis()
         val session = JSONObject().put("task", "sample").put("resting", false)
@@ -558,7 +558,7 @@ class AgendaTest {
         val steps = JSONArray().put(JSONObject().put("title", "Review notes"))
         val tasks = JSONArray().put(JSONObject().put("id", "sample").put("subtasks", steps))
         val state = JSONObject().put("offset", 0).put("tasks", tasks)
-        val timer = controller.get().trailScreen(state, session, Trail.at(), "Sample") {}
+        val timer = controller.get().focusScreen(state, session, "Sample") {}
         assertTrue(timer.tree().filterIsInstance<TextView>().any { it.text == "Next step · Review notes" })
         // Allow for a cutout and both system bars.
         timer.measure(View.MeasureSpec.makeMeasureSpec(598, View.MeasureSpec.EXACTLY),
@@ -567,11 +567,11 @@ class AgendaTest {
         fun bounds(view: View) = android.graphics.Rect(0, 0, view.width, view.height).also {
             timer.offsetDescendantRectToMyCoords(view, it)
         }
-        val scene = bounds(timer.tree().filterIsInstance<TrailView>().single())
-        assertTrue("Trail bounds: $scene", scene.width() > 0 && scene.top >= 0 && scene.bottom <= timer.height)
+        val clock = bounds(timer.tree().filterIsInstance<SessionClock>().single())
+        assertTrue("Clock bounds: $clock", clock.width() > 0 && clock.top >= 0 && clock.bottom <= timer.height)
         for (action in listOf(TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop)) {
             val button = bounds(timer.findViewWithTag(action))
-            assertTrue(button.left > scene.right && button.right <= timer.width)
+            assertTrue(button.left > clock.right && button.right <= timer.width)
             assertTrue(button.height() >= Design.mobileTarget && button.top >= 0 && button.bottom <= timer.height)
         }
         controller.pause().stop().destroy()
@@ -914,7 +914,7 @@ class AgendaTest {
         assertEquals(null, shadowOf(activity).nextStartedActivity)
         keyguard.setKeyguardLocked(false)
         controller.resume()
-        val timer = root.tree().filterIsInstance<PullFrame>().single { it.tree().any { child -> child is TrailView } }
+        val timer = root.tree().filterIsInstance<PullFrame>().single { it.findViewWithTag<View>(TimerAction.Visibility) != null }
         timer.dispatchApplyWindowInsets(WindowInsets.Builder()
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
             .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())

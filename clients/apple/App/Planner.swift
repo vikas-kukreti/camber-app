@@ -543,8 +543,6 @@ struct Agenda: View {
     #endif
     @ObservedObject var store: Store
     #if os(iOS)
-        @Environment(\.timeZone) private var zone
-        @AppStorage("focusScene") private var scene = FocusScene.automatic
         @State private var dayShift: CGFloat = 0
     #endif
     @Environment(\.scenePhase) private var phase
@@ -1017,56 +1015,46 @@ struct Agenda: View {
     }
 
     private func expandedTimer(_ session: Session) -> some View {
-        #if os(iOS)
-            // Only the fullscreen scenery follows wall time. The session keeps its synced deadline.
-            TimelineView(.everyMinute) { tick in
-                let trail = Trail.forScene(scene.resolved(tick.date, zone: zone))
-                timerViewport { size in
-                    TimerCard(store: store, session: session, trail: trail, viewport: size, expand: { expanded = false })
-                        .frame(maxWidth: .infinity)
-                }
-                .background {
-                    LinearGradient(colors: [trail.sky, trail.sky, trail.ground, trail.ground],
-                                   startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-                }
-                .preferredColorScheme(settings ? nil : (trail == .aurora ? .dark : .light))
-            }
-        #else
-            timerViewport { size in
-                // Leave room for the title and actions even in a short window.
-                let diameter = min(420, max(240, size.height - 220))
-                TimerCard(store: store, session: session, expanded: true, dialSize: diameter)
-                    .frame(maxWidth: 570).padding(.horizontal)
-                    .frame(maxWidth: .infinity, minHeight: size.height)
-            }.background { FocusLandscape() }
-        #endif
-    }
-
-    private func timerViewport<Content: View>(@ViewBuilder content: @escaping (CGSize) -> Content) -> some View {
         VStack(spacing: 0) {
-            #if os(macOS)
-                HStack {
+            HStack(spacing: 0) {
+                #if os(macOS)
                     BackToPlan { expanded = false }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button { store.timerSheet = .capture } label: {
+                #else
+                    Button { expanded = false } label: {
+                        Image(systemName: "chevron.down").controlSymbol()
+                            .frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                    }.accessibilityLabel(Design.backToPlan)
+                #endif
+                Spacer()
+                Button { store.timerSheet = .capture } label: {
+                    #if os(macOS)
                         Label("Capture", systemImage: "tray.and.arrow.down").font(Design.actionLabel)
                             .frame(minHeight: Design.controlTarget)
-                    }.buttonStyle(Press()).help("Capture to Inbox (⌘N)").foregroundStyle(muted)
-                    if let session = store.plan.session { TimerTools(store: store, session: session) }
-                }.padding(.horizontal)
-            #endif
+                    #else
+                        Image(systemName: "tray.and.arrow.down").controlSymbol()
+                            .frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                    #endif
+                }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
+                    #if os(iOS)
+                        .keyboardShortcut("n")
+                    #endif
+                Button { store.hideTime.toggle() } label: {
+                    Image(systemName: store.hideTime ? "eye" : "eye.slash").controlSymbol()
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
+                }.accessibilityLabel(store.hideTime ? "Show time" : "Hide time")
+                    .help(store.hideTime ? "Show time" : "Hide time")
+            }.buttonStyle(Press()).foregroundStyle(muted).padding(.horizontal, desktop ? 16 : 8)
             GeometryReader { viewport in
                 ScrollView {
-                    VStack(spacing: 0) {
-                        content(viewport.size)
-                    }
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.frame(in: .scrollView).minY >= -1
-                    } action: { timerAtTop = $0 }
+                    TimerCard(store: store, session: session, viewport: viewport.size)
+                        .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            proxy.frame(in: .scrollView).minY >= -1
+                        } action: { timerAtTop = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
-        }
+        }.background { Design.canvas(scheme).ignoresSafeArea() }
     }
 
     private func nextTask(_ prompt: String) -> some View {

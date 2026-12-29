@@ -134,9 +134,6 @@
     "inboxHint": "Keep tasks here until you’re ready to pick a day."
   },
   "focus": {
-    "blossomHour": 6,
-    "summitHour": 11,
-    "auroraHour": 18,
     "defaultMinutes": 25,
     "presets": [15, 25, 45, 60]
   }

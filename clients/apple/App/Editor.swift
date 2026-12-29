@@ -744,7 +744,6 @@ struct Preferences: View {
                      : "Tasks with an estimate use it for their countdown.")
                     .font(.callout).foregroundStyle(Design.muted(scheme))
                 Toggle("Hide timer digits", isOn: $store.hideTime)
-                ScenePicker()
                 Toggle(isOn: Binding(get: { store.plan.keepOpen },
                                      set: { store.send("keepOpen", ["value": $0]) })) {
                     Text("Keep tasks open")

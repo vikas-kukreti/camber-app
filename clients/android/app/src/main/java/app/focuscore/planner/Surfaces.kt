@@ -103,7 +103,7 @@ abstract class Surfaces : Activity() {
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
 
     @Suppress("DEPRECATION")
-    internal fun styleBars(trail: Trail?, edgeToEdge: Boolean, lightSky: Boolean, lightBottom: Boolean) {
+    internal fun styleBars(edgeToEdge: Boolean) {
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !edgeToEdge
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
@@ -111,7 +111,7 @@ abstract class Surfaces : Activity() {
             window.navigationBarColor = when {
                 !edgeToEdge -> paper
                 Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
-                else -> trail?.ground ?: paper
+                else -> paper
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 window.attributes = window.attributes.apply {
@@ -123,7 +123,7 @@ abstract class Surfaces : Activity() {
         if (Build.VERSION.SDK_INT >= 30) {
             val status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
             val nav = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            val appearance = (if (lightSky) status else 0) or (if (lightBottom) nav else 0)
+            val appearance = if (dark) 0 else status or nav
             window.insetsController?.setSystemBarsAppearance(appearance, status or nav)
         } else {
             val status = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
@@ -131,7 +131,7 @@ abstract class Surfaces : Activity() {
             val decor = window.decorView
             val layout = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
             decor.systemUiVisibility = (layout and (status or nav).inv()) or
-                (if (lightSky) status else 0) or (if (lightBottom) nav else 0)
+                (if (dark) 0 else status or nav)
         }
     }
 

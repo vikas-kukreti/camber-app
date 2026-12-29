@@ -496,48 +496,18 @@ struct OpenDay: View {
 #if os(macOS)
 private struct Dial: View {
     let fraction: Double
-    let expanded: Bool
     let signal: Color
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var revealed = false
 
     var body: some View {
-        let weight: CGFloat = expanded ? Design.dialStroke : 3
-        let inset = expanded ? Design.dialInset : weight / 2
+        let weight: CGFloat = 3
+        let inset = weight / 2
         let progress = min(1, max(0, fraction))
         ZStack {
             Circle().inset(by: inset).stroke(signal.opacity(0.21), lineWidth: weight)
             Circle().inset(by: inset).trim(from: 0, to: CGFloat(progress))
                 .stroke(signal, style: StrokeStyle(lineWidth: weight, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            if expanded {
-                GeometryReader { proxy in
-                    let radius = proxy.size.width / 2 - inset
-                    ForEach(0..<12, id: \.self) { i in
-                        let major = i.isMultiple(of: 3)
-                        Capsule().fill(signal.opacity(major ? 0.49 : 0.27))
-                            .frame(width: 2, height: major ? 8 : 5)
-                            .offset(y: -radius + (major ? 15 : 13.5) + (revealed ? 0 : 6))
-                            .rotationEffect(.degrees(Double(i * 30)))
-                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-                            .opacity(revealed ? 1 : 0)
-                    }
-                    if progress > 0 {
-                        Circle().fill(signal).frame(width: 12, height: 12)
-                            .scaleEffect(revealed ? 1 : 0.67)
-                            .background(Design.canvas(scheme), in: Circle().inset(by: -3))
-                            .offset(y: -radius).rotationEffect(.degrees(360 * progress))
-                            .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-                    }
-                }
-            }
-        }.accessibilityHidden(true).onAppear {
-            guard expanded else { return }
-            withAnimation(reduced ? nil : .easeOut(duration: Double(Design.dialMs) / 1000)) {
-                revealed = true
-            }
-        }
+        }.accessibilityHidden(true)
     }
 }
 
@@ -609,14 +579,7 @@ struct NextStep: View {
 struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
-    #if os(macOS)
-        var expanded = false
-        var dialSize: CGFloat = Design.dialSize
-    #else
-        var trail: Trail? = nil
-        private var expanded: Bool { trail != nil }
-        var viewport: CGSize = .zero
-    #endif
+    var viewport: CGSize? = nil
     var expand: (() -> Void)?
     var edit: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -626,7 +589,6 @@ struct TimerCard: View {
     private var field: Color { session.style.field(scheme) }
     private var detail: String { store.hideTime ? "" : store.plan.phaseDetail(session) }
     private var phase: String { store.hideTime ? session.style.phase : session.phase }
-    private var task: Item? { store.plan.tasks.first { session.isActive($0) } }
     private var step: NextStep? {
         guard !session.resting, !session.task.isEmpty,
               let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }),
@@ -662,7 +624,7 @@ struct TimerCard: View {
             }
             Button(action: finish) {
                 Text(finishLabel).padding(.horizontal, 15).frame(minHeight: 42)
-                    .foregroundStyle(signal).controlCapsule(expanded ? field : Design.canvas(scheme), scheme: scheme)
+                    .foregroundStyle(signal).controlCapsule(Design.canvas(scheme), scheme: scheme)
                     .frame(minHeight: Design.mobileTarget)
             }
         }.buttonStyle(Press()).font(Design.actionLabel)
@@ -674,7 +636,7 @@ struct TimerCard: View {
         let seconds = session.seconds(remaining)
         let label = TimerStyle.clockText(seconds)
         #if FOCUS_SMOKE_TEST
-            let _ = ClockRenderProbe.window(label, expanded: expanded)
+            let _ = ClockRenderProbe.window(label, expanded: false)
         #endif
         #if os(iOS)
             let digits = session.preparing && session.pause == nil
@@ -682,7 +644,7 @@ struct TimerCard: View {
             let size = Design.mobileClock
         #else
             let digits = label
-            let size: CGFloat = expanded ? Design.timerDigits : 21
+            let size: CGFloat = 21
         #endif
         return Text(verbatim: digits).monospacedDigit()
             .font(.custom("GoogleSans-Regular", fixedSize: size))
@@ -696,26 +658,13 @@ struct TimerCard: View {
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
     #if os(macOS)
-    private var phaseBadge: some View {
-        Label(phase, systemImage: session.style.symbol).foregroundStyle(signal)
-            .font(Design.sectionHeading).padding(.horizontal, 14).padding(.vertical, 7)
-            .background {
-                Capsule().fill(field).animation(reduced ? nil : Design.phaseMotion, value: session.phase)
-            }
-    }
-    @ViewBuilder private var phaseDetail: some View {
-        if !detail.isEmpty {
-            Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
-                .multilineTextAlignment(.center)
-        }
-    }
     @ViewBuilder private var progress: some View {
         if store.hideTime || session.countUp {
-            Circle().inset(by: expanded ? Design.dialInset : 2).stroke(signal.opacity(0.32), lineWidth: 2)
+            Circle().inset(by: 2).stroke(signal.opacity(0.32), lineWidth: 2)
         } else {
             SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                 let fraction = min(1, remaining / (session.preparing ? 5 : duration))
-                Dial(fraction: fraction, expanded: expanded, signal: signal).id(session.phase).transition(.identity)
+                Dial(fraction: fraction, signal: signal).id(session.phase).transition(.identity)
             }
         }
     }
@@ -797,70 +746,11 @@ struct TimerCard: View {
             Design.controlGap
         #endif
     }
-    #if os(macOS)
-    private var labelsOutside: Bool { typeSize.isAccessibilitySize }
-    private var clockFace: some View {
-        ZStack {
-            progress
-            VStack(spacing: 10) {
-                if !labelsOutside { phaseBadge }
-                clock
-                if !labelsOutside { phaseDetail }
-            }.padding(.horizontal, 34)
-        }.aspectRatio(1, contentMode: .fit)
-            .frame(maxWidth: step == nil ? dialSize : max(220, dialSize - 50))
-    }
-    private var sessionDetails: some View {
-        VStack(spacing: 10) {
-            Text(session.displayTitle)
-                .font(.custom("GoogleSans-Regular", size: Design.timerTitle, relativeTo: .title))
-                .multilineTextAlignment(.center)
-                .lineLimit(typeSize.isAccessibilitySize ? 3 : 5)
-                .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.88)
-            if session.resting {
-                VStack(spacing: 4) {
-                    Text(Design.breakHint)
-                    if let next = store.plan.afterBreak(session) {
-                        Text("\(Design.nextUp) · \(next)").font(.subheadline).lineLimit(1)
-                    }
-                }.foregroundStyle(Design.muted(scheme))
-            } else {
-                if let task, !task.resumeNote.isEmpty {
-                    Button { store.timerSheet = .note(task, session) } label: {
-                        Label(task.resumeNote, systemImage: "note.text").lineLimit(2).multilineTextAlignment(.center)
-                    }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme)).help("Edit leave-off note")
-                }
-                step
-            }
-            if labelsOutside { phaseBadge }
-            clockFace.padding(.vertical, 14)
-            if labelsOutside { phaseDetail }
-            controls
-            if !session.resting && !session.task.isEmpty {
-                HStack(spacing: 20) {
-                    if let task {
-                        Button("Leave-off note…") { store.timerSheet = .note(task, session) }
-                    }
-                    Button(Design.endSession) { store.stop(session) }
-                }.buttonStyle(Press()).foregroundStyle(Design.muted(scheme)).frame(minHeight: 32)
-            }
-        }
-    }
-    #endif
-
     var body: some View {
-        #if os(macOS)
-            Group {
-                if expanded { sessionDetails } else { strip }
-            }.foregroundStyle(Design.ink(scheme))
-        #else
-            if let trail {
-                TrailTimer(store: store, session: session, plan: store.plan, trail: trail, viewport: viewport, step: step, detail: detail,
-                           finishLabel: finishLabel, collapse: { expand?() }, toggle: {
-                               store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
-                           }, finish: finish, stop: { store.stop(session) })
-            } else { strip }
-        #endif
+        if let viewport {
+            FocusScreen(store: store, session: session, viewport: viewport, step: step, detail: detail,
+                        finishLabel: finishLabel, finish: finish)
+        } else { strip.foregroundStyle(Design.ink(scheme)) }
     }
 }
 

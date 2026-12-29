@@ -128,9 +128,6 @@ object Design {
     const val emptyInbox = "Your inbox is clear"
     const val dayHint = "Add a task or start a 25-minute timer."
     const val inboxHint = "Keep tasks here until you’re ready to pick a day."
-    const val blossomHour = 6
-    const val summitHour = 11
-    const val auroraHour = 18
     const val defaultMinutes = 25
     val presets = listOf(15, 25, 45, 60)
 }

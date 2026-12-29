@@ -308,6 +308,7 @@
             if planWindow != nil {
                 expanded.wrappedValue = true
                 await waitFor { ClockRenderProbe.expanded }
+                if switchPrompt { await capturePlan("focus", .aqua) }
             }
             try! await Task.sleep(for: .seconds(3))
             if let planWindow {

@@ -892,13 +892,6 @@ def calendar_pull(predictive=False):
     find(".*, Show calendar")
 
 
-TRAIL_COLORS = {
-    (255, 237, 229): (72, 40, 61),
-    (244, 241, 220): (25, 56, 44),
-    (11, 17, 43): (9, 23, 44),
-}
-
-
 def check_bars(image, night):
     image = image.convert("RGB")
     sample = image.width // 3
@@ -934,9 +927,9 @@ def check_page(name, channel, header):
 
 def check_sheet(name, title, action, night=False):
     heading = find(title, ("text",))
-    trail = action == "Back to plan"
-    button = find(action, role="android.widget.ImageButton" if trail else "android.widget.Button")
-    if trail:
+    timer = action == "Back to plan"
+    button = find(action, role="android.widget.ImageButton" if timer else "android.widget.Button")
+    if timer:
         assert heading[1] >= button[3] and not device(description="Timer view").exists
     else:
         assert heading[2] <= button[0] and heading[1] < button[3] and button[1] < heading[3], (heading, button)
@@ -945,12 +938,10 @@ def check_sheet(name, title, action, night=False):
         surface = (29, 29, 30) if night else (246, 246, 247)
         # Locate the sheet between the system icons and the first control.
         x = image.width // 3
-        if trail:
-            surface = image.getpixel((x, heading[1] - 2))
-            ground = TRAIL_COLORS[surface]
-            # Only the content is inset; both system bars are part of the scene.
-            assert image.getpixel((x, 4)) == surface and button[1] > 20
-            assert image.getpixel((x, image.height - 4)) == ground
+        if timer:
+            assert button[1] > 20
+            check_bars(image, night)
+            assert image.getpixel((x, heading[1] - 2)) == ((0, 0, 0) if night else (255, 255, 255))
             return
         top = next(y for y in range(button[1]) if image.getpixel((x, y)) == surface)
         assert top > 20, (name, top)
@@ -1170,6 +1161,12 @@ def scenario():
     find("Focusing")
     capture("06-fullscreen")
     check_sheet("06-fullscreen", "Write project brief", "Back to plan")
+    tap("Hide time")
+    find("Show time")
+    find("Write project brief")
+    capture("06-hidden")
+    tap("Show time")
+    find("Hide time")
     tap("Back to plan")
     find("Expand timer")
     capture("05-timer")

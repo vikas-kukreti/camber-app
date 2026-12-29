@@ -13,7 +13,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import org.json.JSONObject
 
-fun Agenda.signal(s: JSONObject) =
+fun Surfaces.signal(s: JSONObject) =
     when {
         !s.isNull("pause") -> Design.pauseSignal(dark)
         s.getBoolean("resting") -> Design.breakSignal(dark)
@@ -139,7 +139,7 @@ internal fun nextStep(state: JSONObject, session: JSONObject): String? {
     return null
 }
 
-internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Options, Capture, Note }
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note }
 
 private fun View.emphasizePhase() {
     if (!ValueAnimator.areAnimatorsEnabled()) return
@@ -149,35 +149,34 @@ private fun View.emphasizePhase() {
         .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
 }
 
-internal fun Surfaces.pauseButton(s: JSONObject, trail: Trail): View {
+internal fun Surfaces.pauseButton(s: JSONObject): View {
     val running = s.isNull("pause")
     val title = if (running) "Pause" else "Resume"
-    return barButton(title, if (running) R.drawable.pause else R.drawable.play, trail.accent, trail.ground) {
+    return barButton(title, if (running) R.drawable.pause else R.drawable.play, ink, paper) {
         val op = if (running) "pause" else "resume"
         app.send(command(op).put("target", s.getString("id")))
-    }.apply { tag = TimerAction.Toggle }
+    }.apply { tag = TimerAction.Toggle; focusPress() }
 }
 
-internal fun Agenda.controls(state: JSONObject, s: JSONObject, trail: Trail) =
+internal fun Agenda.controls(state: JSONObject, s: JSONObject) =
     row().apply {
         fun finish() = finishSession(state, s)
-        val pause = pauseButton(s, trail)
+        val pause = pauseButton(s)
         val end = barButton(s.finishLabel(),
                 if (s.getBoolean("resting") || s.getString("task").isEmpty()) R.drawable.stop else R.drawable.check,
-                Trail.secondary, Trail.footerInk, ::finish)
+                secondary, ink, ::finish)
         add(pause, 1f)
-        add(end.apply { tag = TimerAction.Finish }, 1f, 10)
+        add(end.apply { tag = TimerAction.Finish; focusPress() }, 1f, 10)
         pause.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
         end.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
     }
 
-/** One visible tick updates the time, trail and optional daily total in the same frame. */
+/** One visible tick updates the time, progress and optional daily total in the same frame. */
 internal class SessionClock(
     activity: Surfaces,
     state: JSONObject,
     session: JSONObject,
     compact: Boolean = false,
-    val hideDigits: Boolean = false,
 ) : TextView(activity) {
     private val countUp = session.countUp
     private val anchor = session.clockAnchor
@@ -196,7 +195,6 @@ internal class SessionClock(
     var onGoal: ((Long) -> Unit)? = null
 
     init {
-        if (hideDigits) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         fontFeatureSettings = "tnum"
         includeFontPadding = false
         typeface = activity.regular
@@ -211,10 +209,8 @@ internal class SessionClock(
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
         val ms = clockMillis(anchor, now, countUp)
         val seconds = clockSeconds(ms, countUp)
-        if (!hideDigits) {
-            text = if (leadIn != null) "$leadIn ${seconds}s" else DateUtils.formatElapsedTime(seconds)
-            if (countUp) contentDescription = "$text elapsed"
-        }
+        text = if (leadIn != null) "$leadIn ${seconds}s" else DateUtils.formatElapsedTime(seconds)
+        if (countUp) contentDescription = "$text elapsed"
         progress = when {
             preparing || countUp -> 0f
             else -> (1f - ms.toFloat() / duration).coerceIn(0f, 1f)

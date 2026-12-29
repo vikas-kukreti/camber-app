@@ -22,7 +22,6 @@ struct TimerTools: View {
             Button(store.hideTime ? "Show time" : "Hide time", systemImage: store.hideTime ? "eye" : "eye.slash") {
                 store.hideTime.toggle()
             }
-            ScenePicker()
             if !session.task.isEmpty, !session.resting,
                let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
                 Divider()

@@ -65,7 +65,8 @@ you finish. The illustration stays still with Reduce Motion enabled.
   original date and keeps the time you spent working.
 - **Focus.** Start with a task's estimate, a 25-minute fallback or **Count up**
   for an open-ended session. Count-up has no deadline or automatic breaks.
-  You can hide the digits in focus mode, capture a thought in Inbox without
+  On Mac, Android and iPhone, tap the eye to hide or show the clock and progress.
+  You can capture a thought in Inbox without
   stopping the timer or leave a short resume note on a paused task.
   On a Mac,
   it fills the Camber window and keeps you in the same Space.

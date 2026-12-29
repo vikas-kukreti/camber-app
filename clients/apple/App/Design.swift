@@ -164,9 +164,6 @@ enum Design {
     static let emptyInbox = "Your inbox is clear"
     static let dayHint = "Add a task or start a 25-minute timer."
     static let inboxHint = "Keep tasks here until you’re ready to pick a day."
-    static let blossomHour = 6
-    static let summitHour = 11
-    static let auroraHour = 18
     static let defaultMinutes = 25
     static let presets = [15, 25, 45, 60]
 }

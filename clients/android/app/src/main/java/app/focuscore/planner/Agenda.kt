@@ -9,7 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.RotateDrawable
 import android.hardware.display.DisplayManager
 import android.os.*
@@ -58,7 +58,7 @@ class Agenda : Surfaces() {
                     if (resumed) coverTimer()
                     return
                 }
-                if (intent.action != Intent.ACTION_TIME_TICK || (activeTrail != null && activeTrail != focusScenery())) draw()
+                draw()
             }
         }
     private var inbox = false
@@ -175,13 +175,13 @@ class Agenda : Surfaces() {
 
     private val inboxSlide by lazy { Slide(plan.root) }
     private val focusPanel by lazy { column() }
-    private var activeTrail: Trail? = null
+    private var showingTimer = false
     private var focusScroll: ScrollView? = null
     private val focusLayer by lazy {
         PullFrame(this).apply {
             addView(focusPanel)
             plannerInsets { left, top, right, bottom ->
-                if (activeTrail != null) {
+                if (showingTimer) {
                     setPadding(0, 0, 0, 0)
                     focusPanel.setPadding(left, top, right, bottom)
                 } else {
@@ -331,12 +331,7 @@ class Agenda : Surfaces() {
     }
 
     private fun systemBars() {
-        val trail = activeTrail
-        val edgeToEdge = app.view != null && (!immersive || trail != null) && currentPage == null
-        val sky = trail != null && (1 until navigation.childCount).all { (navigation.getChildAt(it) as PlannerPage).modal }
-        val lightSky = if (sky) trail != Trail.Aurora else !dark
-        val lightBottom = !(edgeToEdge && trail != null) && !dark
-        styleBars(trail, edgeToEdge, lightSky, lightBottom)
+        styleBars(app.view != null && (!immersive || showingTimer) && currentPage == null)
     }
 
     // Keep unfinished pairing credentials in memory across rotation, never in saved instance state.
@@ -452,7 +447,6 @@ class Agenda : Surfaces() {
             IntentFilter(Intent.ACTION_DATE_CHANGED).apply {
                 addAction(Intent.ACTION_TIMEZONE_CHANGED)
                 addAction(Intent.ACTION_TIME_CHANGED)
-                addAction(Intent.ACTION_TIME_TICK)
                 addAction(Intent.ACTION_SCREEN_OFF)
             },
         )
@@ -490,7 +484,7 @@ class Agenda : Surfaces() {
     private fun coverTimer() {
         val id = lastSession ?: return
         if (covering || leaving || isFinishing || isChangingConfigurations || isInMultiWindowMode ||
-            activeTrail == null || currentPage != null || focusSlide.closing ||
+            !showingTimer || currentPage != null || focusSlide.closing ||
             (getSystemService(PowerManager::class.java).isInteractive &&
                 !getSystemService(KeyguardManager::class.java).isKeyguardLocked)) return
         covering = true
@@ -849,7 +843,7 @@ class Agenda : Surfaces() {
 
     private fun draw() {
         val state = app.view ?: return
-        val previousTrail = activeTrail
+        val wasShowingTimer = showingTimer
         val s = state.optJSONObject("session")
         if (requestedTimer != null && requestedTimer == s?.getString("id") && draft == null)
             immersive = true
@@ -874,12 +868,11 @@ class Agenda : Surfaces() {
             nextChoices = false
         }
         if (s == null) immersive = prompt != null
-        val trail = if (immersive && prompt == null) focusScenery() else null
-        activeTrail = trail
+        showingTimer = immersive && prompt == null
         updateBack()
         val switching = immersive != (focusLayer.parent != null)
         if (switching && immersive) plan.capture.blur()
-        if (switching || previousTrail != trail || !immersive && plan.header == null) {
+        if (switching || wasShowingTimer != showingTimer || !immersive && plan.header == null) {
             systemBars()
             if (immersive) focusLayer.requestApplyInsets()
         }
@@ -913,10 +906,8 @@ class Agenda : Surfaces() {
                 else -> s.getString("title")
             }
             val slide = focusSlide
-            focusPanel.background = if (trail != null) {
-                val sky = trail.sky
-                val ground = trail.ground
-                GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(sky, sky, ground, ground))
+            focusPanel.background = if (showingTimer) {
+                ColorDrawable(paper)
             } else {
                 val radius = dp(Design.bannerRadius).toFloat()
                 shape(card, 0).apply { cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f) }
@@ -935,7 +926,7 @@ class Agenda : Surfaces() {
                         edit()
                     }
                 }
-            else trailScreen(state, checkNotNull(s), checkNotNull(trail), title, phaseChanged && !switching && !changed, ::back)
+            else focusScreen(state, checkNotNull(s), title, phaseChanged && !switching && !changed, ::back)
             focusScroll = content
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()

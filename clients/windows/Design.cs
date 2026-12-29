@@ -129,9 +129,6 @@ static class Design
     public const string EmptyInbox = "Your inbox is clear";
     public const string DayHint = "Add a task or start a 25-minute timer.";
     public const string InboxHint = "Keep tasks here until you’re ready to pick a day.";
-    public const int BlossomHour = 6;
-    public const int SummitHour = 11;
-    public const int AuroraHour = 18;
     public const int DefaultMinutes = 25;
     public static readonly int[] Presets = [15, 25, 45, 60];
 }

@@ -1,11 +1,8 @@
 package app.focuscore.planner
 
-import android.app.AlertDialog
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
-import android.widget.RadioButton
 import android.widget.TextView
 import java.time.Duration
 import org.json.JSONArray
@@ -17,37 +14,15 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowAlertDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class TrailTest {
+class FocusScreenTest {
     @Test fun plannedTimeUsesCompactUnits() {
         assertEquals("50m", plannedDuration(50))
         assertEquals("1h", plannedDuration(60))
         assertEquals("1h 35m", plannedDuration(95))
         assertEquals("24h", plannedDuration(1440))
-    }
-
-    @Test fun waypointReactionsOnlyOnLiveCrossings() {
-        for (quarter in listOf(.25f, .5f, .75f)) {
-            assertTrue(crossedWaypoint(quarter - 1f / 60, quarter, 60000))
-            assertFalse(crossedWaypoint(quarter, quarter + .001f, 60000))
-            assertFalse(crossedWaypoint(quarter, quarter - .001f, 60000))
-            assertFalse(crossedWaypoint(quarter - .002f, quarter, 1500000))
-        }
-        assertFalse(crossedWaypoint(.999f, 1f, 60000))
-    }
-
-    @Test fun automaticFollowsLocalHoursOnly() {
-        for (hour in 0..23) {
-            val expected = when (hour) {
-                in 6..10 -> Trail.Blossom
-                in 11..17 -> Trail.Summit
-                else -> Trail.Aurora
-            }
-            assertEquals(expected, Trail.at(hour))
-        }
     }
 
     private fun View.nodes(): Sequence<View> = sequence {
@@ -82,9 +57,6 @@ class TrailTest {
         session.put("pause", start + 3600999)
         assertEquals("1:00:00", SessionClock(host, state, session).text.toString())
         assertEquals("No time limit", host.phaseDetail(state, session))
-        assertEquals(.25f, walkPosition(600000), 0f)
-        assertEquals(.5f, walkPosition(1800000), 0f)
-        assertTrue(walkPosition(Long.MAX_VALUE) < 1f)
         controller.pause().stop().destroy()
     }
 
@@ -96,41 +68,30 @@ class TrailTest {
         val state = JSONObject().put("tasks", JSONArray().put(task)).put("offset", 0)
         val session = JSONObject().put("task", "a").put("title", "Private task").put("resting", false)
             .put("countUp", true).put("start", start).put("end", 0)
-        fun focus() = host.trailScreen(state, session, host.focusScenery(), "Private task") {}
-        fun options(view: View, scenery: String) {
-            view.findViewWithTag<View>(TimerAction.Options).performClick()
-            val dialog = ShadowAlertDialog.getLatestAlertDialog()
-            val controls = dialog.window!!.decorView.nodes()
-            controls.filterIsInstance<CheckBox>().single().performClick()
-            controls.filterIsInstance<RadioButton>().first { it.text.startsWith(scenery) }.performClick()
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-            shadowOf(Looper.getMainLooper()).idle()
-        }
-        assertEquals(Trail.at(), host.focusScenery())
+        host.getSharedPreferences("prefs", 0).edit().putString("focusScenery", "summit").apply()
+        fun focus() = host.focusScreen(state, session, "Private task") {}
+        fun locked() = host.focusLayout(state, session, "Hide timer", {}) {}
         val timer = focus()
-        assertEquals("Focus options", timer.findViewWithTag<View>(TimerAction.Options).contentDescription)
+        assertEquals("Hide time", timer.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
         assertNull(timer.findViewWithTag<View>(TimerAction.Note))
         assertTrue(timer.nodes().any { it.contentDescription == "Resume note: Private note" })
-        options(timer, "Summit")
-        assertEquals(Trail.Summit, host.focusScenery())
-        val clock = focus().nodes().filterIsInstance<SessionClock>().single()
-        assertEquals("", clock.text.toString())
-        assertNull(clock.contentDescription)
+        timer.findViewWithTag<View>(TimerAction.Visibility).performClick()
+        assertTrue(focus().nodes().none { it is SessionClock || it is TextView && it.text == "No time limit" })
+        assertTrue(locked().nodes().none { it is SessionClock })
         session.put("pause", start + 12600)
         val paused = focus()
         assertEquals("Edit resume note", paused.findViewWithTag<View>(TimerAction.Note).contentDescription)
         assertEquals("Capture thought", paused.findViewWithTag<View>(TimerAction.Capture).contentDescription)
-        assertTrue(paused.nodes().filterIsInstance<SessionClock>().single().hideDigits)
-        options(paused, "Minimal")
-        assertEquals(Trail.Minimal, host.focusScenery())
+        assertTrue(paused.nodes().none { it is SessionClock })
+        assertEquals("Show time", paused.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
+        paused.findViewWithTag<View>(TimerAction.Visibility).performClick()
         val minimal = focus()
-        assertTrue(minimal.nodes().none { it is TrailView })
         assertEquals("00:12", minimal.nodes().filterIsInstance<SessionClock>().single().text.toString())
-        val locked = host.trailLayout(state, session, Trail.Summit, false, "Hide timer", {}) {}
+        val locked = locked()
         assertTrue(locked.nodes().none {
             it.contentDescription?.contains("Private") == true || it is TextView && it.text.contains("Private")
         })
-        for (action in listOf(TimerAction.Note, TimerAction.Capture, TimerAction.Options))
+        for (action in listOf(TimerAction.Note, TimerAction.Capture, TimerAction.Visibility))
             assertNull(locked.findViewWithTag<View>(action))
         minimal.findViewWithTag<View>(TimerAction.Capture).performClick()
         assertTrue(host.currentPage!!.nodes().filterIsInstance<TextView>().any { it.text == "Capture a thought" })
@@ -156,22 +117,19 @@ class TrailTest {
         assertEquals("Paused · Write project brief", lines.last().contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
         assertEquals(Design.pauseSignal(host.dark), lines.first().currentTextColor)
-        assertTrue(timer.nodes().none { it is TrailView })
-        for (trail in Trail.entries) {
-            val view = host.trailScreen(state, session, trail, "Write project brief") {}
+        run {
+            val view = host.focusScreen(state, session, "Write project brief") {}
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, width, height)
-            val scene = view.nodes().filterIsInstance<TrailView>().singleOrNull()
-            if (trail == Trail.Minimal) assertNull(scene)
-            else assertTrue(scene != null && scene.width > 0 && scene.height > 0)
+            assertEquals(host.paper, (view.background as android.graphics.drawable.ColorDrawable).color)
             val clock = view.nodes().filterIsInstance<SessionClock>().single()
             assertEquals("1:00:00", clock.text.toString())
             assertEquals(.5f, clock.progress, 0f)
             assertTrue(clock.layout.getLineWidth(0) < clock.width + 1)
             assertTrue(view.nodes().filterIsInstance<TextView>().any { it.text == "Next step · Outline" })
             for (action in listOf(TimerAction.Back, TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop,
-                TimerAction.Capture, TimerAction.Options, TimerAction.Note)) {
+                TimerAction.Capture, TimerAction.Visibility, TimerAction.Note)) {
                 val button = view.findViewWithTag<View>(action)
                 assertTrue(button.height >= Design.mobileTarget && button.width >= Design.mobileTarget)
             }
