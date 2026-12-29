@@ -388,10 +388,16 @@ class AgendaTest {
         until { !isAttachedToWindow }
     }
 
+    private fun View.selectTab() {
+        performClick()
+        // The outgoing page remains attached beside the selection during a glide.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
+    }
+
     private fun View.menu(item: String) {
         val tab = tree().firstOrNull { it.isShown && it.contentDescription?.toString()?.substringBefore(",") == "Open $item" }
         if (tab != null) {
-            tab.performClick()
+            tab.selectTab()
             return
         }
         tree().first { it.contentDescription == "More options" }.performClick()
@@ -552,7 +558,7 @@ class AgendaTest {
         view().menu("Progress")
         assertEquals(null, controller.get().currentPage)
         assertTrue(view().tree().filterIsInstance<TextView>().any { it.isShown && it.text == "Study trees" })
-        control("Open Today")!!.performClick()
+        control("Open Today")!!.selectTab()
         controller.get().focusDefault = FocusDefault.Estimate
         for (item in listOf(task("Study trees")!!, task("Send mail tomorrow")!!, task("Arrange files")!!)) {
             controller.get().taskAction("delete", item)
@@ -1214,7 +1220,7 @@ class AgendaTest {
         until { activity.currentPage == null && control("Complete Inbox idea") != null }
         assertTrue(control("Start Inbox idea") == null)
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
-        control("Open Today")!!.performClick()
+        control("Open Today")!!.selectTab()
         val tomorrow = LocalDate.now().plusDays(1)
         val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
         val target = tomorrow.format(fmt)
@@ -1240,7 +1246,7 @@ class AgendaTest {
         assertTrue(text("Inbox idea") != null && text("Review") == null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
-        root.tree().filterIsInstance<PlanDock>().single().getChildAt(0).performClick()
+        root.tree().filterIsInstance<PlanDock>().single().getChildAt(0).selectTab()
         assertTrue(text("Your day is open") != null)
         text("Today")!!.performClick()
         assertTrue(text("Inbox idea") == null)
@@ -1452,7 +1458,7 @@ class AgendaTest {
         val session = app.view!!.getJSONObject("session").getString("id")
         root().menu("Inbox")
         root().button("Schedule Inbox idea for Today")
-        root().button("Open Today").performClick()
+        root().button("Open Today").selectTab()
         val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
         assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
