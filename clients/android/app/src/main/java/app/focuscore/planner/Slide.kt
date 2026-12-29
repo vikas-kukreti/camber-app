@@ -13,7 +13,9 @@ import android.widget.FrameLayout
 import kotlin.math.abs
 
 /** Keep the backdrop fixed behind the system bars while only the rounded surface moves. */
-internal fun ViewGroup.sheetMotion(host: Agenda, panel: View, anchor: (() -> Int)? = null): Slide {
+internal fun ViewGroup.sheetMotion(
+    host: Agenda, panel: View, anchor: (() -> Int)? = null, progress: ((Float) -> Unit)? = null,
+): Slide {
     val dim = 87
     val scrim = ColorDrawable(Color.BLACK).apply { alpha = dim }
     background = scrim
@@ -22,7 +24,10 @@ internal fun ViewGroup.sheetMotion(host: Agenda, panel: View, anchor: (() -> Int
         cornerRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
     }
     panel.clipToOutline = true
-    return Slide(panel, vertical = true, anchor = anchor) { visible -> scrim.alpha = (dim * visible).toInt() }
+    return Slide(panel, vertical = true, anchor = anchor) { visible ->
+        scrim.alpha = (dim * visible).toInt()
+        progress?.invoke(visible)
+    }
 }
 
 /** One position for entry, interactive Back and the remaining travel after release. */

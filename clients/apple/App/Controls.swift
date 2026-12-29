@@ -86,9 +86,13 @@ struct BackToPlan: View {
 }
 
 struct Press: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .contentShape(Rectangle())
+            .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
+            .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
             #if os(macOS)
                 .modifier(MacHover())
             #endif
@@ -586,7 +590,6 @@ struct TimerCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     private var signal: Color { session.style.signal(scheme) }
-    private var field: Color { session.style.field(scheme) }
     private var detail: String { store.hideTime ? "" : store.plan.phaseDetail(session) }
     private var phase: String { store.hideTime ? session.style.phase : session.phase }
     private var step: NextStep? {
@@ -618,8 +621,8 @@ struct TimerCard: View {
                 store.send(running ? "pause" : "resume", ["target": session.id])
             } label: {
                 Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
-                    .foregroundStyle(field).padding(.horizontal, 16).frame(minHeight: 42)
-                    .controlCapsule(signal, scheme: scheme, primary: true)
+                    .foregroundStyle(Design.canvas(scheme)).padding(.horizontal, 16).frame(minHeight: 42)
+                    .controlCapsule(Design.ink(scheme), scheme: scheme, primary: true)
                     .frame(minHeight: Design.mobileTarget)
             }
             Button(action: finish) {
@@ -719,7 +722,7 @@ struct TimerCard: View {
                     Image(systemName: running ? "pause" : "play")
                         .font(.system(size: 18)).controlSymbol()
                         .foregroundStyle(Design.canvas(scheme)).frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                        .background(signal, in: Circle())
+                        .background(Design.ink(scheme), in: Circle())
                         .contentTransition(reduced ? .identity : .symbolEffect(.replace))
                         .animation(reduced ? nil : Design.arrivalMotion, value: running)
                 }.accessibilityLabel(running ? "Pause" : "Resume")
@@ -850,6 +853,7 @@ struct TaskRow: View {
     let schedule: String?
     let switching: Bool
     let suggested: Bool
+    let primary: Bool
     let breakMinutes: Int
     let worked: WorkedTime?
     let edit: () -> Void
@@ -905,7 +909,7 @@ struct TaskRow: View {
 
     var body: some View {
         let muted = Design.muted(scheme)
-        let field = hovered ? Design.surface(scheme) : Design.canvas(scheme)
+        let field = primary ? Design.focusField(scheme) : hovered ? Design.selection(scheme) : Design.surface(scheme)
         HStack(spacing: Design.taskGap) {
             if preview {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(muted)
@@ -936,23 +940,19 @@ struct TaskRow: View {
                 Button {
                     act("start")
                 } label: {
-                    Image(systemName: "play").font(.title3).controlSymbol()
-                        .foregroundStyle(suggested || hovered ? Design.focusSignal(scheme) : muted)
+                    Image(systemName: "play.fill").font(.system(size: 15))
+                        .foregroundStyle(primary ? Design.canvas(scheme) : switching ? muted : Design.ink(scheme))
+                        .frame(width: primary ? 40 : 36, height: primary ? 40 : 36)
+                        .background(primary ? Design.focusSignal(scheme) : Design.selection(scheme), in: Circle())
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
+                        .contentShape(Rectangle())
                 }.buttonStyle(Press())
                     .accessibilityLabel((switching ? "Switch focus to " : "Start ") + task.title)
                     .help(switching ? Design.switchFocus : Design.startFocus)
             }
         }.buttonStyle(Press())
-            #if os(iOS)
-                .padding(.vertical, 3)
-            #else
-                .padding(.horizontal, 2).padding(.vertical, 4)
-            #endif
-            .background(field, in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-            .overlay(alignment: .bottom) {
-                Design.edge(scheme).frame(height: 0.5).padding(.leading, Design.controlTarget + Design.taskGap)
-            }
+            .padding(4)
+            .background(field, in: RoundedRectangle(cornerRadius: Design.cardRadius))
             .contextMenu {
                 Button(preview ? Design.viewTask : Design.editTask, systemImage: "pencil", action: edit)
                 if overdue { Button("Move to Today", systemImage: "calendar.badge.plus") { act("moveToday") } }

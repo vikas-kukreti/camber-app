@@ -198,8 +198,8 @@
                 precondition(ClockRenderProbe.calendarHeight == Design.weekdayHeight + 6 * Design.controlTarget)
                 return
             }
-            // Today uses plain rows. Verify text on the neutral canvas,
-            // the tinted compact timer and Pip on empty/finished days.
+            // Verify the first task and compact timer have a tinted surface,
+            // and that Pip appears on empty and finished days.
             guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
                 preconditionFailure("Missing plan screenshot")
             }
@@ -211,7 +211,7 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
-            let compact = name == "active"
+            let tinted = name == "active" || name == "today"
             let artwork = name == "empty" || name.hasPrefix("finished")
             let xs = width / 20 ..< width * 19 / 20
             let ys = height / 12 ..< height * 9 / 10
@@ -223,15 +223,15 @@
                     for x in xs {
                         let i = (y * width + x) * 4
                         let red = Int(pixels[i]), blue = Int(pixels[i + 2])
-                        if compact || artwork {
-                            if blue - red > (compact ? 13 : 50) { matches += 1 }
+                        if tinted || artwork {
+                            if blue - red > (tinted ? 13 : 50) { matches += 1 }
                         } else if night ? red > 130 : red < 125 { matches += 1 }
                     }
                 }
                 return matches
             }
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
-            precondition(samples > (compact ? 3000 : 350))
+            precondition(samples > (tinted ? 3000 : 350))
         }
         if !restarting {
             await capturePlan("empty", .aqua)

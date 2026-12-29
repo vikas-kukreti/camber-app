@@ -56,6 +56,7 @@ internal class CaptureBar(
     }
     private val timer = with(host) {
         row().apply {
+            background = shape(card, 24)
             square(clock, Design.mobileTarget)
             square(iconButton(R.drawable.chevron, Design.focusDuration, Color.TRANSPARENT, muted) {
                 quickDuration()
@@ -64,7 +65,7 @@ internal class CaptureBar(
     }
     private val entry = with(host) {
         row().apply {
-            background = shape(card, Design.cardRadius)
+            background = shape(card, 24)
             square(plus, Design.mobileTarget)
             add(field, 1f)
             square(send, Design.mobileTarget)
@@ -83,7 +84,7 @@ internal class CaptureBar(
     private var running = false
     init {
         field.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
-            entry.foreground = if (focused) host.focusOutline(host.accent, Design.cardRadius) else null
+            entry.foreground = if (focused) host.focusOutline(host.accent, 24) else null
             root.requestApplyInsets()
         }
         field.addTextChangedListener(object : TextWatcher {

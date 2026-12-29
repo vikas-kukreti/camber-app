@@ -528,10 +528,9 @@ private struct QuickCapture: View {
                 }.accessibilityLabel(label).help(label).disabled(drafts.saving)
             }
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-            .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+            .background(Design.surface(scheme), in: Capsule())
             .overlay {
-                RoundedRectangle(cornerRadius: Design.fieldRadius)
-                    .strokeBorder(focused.wrappedValue ? Design.focusSignal(scheme) : Design.edge(scheme))
+                Capsule().strokeBorder(focused.wrappedValue ? Design.focusSignal(scheme) : Color.clear)
                     .allowsHitTesting(false)
             }
     }
@@ -582,6 +581,7 @@ struct Agenda: View {
         }
         @State private var pendingSwitch: SwitchRequest?
         @Environment(\.horizontalSizeClass) private var size
+        @Environment(\.verticalSizeClass) private var heightClass
         private var desktop: Bool { size == .regular }
     #endif
     private var selected: Date { chosenDay.flatMap { Calendar.current.date(from: $0) } ?? .now }
@@ -884,9 +884,9 @@ struct Agenda: View {
                         UpdateNotice().frame(maxWidth: Design.desktopWidth).padding(.horizontal, Design.desktopGutter)
                     #endif
                     if let notice = store.notice { feedback(notice) }
-                    captureActions.frame(maxWidth: Design.desktopWidth)
+                    planActions.frame(maxWidth: Design.desktopWidth)
                         .padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter)
-                        .padding(.vertical, desktop ? 18 : 8)
+                        .padding(.vertical, desktop ? 12 : 8)
                 }.tint(accent).foregroundStyle(Design.ink(scheme))
                     .disabled(expanded).accessibilityHidden(expanded)
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
@@ -1119,6 +1119,38 @@ struct Agenda: View {
         }
     }
 
+    private var showsDock: Bool {
+        #if os(iOS)
+            return !capturing && heightClass != .compact && !typeSize.isAccessibilitySize
+        #else
+            return !typeSize.isAccessibilitySize
+        #endif
+    }
+
+    private var planActions: some View {
+        VStack(spacing: 8) {
+            captureActions
+            if let session = store.plan.session {
+                activeTimer(session)
+                    .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { drag in
+                        let delta = drag.translation
+                        if -delta.height > max(36, abs(delta.width)), session.id == store.plan.session?.id {
+                            capturing = false
+                            expanded = true
+                        }
+                    })
+            }
+            if showsDock {
+                PlanDock(destination: destination, today: today, inboxCount: inbox.filter { !$0.done }.count,
+                         desktop: desktop) { item in
+                    capturing = false
+                    if item == .day { choose(.now) }
+                    else { destination = item }
+                }
+            }
+        }
+    }
+
     private var captureActions: some View {
         HStack(alignment: .bottom, spacing: 8) {
             QuickCapture(store: store, drafts: drafts, destination: captureDay,
@@ -1199,6 +1231,7 @@ struct Agenda: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title).font(today ? .custom("GoogleSans-Regular", size: 34, relativeTo: .largeTitle) : Design.pageHeading)
+                        .fontWeight(.semibold).tracking(-0.6)
                         .lineLimit(1).minimumScaleFactor(0.8).accessibilityAddTraits(.isHeader)
                     Image(systemName: "chevron.down").font(.subheadline).controlSymbol()
                         .foregroundStyle(muted).rotationEffect(.degrees(calendarPull.visible ? 180 : 0))
@@ -1243,14 +1276,15 @@ struct Agenda: View {
         return layout {
             if isDay { dateButton }
             else {
-                Text(destination.rawValue).font(Design.pageHeading).accessibilityAddTraits(.isHeader)
+                Text(destination.rawValue).font(Design.pageHeading).fontWeight(.semibold).tracking(-0.6)
+                    .accessibilityAddTraits(.isHeader)
             }
             if !stacked { Spacer(minLength: 0) }
             HStack(spacing: 0) {
                 if isDay && today && store.plan.goal > 0 {
                     FocusGoal(goal: store.plan.goal, log: log, offset: store.plan.offset)
                 }
-                if !isDay || !today { returnToday }
+                if (!isDay && !showsDock) || (isDay && !today) { returnToday }
                 headingActions
             }
         }
@@ -1260,23 +1294,17 @@ struct Agenda: View {
         HStack(spacing: 0) {
             searchButton
             Menu {
-                if !today || destination != .day {
-                    Button("Today", systemImage: "sun.max") { choose(.now) }
-                }
-                if destination != .inbox {
-                    let count = inbox.filter { !$0.done }.count
-                    Button("\(Design.inbox) (\(count))", systemImage: "tray") {
-                        capturing = false
-                        destination = .inbox
+                if !showsDock {
+                    ForEach(Destination.allCases, id: \.self) { item in
+                        if destination != item || (item == .day && !today) {
+                            Button(item.rawValue, systemImage: item.symbol) {
+                                capturing = false
+                                if item == .day { choose(.now) } else { destination = item }
+                            }
+                        }
                     }
+                    Divider()
                 }
-                if destination != .upcoming {
-                    Button("Upcoming", systemImage: "calendar") { destination = .upcoming }
-                }
-                if destination != .progress {
-                    Button("Progress", systemImage: "chart.bar") { destination = .progress }
-                }
-                Divider()
                 Button("What’s next?", systemImage: "lightbulb") { suggestions = true }
                 Button("Settings", systemImage: "slider.horizontal.3") {
                     capturing = false
@@ -1351,14 +1379,9 @@ struct Agenda: View {
             let pin = height > 310 && !typeSize.isAccessibilitySize
         #else
             // CalendarPan needs its date header inside the scroll view.
-            let pin = store.plan.session != nil && height > 310 && !typeSize.isAccessibilitySize
+            let pin = false
         #endif
-        let header = VStack(spacing: desktop ? 18 : 12) {
-            heading(narrow: narrow, log: log)
-            if let session = store.plan.session {
-                activeTimer(session)
-            }
-        }.padding(.top, desktop ? 24 : 12)
+        let header = heading(narrow: narrow, log: log).padding(.top, desktop ? 24 : 12)
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 if pin {
@@ -1551,13 +1574,16 @@ struct Agenda: View {
 
     private func rows(_ tasks: [Item], earlier: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog) -> some View {
-        LazyVStack(spacing: 5) {
+        let first = destination == .day && !earlier && store.plan.session == nil
+            ? tasks.first { !$0.done && !previews.contains($0.id) }?.id : nil
+        return LazyVStack(spacing: 8) {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 TaskRow(
                     task: task, preview: preview, overdue: earlier,
                     schedule: destination == .inbox ? (today ? "Today" : title) : nil,
                     switching: store.plan.session != nil, suggested: task.id == suggestedAnytime,
+                    primary: task.id == first,
                     breakMinutes: intervalBreak(task),
                     worked: times[task.id].map { WorkedTime(entry: $0, log: log, offset: store.plan.offset) },
                     edit: {
@@ -1576,7 +1602,7 @@ struct Agenda: View {
                 )
                 .overlay {
                     if (navigating && highlighted == task.agendaRowID) || (found?.id == task.id && !preview) {
-                        RoundedRectangle(cornerRadius: Design.fieldRadius).strokeBorder(.tint, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(.tint, lineWidth: 2)
                             .allowsHitTesting(false)
                     }
                 }

@@ -137,6 +137,51 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun dockKeepsDraftsSeparateAndYieldsToTheKeyboard() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        until { root.tree().any { it.contentDescription == Design.addTask } }
+        val dock = root.tree().filterIsInstance<PlanDock>().single()
+        val page = dock.parent as View
+        val input = root.tree().filterIsInstance<EditText>().single()
+        fun tab(name: String) = dock.tree().single { it.contentDescription?.toString()?.startsWith("Open $name") == true }
+        for (name in listOf("Today", "Inbox", "Upcoming", "Progress")) {
+            val item = tab(name)
+            assertTrue(item.isShown && item.isFocusable && item.isClickable)
+            assertTrue(item.width >= 48 && item.height >= 48)
+        }
+        input.setText("Only today")
+        input.requestFocusFromTouch()
+        fun keyboard(height: Int) {
+            page.dispatchApplyWindowInsets(WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, height))
+                .setVisible(WindowInsets.Type.ime(), height > 0).build())
+        }
+        keyboard(230)
+        assertFalse(dock.isShown)
+        keyboard(0)
+        assertTrue(dock.isShown)
+        tab("Inbox").performClick()
+        assertTrue(tab("Inbox").isSelected && input.text.isEmpty())
+        input.setText("Keep in Inbox")
+        tab("Today").performClick()
+        assertTrue(tab("Today").isSelected)
+        assertEquals("Only today", input.text.toString())
+        tab("Inbox").performClick()
+        assertEquals("Keep in Inbox", input.text.toString())
+        tab("Upcoming").performClick()
+        val pageUpcoming = host.currentPage!!
+        pageUpcoming.tree().filterIsInstance<TextView>().single { it.text == "Plan tomorrow" }.navigateBack()
+        assertTrue(root.tree().any { it.contentDescription == Design.addTask })
+        assertTrue(input.text.isEmpty())
+        tab("Today").performClick()
+        assertEquals("Only today", input.text.toString())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun durationChooserValidatesAndSurvivesRotation() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView
@@ -291,6 +336,25 @@ class AgendaTest {
         until { control("Resume note: Start at AVL rotations") != null }
         control(Design.backToPlan)!!.navigateBack()
         assertEquals(1, view().tree().filterIsInstance<TextView>().count { it.isShown && it.text == "Study trees" })
+        val player = view().tree().filterIsInstance<TimerHandle>().single()
+        fun drag(end: Int) {
+            fun touch(action: Int, y: Float) {
+                val event = MotionEvent.obtain(0, 0, action, player.width * .4f, y, 0)
+                player.dispatchTouchEvent(event)
+                event.recycle()
+            }
+            touch(MotionEvent.ACTION_DOWN, player.height / 2f)
+            touch(MotionEvent.ACTION_MOVE, -100f)
+            touch(MotionEvent.ACTION_MOVE, -130f)
+            touch(end, -160f)
+        }
+        drag(MotionEvent.ACTION_CANCEL)
+        assertEquals(0f, player.translationY, 0f)
+        assertTrue(control(Design.expandTimer) != null)
+        drag(MotionEvent.ACTION_UP)
+        until { control(Design.backToPlan) != null }
+        assertEquals(watch.getString("id"), session()!!.getString("id"))
+        control(Design.backToPlan)!!.navigateBack()
         control("Resume")!!.performClick()
         until { session()?.isNull("pause") == true }
         assertEquals(watch.getString("id"), session()!!.getString("id"))
@@ -804,13 +868,13 @@ class AgendaTest {
         val search = action(Design.searchTasks)!!
         val idle = listOf("Draft", "Research").associateWith { action("Start $it")!! }
         val plays = root.tree().filterIsInstance<ImageButton>().filter { it in idle.values || it === start }.toList()
-        assertEquals(activity.accent, plays.first().imageTintList!!.defaultColor)
+        assertEquals(activity.paper, plays.first().imageTintList!!.defaultColor)
         assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == activity.ink })
         for (play in idle.values + start) {
             assertTrue(play is ImageButton)
             val row = play.parent as ViewGroup
             val surface = row.background as android.graphics.drawable.GradientDrawable
-            assertEquals(activity.card, surface.color!!.defaultColor)
+            assertEquals(if (play === plays.first()) Design.focusField(activity.dark) else activity.card, surface.color!!.defaultColor)
             assertEquals(activity.dp(Design.cardRadius).toFloat(), surface.cornerRadius)
             assertEquals(activity.dp(4), row.paddingTop)
             assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)

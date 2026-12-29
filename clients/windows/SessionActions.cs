@@ -35,10 +35,14 @@ sealed partial class Agenda
         return button;
     }
 
-    FrameworkElement TaskStart(JsonNode task)
+    FrameworkElement TaskStart(JsonNode task, bool primary = false)
     {
-        var play = Btn(Glyph(Symbol.Play, session == null ? Accent : Muted, 19), () => Act("start", task), Brushes.Transparent);
-        play.Padding = new Thickness(4);
+        var triangle = Glyph(Symbol.Play, primary ? Paper : session == null ? Ink : Muted, 17);
+        triangle.Fill = triangle.Stroke;
+        var face = new Border { Width = primary ? 40 : 36, Height = primary ? 40 : 36,
+            CornerRadius = new CornerRadius(20), Background = primary ? Accent : Secondary, Child = triangle };
+        var play = Btn(face, () => Act("start", task), Brushes.Transparent);
+        play.Padding = new Thickness(2);
         var name = (session == null ? "Start " : "Switch focus to ") + task["title"];
         DescribeStart(play, StartMinutes(task), name);
         AutomationProperties.SetName(play, name);

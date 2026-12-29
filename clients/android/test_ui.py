@@ -1031,7 +1031,13 @@ def check_agenda(name):
         assert ink, name
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)
-        surface = (29, 29, 30) if name == "10-night" else (246, 246, 247)
+        night = name == "10-night"
+        surface = (29, 29, 30) if night else (246, 246, 247)
+        primary = (16, 31, 60) if night else (236, 242, 255)
+        controls = [find("Open " + label, ("content-desc",)) for label in ("Today", "Inbox.*", "Upcoming", "Progress")]
+        inset = (controls[0][3] - controls[0][1]) * 5 / 48
+        assert abs(controls[0][0] - title[0] - inset) <= 2, (controls, title)
+        assert all(a[2] <= b[0] and a[1::2] == b[1::2] for a, b in zip(controls, controls[1:]))
         previous = None
         for task in ("Review design notes", "Water the plants", "Write project brief"):
             bounds = find("Start " + task, role="android.widget.ImageButton")
@@ -1046,11 +1052,12 @@ def check_agenda(name):
                 assert abs(len(gap) - (bounds[3] - bounds[1]) / 6) <= 2, (name, gap)
             previous = bounds
             play = image.crop(bounds).convert("RGB")
-            background = sum(count for count, color in play.getcolors(play.width * play.height) if color == surface)
-            assert background > play.width * play.height * .8, (name, task)
-            if name == "04-plan":
-                blue = sum(n for n, (r, g, b) in play.convert("RGB").getcolors(play.width * play.height) if b > r + 75)
-                assert (blue > 30) == (task == "Review design notes"), (name, task, blue)
+            first = task == "Review design notes"
+            colors = dict((rgb, n) for n, rgb in play.getcolors(play.width * play.height))
+            background = colors.get(primary if first else surface, 0) / (play.width * play.height)
+            assert .35 < background < .65, (name, task, background)
+            blue = sum(n for (r, g, b), n in colors.items() if b > r + 75)
+            assert (blue > 30) == first, (name, task, blue)
 
 
 def scenario():
@@ -1174,7 +1181,9 @@ def scenario():
         check_bars(image, False)
     timer_notification("05-notification")
     standard_notification("05-shade")
-    tap("Expand timer")
+    left, top, right, bottom = find("Expand timer")
+    x = (left + right) // 2
+    shell("input", "swipe", x, (top + bottom) // 2, x, top - (bottom - top) * 2, 300)
     find("Back to plan")
     tap("Pause")
     find("Resume")
@@ -1241,7 +1250,7 @@ def scenario():
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
     find("Start Write project brief")
     tap(".*, Hide calendar")
-    menu("Inbox")
+    tap("Open Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
     page_back = find("Back", role="android.widget.ImageButton")

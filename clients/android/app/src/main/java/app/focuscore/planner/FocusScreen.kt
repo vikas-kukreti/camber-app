@@ -100,11 +100,7 @@ internal fun Surfaces.focusLayout(
             add(label(phaseText, Design.metadata, tint).apply {
                 gravity = Gravity.CENTER
                 pad(14, 6)
-                background = shape(when {
-                    !session.isNull("pause") -> Design.pauseField(dark)
-                    session.getBoolean("resting") -> Design.breakField(dark)
-                    else -> Design.focusField(dark)
-                }, 24)
+                background = shape(phaseField(session), 24)
                 if (phaseChanged && ValueAnimator.areAnimatorsEnabled()) {
                     alpha = .5f
                     translationY = dp(4).toFloat()

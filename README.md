@@ -18,6 +18,10 @@ session, use the clock beside the entry bar. Camber follows your device's light 
 appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.
 
+On Mac, iPhone and Android, use the bottom bar to open **Today**, **Inbox**,
+**Upcoming** or **Progress**. In short phone windows you can find these
+shortcuts in **…**. The blue play button marks the first available task on the day.
+
 - **Quick capture.** Try `DSA 45m`, `Buy groceries tomorrow at 6pm`,
   `Submit assignment Friday` or `Read every night at 9`. Camber recognizes
   English scheduling phrases at the end of the title on your device. Review
@@ -41,9 +45,9 @@ you finish. The illustration stays still with Reduce Motion enabled.
   tasks, overdue tasks and future repeat previews are excluded. Open the
   reminder to find one of today's Anytime tasks. Use **Move to today** on
   overdue work when you want to reschedule it.
-- **Inbox.** Save tasks without a date. Pick a day, open **… → Inbox**
+- **Inbox.** Save tasks without a date. Pick a day, open **Inbox**
   and choose the date on a task to schedule it. Use the back
-  arrow on Android or **Back to day** on desktop to return to your plan.
+  arrow on Android, Escape on Mac or **Back to day** on Windows to return to your plan.
   On Android you can schedule several tasks in a row. After the last open
   task moves, Camber returns to the day you chose.
 - **Notes and subtasks.** Open a task to write notes or add a checklist.
@@ -71,6 +75,8 @@ you finish. The illustration stays still with Reduce Motion enabled.
   On a Mac,
   it fills the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the controls with your active task.
+  On Android and Apple devices, tap the compact timer or swipe up on it
+  to return to fullscreen focus. On Android, hold the active title to edit the task.
   To switch tasks, press play on another task and confirm **Switch focus**.
   Open focus setup beside the timer shortcut. Choose an optional task,
   adjust the minutes in steps of five or type a duration (1–1,440). Preview

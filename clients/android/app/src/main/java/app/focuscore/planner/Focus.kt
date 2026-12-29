@@ -131,7 +131,11 @@ internal fun upNext(state: JSONObject, session: JSONObject): String? {
 internal fun nextStep(state: JSONObject, session: JSONObject): String? {
     val id = session.getString("task")
     if (id.isEmpty() || session.getBoolean("resting")) return null
-    val steps = state.tasks().firstOrNull { it.getString("id") == id }?.optJSONArray("subtasks") ?: return null
+    return state.tasks().firstOrNull { it.getString("id") == id }?.nextStepTitle()
+}
+
+internal fun JSONObject.nextStepTitle(): String? {
+    val steps = optJSONArray("subtasks") ?: return null
     for (i in 0 until steps.length()) {
         val step = steps.getJSONObject(i)
         if (!step.optBoolean("done")) return step.getString("title")
@@ -244,7 +248,7 @@ internal fun Agenda.timer(
     expand: () -> Unit,
 ) =
     column().apply {
-        divider(opacity = .55f)
+        pad(Design.mobileGutter, 0)
         val color = signal(s)
         val running = s.isNull("pause")
         val rest = s.getBoolean("resting")
@@ -255,8 +259,9 @@ internal fun Agenda.timer(
         }
         add(
             row().apply {
-                val inset = dp(if (compactHeight) 2 else 10)
-                setPaddingRelative(dp(4), inset, dp(12), inset)
+                background = shape(phaseField(s), Design.cardRadius)
+                val inset = dp(if (compactHeight) 2 else 8)
+                setPaddingRelative(dp(2), inset, dp(4), inset)
                 square(iconButton(R.drawable.chevron, Design.expandTimer, Color.TRANSPARENT, ink, expand).apply {
                     rotation = 180f
                     tag = TimerAction.Expand
@@ -289,16 +294,17 @@ internal fun Agenda.timer(
                     iconButton(
                         if (running) R.drawable.pause else R.drawable.play,
                         if (running) "Pause" else "Resume",
-                        color,
+                        ink,
                         paper,
                     ) {
                         act(if (running) "pause" else "resume")
                     }.apply {
                         tag = TimerAction.Toggle
+                        focusPress()
                         if (phaseChanged) emphasizePhase()
                     },
                     Design.mobileTarget,
-                    Design.controlGap,
+                    2,
                 )
                 if (rest || s.getString("task").isEmpty()) square(
                     iconButton(
@@ -310,15 +316,18 @@ internal fun Agenda.timer(
                         finishSession(state, s)
                     }.apply { tag = TimerAction.Finish },
                     Design.mobileTarget,
-                    Design.controlGap,
+                    2,
                 )
                 square(iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply {
                     tag = TimerAction.Add
-                }, Design.mobileTarget, Design.controlGap)
+                }, Design.mobileTarget, 2)
             }
         )
         // An open-ended session has no progress target.
-        if (s.countUp) return@apply
+        if (s.countUp) {
+            setPadding(paddingLeft, 0, paddingRight, dp(8))
+            return@apply
+        }
         // The daily total also uses this clock; keep its callback independent.
         val track = FrameLayout(this@timer).apply {
             background = shape(secondary, 2)
@@ -332,7 +341,7 @@ internal fun Agenda.timer(
             clock.onProgress = { fill.scaleX = it }
         }
         addView(track, LinearLayout.LayoutParams(-1, dp(2)).apply {
-            setMargins(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(8))
+            setMargins(dp(Design.mobileGutter), -dp(2), dp(Design.mobileGutter), dp(8))
         })
     }
 

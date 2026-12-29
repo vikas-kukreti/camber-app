@@ -1,10 +1,62 @@
 import SwiftUI
 
-enum Destination: String {
+enum Destination: String, CaseIterable {
     case day = "Today"
     case inbox = "Inbox"
     case upcoming = "Upcoming"
     case progress = "Progress"
+
+    var symbol: String {
+        switch self {
+        case .day: return "sun.max"
+        case .inbox: return "tray"
+        case .upcoming: return "calendar"
+        case .progress: return "chart.bar"
+        }
+    }
+}
+
+struct PlanDock: View {
+    let destination: Destination
+    let today: Bool
+    let inboxCount: Int
+    let desktop: Bool
+    let open: (Destination) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var selection
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Destination.allCases, id: \.self) { item in
+                let active = destination == item
+                let label = item == .day && active && !today ? "Day" : item.rawValue
+                let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
+                Button { open(item) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: item.symbol).font(.title3).controlSymbol()
+                        if desktop || active {
+                            Text(label).font(Design.actionLabel).lineLimit(1).minimumScaleFactor(0.75)
+                                .transition(.opacity)
+                        }
+                    }
+                    .foregroundStyle(active ? Design.focusSignal(scheme) : Design.muted(scheme))
+                    .frame(minWidth: Design.controlTarget, maxWidth: active && !desktop ? 126 : .infinity,
+                           minHeight: Design.controlTarget)
+                    .background {
+                        if active {
+                            Capsule().fill(Design.focusSignal(scheme).opacity(0.13))
+                                .matchedGeometryEffect(id: "selected", in: selection)
+                        }
+                    }.contentShape(Capsule())
+                }.buttonStyle(Press())
+                    .layoutPriority(active && !desktop ? 1 : 0)
+                    .accessibilityLabel("Open \(name)").help(name)
+                    .accessibilityAddTraits(active && (item != .day || today) ? .isSelected : [])
+            }
+        }.padding(5).background(Design.surface(scheme), in: Capsule())
+            .animation(reduced ? nil : .smooth(duration: 0.3), value: destination)
+    }
 }
 
 // A live task has exactly one home, in the pinned timer. Keep the same

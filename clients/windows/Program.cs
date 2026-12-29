@@ -920,6 +920,7 @@ sealed partial class Agenda : Window
             t["id"]!.ToString() == morningId && t["day"]!.ToString() == day && t["minute"] == null) : null;
         if (suggestion == null) morningId = null;
         var planned = open.Where(t => t["day"]!.ToString() == day || Preview(t)).ToList();
+        var firstAction = session == null ? planned.FirstOrDefault(t => !Preview(t)) : null;
         var minutes = planned.Sum(t => (long)t["minutes"]!);
         AddCalendar(inbox.Count(t => !(bool)t["done"]!), $"{planned.Count} open" + (minutes > 0 ? $" · {minutes} min estimated" : ""),
             tasks, repeats?["busy"]?.AsArray(), log);
@@ -1021,7 +1022,7 @@ sealed partial class Agenda : Window
                 leading = check;
             }
             if (preview) trailing = Btn(Design.ViewTask, ViewTask, Brushes.Transparent);
-            else if (!done) trailing = TaskStart(t);
+            else if (!done) trailing = TaskStart(t, t == firstAction);
             var details = TaskDetails(t, group == earlier);
             var meta = TaskDetails(t, group == earlier, compact: true);
             if (t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
@@ -1077,8 +1078,8 @@ sealed partial class Agenda : Window
             System.Windows.Automation.AutomationProperties.SetHelpText(edit, t == suggestion ? $"{Design.Suggested}. {details}" : details);
             var row = ReadingRow(edit, leading, edit, move, trailing);
             groupRows.Children.Add(new Border { Padding = new Thickness(6, 6, 8, 6), Margin = new Thickness(0, 0, 0, 6),
-                CornerRadius = new CornerRadius(Design.FieldRadius),
-                Background = t == suggestion ? TaskField : done ? Paper : Surface, Child = row });
+                CornerRadius = new CornerRadius(Design.CardRadius),
+                Background = t == firstAction ? FocusField : t == suggestion ? TaskField : done ? Paper : Surface, Child = row });
         }
         SetActions();
         completedVisible = !folded && counts.ContainsKey("Completed");

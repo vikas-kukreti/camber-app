@@ -11,7 +11,7 @@ import android.widget.TextView
 import java.time.LocalDate
 import org.json.JSONObject
 
-internal class GoalRing(private val host: Agenda) : View(host) {
+internal class GoalRing(private val host: Agenda, private val tint: Int = host.accent) : View(host) {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -28,7 +28,7 @@ internal class GoalRing(private val host: Agenda) : View(host) {
         val inset = pen.strokeWidth / 2
         pen.color = host.edge
         canvas.drawArc(inset, inset, width - inset, height - inset, 0f, 360f, false, pen)
-        pen.color = host.accent
+        pen.color = tint
         canvas.drawArc(inset, inset, width - inset, height - inset, -90f, 360f * progress, false, pen)
     }
 }
