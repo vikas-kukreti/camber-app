@@ -785,13 +785,14 @@ sealed partial class Agenda
         }
     }
 
+    static string PlannedDuration(int minutes) => minutes < 60 ? $"{minutes} min" :
+        $"{minutes / 60} hr" + (minutes % 60 > 0 ? $" {minutes % 60} min" : "");
+
     static string FocusDuration(long milliseconds)
     {
         int minutes = (int)Math.Round(milliseconds / 60000.0, MidpointRounding.AwayFromZero);
         if (minutes <= 0) return "";
-        var duration = minutes < 60 ? $"{minutes} min" :
-            $"{minutes / 60} hr" + (minutes % 60 > 0 ? $" {minutes % 60} min" : "");
-        return duration + " focused";
+        return PlannedDuration(minutes) + " focused";
     }
 
     void DismissNotice()

@@ -464,6 +464,7 @@ sealed partial class Agenda : Window
         if ((change || edited) && updateTrayClock != null) tray.ContextMenuStrip?.Close();
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
+        reloadUpcoming?.Invoke();
         reloadProgress?.Invoke();
         var phaseChanged = previous != null && session != null && Phase(previous) != Phase(session);
         var finished = previous != null && !FocusPlan.CountingUp(previous) && previous["pause"] == null &&
@@ -575,6 +576,7 @@ sealed partial class Agenda : Window
             lastDay = DateTime.Today;
             needsDraw = true;
             refreshSearch?.Invoke();
+            reloadUpcoming?.Invoke();
         }
         if (needsDraw && plannerVisible) Draw();
         tick.IsEnabled = session != null && session["pause"] == null &&

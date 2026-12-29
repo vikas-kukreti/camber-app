@@ -575,23 +575,61 @@ final class Store: ObservableObject {
         return log
     }
 
-    private var lastOccurrences: (serial: Int64, day: String, result: Occurrences)?
+    // The calendar and Upcoming share the same pure engine query. Only send
+    // recurrence fields; timer, title and note updates don't change its answer.
+    private struct Rule: Encodable, Equatable {
+        let id, day, `repeat`: String
+        let anchor: Int?
+    }
+    private var ruleSerial: Int64?
+    private var rules = [Rule]()
+    private var calendarDays = [String: Occurrences]()
     func occurrences(on day: String) -> Occurrences {
         struct Query: Encodable {
             let op = "occurrences"
             let day: String
-            let tasks: [Item]
+            let tasks: [Rule]
         }
-        if let cached = lastOccurrences, cached.serial == plan.serial, cached.day == day {
-            return cached.result
+        if ruleSerial != plan.serial {
+            let next = plan.tasks.compactMap { item -> Rule? in
+                guard !item.done, item.repeat != "none" else { return nil }
+                return Rule(id: item.id, day: item.day, repeat: item.repeat, anchor: item.anchor)
+            }
+            if next != rules {
+                rules = next
+                calendarDays.removeAll(keepingCapacity: true)
+            }
+            ruleSerial = plan.serial
         }
-        let series = plan.tasks.filter { !$0.done && $0.repeat != "none" }
-        let query = Query(day: day, tasks: series)
-        let result: Occurrences = series.isEmpty
-            ? Occurrences()
-            : (try? Store.decode(JSONEncoder().encode(query))) ?? Occurrences()
-        lastOccurrences = (plan.serial, day, result)
+        guard !rules.isEmpty else { return Occurrences() }
+        if let cached = calendarDays[day] { return cached }
+        let query = Query(day: day, tasks: rules)
+        let result: Occurrences = (try? Store.decode(JSONEncoder().encode(query))) ?? Occurrences()
+        if calendarDays.count >= 21 { calendarDays.removeAll(keepingCapacity: true) }
+        calendarDays[day] = result
         return result
+    }
+
+    // All phone tabs stay mounted during a swipe. Group once per plan change,
+    // including when a task enters or leaves the pinned timer.
+    private var lastUpcoming: (serial: Int64, day: String, sections: AgendaSections)?
+    func upcoming(now: Date = .now) -> AgendaSections {
+        let today = now.day
+        if let cached = lastUpcoming, cached.serial == plan.serial, cached.day == today {
+            return cached.sections
+        }
+        var repeats = [String: Set<String>]()
+        if plan.tasks.contains(where: { !$0.done && $0.repeat != "none" }) {
+            let calendar = Calendar.current
+            for offset in 1...7 {
+                guard let day = calendar.date(byAdding: .day, value: offset, to: now)?.day else { continue }
+                let ids = occurrences(on: day).ids
+                if !ids.isEmpty { repeats[day] = ids }
+            }
+        }
+        let sections = AgendaSections(plan, destination: .upcoming, day: today, today: today, futureRepeats: repeats)
+        lastUpcoming = (plan.serial, today, sections)
+        return sections
     }
 
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {

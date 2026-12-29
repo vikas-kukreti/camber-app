@@ -177,11 +177,47 @@ class AgendaTest {
         assertTrue(host.currentPage == null && tab("Progress").isSelected)
         assertTrue(root.tree().filterIsInstance<TextView>().any { it.isShown && it.text == "This week" })
         tab("Upcoming").performClick()
-        root.tree().filterIsInstance<TextView>().single { it.text == "Plan tomorrow" }.performClick()
+        root.tree().single { it.contentDescription == "Plan tomorrow" }.performClick()
         assertTrue(root.tree().any { it.contentDescription == Design.addTask })
         assertTrue(input.text.isEmpty())
         tab("Today").performClick()
         assertEquals("Only today", input.text.toString())
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun upcomingGroupsTimedWorkAndKeepsRepeatPreviewsWhenThePlayerOwnsATask() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val tomorrow = LocalDate.now().plusDays(1)
+        var opened: Pair<LocalDate, String?>? = null
+        val schedule = UpcomingList(host) { day, id -> opened = day to id }
+        fun task(id: String, day: LocalDate, minute: Int? = null, estimate: Int = 0, repeat: String = "none") =
+            JSONObject().put("id", id).put("title", id).put("version", "1").put("done", false)
+                .put("day", day.toString()).put("minute", minute ?: JSONObject.NULL)
+                .put("minutes", estimate).put("repeat", repeat)
+        val later = task("Book tickets", tomorrow.plusDays(14))
+        schedule.bind(listOf(later))
+        val list = schedule.body
+        list.findViewWithTag<View>("tomorrow").performClick()
+        assertEquals(tomorrow to null, opened)
+        val tasks = listOf(later, task("Unscheduled", tomorrow), task("Studio", tomorrow, 720, 45),
+            task("Warm up", tomorrow, 540, 15, "daily"), task("Done", tomorrow).put("done", true))
+        schedule.bind(tasks)
+        val heading = list.findViewWithTag<View>("tomorrow")
+        assertTrue(heading.isAccessibilityHeading)
+        assertTrue(heading.contentDescription.endsWith("3 tasks, 1 hr planned"))
+        val tags = list.tree().mapNotNull { it.tag as? Pair<*, *> }.toList()
+        assertEquals(listOf("Warm up", "Studio", "Unscheduled"), tags.filter { it.first == tomorrow }.map { it.second })
+        assertEquals(7, tags.count { it.second == "Warm up" })
+        assertEquals(tomorrow.plusDays(14) to "Book tickets", tags.last())
+        schedule.bind(tasks, "Warm up")
+        assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up") == null)
+        val preview = tomorrow.plusDays(1) to "Warm up"
+        list.findViewWithTag<View>(preview).performClick()
+        assertEquals(preview, opened)
+        schedule.bind(tasks)
+        assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up") != null)
         controller.pause().stop().destroy()
     }
 

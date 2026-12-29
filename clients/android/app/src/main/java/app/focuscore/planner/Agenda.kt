@@ -1210,8 +1210,10 @@ class Agenda : Surfaces() {
         } else {
             val all = state.tasks()
             header(surface, destination, state, value, all, emptySet())
-            if (destination == PlanTab.Upcoming) surface.upcoming.bind(all)
-            else plan.progress.value.bind()
+            if (destination == PlanTab.Upcoming) {
+                val active = state.optJSONObject("session")?.takeUnless { it.getBoolean("resting") }
+                surface.upcoming.bind(all, active?.optString("task")?.takeIf { it.isNotEmpty() })
+            } else plan.progress.value.bind()
         }
     }
 

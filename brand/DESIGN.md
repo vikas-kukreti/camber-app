@@ -33,6 +33,8 @@ Group ordinary tasks on neutral inset surfaces. Align dividers with the titles, 
 
 On Android and Apple devices, keep Today, Inbox, Upcoming and Progress in a bottom bar. Show the current label in the selection capsule and all four labels on desktop. Keep the menu shortcuts available when space is limited. Hide the bar during mobile text entry and keep separate drafts for each destination.
 
+In **Upcoming**, group tasks by day and put timed work first. Make the whole date heading open that day. Show the weekday or **Tomorrow** beside a quieter calendar date, and avoid repeating a single task’s estimate in the heading. If tomorrow is clear, offer **Plan tomorrow** once, including when the list is empty. Keep the active occurrence in the timer and show later repeats in the list.
+
 Keep **Add task** primary beside the secondary **Focus 25 min** action on mobile. On a finished day on phones, show Pip at the top, followed by **All done**, any focused time total, then **Completed** with its count and rows already visible. Collapsing the rows leaves Pip and the heading in place. On desktop, the summary under **All done** opens the history.
 
 Pip reads between a lamp and a potted plant. The desk spans the content width up to 480 units at a 10:3 aspect ratio. Use thin ink outlines and the standard blue accents on all platforms. Keep the desk still while Pip looks across the pages and the lamp lights up. On completion the book closes, Pip nods and the check appears. Play once, then settle. Respect reduced motion by showing the final pose immediately. The compact desktop heading uses a still crop of Pip with the book. Rebuild the transparent layers for both appearances with `python3 brand/companions.py` after editing `companions.svg` or the palette.

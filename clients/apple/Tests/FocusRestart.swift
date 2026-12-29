@@ -26,6 +26,39 @@
         }
     }
 
+    private func checkUpcoming(active: Session) {
+        let today = "2026-12-31", tomorrow = "2027-01-01", saturday = "2027-01-02"
+        var plan = Plan()
+        plan.session = active
+        plan.tasks = [
+            Item(id: "inbox"), Item(id: "today", day: today), Item(id: "past", day: "2026-12-30"),
+            Item(id: "closed", day: tomorrow, minutes: 90, done: true),
+            Item(id: active.task, day: tomorrow, minutes: 60, repeat: "daily"),
+        ]
+        precondition(AgendaSections(plan, destination: .upcoming, day: saturday, today: today).upcoming.isEmpty)
+        let running = AgendaSections(plan, destination: .upcoming, day: saturday, today: today,
+                                     futureRepeats: [saturday: [active.task]])
+        precondition(running.open.isEmpty && running.upcoming.map(\.id) == [saturday])
+        let previews = running.visible(earlierExpanded: false, completedExpanded: false)
+        precondition(previews.count == 1 && previews[0].task.id == active.task && previews[0].projectedDay == saturday)
+        plan.tasks += [
+            Item(id: "later", day: "2027-03-01", minute: 0),
+            Item(id: "anytime", day: tomorrow, minutes: 25),
+            Item(id: "afternoon", day: tomorrow, minute: 840),
+            Item(id: "series", day: tomorrow, minute: 540, minutes: 45, repeat: "daily"),
+            Item(id: "midnight", day: saturday, minute: 0, minutes: 5),
+        ]
+        let sections = AgendaSections(plan, destination: .upcoming, day: saturday, today: today,
+                                      futureRepeats: [tomorrow: ["series"], saturday: ["series"]])
+        precondition(sections.upcoming.map(\.id) == [tomorrow, saturday, "2027-03-01"])
+        precondition(sections.upcoming.map(\.minutes) == [70, 50, 0])
+        precondition(sections.open.map(\.id) == ["series", "afternoon", "anytime", "midnight", "later"])
+        let choices = sections.visible(earlierExpanded: true, completedExpanded: true)
+        precondition(choices.map(\.task.id) == ["series", "afternoon", "anytime", "midnight", "series", "later"])
+        precondition(Set(choices.map(\.id)).count == choices.count)
+        precondition(choices.compactMap(\.projectedDay) == [saturday] && choices[4].task.day == tomorrow)
+    }
+
     private func checkFocusOptions() {
         let today = "2026-12-13"
         var plan = Plan()
@@ -65,6 +98,7 @@
             return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
         }
         plan.session = session("first", start: 5, end: 1805)
+        checkUpcoming(active: plan.session!)
         precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
         let active = Item(id: "open", day: today)
         precondition(plan.session?.isActive(active) == true)
@@ -431,8 +465,12 @@
             earlierExpanded.wrappedValue = false
             destination.wrappedValue = .upcoming
             await capturePlan("upcoming", .darkAqua)
-            let upcoming = AgendaSections(store.plan, destination: .upcoming, day: Date.now.day, today: Date.now.day)
+            let upcoming = store.upcoming()
             precondition(upcoming.open.map(\.id) == [saved.id])
+            let choices = upcoming.visible(earlierExpanded: false, completedExpanded: false)
+            precondition(choices.count == 7 && Set(choices.map(\.id)).count == 7)
+            precondition(choices[0].projectedDay == nil && choices[1].projectedDay == nextDay)
+            precondition(choices.dropFirst().allSatisfy { $0.task.id == saved.id && $0.projectedDay != nil })
             destination.wrappedValue = .progress
             await capturePlan("progress", .aqua)
             destination.wrappedValue = .day

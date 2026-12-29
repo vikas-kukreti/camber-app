@@ -33,7 +33,9 @@ the dial open. On an empty day, use the start button to focus without a task.
   the detected details before saving. Start with `\` to keep a literal title.
   On Android use the capture widget, long-press the launcher icon or share
   plain text. On Mac, enable **⌥⌘N** in Settings to capture from any app.
-- **Plan ahead.** Open **Upcoming** to see future work. Tap **Today** or the selected date to reveal the week.
+- **Plan ahead.** **Upcoming** groups future tasks by date, with timed tasks first.
+  Open a day heading or choose **Plan tomorrow** if tomorrow is clear.
+  On the day page, tap **Today** or the selected date to reveal the week.
   Choose **Month** to see more dates. Tap the heading again to hide the
   calendar. Pick a day and press **Add task**.
   Tap the date and duration in the new task to change the day, time, focus

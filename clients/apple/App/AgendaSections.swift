@@ -97,24 +97,57 @@ struct PlanDock: View {
     }
 }
 
-// A live task has exactly one home, in the pinned timer. Keep the same
+extension Item {
+    // Keep open IDs for search and distinguish a completed row from its
+    // outgoing timer when LazyVStack reuses the same task.
+    var agendaRowID: String { done ? "completed:\(id)" : id }
+}
+
+struct AgendaChoice: Identifiable {
+    let task: Item
+    // Only Upcoming can show multiple dates of one series at once. Never
+    // change the stored task's ID or date to represent a repeat preview.
+    var projectedDay: String?
+    var id: String { projectedDay.map { "preview:\($0):\(task.id)" } ?? task.agendaRowID }
+}
+
+struct UpcomingDay: Identifiable {
+    let id: String
+    let rows: [AgendaChoice]
+    var minutes: Int { rows.reduce(0) { $0 + $1.task.minutes } }
+}
+
+// A live occurrence has exactly one home, in the pinned timer. Keep the same
 // partition for mouse, VoiceOver and arrow-key navigation.
 struct AgendaSections {
     var open = [Item]()
     var earlier = [Item]()
     var completed = [Item]()
     let previews: Set<String>
+    private(set) var upcoming = [UpcomingDay]()
 
     init(_ plan: Plan, destination: Destination, day: String, today: String,
-         previews: Set<String> = [], history: [Item] = [], suggested: String? = nil) {
+         previews: Set<String> = [], history: [Item] = [], suggested: String? = nil,
+         futureRepeats: [String: Set<String>] = [:]) {
         self.previews = destination == .day && day != today ? previews : []
+        var future = [String: [AgendaChoice]]()
         for item in plan.tasks {
             let projected = self.previews.contains(item.id)
-            if !projected && plan.session?.isActive(item) == true { continue }
+            let active = plan.session?.isActive(item) == true
+            if active && !projected && destination != .upcoming { continue }
             switch destination {
             case .progress: continue
             case .upcoming:
-                if !item.done && item.day > today { open.append(item) }
+                guard !item.done, !item.day.isEmpty else { continue }
+                // The timer owns this occurrence, not later dates in the series.
+                if !active && item.day > today {
+                    future[item.day, default: []].append(AgendaChoice(task: item))
+                }
+                if item.repeat != "none" {
+                    for (date, ids) in futureRepeats where date > item.day && ids.contains(item.id) {
+                        future[date, default: []].append(AgendaChoice(task: item, projectedDay: date))
+                    }
+                }
                 continue
             case .inbox:
                 guard item.day.isEmpty else { continue }
@@ -126,6 +159,13 @@ struct AgendaSections {
                 guard item.day == day || projected else { continue }
             }
             if item.done { completed.append(item) } else { open.append(item) }
+        }
+        if destination == .upcoming {
+            upcoming = future.keys.sorted().map { date in
+                let rows = future[date, default: []].sorted { ($0.task.minute ?? 1440) < ($1.task.minute ?? 1440) }
+                return UpcomingDay(id: date, rows: rows)
+            }
+            open = upcoming.flatMap { $0.rows.compactMap { $0.projectedDay == nil ? $0.task : nil } }
         }
         if destination == .day { completed += history }
         if !self.previews.isEmpty {
@@ -142,8 +182,10 @@ struct AgendaSections {
         }
     }
 
-    func visible(earlierExpanded: Bool, completedExpanded: Bool) -> [Item] {
-        open + (earlierExpanded ? earlier : []) + (completedExpanded ? completed : [])
+    func visible(earlierExpanded: Bool, completedExpanded: Bool) -> [AgendaChoice] {
+        if !upcoming.isEmpty { return upcoming.flatMap(\.rows) }
+        let tasks = open + (earlierExpanded ? earlier : []) + (completedExpanded ? completed : [])
+        return tasks.map { AgendaChoice(task: $0) }
     }
 }
 

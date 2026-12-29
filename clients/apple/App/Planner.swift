@@ -296,13 +296,6 @@ struct PlannerApp: App {
     }
 #endif
 
-private extension Item {
-    // When the app returns from the background, LazyVStack can reuse the
-    // outgoing timer row in Completed if both sections have the same ID.
-    // Keep the open ID unchanged for search and scroll-to-result.
-    var agendaRowID: String { done ? "completed:\(id)" : id }
-}
-
 private let timerMotion = Animation.smooth(duration: 0.32)
 
 // A pull mounts the second clock only for the preview. Only the offset
@@ -1630,6 +1623,7 @@ struct Agenda: View {
     }
 
     private func pageData(_ destination: Destination) -> (AgendaSections, Set<String>, DayLog) {
+        if destination == .upcoming { return (store.upcoming(), [], DayLog()) }
         let key = day
         let repeats = destination == .day ? store.occurrences(on: key) : Store.Occurrences()
         let log = destination == .day ? store.dayLog(selected) : DayLog()
@@ -1745,7 +1739,6 @@ struct Agenda: View {
     private func agendaContent(_ page: Destination, _ sections: AgendaSections, busy: Set<String>, log: DayLog,
                                width: CGFloat?, height: CGFloat, narrow: Bool = false) -> some View {
         let key = day
-        let visible = sections.visible(earlierExpanded: earlierExpanded, completedExpanded: !completedFolded(page).wrappedValue)
         #if os(macOS)
             let pin = height > 310 && !typeSize.isAccessibilitySize
         #else
@@ -1809,7 +1802,10 @@ struct Agenda: View {
                     if desktop && !open { navigating = true }
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
-                    page == destination ? navigate(key, choices: visible, previews: sections.previews) : .ignored
+                    guard page == destination else { return .ignored }
+                    let visible = sections.visible(earlierExpanded: earlierExpanded,
+                                                   completedExpanded: !completedFolded(page).wrappedValue)
+                    return navigate(key, choices: visible, previews: sections.previews)
                 }
                 .onChange(of: highlighted) { _, id in
                     if page == destination, let id { proxy.scrollTo(id, anchor: .center) }
@@ -1859,7 +1855,7 @@ struct Agenda: View {
         }
     }
 
-    private func navigate(_ key: KeyPress, choices: [Item], previews: Set<String>) -> KeyPress.Result {
+    private func navigate(_ key: KeyPress, choices: [AgendaChoice], previews: Set<String>) -> KeyPress.Result {
         guard !capturing, !settings, editing == nil, !searching, !suggestions, !store.choosingDuration else { return .ignored }
         if destination == .day && (key.key == .leftArrow || key.key == .rightArrow) {
             shiftDay(key.key == .leftArrow ? -1 : 1)
@@ -1870,15 +1866,18 @@ struct Agenda: View {
             return .handled
         }
         guard !choices.isEmpty else { return .ignored }
-        let index = choices.firstIndex { $0.agendaRowID == highlighted }
+        let index = choices.firstIndex { $0.id == highlighted }
         if key.key == .upArrow || key.key == .downArrow {
             let down = key.key == .downArrow
             let next = (index ?? (down ? -1 : choices.count)) + (down ? 1 : -1)
-            highlighted = choices[min(choices.count - 1, max(0, next))].agendaRowID
-        } else if let index {
-            let task = choices[index]
-            if key.key == .space && !previews.contains(task.id) { toggle(task) }
-            else if key.modifiers.contains(.command) && !task.done && !previews.contains(task.id) {
+            highlighted = choices[min(choices.count - 1, max(0, next))].id
+        } else if let index, key.key == .space || key.key == .return {
+            let choice = choices[index]
+            let task = choice.task
+            if let day = choice.projectedDay ?? (previews.contains(task.id) ? task.day : nil) {
+                if let date = Date.localDay.date(from: day) { choose(date) }
+            } else if key.key == .space { toggle(task) }
+            else if key.modifiers.contains(.command) && !task.done {
                 startFocus(task)
             } else { editTask(task) }
         } else { return .ignored }
@@ -1905,7 +1904,8 @@ struct Agenda: View {
         let empty = sections.open.isEmpty && noSession
         return VStack(alignment: .leading, spacing: 4) {
             if destination == .upcoming {
-                upcoming(sections.open)
+                UpcomingList(days: sections.upcoming, height: height, highlighted: navigating ? highlighted : nil,
+                             open: choose, edit: editTask)
             } else {
                 if empty && destination == .day && (folded.wrappedValue || sections.completed.isEmpty) {
                     let sceneHeight = sections.earlier.isEmpty && !calendarPull.visible ? max(0, height - 200) : 0
@@ -1935,46 +1935,6 @@ struct Agenda: View {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(motion, value: folded.wrappedValue).animation(motion, value: earlierExpanded)
-    }
-
-    private func upcoming(_ items: [Item]) -> some View {
-        let days = Dictionary(grouping: items, by: \.day)
-        return LazyVStack(alignment: .leading, spacing: 0) {
-            if days.isEmpty {
-                Text("No upcoming tasks").font(Design.sectionHeading).foregroundStyle(muted)
-            }
-            ForEach(days.keys.sorted(), id: \.self) { key in
-                if let date = Date.localDay.date(from: key) {
-                    Button { choose(date) } label: {
-                        HStack {
-                            Text(Calendar.current.isDateInTomorrow(date) ? "Tomorrow" : date.formatted(.dateTime.weekday(.wide)))
-                                .font(Design.actionLabel)
-                            Text(date.formatted(date: .abbreviated, time: .omitted)).foregroundStyle(muted)
-                            Spacer()
-                            Image(systemName: "chevron.forward").font(.caption)
-                        }.frame(minHeight: Design.controlTarget)
-                    }.buttonStyle(Press()).foregroundStyle(accent).accessibilityHint("Open day")
-                }
-                let group = days[key] ?? []
-                ForEach(group) { task in
-                    Button { editTask(task) } label: {
-                        HStack(spacing: 10) {
-                            Text(task.title).font(Design.taskHeading).lineLimit(2).multilineTextAlignment(.leading)
-                            Spacer()
-                            if task.repeat != "none" {
-                                Image(systemName: "repeat").accessibilityLabel(task.repeat.capitalized)
-                            }
-                            Text(task.timeRange ?? (task.minutes > 0 ? Design.durationText(task.minutes) : ""))
-                                .font(.subheadline).foregroundStyle(muted).monospacedDigit()
-                        }
-                        .padding(.horizontal, 16).frame(minHeight: Design.controlTarget + 8)
-                        .modifier(AgendaRowSurface(first: task.id == group.first?.id, last: task.id == group.last?.id,
-                                                   inset: 16, hovered: navigating && highlighted == task.id))
-                    }.buttonStyle(Press()).id(task.id)
-                }
-                Color.clear.frame(height: 10)
-            }
-        }
     }
 
     private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, earlier: Bool = false, previews: Set<String> = [],

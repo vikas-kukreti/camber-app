@@ -12,7 +12,7 @@ namespace Planner;
 
 sealed partial class Agenda
 {
-    Action? reloadProgress, tickProgress;
+    Action? reloadProgress, tickProgress, reloadUpcoming;
 
     static string DayKey(DateTime date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -41,12 +41,38 @@ sealed partial class Agenda
     {
         var body = new StackPanel();
         var dialog = PlanSheet("Upcoming", body);
-        var today = DateTime.Today;
         body.Children.Add(Text("Upcoming", Design.PageTitle));
-        body.Children.Add(Text("Scheduled tasks and the next seven days of repeats", Design.Metadata, Muted));
-        var tasks = state!["tasks"]!.AsArray().OfType<JsonNode>().Where(t => !(bool)t["done"]!).ToList();
+        var list = new StackPanel();
+        body.Children.Add(list);
+        DateTime rendered = default;
+        (string, string)[] versions = [];
+        string? active = null;
+        void Load()
+        {
+            var today = DateTime.Today;
+            var tasks = state!["tasks"]!.AsArray().OfType<JsonNode>()
+                .Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "").ToList();
+            var pinned = session == null ? null : SessionTask(session);
+            var current = pinned?["id"]?.ToString();
+            var next = tasks.Select(t => (t["id"]!.ToString(), t["version"]!.ToString())).ToArray();
+            if (today == rendered && current == active && versions.SequenceEqual(next)) return;
+            (rendered, active, versions) = (today, current, next);
+            DrawUpcoming(dialog, list, today, tasks, pinned);
+        }
+        reloadUpcoming = Load;
+        try { Load(); dialog.ShowDialog(); }
+        finally { reloadUpcoming = null; }
+    }
+
+    void DrawUpcoming(Window dialog, StackPanel list, DateTime today, List<JsonNode> tasks, JsonNode? pinned)
+    {
+        var focused = (System.Windows.Input.Keyboard.FocusedElement as Button)?.Tag;
+        Button? restore = null;
+        list.Children.Clear();
+        var tomorrow = today.AddDays(1);
+        bool hasTomorrow = false;
         var repeats = tasks.Where(t => t["repeat"]!.ToString() != "none").ToArray();
-        var upcoming = tasks.Where(t => string.CompareOrdinal(t["day"]!.ToString(), DayKey(today)) > 0)
+        var upcoming = tasks.Where(t => t != pinned && string.CompareOrdinal(t["day"]!.ToString(), DayKey(today)) > 0)
             .ToLookup(t => t["day"]!.ToString());
         var week = Enumerable.Range(1, 7).Select(n => DayKey(today.AddDays(n)));
         foreach (var key in week.Union(upcoming.Select(g => g.Key)).Order(StringComparer.Ordinal))
@@ -60,26 +86,69 @@ sealed partial class Agenda
             }
             if (scheduled.Count == 0) continue;
             var date = DateTime.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            var label = date == today.AddDays(1) ? "Tomorrow" : date.ToString("ddd, MMM d, yyyy");
-            body.Children.Add(SectionLabel(label));
+            if (date == tomorrow) hasTomorrow = true;
+            var label = date == tomorrow ? "Tomorrow" : date.ToString("dddd");
+            var stamp = date.ToString(date.Year == today.Year ? "MMM d" : "MMM d, yyyy");
+            var minutes = scheduled.Sum(t => (int)t["minutes"]!);
+            var total = minutes == 0 || scheduled.Count == 1 ? "" : PlannedDuration(minutes);
+            var name = Text(label, Design.SectionTitle, Accent);
+            var calendar = Text(stamp, Design.Metadata, Muted);
+            calendar.Margin = new Thickness(9, 0, 6, 0);
+            var head = Btn(ReadingRow(calendar, name, calendar, Text(total, Design.Metadata, Muted), Chevron(false)),
+                () => { dialog.Close(); SelectDay(date); }, Paper);
+            head.Tag = key;
+            if (Equals(focused, key)) restore = head;
+            head.Margin = new Thickness(0, 14, 0, 4);
+            head.Padding = new Thickness(4, 6, 4, 6);
+            head.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var count = scheduled.Count == 1 ? "1 task" : $"{scheduled.Count} tasks";
+            var estimate = minutes == 0 ? "" : $", {PlannedDuration(minutes)} planned";
+            AutomationProperties.SetName(head, $"Open {label}, {stamp}, {count}{estimate}");
+            list.Children.Add(head);
+            var group = new StackPanel();
+            list.Children.Add(new Border { Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius), Child = group });
             foreach (var task in scheduled.OrderBy(t => (int?)t["minute"] ?? 1440))
             {
+                if (group.Children.Count > 0) group.Children.Add(new Border
+                    { Height = 1, Background = Divider, Margin = new Thickness(16, 0, 16, 0) });
                 var info = new StackPanel();
                 info.Children.Add(Text(task["title"]!.ToString(), Design.TaskTitle));
-                var details = TaskDetails(task, false);
+                var details = TaskDetails(task, false, compact: true);
                 if (details.Length > 0) info.Children.Add(Text(details, Design.Metadata, Muted));
-                var row = Btn(ReadingRow(info, info, Chevron(false)), () =>
+                var id = task["id"]!.ToString();
+                var row = Btn(info, () =>
                 {
                     dialog.Close();
-                    RevealTask(task["id"]!.ToString(), date);
-                }, Surface);
-                AutomationProperties.SetName(row, $"{label}, {task["title"]}, {details}");
+                    RevealTask(id, date);
+                }, System.Windows.Media.Brushes.Transparent);
+                row.Tag = (key, id);
+                if (Equals(focused, row.Tag)) restore = row;
+                row.Padding = new Thickness(16, 10, 16, 10);
+                AutomationProperties.SetName(row, $"{label}, {stamp}, {task["title"]} {details}".TrimEnd());
                 row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                body.Children.Add(row);
+                group.Children.Add(row);
             }
         }
-        if (body.Children.Count == 2) body.Children.Add(SectionLabel("No upcoming tasks."));
-        dialog.ShowDialog();
+        if (!hasTomorrow)
+        {
+            var tomorrowKey = DayKey(tomorrow);
+            var empty = list.Children.Count == 0;
+            var stamp = tomorrow.ToString(tomorrow.Year == today.Year ? "MMM d" : "MMM d, yyyy");
+            var plan = Btn($"Plan tomorrow  ·  {stamp}", () => { dialog.Close(); SelectDay(tomorrow); }, FocusField, Accent);
+            plan.Tag = tomorrowKey;
+            if (Equals(focused, tomorrowKey)) restore = plan;
+            plan.HorizontalAlignment = empty ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            plan.Margin = new Thickness(0, 16, 0, 0);
+            list.Children.Insert(0, plan);
+            if (empty)
+            {
+                var title = Text("No upcoming tasks", Design.SectionTitle);
+                title.HorizontalAlignment = HorizontalAlignment.Center;
+                title.Margin = new Thickness(0, 32, 0, 0);
+                list.Children.Insert(0, title);
+            }
+        }
+        restore?.Focus();
     }
 
     void Progress()

@@ -10,8 +10,8 @@ android {
         applicationId "app.focuscore.planner"
         minSdk 26
         targetSdk 37
-        versionCode 65
-        versionName "0.10.30"
+        versionCode 66
+        versionName "0.10.31"
     }
     buildTypes.debug {
         // Preview the new UI without replacing a signed install or touching its plan.

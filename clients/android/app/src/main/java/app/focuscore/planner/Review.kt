@@ -2,8 +2,12 @@ package app.focuscore.planner
 
 import android.graphics.Color
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
 import android.text.TextUtils
 import android.text.format.DateFormat
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
@@ -20,18 +24,22 @@ import org.json.JSONObject
 /** Seven days of repeat previews plus all explicitly dated future work. */
 internal class UpcomingList(private val host: Agenda, private val open: (LocalDate, String?) -> Unit) {
     val body = host.column()
-    private data class Schedule(val today: LocalDate, val use24h: Boolean, val versions: List<Pair<String, String>>)
+    private data class Schedule(
+        val today: LocalDate, val use24h: Boolean, val activeTask: String?, val versions: List<Pair<String, String>>,
+    )
     private var schedule: Schedule? = null
 
-    fun bind(all: List<JSONObject>): Unit = with(host) {
+    fun bind(all: List<JSONObject>, activeTask: String? = null): Unit = with(host) {
         val today = LocalDate.now()
         val tomorrow = today.plusDays(1)
         val tasks = all.filterNot { it.getBoolean("done") || it.getString("day").isEmpty() }
         // Keep focused rows in place and skip repeat expansion on timer-only updates.
-        val next = Schedule(today, DateFormat.is24HourFormat(host), tasks.map { it.getString("id") to it.getString("version") })
+        val next = Schedule(today, DateFormat.is24HourFormat(host), activeTask,
+            tasks.map { it.getString("id") to it.getString("version") })
         if (next == schedule) return@with
         schedule = next
-        val byDay = tasks.filter { it.getString("day") > today.toString() }
+        // The pinned player owns the active occurrence, but later repeats still belong here.
+        val byDay = tasks.filter { it.getString("id") != activeTask && it.getString("day") > today.toString() }
             .groupBy { LocalDate.parse(it.getString("day")) }.toSortedMap()
         val series = tasks.filter { it.getString("repeat") != "none" }
         if (series.isNotEmpty()) {
@@ -45,60 +53,113 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         }
         val focus = body.findFocus()?.tag
         body.removeAllViews()
-        body.gravity = if (byDay.isEmpty()) Gravity.CENTER_VERTICAL else Gravity.TOP
-        if (byDay.isEmpty()) {
-            body.add(column().apply {
+        val empty = byDay.isEmpty()
+        body.gravity = if (empty) Gravity.CENTER_VERTICAL else Gravity.TOP
+        val shortDate = DateTimeFormatter.ofPattern("MMM d")
+        val longDate = DateTimeFormatter.ofPattern("MMM d, uuuu")
+        val weekday = DateTimeFormatter.ofPattern("EEEE")
+        fun dateText(date: LocalDate) = date.format(if (date.year == today.year) shortDate else longDate)
+        if (empty) {
+            body.add(label("No upcoming tasks", if (compactHeight) Design.summaryTitle else Design.emptyTitle).apply {
                 gravity = Gravity.CENTER
-                square(ImageView(host).apply {
-                    background = shape(card, 32)
-                    setImageDrawable(icon(R.drawable.calendar, muted))
-                    pad(14)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, 62)
-                add(label("No tasks scheduled after today.", Design.sectionTitle, muted).apply {
-                    gravity = Gravity.CENTER
-                }, gap = 16)
             })
         }
-        body.add(row().apply {
-            if (byDay.isEmpty()) gravity = Gravity.CENTER
-            add(button("Plan tomorrow", Design.focusField(dark), accent) { open(tomorrow, null) }.apply {
-                tag = "tomorrow"
-                if (byDay.isNotEmpty()) leading(R.drawable.calendar, accent)
-            })
-        }, gap = if (compactHeight) 4 else 14)
-        val fmt = DateTimeFormatter.ofPattern("EEE, MMM d")
-        val full = DateTimeFormatter.ofPattern("EEE, MMM d, uuuu")
+        // When tomorrow already has work, its date heading opens the same plan.
+        if (tomorrow !in byDay) {
+            body.add(row().apply {
+                if (empty) gravity = Gravity.CENTER
+                add(button("Plan tomorrow  ·  ${dateText(tomorrow)}", Design.focusField(dark), accent) {
+                    open(tomorrow, null)
+                }.apply {
+                    tag = "tomorrow"
+                    leading(R.drawable.calendar, accent)
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        contentDescription = "Plan tomorrow"
+                        stateDescription = "${tomorrow.format(weekday)}, ${dateText(tomorrow)}"
+                    }
+                })
+            }, gap = if (compactHeight) 4 else 14)
+        }
         for ((date, list) in byDay) {
-            val key = if (date == tomorrow) "Tomorrow" else date.format(if (date.year == today.year) fmt else full)
+            val name = if (date == tomorrow) "Tomorrow" else date.format(weekday)
+            val calendarDate = dateText(date)
+            val key = if (date == tomorrow) name else "$name, $calendarDate"
             val minutes = list.sumOf { it.getInt("minutes") }
-            val details = if (minutes == 0) "" else " · ${plannedDuration(minutes)} planned"
-            body.add(label("$key$details", Design.sectionTitle, muted).apply {
+            body.add(row().apply {
+                tag = if (date == tomorrow) "tomorrow" else date
+                minimumHeight = dp(Design.mobileTarget)
+                pad(0, 6)
+                isFocusable = true
+                buttonFocus(accent, Design.fieldRadius)
+                accessibilityDelegate = buttonRole
                 if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-            }, gap = 22)
-            for (task in list.sortedBy { it.optInt("minute", 1440) }) {
-                val id = task.getString("id")
-                val title = task.getString("title")
-                val time = if (task.isNull("minute")) null else clockText(LocalTime.ofSecondOfDay(task.getInt("minute") * 60L))
-                body.add(row().apply {
-                    tag = date to id
-                    isFocusable = true
-                    accessibilityDelegate = buttonRole
-                    contentDescription = "Open $key: $title" + if (time == null) "" else ", $time"
-                    minimumHeight = dp(56)
-                    pad(16, 10)
-                    background = shape(card, Design.cardRadius)
-                    buttonFocus(accent, Design.cardRadius)
-                    add(label(title, Design.mobileTaskTitle).apply {
-                        maxLines = 3
-                        ellipsize = TextUtils.TruncateAt.END
-                    }, 1f)
-                    if (time != null) add(label(time, Design.metadata, muted), gap = 8)
-                    setOnClickListener { open(date, id) }
+                val count = if (list.size == 1) "1 task" else "${list.size} tasks"
+                val total = if (minutes > 0) ", ${durationText(minutes)} planned" else ""
+                contentDescription = "Open $name, $calendarDate, $count$total"
+                setOnClickListener { open(date, null) }
+                // Share a baseline, but let the secondary date wrap at large text sizes.
+                add(label(name, Design.sectionTitle, accent).apply {
+                    text = SpannableString("$name  $calendarDate").apply {
+                        val start = name.length
+                        setSpan(ForegroundColorSpan(muted), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(RelativeSizeSpan(Design.metadata.toFloat() / Design.sectionTitle), start, length,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, 1f)
+                if (list.size > 1 && minutes > 0) add(label(plannedDuration(minutes), Design.metadata, muted).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, gap = 8)
-            }
+                square(ImageView(host).apply {
+                    setImageDrawable(icon(R.drawable.back, accent))
+                    if (resources.configuration.layoutDirection != View.LAYOUT_DIRECTION_RTL) rotation = 180f
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, Design.mobileIcon, 4)
+            }, gap = if (compactHeight) 0 else if (body.childCount == 0) 4 else 12)
+            body.add(column().apply {
+                background = shape(card, Design.cardRadius)
+                for (task in list.sortedBy { it.optInt("minute", 1440) }) {
+                    if (childCount > 0) addView(View(host).apply { setBackgroundColor(stroke) },
+                        LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(16), 0, dp(16), 0) })
+                    add(taskRow(date, key, task))
+                }
+            })
         }
         if (focus != null) body.findViewWithTag<View>(focus)?.requestFocus()
+    }
+
+    private fun taskRow(date: LocalDate, key: String, task: JSONObject): View = with(host) {
+        val id = task.getString("id")
+        val title = task.getString("title")
+        val time = if (task.isNull("minute")) null else clockText(LocalTime.ofSecondOfDay(task.getInt("minute") * 60L))
+        val estimate = task.getInt("minutes").takeIf { it > 0 }?.let(::durationText)
+        val repeat = task.getString("repeat").takeUnless { it == "none" }?.replaceFirstChar(Char::uppercase)
+        val details = listOfNotNull(time, estimate, repeat).joinToString(" · ")
+        column().apply {
+            tag = date to id
+            isFocusable = true
+            accessibilityDelegate = buttonRole
+            val action = "Open $key: $title" + if (time == null) "" else ", $time"
+            val extra = listOfNotNull(estimate, repeat).joinToString(", ")
+            contentDescription = action
+            if (extra.isNotEmpty()) {
+                if (Build.VERSION.SDK_INT >= 30) stateDescription = extra
+                else contentDescription = "$action, $extra"
+            }
+            minimumHeight = dp(if (compactHeight) Design.mobileTarget else 56)
+            gravity = Gravity.CENTER_VERTICAL
+            pad(16, if (compactHeight) 6 else 10)
+            buttonFocus(accent, Design.cardRadius)
+            add(label(title, Design.mobileTaskTitle).apply {
+                maxLines = 3
+                ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            if (details.isNotEmpty()) add(label(details, Design.metadata, muted).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, gap = 3)
+            setOnClickListener { open(date, id) }
+        }
     }
 }
 
