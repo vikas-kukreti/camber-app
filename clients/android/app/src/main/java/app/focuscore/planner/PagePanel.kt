@@ -1,10 +1,7 @@
 package app.focuscore.planner
 
 import android.annotation.SuppressLint
-import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -39,7 +36,7 @@ internal class PagePanel(
     private val viewport: ViewGroup,
     private val footer: View?,
     fill: Int,
-) : FrameLayout(host) {
+) : BarFrame(host, viewport, fill, host.dp(if (host.compactHeight) 4 else 8)) {
     // Shield blank space between controls as well. PullFrame can still claim a downward pull.
     private fun overlay() = object : FrameLayout(context) {
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -55,11 +52,9 @@ internal class PagePanel(
     private val bottomGap = host.dp(if (host.compactHeight) 4 else 12)
     private val bottomSpace = header.paddingBottom
     private val fieldHeight = host.dp(52)
-    private val wash = Paint().apply { color = fill; alpha = 240 }
-    private val colors = intArrayOf(wash.color, fill and 0x00ffffff)
-    private val above = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
-    private val below = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, colors)
-    private val fade = host.dp(if (host.compactHeight) 12 else 24)
+    // Keep both fades inside the reserved space, clear of resting rows.
+    override val headerBottom get() = viewport.paddingTop - fade
+    override val footerTop get() = height - viewport.paddingBottom + fade
 
     init {
         header.removeView(viewport)
@@ -105,21 +100,5 @@ internal class PagePanel(
         viewport.setPadding(viewport.paddingLeft, head.measuredHeight + topGap,
             viewport.paddingRight, foot.measuredHeight + gap)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-    }
-
-    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-        val more = super.drawChild(canvas, child, drawingTime)
-        if (child === viewport) {
-            // Finish both fades inside the reserved space, clear of the resting rows.
-            val start = viewport.paddingTop
-            val end = height - viewport.paddingBottom
-            canvas.drawRect(0f, 0f, width.toFloat(), (start - fade).toFloat(), wash)
-            above.setBounds(0, start - fade, width, start)
-            above.draw(canvas)
-            canvas.drawRect(0f, (end + fade).toFloat(), width.toFloat(), height.toFloat(), wash)
-            below.setBounds(0, end, width, end + fade)
-            below.draw(canvas)
-        }
-        return more
     }
 }

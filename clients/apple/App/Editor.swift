@@ -376,7 +376,7 @@ struct Editor: View {
                 .interactiveDismissDisabled(dirty || saving)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     actions.buttonStyle(.bordered).disabled(saving)
-                        .padding(.horizontal, 20).padding(.vertical, 12).background(Design.surface(scheme))
+                        .padding(.horizontal, 20).padding(.vertical, 12).background(Design.canvas(scheme))
                 }
                 .frame(width: 460, height: expanded ? 460 : 290)
             #else

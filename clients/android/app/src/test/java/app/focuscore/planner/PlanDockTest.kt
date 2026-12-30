@@ -1,6 +1,8 @@
 package app.focuscore.planner
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Looper
@@ -11,6 +13,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import java.time.Duration
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowUiAutomation
 
@@ -47,7 +51,7 @@ class PlanDockTest {
         try {
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 val dock = PlanDock(controller.get()) {}.apply {
-                    background = null
+                    assertNull(background)
                     layoutDirection = direction
                     measure(View.MeasureSpec.makeMeasureSpec(284, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(58, View.MeasureSpec.EXACTLY))
@@ -101,6 +105,55 @@ class PlanDockTest {
     }
 
     @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun lightBarsShareTheCanvasThroughBothInsets() = checkBarPixels()
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w320dp-h640dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun darkBarsShareTheCanvasThroughBothInsets() = checkBarPixels()
+
+    private fun checkBarPixels() {
+        // Draw the frames directly without opening the native plan store.
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        with(host) {
+            val dock = PlanDock(host) {}
+            val pager = TabPager(host, dock, { _, _ -> false }, { column() }, {})
+            val plan = PlanFrame(host, pager, column(), column().apply { visibility = View.GONE },
+                column(), TimerHandle(host, {}, { _, _ -> }), dock)
+            fun render(frame: BarFrame): Bitmap {
+                frame.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
+                frame.layout(0, 0, 320, 640)
+                return Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888).also { frame.draw(Canvas(it)) }
+            }
+            fun Bitmap.checkLine(y: Int, fill: Int) {
+                for (x in 0 until width) assertEquals(fill, getPixel(x, y))
+            }
+            plan.applyInsets(0, 32, 0, 24)
+            for (underlay in listOf(host.paper, Color.MAGENTA)) {
+                // A software draw must conceal even a bright row beneath the
+                // bars. Include the dock's inner padding to catch a backplate.
+                pager.setBackgroundColor(underlay)
+                val image = render(plan)
+                for (y in listOf(0, 31, dock.top + 2, dock.bottom - 2, 615, 616, 639))
+                    image.checkLine(y, host.paper)
+                assertEquals(underlay, image.getPixel(0, 320))
+            }
+            for (surface in listOf(host.paper, host.card)) {
+                val rows = android.widget.FrameLayout(host).apply { setBackgroundColor(Color.MAGENTA) }
+                val header = host.column().apply { setPadding(0, 12, 0, 12); addView(rows) }
+                val panel = PagePanel(host, header, rows, null, surface)
+                panel.insets(32, 24)
+                val image = render(panel)
+                for (y in listOf(0, 31, 616, 639)) image.checkLine(y, surface)
+                assertEquals(Color.MAGENTA, image.getPixel(0, 320))
+            }
+        }
+    }
+
+    @Test
     fun tapUsesTheWholeGlideAndCanBeCaughtReversedOrSkipped() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val main = shadowOf(Looper.getMainLooper())
@@ -115,7 +168,7 @@ class PlanDockTest {
                 main.idle()
                 Thread.yield()
             }
-            dock.background = null
+            assertNull(dock.background)
             ShadowUiAutomation.setAnimationScaleCompat(1f)
             ShadowChoreographer.setPaused(true)
             val today = pager.getChildAt(0)

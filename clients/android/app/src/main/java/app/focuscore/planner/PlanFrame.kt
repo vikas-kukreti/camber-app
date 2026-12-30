@@ -1,8 +1,6 @@
 package app.focuscore.planner
 
 import android.annotation.SuppressLint
-import android.graphics.Canvas
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -23,21 +21,15 @@ internal class PlanFrame(
     private val actions: ViewGroup,
     player: TimerHandle,
     private val dock: PlanDock,
-) : FrameLayout(host) {
+) : BarFrame(host, pager, host.paper) {
     private val gutter = host.dp(Design.mobileGutter)
-    private val fade = host.dp(16)
-    private val headerFade = host.dp(8)
-    private var frost: PlanFrost? = null
-    private val topShade = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(host.paper, host.paper and 0xffffff))
-    private val bottomShade = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
-        intArrayOf(host.paper, host.paper and 0xffffff))
     private val lower = listOf(dock, player, actions, undo)
-    private var headerBottom = 0
+    override var headerBottom = 0
+        private set
     private var footerWithoutCapture = 0
     private var captureFraction = 1f
     private var pagingCapture = false
-    internal var footerTop = 0
+    override var footerTop = 0
         private set
     var captureAvailable = true
         set(value) {
@@ -54,7 +46,7 @@ internal class PlanFrame(
             field = value
             invalidate()
         }
-    internal val backdropBottom get() = (height - keyboardBottom).coerceAtLeast(0)
+    override val backdropBottom get() = (height - keyboardBottom).coerceAtLeast(0)
     private val shield = object : View(host) {
         override fun dispatchTouchEvent(event: MotionEvent) = event.y < headerBottom || event.y >= footerTop
     }
@@ -73,11 +65,6 @@ internal class PlanFrame(
         addView(player, LayoutParams(-1, -2))
         addView(dock, LayoutParams(-1, -2).apply { setMargins(gutter, 0, gutter, host.dp(10)) })
         if (Build.VERSION.SDK_INT >= 30) followKeyboard()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        refreshFrost()
     }
 
     fun captureTransition(from: PlanTab, to: PlanTab, fraction: Float) {
@@ -131,27 +118,6 @@ internal class PlanFrame(
         if (pagingCapture && actions.visibility == VISIBLE && event.actionMasked == MotionEvent.ACTION_DOWN &&
             event.y >= actions.top && event.y < actions.bottom) return true
         return super.dispatchTouchEvent(event)
-    }
-
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        // Recheck contrast preferences on returning from system settings.
-        if (hasWindowFocus) refreshFrost()
-    }
-
-    private fun refreshFrost() {
-        if (Build.VERSION.SDK_INT < 31) return
-        val enabled = isHardwareAccelerated && host.allowPlanFrost()
-        if (enabled == (frost != null)) return
-        frost?.release()
-        frost = if (enabled) PlanFrost(host, headerFade, fade) else null
-        invalidate()
-    }
-
-    override fun onDetachedFromWindow() {
-        if (Build.VERSION.SDK_INT >= 31) frost?.release()
-        frost = null
-        super.onDetachedFromWindow()
     }
 
     override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
@@ -245,48 +211,6 @@ internal class PlanFrame(
         }
         placeCapture()
     }
-
-    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
-        if (child !== pager) return super.drawChild(canvas, child, drawingTime)
-        val backdrop = frost?.takeIf {
-            canvas.isHardwareAccelerated && pager.width > 0 && footerTop > headerBottom + headerFade + fade
-        }
-        val visibleBottom = backdropBottom
-        val result: Boolean
-        if (Build.VERSION.SDK_INT >= 31 && backdrop != null) {
-            val recording = backdrop.begin(width, height)
-            try {
-                result = super.drawChild(recording, child, drawingTime)
-            } finally {
-                backdrop.end()
-            }
-            backdrop.draw(canvas, pager.left, pager.right, headerBottom, footerTop, visibleBottom)
-        } else {
-            result = super.drawChild(canvas, child, drawingTime)
-        }
-        // A solid underlay also makes translucent controls opaque on software
-        // canvases, high contrast displays and very short keyboard layouts.
-        val titleOpacity = if (backdrop != null) 166 else 255
-        val controlsOpacity = if (backdrop != null) 76 else 255
-        canvas.drawColorBand(host.paper, 0, headerBottom, titleOpacity)
-        topShade.alpha = titleOpacity
-        topShade.setBounds(0, headerBottom, width, headerBottom + headerFade)
-        topShade.draw(canvas)
-        bottomShade.alpha = controlsOpacity
-        bottomShade.setBounds(0, footerTop - fade, width, footerTop)
-        bottomShade.draw(canvas)
-        canvas.drawColorBand(host.paper, footerTop, visibleBottom, controlsOpacity)
-        if (visibleBottom < height) canvas.drawColorBand(host.paper, visibleBottom, height, 255)
-        return result
-    }
-
-    private val paperPaint = android.graphics.Paint()
-    private fun Canvas.drawColorBand(color: Int, top: Int, bottom: Int, opacity: Int) {
-        paperPaint.color = color
-        paperPaint.alpha = opacity
-        drawRect(0f, top.toFloat(), width.toFloat(), bottom.toFloat(), paperPaint)
-    }
-
 }
 
 /** Only the destination-specific part of the toolbar changes during paging. */

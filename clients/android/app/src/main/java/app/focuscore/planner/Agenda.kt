@@ -499,7 +499,9 @@ class Agenda : Surfaces() {
     }
 
     private fun systemBars() {
-        styleBars(app.view != null && (!immersive || showingTimer) && currentPage == null)
+        // Keep the system navigation area transparent over the post-break
+        // sheet as well as over the plan and the fullscreen timer.
+        styleBars(app.view != null)
     }
 
     // Keep unfinished pairing credentials in memory across rotation, never in saved instance state.

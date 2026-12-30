@@ -180,14 +180,11 @@ struct PlanDock: View {
     private let iconWidth: CGFloat = 26
     private let gap: CGFloat = 5
 
-    private func label(_ item: Destination, width: CGFloat, word: CGFloat, frame: TabFrame) -> some View {
+    private func label(_ item: Destination, tab: CGRect, word: CGFloat, frame: TabFrame, capsule: CGRect) -> some View {
         let emphasis = frame[item]
         let extra = gap + word
         let shift = (desktop ? 1 : emphasis) * extra / 2
-        // Keep the word at its final typeset width. Fade it before it can
-        // touch the next icon, even at accessibility sizes on a narrow phone.
-        let clearance = (width - iconWidth) / 2 + shift - extra
-        let alpha = min(frame.opacity(item), Double(max(0, min(1, (clearance + 8) / 12))))
+        let alpha = frame.captionOpacity(item, tab: tab, capsule: capsule, iconWidth: iconWidth, extra: extra)
         return Image(systemName: item.symbol)
             .font(.system(size: Design.mobileIcon)).controlSymbol()
             .frame(width: iconWidth, height: Design.mobileTarget)
@@ -199,7 +196,7 @@ struct PlanDock: View {
             }
             .padding(.trailing, 2 * shift)
             .foregroundStyle(Design.muted(scheme).toward(Design.focusSignal(scheme), by: emphasis))
-            .frame(width: width, height: Design.mobileTarget)
+            .frame(width: tab.width, height: Design.mobileTarget)
             .contentShape(Rectangle())
     }
 
@@ -219,8 +216,10 @@ struct PlanDock: View {
                     let item = pages[i]
                     let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
                     let word = max(1, min(ideal[i], widths[i] - iconWidth - gap - 8))
+                    let tab = CGRect(x: dock.tabs.prefix(i).reduce(0, +), y: 0,
+                                     width: dock.tabs[i], height: Design.mobileTarget)
                     Button { open(item) } label: {
-                        label(item, width: dock.tabs[i], word: word, frame: frame)
+                        label(item, tab: tab, word: word, frame: frame, capsule: dock.selection)
                     }.buttonStyle(Press(scale: 1))
                         .accessibilityLabel("Open \(name)").help(name)
                         .accessibilityAddTraits(destination == item ? .isSelected : [])
@@ -233,7 +232,7 @@ struct PlanDock: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }.frame(minWidth: CGFloat(pages.count) * Design.mobileTarget).frame(height: Design.mobileTarget)
-            .padding(4).planMaterial(Design.surface(scheme), in: Capsule())
+            .padding(4)
     }
 }
 #endif

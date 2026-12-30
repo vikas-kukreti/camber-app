@@ -46,7 +46,6 @@ extension View {
     // Keep controls keyboard-safe. Extend the scroll view and backdrop to
     // the edges; the content margins count the system insets exactly once.
     struct ScrollStage<Header: View, Footer: View, Pages: View>: View {
-        var floatingFooter = false
         var tabDrag: TabDrag?
         var captureSpace: CGFloat = 0
         @ViewBuilder let header: () -> Header
@@ -72,6 +71,7 @@ extension View {
                     .contentMargins(.bottom, below, for: .scrollIndicators)
                     .ignoresSafeArea(.all, edges: .vertical)
             }
+            .background { Design.canvas(scheme).ignoresSafeArea(.container, edges: .vertical) }
             .overlay(alignment: .top) {
                 bar(header(), edge: .top)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }
@@ -84,33 +84,40 @@ extension View {
             }
         }
 
+        @ViewBuilder private func backdrop(_ edge: Edge.Set) -> some View {
+            let canvas = Design.canvas(scheme)
+            if opaque || contrast == .increased {
+                canvas
+            } else {
+                // Thin material adds a gray wash even over a blank canvas.
+                // Offset that bias on the live backdrop alone. Scrolling
+                // content stays blurred and the controls above stay sharp.
+                Rectangle().fill(.thinMaterial)
+                    .brightness(scheme == .dark ? -0.125 : 0.04)
+                    .overlay { canvas.opacity(0.36) }
+                    .mask {
+                        // Mirror the short fade at the list-facing edges.
+                        VStack(spacing: 0) {
+                            if edge == .top { Color.black }
+                            LinearGradient(colors: [.clear, .black],
+                                           startPoint: edge == .top ? .bottom : .top,
+                                           endPoint: edge == .top ? .top : .bottom)
+                                .frame(height: 12)
+                            if edge == .bottom { Color.black }
+                        }
+                    }
+            }
+        }
+
         private func bar(_ controls: some View, edge: Edge.Set) -> some View {
             VStack(spacing: 0) { controls }
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
                 .background {
-                    let canvas = Design.canvas(scheme)
-                    let floating = floatingFooter && edge == .bottom
-                    Group {
-                        if opaque || contrast == .increased {
-                            canvas
-                        } else if floating {
-                            Rectangle().fill(.thinMaterial)
-                                .overlay { canvas.opacity(0.36) }
-                                .mask {
-                                    VStack(spacing: 0) {
-                                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                                            .frame(height: 12)
-                                        Color.black
-                                    }
-                                }
-                        } else {
-                            Rectangle().fill(.regularMaterial).overlay(canvas.opacity(0.24))
-                        }
-                    }
                     // Move only the upper boundary. The bottom still covers
                     // the home indicator, and scroll insets stay page-local.
-                    .padding(.top, floating ? captureSpace * (tabDrag?.frame[.progress] ?? 0) : 0)
-                    .ignoresSafeArea(.container, edges: edge)
+                    backdrop(edge)
+                        .padding(.top, edge == .bottom ? captureSpace * (tabDrag?.frame[.progress] ?? 0) : 0)
+                        .ignoresSafeArea(.container, edges: edge)
                 }
         }
     }

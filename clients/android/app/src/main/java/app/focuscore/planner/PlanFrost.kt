@@ -7,12 +7,16 @@ import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
+import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.widget.FrameLayout
 
 /** PlanFrame supplies either a filtered backdrop or solid paper beneath these tints. */
 internal fun Agenda.floatingSurface(fill: Int, radius: Int, opacity: Int = 198) =
@@ -31,20 +35,98 @@ internal fun Agenda.allowPlanFrost(): Boolean {
     }
 }
 
+/** The plan, secondary pages and sheets all filter the scrolling child before
+ * drawing the controls. The tint matches the canvas of the containing surface. */
+internal abstract class BarFrame(
+    private val host: Agenda,
+    private val scroller: View,
+    private val fill: Int,
+    protected val fade: Int = host.dp(8),
+) : FrameLayout(host) {
+    protected abstract val headerBottom: Int
+    internal abstract val footerTop: Int
+    internal open val backdropBottom get() = height
+    private var frost: PlanFrost? = null
+    private val wash = Paint().apply { color = fill }
+    private val colors = intArrayOf(fill, fill and 0xffffff)
+    private val above = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors)
+    private val below = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, colors)
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        refreshFrost()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) refreshFrost()
+    }
+
+    private fun refreshFrost() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val enabled = isHardwareAccelerated && host.allowPlanFrost()
+        if (enabled == (frost != null)) return
+        frost?.release()
+        frost = if (enabled) PlanFrost(host, fill, fade) else null
+        invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        if (Build.VERSION.SDK_INT >= 31) frost?.release()
+        frost = null
+        super.onDetachedFromWindow()
+    }
+
+    override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
+        if (child !== scroller) return super.drawChild(canvas, child, drawingTime)
+        val backdrop = frost?.takeIf {
+            canvas.isHardwareAccelerated && child.width > 0 && footerTop > headerBottom + 2 * fade
+        }
+        val visibleBottom = backdropBottom
+        val result: Boolean
+        if (Build.VERSION.SDK_INT >= 31 && backdrop != null) {
+            val recording = backdrop.begin(width, height)
+            try {
+                result = super.drawChild(recording, child, drawingTime)
+            } finally {
+                backdrop.end()
+            }
+            backdrop.draw(canvas, child.left, child.right, headerBottom, footerTop, visibleBottom)
+        } else {
+            result = super.drawChild(canvas, child, drawingTime)
+        }
+        // The same treatment reaches both physical edges, including the
+        // gesture area. Software and increased contrast use opaque canvas.
+        wash.alpha = if (backdrop == null) 255 else 198
+        canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), wash)
+        above.alpha = wash.alpha
+        above.setBounds(0, headerBottom, width, headerBottom + fade)
+        above.draw(canvas)
+        below.alpha = wash.alpha
+        below.setBounds(0, footerTop - fade, width, footerTop)
+        below.draw(canvas)
+        canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), visibleBottom.toFloat(), wash)
+        if (visibleBottom < height) {
+            wash.alpha = 255
+            canvas.drawRect(0f, visibleBottom.toFloat(), width.toFloat(), height.toFloat(), wash)
+        }
+        return result
+    }
+}
+
 /**
  * Record the normal child draw once. The unfiltered display list stays live as its
  * descendants scroll or animate. Only two small strips get GPU layers, each at
  * quarter resolution. Controls are drawn afterwards and never feed back into them.
  */
 @TargetApi(31)
-internal class PlanFrost(host: Agenda, headerFade: Int, footerFade: Int) {
-    private val paper = host.paper
+private class PlanFrost(host: Agenda, private val paper: Int, private val fade: Int) {
     private val scale = 4
     private val radius = host.dp(20).toFloat() / scale
     private val blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
     private val content = RenderNode("Plan content")
-    private val top = Band("Plan header", headerFade, true)
-    private val bottom = Band("Plan controls", footerFade, false)
+    private val top = Band("Plan header", true)
+    private val bottom = Band("Plan controls", false)
 
     fun begin(width: Int, height: Int): Canvas {
         content.setPosition(0, 0, width, height)
@@ -55,11 +137,11 @@ internal class PlanFrost(host: Agenda, headerFade: Int, footerFade: Int) {
 
     fun draw(canvas: Canvas, left: Int, right: Int, header: Int, footer: Int, visibleBottom: Int) {
         canvas.drawRenderNode(content)
-        top.draw(canvas, left, right, 0, header + top.fade)
-        if (footer < visibleBottom) bottom.draw(canvas, left, right, footer - bottom.fade, visibleBottom)
+        top.draw(canvas, left, right, 0, header + fade)
+        if (footer < visibleBottom) bottom.draw(canvas, left, right, footer - fade, visibleBottom)
     }
 
-    private inner class Band(name: String, val fade: Int, private val header: Boolean) {
+    private inner class Band(name: String, private val header: Boolean) {
         val node = RenderNode(name)
 
         fun draw(canvas: Canvas, left: Int, right: Int, start: Int, end: Int) {

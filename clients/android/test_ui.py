@@ -535,7 +535,7 @@ def check_gesture_backdrop():
     find("Open Tomorrow: Idle deadline")
     width, height = device.window_size()
     _, top, _, bottom = find("Open Progress")
-    # Start beneath the dock's 5dp padding and hairline. Leave the gap
+    # Start just beneath the dock's 5dp padding. Leave the gap
     # above the gesture inset in the sample so a seam there fails the test.
     sample_top = bottom + round((bottom - top) * 7 / 48)
     assert height - sample_top > 12
@@ -556,6 +556,10 @@ def check_gesture_backdrop():
     delta = ImageChops.difference(*samples)
     edge = delta.crop((0, delta.height - 10, delta.width, delta.height))
     assert sum(edge.histogram()[1:]) > .10 * edge.width * edge.height, "Backdrop stopped at gesture inset"
+    # Move the first task behind the heading as well as the bottom controls.
+    shell("input", "swipe", width // 2, height // 2, width // 2, height // 4, 950)
+    capture("safe-area-header")
+    assert find("Expand timer") == timer
     tap("Open Today")
     check_tab("Today")
 
@@ -1005,6 +1009,15 @@ def check_canvas(name, channel):
     with Image.open(out / f"{name}.png") as image:
         if name in ("01-empty", "10-night"):
             check_bars(image, channel == 0)
+            # No row is behind the bars here. Compare clear areas inside
+            # the header and the inactive tab's hit target to the canvas.
+            left, top, right, bottom = find("Open Progress")
+            inset = (bottom - top) // 8
+            x = (left + right) // 2
+            for area in [(x - inset, top + 2, x + inset, top + inset),
+                         (2, image.height // 12, 10, image.height // 10)]:
+                for low, high in image.crop(area).convert("RGB").getextrema():
+                    assert max(abs(low - channel), abs(high - channel)) <= 2, (name, area, low, high)
         # The left gutter remains clear when the calendar and task list are visible.
         gutter = image.crop((0, image.height // 4, 8, image.height * 3 // 4)).convert("RGB")
         assert gutter.getextrema() == ((channel, channel),) * 3, (name, gutter.getextrema())

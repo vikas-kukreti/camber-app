@@ -71,7 +71,8 @@ internal class PlanDock(
     init {
         isBaselineAligned = false
         clipChildren = false
-        background = host.floatingSurface(host.card, 32)
+        // The dock shares the header's live backdrop. Only the moving
+        // selection has a fill; padding still reserves the full hit targets.
         setWillNotDraw(false)
         val inset = host.dp(5)
         setPadding(inset, inset, inset, inset)

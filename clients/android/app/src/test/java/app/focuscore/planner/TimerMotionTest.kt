@@ -3,6 +3,7 @@ package app.focuscore.planner
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
 import android.os.Looper
 import android.view.View
@@ -45,6 +46,150 @@ class TimerMotionTest {
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun largeTaskActionsKeepTheirSymbols() = checkTaskActions(2f)
+
+    @Test @Config(qualifiers = "w329dp-h658dp-night-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pausedHourKeepsPhaseClockAndMoreClearDuringTheLift() {
+        RuntimeEnvironment.setFontScale(1.2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        try {
+            val title = "Review design notes"
+            val task = JSONObject().put("id", "a").put("title", title)
+            state.getJSONArray("tasks").put(task)
+            session.put("task", "a").put("title", title).put("start", now - 4_000)
+                .put("end", now + 90 * 60_000 - 4_000).put("pause", now).put("keepOpen", true)
+            val player = TimerHandle(host, {}, { _, _ -> })
+            val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+            val width = 864
+            val height = 1728
+            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+            player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+            player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            player.layout(0, 0, width, player.measuredHeight)
+            panel.addView(host.focusScreen(state, session, title) {}.apply {
+                setPadding(0, host.dp(24), 0, host.dp(48))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            panel.measure(exact(width), exact(height))
+            panel.layout(0, 0, width, height)
+            assertEquals("1:29:56", panel.findViewWithTag<SessionClock>("session-clock").text.toString())
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val shape = TimerOutline(host, player)
+            val pixels = IntArray(width * height)
+            val base = IntArray(pixels.size)
+            fun draw(output: IntArray) {
+                bitmap.eraseColor(Color.TRANSPARENT)
+                panel.draw(canvas)
+                bitmap.getPixels(output, 0, width, 0, 0, width, height)
+            }
+            fun ink(key: Any): Rect {
+                val views = listOf(player, panel).map { it.findViewWithTag<View>(key) }
+                views.forEach { it.alpha = 0f }
+                draw(base)
+                views.forEach { it.alpha = 1f }
+                return changedPixels(pixels, base, width).also { assertFalse("missing $key", it.isEmpty) }
+            }
+            panel.place(0f)
+            draw(pixels)
+            assertEquals("resting card keeps its backdrop", 0, Color.alpha(pixels[0]))
+            for (percent in (10..30) + listOf(35, 40, 50, 80, 50, 30, 20, 15, 10)) {
+                panel.place(percent / 100f)
+                draw(pixels)
+                assertEquals("opaque at $percent%", 255, Color.alpha(pixels[0]))
+                val phase = ink("session-phase")
+                val digits = ink("session-clock")
+                assertTrue("phase $phase and clock $digits at $percent%",
+                    phase.right + host.dp(4) <= digits.left || phase.bottom + host.dp(4) <= digits.top)
+                val caption = ink("session-caption")
+                assertFalse("phase $phase and title $caption at $percent%", Rect.intersects(phase, caption))
+                assertTrue("title lost full ink at $percent%", (caption.top until caption.bottom).any { y ->
+                    (caption.left until caption.right).any { x -> pixels[y * width + x] == host.ink }
+                })
+                assertTrue("rail narrowed at $percent%", ink("session-rail").width() >= host.dp(235))
+                val more = ink(TimerAction.Options)
+                val card = Rect()
+                shape.collapsed = 1f - panel.opening
+                val outline = Outline()
+                shape.getOutline(panel, outline)
+                assertTrue(outline.getRect(card))
+                assertTrue("More $more in $card at $percent%", card.bottom - more.bottom >= host.dp(14))
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    private fun changedPixels(pixels: IntArray, base: IntArray, width: Int): Rect {
+        val rect = Rect()
+        for (i in pixels.indices) if (base[i] != pixels[i]) {
+            val x = i % width
+            val y = i / width
+            rect.union(x, y, x + 1, y + 1)
+        }
+        return rect
+    }
+
+    @Test @Config(qualifiers = "w412dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun progressClearsPauseWhileTheActionsMoveBelowIt() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val title = "Write project brief"
+        val task = JSONObject().put("id", "a").put("title", title)
+        state.getJSONArray("tasks").put(task)
+        session.put("task", "a").put("title", title).put("rest", 5).put("keepOpen", true)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for ((width, height) in listOf(412 to 914, 360 to 720, 320 to 640)) {
+                val duration = 45 * 60_000
+                val elapsed = if (width == 360) duration / 2 else 16_000
+                session.put("start", now - elapsed).put("end", now + duration - elapsed)
+                if (width == 360) session.put("pause", now) else session.remove("pause")
+                val player = TimerHandle(host, {}, { _, _ -> })
+                val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+                player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+                player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+                player.layout(0, 0, width, player.measuredHeight)
+                panel.addView(host.focusScreen(state, session, title) {}.apply { setPadding(0, 24, 0, 48) },
+                    LinearLayout.LayoutParams(-1, 0, 1f))
+                panel.measure(exact(width), exact(height))
+                panel.layout(0, 0, width, height)
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                val rails = listOf(player, panel).map { it.findViewWithTag<TimerRail>("session-rail") }
+                val pixels = IntArray(width * height)
+                val base = IntArray(pixels.size)
+                fun draw(output: IntArray) {
+                    bitmap.eraseColor(Color.TRANSPARENT)
+                    panel.draw(canvas)
+                    bitmap.getPixels(output, 0, width, 0, 0, width, height)
+                }
+                for (percent in (1..35) + listOf(24, 16, 11, 8, 3, 11)) {
+                    panel.place(percent / 100f)
+                    draw(pixels)
+                    rails.forEach { it.alpha = 0f }
+                    draw(base)
+                    rails.forEach { it.alpha = 1f }
+                    val rail = changedPixels(pixels, base, width)
+                    assertFalse("missing rail at $percent%", rail.isEmpty)
+                    if (width == 360) {
+                        val middle = rail.centerY() * width + rail.centerX()
+                        assertEquals("elapsed at $percent%", host.signal(session), pixels[middle - 3])
+                        assertNotEquals("remaining at $percent%", host.signal(session), pixels[middle + 3])
+                    }
+                    rail.inset(-6, -6)
+                    for (y in rail.top until rail.bottom) for (x in rail.left until rail.right) {
+                        if (base[y * width + x] == host.ink)
+                            fail("$width dp at $percent%: action at ($x, $y) within 6dp of the rail")
+                    }
+                }
+            }
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
 
     private fun checkTaskActions(fontScale: Float) {
         RuntimeEnvironment.setFontScale(fontScale)
