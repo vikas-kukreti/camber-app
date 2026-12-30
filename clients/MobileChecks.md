@@ -22,6 +22,9 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 - Select each Progress bar. Verify the date and day total, Show week, Open day and the weekly completion count. Change weeks, cross a year boundary and sync a running timer with another day selected.
 - At 320dp and 2× text on Android, select a day in the calendar and the same day through **Choose date**. Check the ring, two-digit day and activity dot separately. Keep each date with its year in Progress. When an Up next duration needs a second line, drop the separator.
 - Enter `1441` in Focus duration with the keyboard open. Keep the error visible and Start focus disabled. Correct it to `1440`, scroll to the end and toggle Skip breaks twice. The entire label and Start focus must clear the keyboard and remain reachable after dismissal.
+- At 320 points on iPhone with accessibility text, check the full empty heading and capture prompts on Today, Inbox, tomorrow and a selected date. Keep the clock and disclosure independently tappable. Drag off the clock and dismiss the duration menu without starting a timer.
+- Traverse Focus duration by keyboard, including its nested task picker. Keep focus in the top sheet and return it to the opener on dismissal. At large sizes check the line breaks for **No breaks**, a single break and repeated breaks. Omit the separator when the caption wraps.
+- Expand, pause and collapse a running timer. Inspect the unfiltered accessibility tree at each endpoint. Only the visible player should report the current duration and timer actions. Check that planner navigation returns on collapse.
 
 ## P1
 
