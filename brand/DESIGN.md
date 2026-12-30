@@ -90,12 +90,16 @@ The static face in `clients/shared/font` comes from [Google Sans](https://github
 
   | Client width | Sidebar | Main pane gutters |
   | --- | ---: | ---: |
-  | Under 700 | 64, icons with tooltips | 16 |
+  | Under 700 | 88, icons with tooltips | 16 |
   | 700–899 | 156 | 20 |
   | 900–1099 | 184 | 28 |
   | 1100 and up | 200 | 32 |
 
-  Cap the agenda at 840 within the space beside the sidebar. Align the page heading, calendar, rows, timer and quick capture. Wrap the compact player controls below 520 units of content width. Keep Upcoming and Progress in the main pane so task navigation and the timer remain available.
+  Cap the agenda at 840 within the space beside the sidebar. Align the page heading, calendar, rows, timer and quick capture. Keep the full cluster of Mac window controls inside the compact rail. Center each destination in the rail and give the focus shortcut its own 44-unit target with room on either side.
+
+  On Today, keep the active task at the top of the list. Show its state and details without duplicating the clock or offering to start it again. Keep the same bottom player on all four pages, even with just one task. Let the controls wrap at narrow widths. Keep the title, phase and clock readable when Pause changes to Resume. Preserve access to notes, Add, Finish and End.
+
+  Give two-line Suggestions rows at least 12 units above and below the text and 16 on either side. Leave 12 units between the text and the action. Let rows grow for long titles and metadata.
 - **Phone overlays:** Keep the header outside the pager and animate only its changing contents. Let lists scroll behind fixed controls. Use measured content margins for the first and last rows, counting the safe area and keyboard once. See [mobile layout and motion](../clients/MobileMotion.md) and [phone checks](../clients/MobileChecks.md).
 - **Translucency:** The top and bottom bars share the page canvas. Keep both transparent over empty space, with matching live blur where content passes behind them. Avoid a differently colored band at either edge. Continue the filtered backdrop through the safe areas to the physical screen edges. Reserve insets for control placement and scroll clearance. Keep individual controls, text and symbols sharp. For accessibility or where efficient filtering is unavailable, use the opaque canvas color. Desktop sidebars sit alongside the content and stay solid.
 - **Continuity:** A single phone selection capsule glides from the old tab to the chosen one over the full page change. A jump across several tabs passes over intermediate icons without selecting them. Animate every changing element, including the focus phase, progress strip, text and controls, from the displayed frame to its next position or opacity. Reverse along the same path. Keep reduced motion, immediate privacy changes and precise clock updates.

@@ -10,8 +10,16 @@
     enum ClockRenderProbe {
         // Deliver actions to the rendered Agenda, not the copy retained by
         // the startup task before SwiftUI installed the new page's focus.
-        enum Navigation { case choose(Date), reveal(Date), back }
+        enum Navigation {
+            case choose(Date), reveal(Date), back
+            case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
+        }
         static let navigation = PassthroughSubject<Navigation, Never>()
+        static let scroll = PassthroughSubject<String, Never>()
+        static let transparency = PassthroughSubject<Bool, Never>()
+        static var player = CGSize.zero
+        static var draft = ""
+        static var selectedRow: String?
         static var page: Destination?
         static var calendarHeight: CGFloat?
         static var detailDay: String?
@@ -42,12 +50,16 @@
             Item(id: "closed", day: tomorrow, minutes: 90, done: true),
             Item(id: active.task, day: tomorrow, minutes: 60, repeat: "daily"),
         ]
-        precondition(AgendaSections(plan, destination: .upcoming, day: saturday, today: today).upcoming.isEmpty)
+        precondition(AgendaSections(plan, destination: .upcoming, day: saturday, today: today).open.map(\.id) == [active.task])
         let running = AgendaSections(plan, destination: .upcoming, day: saturday, today: today,
                                      futureRepeats: [saturday: [active.task]])
-        precondition(running.open.isEmpty && running.upcoming.map(\.id) == [saturday])
+        precondition(running.open.map(\.id) == [active.task] && running.upcoming.map(\.id) == [tomorrow, saturday])
         let previews = running.visible(completedExpanded: false)
-        precondition(previews.count == 1 && previews[0].task.id == active.task && previews[0].projectedDay == saturday)
+        precondition(previews.count == 2 && previews[0].task.id == active.task && previews[0].projectedDay == nil)
+        precondition(previews[1].task.id == active.task && previews[1].projectedDay == saturday)
+        let activeDay = AgendaSections(plan, destination: .day, day: tomorrow, today: today, planning: true)
+        precondition(activeDay.current?.id == active.task && activeDay.visible(completedExpanded: false).count == 1)
+        plan.tasks.removeAll { $0.id == active.task }
         plan.tasks += [
             Item(id: "later", day: "2027-03-01", minute: 0),
             Item(id: "anytime", day: tomorrow, minutes: 25),
@@ -120,7 +132,7 @@
 
     private func checkFocusOptions() {
         checkWeekReport()
-        for (width, sidebar, content) in [(560, 64, 464), (700, 156, 504), (740, 156, 544),
+        for (width, sidebar, content) in [(560, 88, 440), (700, 156, 504), (740, 156, 544),
                                           (900, 184, 660), (1100, 200, 836), (1440, 200, 840)] {
             let layout = DesktopLayout(width: CGFloat(width))
             precondition(layout.sidebar == CGFloat(sidebar) && layout.content == CGFloat(content))
@@ -195,7 +207,17 @@
         precondition(plan.session?.isActive(active) == true)
         let focusing = AgendaSections(plan, destination: .day, day: today, today: today)
         precondition(focusing.open.map(\.id) == ["timed"] && focusing.featured == nil)
-        precondition(focusing.visible(completedExpanded: false).map(\.id) == ["late", "timed"])
+        precondition(focusing.current?.id == "open" && !focusing.finished)
+        precondition(focusing.visible(completedExpanded: false).map(\.id) == ["open", "late", "timed"])
+        var only = Plan()
+        only.tasks = [Item(id: "open", day: pastDay, minutes: 60, repeat: "daily")]
+        only.session = plan.session
+        let activeLate = AgendaSections(only, destination: .day, day: Date.now.day, today: Date.now.day)
+        precondition(activeLate.current?.day == pastDay && activeLate.overdue.isEmpty && activeLate.featured == nil)
+        precondition(activeLate.visible(completedExpanded: true).map(\.id) == ["open"])
+        only.tasks = [Item(id: "open")]
+        let activeInbox = AgendaSections(only, destination: .inbox, day: today, today: today)
+        precondition(activeInbox.current?.id == "open" && activeInbox.visible(completedExpanded: true).count == 1)
         precondition(plan.session?.isActive(Item(id: "open", day: today, done: true)) == false)
         precondition(plan.session?.isActive(Item(id: "other", day: today)) == false)
         plan.session?.remainingFocus = 15
@@ -204,6 +226,7 @@
         precondition(times == [1810, 2115, 3020, 3320])
         precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
         plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
+        precondition(AgendaSections(plan, destination: .day, day: today, today: today).current == nil)
         precondition(plan.session?.finishSymbol == "forward.end" && plan.session?.finishLabel == Design.skipBreak)
         precondition(plan.session?.isActive(active) == false)
         plan.session?.remainingFocus = 15
@@ -309,20 +332,26 @@
         precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
-        func capturePlan(_ name: String, _ appearance: NSAppearance.Name) async {
+        func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 390, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
             NSApp.appearance = NSAppearance(named: appearance)
             window.appearance = NSApp.appearance
+            if sheet {
+                await waitFor { window.attachedSheet != nil }
+                window.attachedSheet?.appearance = NSApp.appearance
+            }
             defer { NSApp.appearance = previous }
             // Let the appearance change and finite entrance animations settle.
-            try! await Task.sleep(for: .milliseconds(950))
+            let artwork = name == "empty" || name.hasPrefix("finished")
+            try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
             // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
             // Capture only this smoke-test window, including its composited layers.
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-o", "-l\(window.windowNumber)", url.path]
+            let target = sheet ? window.attachedSheet! : window
+            capture.arguments = ["-x", "-o", "-l\(target.windowNumber)", url.path]
             try! capture.run()
             capture.waitUntilExit()
             precondition(capture.terminationStatus == 0)
@@ -350,7 +379,6 @@
             let dark = appearance == .darkAqua
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
-            let artwork = name == "empty" || name.hasPrefix("finished")
             let xs = width / 20 ..< width * 19 / 20
             let ys = height / 12 ..< height * 9 / 10
             let samples = withExtendedLifetime(context) {
@@ -375,6 +403,146 @@
             }
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
             precondition(samples > (tinted ? 3000 : 350))
+        }
+        // Exercise the real window and engine after the restart assertions.
+        // Keep the extra captures in this shorter process, inside its existing
+        // timeout. Use actual app content and composited layers throughout.
+        func desktopCases() async {
+            guard ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil else { return }
+            if let session = store.plan.session { store.stop(session) }
+            await waitFor { store.plan.session == nil }
+            let today = Date.now.day
+            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
+            let title = "DSA 1H Every Day"
+            var only = store.plan.tasks.first { $0.title == "First task" }!
+            only.title = title
+            only.minutes = 60
+            only.resumeNote = ""
+            only.day = yesterday
+            only.repeat = "daily"
+            let other = store.plan.tasks.first { $0.title == "Reschedule" }!
+            store.send("delete", ["target": other.id, "version": other.version])
+            store.save(only) {}
+            await waitFor { store.plan.tasks.contains { $0.title == title } }
+            store.notice = nil
+            window.setContentSize(NSSize(width: 735, height: 628))
+            await capturePlan("capture-dark", .darkAqua)
+            store.choosingDuration = true
+            await capturePlan("focus-controls", .aqua, settle: 460, sheet: true)
+            store.choosingDuration = false
+            await waitFor { window.attachedSheet == nil }
+            let task = store.plan.tasks.first { $0.title == title }!
+            // Show the hours field in the compact clock while the saved
+            // 1 hr estimate remains intact on the task row.
+            store.startConfigured(task, minutes: 61, skipBreaks: true, success: {}, failure: { store.error = $0 })
+            await waitFor { store.plan.session?.task == task.id }
+            let session = store.plan.session!
+            let current = AgendaSections(store.plan, destination: .day, day: today, today: today)
+            precondition(current.current == task && current.visible(completedExpanded: true).count == 1)
+            await capturePlan("preparing", .darkAqua)
+            for (distance, name) in [(220, "lift"), (380, "lift-higher"), (220, "lift-reversed")] {
+                ClockRenderProbe.navigation.send(.lift(CGFloat(distance)))
+                await capturePlan(name, .darkAqua, settle: 170)
+            }
+            ClockRenderProbe.navigation.send(.lift(0))
+            await waitFor { store.plan.session?.preparing == false }
+            await capturePlan("active-sole-dark", .darkAqua)
+            let strip = ClockRenderProbe.player
+            print("Compact player:", strip, "at", window.frame.size)
+            precondition((60...72).contains(strip.height) && strip.width >= 520)
+            await capturePlan("active-sole-light", .aqua)
+            window.setContentSize(NSSize(width: 560, height: 480))
+            await capturePlan("active-min", .darkAqua)
+            precondition(ClockRenderProbe.player.width < 520 && ClockRenderProbe.player.height > strip.height)
+            window.setContentSize(NSSize(width: 1120, height: 660))
+            await capturePlan("active-wide", .aqua)
+            window.setContentSize(NSSize(width: 735, height: 628))
+            store.send("pause", ["target": session.id])
+            await waitFor { store.plan.session?.pause != nil }
+            await capturePlan("pause-transition", .darkAqua, settle: 90)
+            await capturePlan("active-paused", .darkAqua)
+            precondition(ClockRenderProbe.player == strip)
+            store.send("resume", ["target": session.id])
+            await waitFor { store.plan.session?.pause == nil }
+            for page in [Destination.inbox, .upcoming, .progress] {
+                destination.wrappedValue = page
+                await capturePlan("active-\(page.rawValue.lowercased())", .darkAqua)
+                precondition(store.plan.session?.id == session.id && ClockRenderProbe.player == strip)
+            }
+            destination.wrappedValue = .day
+            let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
+                         "Pack for the trip", "Pick up groceries", "Plan the team workshop", "Plan tomorrow",
+                         "Read a chapter", "Review design notes", "Return library books", "Write a short update",
+                         "Share the draft", "Water the plants", "Write the project brief", "Wrap up the day"]
+            for name in names { store.save(Item(title: name, day: today)) {} }
+            for name in ["Finish planning", "Read a chapter about concurrency and take notes for the team", "Meditate"] {
+                store.save(Item(title: name, day: yesterday, minutes: 20, repeat: "daily")) {}
+            }
+            await waitFor { store.plan.tasks.filter { $0.day == today }.count == names.count && store.plan.tasks.contains { $0.title == "Meditate" } }
+            await capturePlan("active-mixed-light", .aqua)
+            await capturePlan("active-mixed-dark", .darkAqua)
+            // Dispatch Down through AppKit, so the real focused plan controls
+            // the choice. The running occurrence must be the first selection.
+            let down = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{F701}", charactersIgnoringModifiers: "\u{F701}",
+                isARepeat: false, keyCode: 125)!
+            NSApp.sendEvent(down)
+            await capturePlan("keyboard-first", .darkAqua)
+            print("Keyboard selection after Down:", ClockRenderProbe.selectedRow as Any, "expected", task.id)
+            if let selected = ClockRenderProbe.selectedRow { precondition(selected == task.id) }
+            ClockRenderProbe.navigation.send(.suggestions(true, enlarged: false))
+            await capturePlan("suggestions-dark", .darkAqua, settle: 450, sheet: true)
+            await capturePlan("suggestions-light", .aqua, sheet: true)
+            ClockRenderProbe.navigation.send(.suggestions(true, enlarged: true))
+            await capturePlan("suggestions-enlarged", .aqua, sheet: true)
+            ClockRenderProbe.navigation.send(.suggestions(false, enlarged: false))
+            await waitFor { window.attachedSheet == nil }
+            let rows = store.plan.tasks.filter { $0.day == today }
+            for (index, name, appearance) in [(4, "scroll-dark", NSAppearance.Name.darkAqua),
+                                              (7, "scroll-dark-next", .darkAqua), (8, "scroll-light", .aqua)] {
+                ClockRenderProbe.scroll.send(rows[index].id)
+                await capturePlan(name, appearance, settle: 260)
+            }
+            ClockRenderProbe.transparency.send(true)
+            await capturePlan("scroll-opaque", .aqua)
+            ClockRenderProbe.transparency.send(false)
+            let late = store.plan.tasks.first { $0.title == "Meditate" }!
+            store.act("moveToday", late)
+            await waitFor { store.notice?.undo?.id == late.id }
+            let move = store.notice!
+            let last = store.plan.tasks.last { $0.day == today }!
+            ClockRenderProbe.scroll.send(last.id)
+            await capturePlan("scroll-end-notice", .darkAqua)
+            store.undoNotice(move)
+            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
+            precondition(store.plan.session?.id == session.id)
+            let draft = "Review the launch plan"
+            ClockRenderProbe.navigation.send(.draft(draft))
+            await capturePlan("draft-live", .aqua)
+            window.setContentSize(NSSize(width: 560, height: 480))
+            await capturePlan("draft-live-min", .aqua)
+            precondition(ClockRenderProbe.draft == draft && store.plan.session?.id == session.id)
+            ClockRenderProbe.navigation.send(.back)
+            window.setContentSize(NSSize(width: 735, height: 628))
+            store.stop(session)
+            await waitFor { store.plan.session == nil }
+            precondition(store.plan.tasks.contains { $0 == task })
+            ClockRenderProbe.scroll.send("top")
+            await capturePlan("ended", .darkAqua)
+            let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
+            destination.wrappedValue = .inbox
+            store.start(inboxTask, minutes: 0)
+            await waitFor { store.plan.session?.task == inboxTask.id }
+            await capturePlan("inbox-running-task", .aqua)
+            store.act("finish", inboxTask, session: store.plan.session!)
+            await waitFor { store.plan.session == nil && store.notice?.undo?.id == inboxTask.id }
+            precondition(store.plan.tasks.contains { $0.id == inboxTask.id && $0.done })
+            await capturePlan("inbox-finished-task", .aqua)
+            store.undoNotice(store.notice!)
+            await waitFor { store.plan.tasks.contains { $0.id == inboxTask.id && !$0.done } }
+            window.appearance = nil
         }
         if !restarting {
             await capturePlan("empty", .aqua)
@@ -665,6 +833,11 @@
             precondition(store.plan.tasks.contains { $0.id == original.id && !$0.done })
             let focused = store.plan.session!
             precondition(focused.keepOpen && focused.remainingFocus == 30)
+            if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
+                destination.wrappedValue = .upcoming
+                await capturePlan("upcoming-running-task", .aqua)
+                destination.wrappedValue = .day
+            }
             store.act("step", next, session: focused)
             await waitFor { store.plan.tasks.contains { $0.id == next.id && $0.subtasks.allSatisfy(\.done) && !$0.done } }
             precondition(store.plan.session?.id == focused.id)
@@ -706,6 +879,7 @@
             await waitFor { store.plan.session?.task == "" }
             precondition(store.plan.session?.remainingFocus == 5 && store.plan.session?.rest == 5)
             print("AX Switch focus started the selected task and kept the original open")
+            await desktopCases()
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
         exit(0)

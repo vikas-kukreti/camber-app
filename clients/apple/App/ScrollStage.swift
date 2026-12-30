@@ -159,8 +159,7 @@ extension View {
     }
 #endif
 
-// Sheets share the same scrolling and keyboard behavior, including when
-// switching detents. Keep the Mac window's original stacked layout.
+// Sheets reserve space for their own controls, independently of the plan.
 struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
     var horizontal: CGFloat = 20
     var vertical: CGFloat = 20
@@ -195,11 +194,18 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 }
             }
         #else
-            VStack(alignment: .leading, spacing: spacing) {
-                header()
-                ScrollView { content() }.scrollBounceBehavior(.basedOnSize)
-                footer()
-            }.padding(.horizontal, horizontal).padding(.vertical, vertical)
+            MacScrollStage {
+                header().padding(.horizontal, horizontal).padding(.top, vertical).padding(.bottom, spacing)
+            } footer: {
+                if Footer.self != EmptyView.self {
+                    footer().padding(.horizontal, horizontal).padding(.top, spacing).padding(.bottom, vertical)
+                }
+            } pages: { _ in
+                ScrollView {
+                    content().padding(.horizontal, horizontal)
+                        .padding(.bottom, Footer.self == EmptyView.self ? vertical : spacing)
+                }.scrollBounceBehavior(.basedOnSize)
+            }
         #endif
     }
 }
