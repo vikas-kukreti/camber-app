@@ -10,8 +10,7 @@ for f in sorted(root.glob("*.png")):
     a=np.asarray(Image.open(f).convert("RGB"))
     y,x=np.nonzero(np.any(a!=0,axis=2))
     if not len(x):
-        print("EMPTY",f.name)
-        continue
+        raise AssertionError("EMPTY "+f.name)
     cx,cy=(int(x.min()+x.max())/2,int(y.min()+y.max())/2)
     g=np.max(a,axis=(1,2))
     cuts=np.flatnonzero(np.diff((g!=0).astype(int))).reshape(-1,2) if g[0]==g[-1]==0 else []
@@ -20,6 +19,8 @@ for f in sorted(root.glob("*.png")):
     frames[mode,name]=(cx,cy,len(x))
     assert min(x.min(),y.min(),a.shape[1]-x.max(),a.shape[0]-y.max()) >= 24,f.name
     assert len(cuts)==1 if name=="hidden" else len(cuts)>=2
+    assert colors[0]==[160,160,165],(name,colors[0])
+    if name!="hidden":assert colors[-1]==[227,227,227],(name,colors[-1])
 for mode in ("light","dark"):
     ps=[frames[mode,"position"+str(i)] for i in range(1,10)]
     assert len({(x,y) for x,y,n in ps})==9

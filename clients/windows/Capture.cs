@@ -72,7 +72,7 @@ sealed partial class Agenda
             var item=more.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()==caption);
             item.Click += (_,_)=>Log($"MENU CLICK {caption}");
             ((IInvokeProvider)new MenuItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)!).Invoke();
-            await Task.Delay(360);
+            await Task.Delay(720);
             Log($"Entered {caption}, active {IsActive}, foreground {GetForegroundWindow()}, planner {Hwnd(this)}, immersive {immersive?.IsActive}");
             if(caption==Design.ImmersiveMode && immersive==null)
             {
@@ -173,6 +173,7 @@ sealed partial class Agenda
         await Task.Delay(390);
         await Menu("Hide time");
         await Menu(Design.ImmersiveMode);
+        await Task.Delay(480);
         Snap("hidden");
         Check(hideTime && immersive!.Digits=="" && !AutomationProperties.GetItemStatus((Button)immersive.Content).Contains("remaining"),"Private clock omitted");
         ((IInvokeProvider)new ButtonAutomationPeer((Button)immersive!.Content).GetPattern(PatternInterface.Invoke)!).Invoke();

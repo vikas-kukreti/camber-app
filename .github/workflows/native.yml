@@ -41,6 +41,10 @@ jobs:
             Get-Content evidence/checks.txt
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - name: Inspect full display pixels
+        run: |
+          python -m pip install pillow numpy --quiet
+          python pixels.py evidence | Tee-Object -FilePath evidence/pixels.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
