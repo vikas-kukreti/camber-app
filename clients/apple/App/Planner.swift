@@ -106,7 +106,7 @@ struct PlannerApp: App {
             WindowGroup {
                 #if FOCUS_SHORTCUT_TEST
                 MobileAgenda(store: store)
-                    .frame(width: 320)
+                    .frame(width: ProcessInfo.processInfo.environment["TEST_IMMERSIVE"] == nil ? 320 : nil)
                     .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-enlarged") ? .accessibility3 : .large)
                 #else
                 MobileAgenda(store: store)

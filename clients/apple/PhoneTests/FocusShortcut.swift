@@ -14,6 +14,12 @@ final class FocusShortcutTests: XCTestCase {
     @MainActor
     private func checkShortcut(enlarged: Bool, countUp: Bool) {
         continueAfterFailure = false
+        func capture(_ name: String) {
+            let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            a.name = name
+            a.lifetime = .keepAlways
+            add(a)
+        }
         let app = XCUIApplication()
         if enlarged { app.launchArguments.append("-enlarged") }
         if countUp { app.launchArguments.append("-countUp") }
@@ -25,6 +31,7 @@ final class FocusShortcutTests: XCTestCase {
         let pause = app.buttons["Pause"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         XCTAssertTrue(start.isHittable && duration.isHittable)
+        capture("entry")
         for button in [start, duration] {
             XCTAssertEqual(button.frame.width, 48, accuracy: 1)
             XCTAssertEqual(button.frame.height, 48, accuracy: 1)
@@ -43,6 +50,7 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertTrue(option.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Start \(preference)"].exists)
         XCTAssertFalse(pause.exists)
+        capture("duration")
         outside.tap()
         XCTAssertFalse(pause.waitForExistence(timeout: 1))
         XCTAssertFalse(option.exists)
@@ -54,6 +62,7 @@ final class FocusShortcutTests: XCTestCase {
         let clock = NSPredicate(format: "label CONTAINS %@", countUp ? "elapsed" : "44 minutes")
         // The preferred countdown starts after a five-second preparation.
         XCTAssertTrue(app.staticTexts.matching(clock).firstMatch.waitForExistence(timeout: 12))
+        capture("timer")
         app.buttons["End session"].tap()
         XCTAssertTrue(start.waitForExistence(timeout: 5))
     }

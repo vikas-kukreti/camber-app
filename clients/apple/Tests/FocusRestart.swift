@@ -262,7 +262,35 @@
         precondition(filtered.rows.count == 1 && !filtered.rows[0].running)
     }
 
+    private func checkImmersiveAccessibility() {
+        func timer(resting: Bool = false, preparing: Bool = false, paused: Bool = false, free: Bool = false) -> Session {
+            Session(id: "fixture", title: free ? "Pomodoro" : "Break", task: free ? "" : "task",
+                    start: 5_000, end: 105_000, pause: paused ? 10_000 : nil, resting: resting,
+                    preparing: preparing, countdown: true, rest: 5)
+        }
+
+        let focus = timer(), rest = timer(resting: true)
+        precondition(focus.immersiveTopic == rest.immersiveTopic)
+        precondition(focus.immersiveAccessibilityValue(seconds: nil) == "Focusing, Task: Break")
+        precondition(rest.immersiveAccessibilityValue(seconds: nil) == "Break")
+        precondition(timer(paused: true).immersiveAccessibilityValue(seconds: nil) == "Focus, Paused, Task: Break")
+        precondition(timer(resting: true, paused: true).immersiveAccessibilityValue(seconds: nil) == "Break, Paused")
+        let lead = timer(preparing: true)
+        precondition(lead.immersiveAccessibilityValue(seconds: nil) == "Preparing to focus, Task: Break")
+        precondition(timer(resting: true, preparing: true).immersiveAccessibilityValue(seconds: nil) == "Preparing for a break")
+        precondition(lead.immersiveAccessibilityValue(seconds: 4) == "Preparing to focus, Task: Break, \(TimerStyle.remainingDescription(4))")
+        for tick in [95, 94] {
+            precondition(focus.immersiveAccessibilityValue(seconds: tick) == "Focusing, Task: Break, \(TimerStyle.remainingDescription(tick))")
+            precondition(rest.immersiveAccessibilityValue(seconds: tick) == "Break, \(TimerStyle.remainingDescription(tick))")
+        }
+        var free = timer(free: true)
+        free.countUp = true
+        precondition(free.immersiveAccessibilityValue(seconds: 8) == "Focusing, \(TimerStyle.elapsedDescription(8))")
+        precondition(free.immersiveAccessibilityValue(seconds: nil) == "Focusing")
+    }
+
     private func checkFocusOptions() {
+        checkImmersiveAccessibility()
         checkWeekReport()
         precondition(Design.immersiveShiftSeconds == 60 && Design.immersivePositions.count == 9)
         for safe in [CGSize(width: 320, height: 568), CGSize(width: 660, height: 294),
