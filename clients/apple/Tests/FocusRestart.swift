@@ -28,6 +28,7 @@
         static var upcomingDetails = ""
         static var rowPhase = ""
         static var draft = ""
+        static var captureFocused = false
         static var selectedRow: String?
         static var page: Destination?
         static var calendarHeight: CGFloat?
@@ -93,7 +94,7 @@
     // Measure the window-server composite, including the strip *outside*
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
-        let header, footer, greenPeak, sharpestStep, playerRed: Int
+        let header, footer, featuredField, greenPeak, sharpestStep, playerRed: Int
         let footerStep, settingsStep, headingStep: Int
 
         init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, dark: Bool, timer: Bool) {
@@ -114,6 +115,7 @@
             }
             header = distance(500, 68)
             footer = distance(480, timer ? 547 : 569)
+            featuredField = distance(500, 103)
             playerRed = channel(395, 583, 0)
             // Below Search, across the featured play circle. A sharp circle
             // has a steep step at its edge; a solid bar has no peak at all.
@@ -424,25 +426,50 @@
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
         var contrastVerified = true
+        var backdropsReady = true
+        let originalAppAppearance = NSApp.appearance
+        let originalWindowAppearance = window.appearance
+        func restoreAppearance() {
+            window.appearance = originalWindowAppearance
+            NSApp.appearance = originalAppAppearance
+        }
+
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
-            let previous = NSApp.appearance
-            NSApp.appearance = NSAppearance(named: appearance)
-            window.appearance = NSApp.appearance
-            if sheet {
-                await waitFor { window.attachedSheet != nil }
-                window.attachedSheet?.appearance = NSApp.appearance
-            }
-            defer { NSApp.appearance = previous }
+            // Keep both overrides through the action between captures. Restoring
+            // just the app here can animate Resume from the light paused field.
+            if sheet { await waitFor { window.attachedSheet != nil } }
+            let target = sheet ? window.attachedSheet! : window
+            let requested = NSAppearance(named: appearance)!
+            if NSApp.appearance?.name != appearance { NSApp.appearance = requested }
+            if window.appearance?.name != appearance { window.appearance = requested }
+            if sheet && target.appearance?.name != appearance { target.appearance = requested }
+            await waitFor { target.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance }
             // Let the appearance change and finite entrance animations settle.
             let artwork = name == "empty" || name.hasPrefix("finished")
             try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
+            let dark = appearance == .darkAqua
+            let back = name.hasPrefix("settings-scroll-")
+            if back || name.hasPrefix("idle-half-green-") {
+                // Observe the production commit without forcing a redraw. Keep
+                // the failing composite and the remaining evidence on timeout.
+                func ready() -> Bool {
+                    ClockRenderProbe.liveBackdropsReady(in: target, dark: dark, requireFooter: !back)
+                }
+                let deadline = Date().addingTimeInterval(0.5)
+                while !ready() && Date() < deadline {
+                    try! await Task.sleep(for: .milliseconds(16))
+                }
+                if !ready() {
+                    print("Backdrop appearance did not settle:", name)
+                    backdropsReady = false
+                }
+            }
             // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
             // Capture only this smoke-test window, including its composited layers.
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
             let capture = Process()
             capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            let target = sheet ? window.attachedSheet! : window
             capture.arguments = ["-x", "-o", "-l\(target.windowNumber)", url.path]
             try! capture.run()
             capture.waitUntilExit()
@@ -468,9 +495,7 @@
                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
-            let dark = appearance == .darkAqua
-            let back = name.hasPrefix("settings-scroll-")
-            let inbox = name.hasPrefix("inbox-opaque-") || name == "inbox-finished-task"
+            let inbox = name.hasPrefix("inbox-opaque-") || name.hasPrefix("inbox-live-") || name == "inbox-finished-task"
             if back || inbox || name.hasPrefix("idle-") {
                 let ratio = withExtendedLifetime(context) {
                     textContrast(pixels, width: width, height: height, dark: dark, back: back, inbox: inbox)
@@ -481,7 +506,7 @@
             if sheet && (name.contains("scroll") || name == "focus-controls-enlarged-end") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
             }
-            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || name == "capture-dark" || name.hasPrefix("settings-scroll-")
+            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || inbox || name == "capture-dark" || name.hasPrefix("settings-scroll-")
                 || name.hasSuffix("-transition") || name == "active-sole-dark" || name == "active-paused" || name == "active-resumed") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
                 let sample = withExtendedLifetime(context) {
@@ -489,6 +514,7 @@
                 }
                 print("Composite \(name):", sample)
                 samplesByName[name] = sample
+                if back && !(3..<128).contains(sample.header) { backdropsReady = false }
             }
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
@@ -569,6 +595,35 @@
             guard let hit = root.hitTest(local) else { return false }
             print("Covered play at \(x),\(y):", type(of: hit))
             return hit.enclosingScrollView == nil && !(hit is NSScrollView)
+        }
+
+        // Click the word "Inbox" in the real 735 × 628 pt field. Queue the
+        // release before dispatching mouseDown so AppKit can track the click.
+        func checkInboxEntry() async {
+            print("Inbox prompt: key window=\(window.isKeyWindow) focused=\(ClockRenderProbe.captureFocused)")
+            precondition(window.isKeyWindow && !ClockRenderProbe.captureFocused && ClockRenderProbe.draft.isEmpty)
+            let point = NSPoint(x: 280, y: window.frame.height - 596)
+            func mouse(_ type: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+            }
+            let down = mouse(.leftMouseDown)
+            NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
+            NSApp.sendEvent(down)
+            await waitFor { ClockRenderProbe.captureFocused }
+            func typeKey(_ text: String, _ code: UInt16) {
+                NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                 context: nil, characters: text, charactersIgnoringModifiers: text,
+                                                 isARepeat: false, keyCode: code)!)
+            }
+            typeKey("x", 7)
+            await waitFor { ClockRenderProbe.draft == "x" }
+            typeKey("\u{7f}", 51)
+            await waitFor { ClockRenderProbe.draft.isEmpty }
+            precondition(ClockRenderProbe.captureFocused && store.plan.session == nil)
+            print("Inbox prompt: clicked, typed and cleared through AppKit")
         }
 
         // Exercise the real window and engine after the restart assertions.
@@ -668,21 +723,28 @@
             window.setContentSize(NSSize(width: 735, height: 628))
             expanded.wrappedValue = true
             await capturePlan("expanded-hour", .darkAqua, settle: 440)
+            ClockRenderProbe.slowPhase = true
             expanded.wrappedValue = false
             await capturePlan("collapse-hour", .darkAqua, settle: 120)
             try! await Task.sleep(for: .milliseconds(240))
-            ClockRenderProbe.slowPhase = true
             print("Pause/resume captures: phase animation speed 0.16×")
             store.togglePause(session)
-            await waitFor { store.plan.session?.pause != nil }
+            await waitFor {
+                store.plan.session?.pause != nil && ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase
+            }
             await capturePlan("pause-transition", .darkAqua, settle: 440)
+            checkAnchor()
             checkSchedule()
             await capturePlan("active-paused", .darkAqua, settle: 1350)
             checkAnchor()
             checkSchedule()
             store.togglePause(store.plan.session!)
-            await waitFor { store.plan.session?.pause == nil }
+            await waitFor {
+                store.plan.session?.id == session.id && store.plan.session?.pause == nil &&
+                    ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase
+            }
             await capturePlan("resume-transition", .darkAqua, settle: 440)
+            checkAnchor()
             checkSchedule()
             await capturePlan("active-resumed", .darkAqua, settle: 1350)
             ClockRenderProbe.slowPhase = false
@@ -690,10 +752,12 @@
             checkSchedule()
             let running = samplesByName["active-resumed"]!.playerRed
             let paused = samplesByName["active-paused"]!.playerRed
+            var phasesVerified = samplesByName["active-sole-dark"]!.playerRed == 9 && running == 9 && paused == 30
             for name in ["pause-transition", "resume-transition"] {
                 let red = samplesByName[name]!.playerRed
-                print("Player \(name) red: \(running) → \(red) → \(paused)")
-                if !(running < red && red < paused) { print("::warning::\(name) did not capture an intermediate field color") }
+                let (from, to) = name == "pause-transition" ? (running, paused) : (paused, running)
+                print("Player \(name) red: \(from) → \(red) → \(to)")
+                if !(running < red && red < paused && 9 < red && red < 30) { phasesVerified = false }
             }
             for page in [Destination.inbox, .upcoming, .progress] {
                 destination.wrappedValue = page
@@ -705,13 +769,19 @@
             await waitFor { settings.wrappedValue }
             await capturePlan("settings-light", .aqua)
             await capturePlan("settings-dark", .darkAqua)
-            precondition(scrollBy(245), "Settings must scroll below its header")
-            await capturePlan("settings-scroll-dark", .darkAqua)
-            await capturePlan("settings-scroll-light", .aqua)
-            // Center the blurred switch under the text as it passes through.
-            precondition(scrollBy(-22))
-            await capturePlan("settings-scroll-switch-dark", .darkAqua)
-            await capturePlan("settings-scroll-switch-light", .aqua)
+            // Hold each offset through a complete reversal, including the
+            // centered switch (223 pt) and stale document from the sweep (255 pt).
+            for (delta, name) in [(245, "settings-scroll"), (-22, "settings-scroll-switch"),
+                                  (32, "settings-scroll-switch-4")] {
+                precondition(scrollBy(CGFloat(delta)), "Settings must scroll below its header")
+                await capturePlan("\(name)-light", .aqua)
+                let clip = scrollView(in: window)!.contentView
+                let start = clip.bounds.origin
+                await capturePlan("\(name)-dark", .darkAqua)
+                if clip.bounds.origin != start { backdropsReady = false }
+                await capturePlan("\(name)-return-light", .aqua)
+                if clip.bounds.origin != start { backdropsReady = false }
+            }
             settings.wrappedValue = false
             destination.wrappedValue = .day
             let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
@@ -820,8 +890,15 @@
                 ClockRenderProbe.scroll.send(rows[0].id)
             }
             await capturePlan("idle-half-green-light", .aqua, settle: 220)
+            // Keep the document still: a scroll would itself refresh stale tiles.
+            let stationary = scrollView(in: window)!.contentView
+            let offset = stationary.bounds.origin
             await capturePlan("idle-half-green-dark", .darkAqua)
+            let darkOffset = stationary.bounds.origin
             if !protectedAt(678, 103) { edgesVerified = false }
+            await capturePlan("idle-half-green-return-light", .aqua)
+            print("Stationary appearance offsets:", offset, darkOffset, stationary.bounds.origin)
+            if darkOffset != offset || stationary.bounds.origin != offset { edgesVerified = false }
             ClockRenderProbe.transparency.send(.opaque)
             await capturePlan("idle-opaque-dark", .darkAqua)
             await capturePlan("idle-opaque-light", .aqua)
@@ -838,11 +915,18 @@
                 let timer = samplesByName["scroll-\(scheme)"]!
                 let settingsEdge = samplesByName["settings-scroll-\(scheme)"]!
                 let clearCanvas = max(empty.header, empty.footer, solid.header, solid.footer, solid.greenPeak) <= 2
-                let diffuse = live.greenPeak > 5 && live.sharpestStep < 20 && live.greenPeak > shifted.greenPeak + 3
+                let stationarySamples = scheme == "light" ? [live, samplesByName["idle-half-green-return-light"]!] : [live]
+                let diffuse = stationarySamples.allSatisfy { sample in
+                    sample.greenPeak > 5 && sample.sharpestStep < 20 && sample.greenPeak > shifted.greenPeak + 3
+                }
+                // Reject blank strips and opposite-theme rows at either edge.
+                let matching = stationarySamples.allSatisfy { sample in
+                    (3..<128).contains(sample.featuredField) && (3..<128).contains(sample.footer)
+                }
                 let underlap = min(timer.header, timer.footer, live.footer, settingsEdge.header) > 2
                 let legible = live.headingStep > 70 && timer.footerStep < 20 && settingsEdge.settingsStep < 20
-                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
-                if !(clearCanvas && diffuse && underlap && legible) { edgesVerified = false }
+                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible) matching appearance=\(matching)")
+                if !(clearCanvas && diffuse && underlap && legible && matching) { edgesVerified = false }
             }
             ClockRenderProbe.transparency.send(.opaque)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
@@ -850,6 +934,10 @@
             await waitFor { ClockRenderProbe.page == .inbox }
             await capturePlan("inbox-opaque-light", .aqua)
             await capturePlan("inbox-opaque-dark", .darkAqua)
+            ClockRenderProbe.transparency.send(.transparent)
+            await capturePlan("inbox-live-dark", .darkAqua)
+            await checkInboxEntry()
+            await capturePlan("inbox-live-light", .aqua)
             ClockRenderProbe.transparency.send(.system)
             store.start(inboxTask, minutes: 0)
             await waitFor { store.plan.session?.task == inboxTask.id }
@@ -932,9 +1020,11 @@
             checkAnchor()
             store.displayFixtureSession(nil)
             ClockRenderProbe.transparency.send(.system)
-            window.appearance = nil
+            restoreAppearance()
             // Keep all diagnostic captures if the host cannot render the strips.
+            precondition(phasesVerified, "Expected player reds 9 → intermediate → 30 → intermediate → 9")
             precondition(contrastVerified, "Back to plan or quick capture fell below 4.5:1")
+            precondition(backdropsReady, "Live strips did not finish updating their appearance")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         window.setContentSize(NSSize(width: 735, height: 628))
@@ -950,8 +1040,8 @@
         precondition(scrollBy(245))
         await capturePlan("settings-scroll-dark", .darkAqua)
         await capturePlan("settings-scroll-light", .aqua)
-        for step in 1...9 {
-            precondition(scrollBy(-5))
+        for step in 1...12 {
+            precondition(scrollBy(-4))
             await capturePlan("settings-scroll-switch-\(step)-dark", .darkAqua)
             await capturePlan("settings-scroll-switch-\(step)-light", .aqua)
         }
@@ -966,6 +1056,10 @@
         precondition(scrollBy(48))
         await capturePlan("idle-half-green-light", .aqua)
         await capturePlan("idle-half-green-dark", .darkAqua)
+        for n in 1...4 {
+            await capturePlan("idle-half-green-\(n)-light", .aqua)
+            await capturePlan("idle-half-green-\(n)-dark", .darkAqua)
+        }
         ClockRenderProbe.transparency.send(.opaque)
         await capturePlan("idle-opaque-dark", .darkAqua)
         await capturePlan("idle-opaque-light", .aqua)
