@@ -36,13 +36,12 @@ internal abstract class BarFrame(
     private val host: Agenda,
     private val scroller: View,
     private val fill: Int,
-    private val tintBlurredBars: Boolean = true,
 ) : FrameLayout(host) {
     protected abstract val headerBottom: Int
     internal abstract val footerTop: Int
     internal open val backdropBottom get() = height
     private var frost: PlanFrost? = null
-    private val wash = Paint().apply { color = fill }
+    private val opaqueCanvas = Paint().apply { color = fill }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -92,15 +91,12 @@ internal abstract class BarFrame(
 
     internal fun drawBarOverlays(canvas: Canvas, blurred: Boolean) {
         val visibleBottom = backdropBottom
-        // The plan uses untinted live blur at both edges, with opaque canvas as fallback.
-        if (!blurred || tintBlurredBars) {
-            wash.alpha = if (blurred) 198 else 255
-            canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), wash)
-            canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), visibleBottom.toFloat(), wash)
-        }
-        if (visibleBottom < height) {
-            wash.alpha = 255
-            canvas.drawRect(0f, visibleBottom.toFloat(), width.toFloat(), height.toFloat(), wash)
+        if (!blurred) {
+            canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), opaqueCanvas)
+            canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
+        } else if (visibleBottom < height) {
+            // Only the keyboard area is excluded from the live backdrop.
+            canvas.drawRect(0f, visibleBottom.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
         }
     }
 }

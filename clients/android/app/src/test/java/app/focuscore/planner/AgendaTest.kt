@@ -49,13 +49,19 @@ import org.robolectric.shadows.ShadowViewRootImpl
 class AgendaTest {
     @Test
     @Config(qualifiers = "notnight")
-    fun launcherHasIndependentLayersAndThemedMask() = checkLauncher(false)
+    fun lightModeLauncherKeepsForestGreenBackground() = checkLauncher()
 
     @Test
     @Config(qualifiers = "night")
-    fun darkLauncherMatchesDarkTaskTint() = checkLauncher(true)
+    fun darkModeLauncherKeepsForestGreenBackground() = checkLauncher()
 
-    private fun checkLauncher(dark: Boolean) {
+    @Test
+    fun upNextUsesPaleGreenInLightModeAndForestGreenInDarkMode() {
+        assertEquals(0xffF1F8F3.toInt(), Design.featuredField(false))
+        assertEquals(0xff03180C.toInt(), Design.featuredField(true))
+    }
+
+    private fun checkLauncher() {
         val app = RuntimeEnvironment.getApplication()
         val icon = app.getDrawable(app.applicationInfo.icon) as AdaptiveIconDrawable
         assertTrue(icon.monochrome is VectorDrawable)
@@ -66,10 +72,8 @@ class AgendaTest {
         val field = app.resources.openRawResource(R.drawable.launcher_background).use { ImageIO.read(it) }
         val primary = app.getColor(R.color.primary)
         assertEquals(0xff03180C.toInt(), primary)
-        assertEquals(0xffF1F8F3.toInt(), Design.featuredField(false))
-        assertEquals(primary, Design.featuredField(true))
         for (y in 0 until field.height) for (x in 0 until field.width)
-            assertEquals(Design.featuredField(dark), field.getRGB(x, y))
+            assertEquals(primary, field.getRGB(x, y))
         // Robolectric's legacy Bitmap shadow doesn't preserve hasAlpha.
         val art = app.resources.openRawResource(R.drawable.launcher_mark).use { ImageIO.read(it) }
         val center = art.width / 2.0
@@ -134,24 +138,27 @@ class AgendaTest {
         val player = TimerHandle(host, {}) { _, _ -> }
         val header = host.row().apply { minimumHeight = 64 }
         val page = PlanFrame(host, pager, header, host.row(), host.row(), player, dock)
-        page.applyInsets(0, 40, 0, 24)
-        page.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
-        page.layout(0, 0, 390, 780)
+        val rows = host.column().apply { repeat(20) { addView(View(host), -1, 60) } }
+        val scroll = CalendarScroll(host).apply { addView(rows) }
+        pager.show(PlanTab.Day, scroll, animate = false)
 
         // Start with a known backdrop color to isolate any paint above the GPU blur.
-        val pixels = android.graphics.Bitmap.createBitmap(page.width, page.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val pixels = android.graphics.Bitmap.createBitmap(390, 780, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(pixels)
         val sample = 0xff607080.toInt()
-        assertEquals(104, header.bottom)
         for (keyboard in listOf(0, 260, 0)) {
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard)).build())
             page.applyInsets(0, 40, 0, maxOf(24, keyboard))
-            page.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
-            page.layout(0, 0, 390, 780)
+            page.measure(View.MeasureSpec.makeMeasureSpec(pixels.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(pixels.height, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, pixels.width, pixels.height)
+            assertEquals(104, header.bottom)
             assertEquals(page.height - keyboard, page.backdropBottom)
+            assertEquals(page.height, scroll.height)
+            assertEquals(header.bottom, rows.getChildAt(0).top)
+            scroll.scrollTo(0, rows.height)
+            assertEquals(page.footerTop - Design.mobileGutter, rows.getChildAt(19).bottom - scroll.scrollY)
             for (blurred in listOf(true, false, true)) {
                 pixels.eraseColor(sample)
                 page.drawBarOverlays(canvas, blurred)

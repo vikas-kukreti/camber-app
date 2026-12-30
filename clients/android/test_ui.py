@@ -941,45 +941,53 @@ def long_agenda():
     subprocess.run(["adb", "shell", "-T", f"run-as {package} sh -c 'cat > files/plan.json'"],
                    input=json.dumps(plan).encode(), timeout=15, check=True)
 
-    def scroll(distance):
-        # Let ScrollView intercept the first move, then stop without a fling.
-        x, y = width // 2, height // 2
-        shell("cmd", "input", "motionevent", "DOWN", x, y)
-        try:
-            y -= round(12 * dp)
-            shell("cmd", "input", "motionevent", "MOVE", x, y)
-            y -= distance
-            shell("cmd", "input", "motionevent", "MOVE", x, y)
-            time.sleep(.2)
-            shell("cmd", "input", "motionevent", "MOVE", x, y)
-        finally:
-            shell("cmd", "input", "motionevent", "UP", x, y)
+    def scroll_to(offset):
+        # Measure against a row that stays clear of both bars. Reconcile touch
+        # slop and dropped moves before capturing on slower emulators.
+        for _ in range(3):
+            distance = offset - (anchor - find("Start Go for a walk")[1])
+            if abs(distance) <= 8 * dp:
+                return
+            x, y = width // 2, height // 2
+            shell("cmd", "input", "motionevent", "DOWN", x, y)
+            try:
+                y -= round(12 * dp) * (1 if distance > 0 else -1)
+                shell("cmd", "input", "motionevent", "MOVE", x, y)
+                y -= distance
+                shell("cmd", "input", "motionevent", "MOVE", x, y)
+                time.sleep(.2)  # Settle velocity before releasing.
+                shell("cmd", "input", "motionevent", "MOVE", x, y)
+            finally:
+                shell("cmd", "input", "motionevent", "UP", x, y)
+        shift = anchor - find("Start Go for a walk")[1]
+        assert abs(shift - offset) <= 8 * dp, (theme, offset, shift)
 
-    contrast = "high_text_contrast_enabled"
-    saved = shell("settings", "get", "secure", contrast)
+    saved = {key: shell("settings", "get", "secure", key)
+             for key in ("high_text_contrast_enabled", "contrast_level")}
     try:
         for theme, mode, high in (("dark", "yes", False), ("contrast", "yes", True), ("light", "no", False)):
             shell("am", "force-stop", package)
             shell("cmd", "uimode", "night", mode)
-            shell("settings", "put", "secure", contrast, int(high))
+            for key in saved:
+                shell("settings", "put", "secure", key, int(high))
             shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
             play = find("Start Water the plants")
-            first = find("Start Book train tickets")
+            anchor = find("Start Go for a walk")[1]
             heading = check_tab("Today")
             dock = find("Open Progress")
             add = find("Add task", role="android.widget.ImageButton")
             width, height = device.window_size()
             dp = (dock[3] - dock[1]) / 48
-            assert play[1] < first[1] and play[3] - play[1] > 60 * dp
+            assert play[1] < anchor and play[3] - play[1] > 60 * dp
             center = (play[1] + play[3]) // 2
             if not high:
-                scroll(round(34 * dp))
+                scroll_to(round(34 * dp))
                 capture(f"agenda-{theme}-under-header")
-            scroll(center - (first[1] - find("Start Book train tickets")[1]))
+            scroll_to(center)
             name = f"agenda-{theme}-half-green"
             capture(name)
-            shift = first[1] - find("Start Book train tickets")[1]
-            assert abs(shift - center) < 12 * dp, (name, center, shift)
+            shift = anchor - find("Start Go for a walk")[1]
+            assert abs(shift - center) <= 8 * dp, (name, center, shift)
             assert check_tab("Today") == heading and find("Open Progress") == dock
             with Image.open(out / f"{name}.png") as image:
                 if high:
@@ -998,15 +1006,16 @@ def long_agenda():
                                                  ink.crop((1, 0, ink.width, ink.height)))
                     assert edge.getextrema()[1] > 55, (name, bounds)
             if not high:
-                shell("input", "swipe", width // 2, height * 3 // 4, width // 2, height // 4, 480)
+                shell("input", "swipe", width // 2, height * 7 // 10, width // 2, height // 5, 480)
                 capture(f"agenda-{theme}-end")
                 last = find("Start Write project brief")
                 assert last[3] + 16 * dp <= add[1] and find("Open Progress") == dock
     finally:
-        if saved == "null":
-            shell("settings", "delete", "secure", contrast)
-        else:
-            shell("settings", "put", "secure", contrast, saved)
+        for key, value in saved.items():
+            if value == "null":
+                shell("settings", "delete", "secure", key)
+            else:
+                shell("settings", "put", "secure", key, value)
 
 
 def date_label(offset):
