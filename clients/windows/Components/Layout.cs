@@ -98,7 +98,7 @@ static partial class UI
                 required = text + edit.Padding.Left + edit.Padding.Right + action +
                     button.Padding.Left + button.Padding.Right + 12 + Design.ControlGap;
             }
-            caption.Visibility = edit.ActualWidth + button.ActualWidth >= required
+            caption.Visibility = Grid.GetRow(button) == Grid.GetRow(edit) && edit.ActualWidth + button.ActualWidth >= required
                 ? Visibility.Visible : Visibility.Collapsed;
         }
         edit.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
@@ -115,19 +115,28 @@ static partial class UI
             // squeezing its name into a column narrower than a single word.
             var last = Grid.GetColumn(phase);
             var inset = phase.Margin;
+            var padding = edit.Padding;
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             void Arrange()
             {
                 var below = row.ActualWidth < TypeSize(330);
+                var alone = below && schedule == null;
                 Grid.SetRow(phase, below ? 1 : 0);
-                Grid.SetColumn(phase, below ? Grid.GetColumn(edit) : last);
-                Grid.SetColumnSpan(phase, below ? last - Grid.GetColumn(edit) + 1 : 1);
-                phase.HorizontalAlignment = below ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-                phase.Margin = below ? new Thickness(2, 0, 0, 0) : inset;
+                Grid.SetColumn(phase, alone ? Grid.GetColumn(edit) : last);
+                Grid.SetColumnSpan(phase, alone ? last - Grid.GetColumn(edit) + 1 : 1);
+                phase.HorizontalAlignment = alone ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                phase.Margin = alone ? new Thickness(2, 0, 0, 0) : inset;
                 var alignment = below ? VerticalAlignment.Top : VerticalAlignment.Stretch;
                 if (leading != null) leading.VerticalAlignment = alignment;
-                if (schedule != null) schedule.VerticalAlignment = alignment;
+                if (schedule != null)
+                {
+                    // Keep the two actions together. The full first row can
+                    // then fit the overnight time range and its day label.
+                    Grid.SetRow(schedule, below ? 1 : 0);
+                    Grid.SetColumnSpan(edit, below ? last - Grid.GetColumn(edit) + 1 : 1);
+                    edit.Padding = below ? new Thickness(padding.Left, 0, padding.Right, 0) : padding;
+                }
             }
             row.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
             OnTypeChange(row, Arrange);

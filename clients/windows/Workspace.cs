@@ -265,7 +265,7 @@ sealed partial class Agenda
             OnArrangePlan(fitHeading);
         }
         var group = new StackPanel { Children = { bar, details } };
-        if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
+        if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan || TypeSize(1) >= 2 ? 8 : 16));
         header.Children.Add(group);
     }
 

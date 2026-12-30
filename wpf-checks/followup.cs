@@ -1,4 +1,7 @@
             void Log(string s)=>File.AppendAllText("trace.txt",s+"\n");
+            // The two hosted processes share a user profile. Exercise the
+            // persisted hidden state, then begin the next set with time shown.
+            if(hideTime){Log("Restored hidden time on launch");ToggleTime();}
             int failures=0;
             void Check(bool value,string msg){if(!value){Log("FAIL "+msg);failures++;}}
             string Name(DependencyObject b)=>System.Windows.Automation.AutomationProperties.GetName(b);
@@ -171,7 +174,9 @@
             Log($"reduced: immediate open, hidden clock '{clockDigits.Text}', no progress {miniProgress==null}");
             ToggleTime();fixtureMotion=true;
             await Resize(564,2.25,644);
-            captureTitle.Focus();viewport.ScrollToTop();await Task.Delay(180);Snap("narrow-focus");
+            Keyboard.ClearFocus();viewport.ScrollToTop();await Task.Delay(180);Snap("narrow-focus");
+            Log($"narrow viewport {Box(viewport)}, schedule {Box(ScheduleAction())}, phase {Box(RowPhase())}");
+            Check(Box(RowPhase()).Left-Box(ScheduleAction()).Right>=12&&Box(RowPhase()).Bottom<=Box(viewport).Bottom,"225% disclosure");
             var resume=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Resume");
             var pill=Box((Border)resume.Template.FindName("Face",resume));var verb=Box(All(resume).OfType<TextBlock>().Single());
             var opt=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
