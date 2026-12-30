@@ -31,7 +31,9 @@ Align the leading edge of featured and ordinary task titles. In the Android edit
 
 On Mac and Windows, center the agenda in the pane beside the sidebar. Use the responsive gutters and width limit under **Desktop navigation** below. On phones use 18-unit gutters. Keep the date on the left and Search and More on the right. Give quick capture the remaining width beside the timer shortcut.
 
-While idle on Today, feature one **Up next** task using the same local-time recommendation as Suggestions. Skip earlier work and repeat previews. Use a pale blue to ice-blue gradient (deep navy in dark mode) and a play dial. Fill one tick per minute up to an hour, leaving the dial open for count-up. Show the actual duration that play will start. Keep saved estimates distinct when they differ from the timer. Retain a compact row in short windows.
+While idle on Today, feature one **Up next** task using the same local-time recommendation as Suggestions. Skip earlier work and repeat previews. Use a pale blue to ice-blue gradient (deep navy in dark mode). Show the start duration or **Count up** beside the caption. Keep saved estimates distinct when they differ from the timer.
+
+Use one solid `focusSignal` circle with a canvas-colored play symbol, optically centered slightly to the right. The circle measures 48 units or 42 in a compact row, with a larger transparent target. In short Android windows use 40 within a 48-unit target. Keep the same shape for every duration. A partial ring suggests work has already started, so reserve progress marks for active sessions and goals.
 
 On Today, place **Overdue · count** immediately after Up next, or first when there is no featured task. Keep every pending row expanded in the scrolling list. Use a static accessible heading without a chevron. Only Completed can fold. Omit the heading when the group empties. A running occurrence stays in the player, and overdue work prevents an empty or finished day.
 

@@ -39,21 +39,19 @@ sealed partial class Agenda
     FrameworkElement TaskStart(JsonNode task, int? featuredMinutes = null)
     {
         bool primary = featuredMinutes.HasValue;
-        var triangle = Glyph(Symbol.Play, primary ? Paper : TaskPlayInk, primary ? 22 : 17);
-        int size = primary ? 50 : 36;
-        FrameworkElement face = new Border { Width = size, Height = size,
-            CornerRadius = new CornerRadius(size / 2), Background = primary ? Accent : TaskPlay, Child = triangle };
-        if (featuredMinutes is int minutes)
-        {
-            var dial = new Dial(76, 2, Accent)
-            {
-                MinuteMarks = true, Fraction = Math.Min(1, minutes / 60d), Children = { face }
-            };
-            var box = new Viewbox { Child = dial };
-            OnArrangePlan(() => box.Width = box.Height = compactPlan ? 62 : 76);
-            face = box;
-        }
+        var triangle = Glyph(Symbol.Play, primary ? Paper : TaskPlayInk, primary ? 24 : 17);
+        var face = new Border { Width = 36, Height = 36,
+            CornerRadius = new CornerRadius(24), Background = primary ? Accent : TaskPlay, Child = triangle };
         var play = Btn(face, () => Act("start", task), Brushes.Transparent);
+        if (primary)
+        {
+            OnArrangePlan(() =>
+            {
+                play.Width = play.Height = compactPlan ? 66 : 80;
+                face.Width = face.Height = compactPlan ? Design.CompactPlay : Design.FeaturedPlay;
+                triangle.LayoutTransform = compactPlan ? new ScaleTransform(.875, .875) : Transform.Identity;
+            });
+        }
         TrackFocus(play, (task["id"]!.ToString(), "play"));
         play.Padding = new Thickness(primary ? 2 : 1);
         var name = (session == null ? "Start " : "Switch focus to ") + task["title"];

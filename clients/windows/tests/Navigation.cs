@@ -52,3 +52,7 @@ nav.Reveal(past, today, detail);
 Check(nav.Back(overview: true).Scroll == 18 && nav.Current.Overview, "All upcoming skips nested search results");
 nav.Navigate(Page.Today, Here());
 Check(!nav.CanGoBack && nav.Current.CaptureDate(tomorrow) == tomorrow, "Today always follows local midnight");
+var end = new DateTime(2027, 1, 31);
+var month = new PlanLocation(Page.Upcoming, end, end, true);
+Check(month.Browse(1, today).Browse(-1, today).CalendarDate(today) == end,
+    "Returning from February restores the selected week");

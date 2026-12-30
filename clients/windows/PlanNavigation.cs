@@ -16,7 +16,10 @@ readonly record struct PlanLocation(Page Page, DateTime? Agenda = null, DateTime
     public PlanLocation Browse(int step, DateTime today)
     {
         var date = CalendarDate(today);
-        return this with { Anchor = Month ? date.AddMonths(step) : date.AddDays(7 * step) };
+        var next = Month ? date.AddMonths(step) : date.AddDays(7 * step);
+        var home = CaptureDate(today);
+        if (Month && next.Year == home.Year && next.Month == home.Month) next = home;
+        return this with { Anchor = next == home ? Agenda : next };
     }
 }
 

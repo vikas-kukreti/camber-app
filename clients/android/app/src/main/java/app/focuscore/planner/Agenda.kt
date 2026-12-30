@@ -762,6 +762,7 @@ class Agenda : Surfaces() {
             plan.pendingScroll = null
             if (tab == PlanTab.Upcoming && app.selectedDate != null) allUpcoming()
             else plan.scroll.smoothScrollTo(0, 0)
+            updateBack()
             return
         }
         tab = destination
@@ -803,6 +804,10 @@ class Agenda : Surfaces() {
     private fun showDate(value: LocalDate) {
         val previous = app.selectedDate
         val sameTab = tab == PlanTab.Upcoming
+        if (previous == value && anchor == value) {
+            // The cached header survives reselection, so collapse its live grid too.
+            plan.pane(PlanTab.Upcoming).scroll.strip?.settle(false)
+        }
         if (previous == null) {
             overviewScroll = plan.pane(PlanTab.Upcoming).position
             overviewPage = calendarPage
@@ -1118,7 +1123,7 @@ class Agenda : Surfaces() {
             describe(it)
         }, app.selectedDate, { date ->
             val focus = headingArea.findFocus()
-            calendarPage = date
+            calendarPage = date.takeUnless { it == dateFor(PlanTab.Upcoming) }
             draw()
             if (focus === previous || focus === next) {
                 headingArea.findViewWithTag<View>(focus.tag)?.requestFocus()
@@ -1842,9 +1847,20 @@ class Agenda : Surfaces() {
             if (Build.VERSION.SDK_INT >= 30) play.stateDescription = if (primary) timing else null
             play.isLongClickable = !switching
             play.imageTintList = android.content.res.ColorStateList.valueOf(tint)
-            play.background = if (feature) StartDial(accent, minutes) else android.graphics.drawable.InsetDrawable(
-                shape(if (primary) accent else Design.taskPlay(dark), 20), dp(if (primary) 4 else 6)
-            )
+            // The caption carries the duration. Keep the circle and hit area stable.
+            val face = when {
+                !primary -> 36
+                compactHeight -> 40
+                dense -> Design.compactPlay
+                else -> Design.featuredPlay
+            }
+            val oval = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(if (primary) accent else Design.taskPlay(dark))
+            }
+            play.background = android.graphics.drawable.InsetDrawable(oval, dp((size - face) / 2))
+            play.scaleType = ImageView.ScaleType.FIT_CENTER
+            play.pad((size - if (feature && !dense) 24 else 20) / 2)
             play.layoutParams = (play.layoutParams as LinearLayout.LayoutParams).apply {
                 width = dp(size)
                 height = dp(size)
@@ -1972,7 +1988,7 @@ class Agenda : Surfaces() {
                     iconButton(R.drawable.play_solid, "", Color.TRANSPARENT, ink) { startFocus(t) }
                         .apply {
                             play = this
-                            focusPress()
+                            focusPress(.96f)
                             accessibilityDelegate = object : View.AccessibilityDelegate() {
                                 override fun onInitializeAccessibilityNodeInfo(
                                     host: View, info: android.view.accessibility.AccessibilityNodeInfo,

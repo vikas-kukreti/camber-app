@@ -1107,8 +1107,14 @@ def check_agenda(name):
             if index == 0:
                 assert title[3] < bounds[1] < title[3] + play.height
                 assert play.width > controls[0][3] - controls[0][1]
-                blue = sum(n for (r, g, b), n in colors.items() if b > r + 75)
-                assert blue > play.width * play.height * .2, (name, task, blue)
+                fill = (138, 180, 255) if night else (25, 86, 175)
+                assert colors.get(fill, 0) > play.width * play.height * .25, (name, task, colors.get(fill, 0))
+                # Only the filled circle belongs here, with clear space around it.
+                for x in range(play.width):
+                    for y in range(play.height):
+                        if (x - play.width / 2) ** 2 + (y - play.height / 2) ** 2 > (play.width * .37) ** 2:
+                            r, g, b = play.getpixel((x, y))
+                            assert b - r < 75, (name, task, x, y)
             else:
                 # Check both the larger gap after Up next and the 2dp row seams.
                 gap = [y for y in range(previous[3], bounds[1])

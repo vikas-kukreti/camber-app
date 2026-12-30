@@ -1160,8 +1160,8 @@ sealed partial class Agenda : Window
                     title.LineHeight = compactPlan ? 26 : 28;
                     title.MaxHeight = 2 * title.LineHeight;
                 });
-                var timing = duration == 0 ? "Count up" : (int)t["minutes"]! == 0 ?
-                    $"{duration} min timer" : $"{duration} min estimated";
+                var timing = duration == 0 ? "Count up" : (int)t["minutes"]! == duration ?
+                    $"{duration} min" : $"{duration} min timer";
                 var next = Text($"{Design.NextUp} · {timing}", Design.Metadata, Accent);
                 body.Children.Add(next);
                 details = details.Length == 0 ? next.Text : $"{next.Text} · {details}";

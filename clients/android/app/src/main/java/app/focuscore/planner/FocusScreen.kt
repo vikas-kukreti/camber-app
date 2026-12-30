@@ -19,7 +19,7 @@ import org.json.JSONObject
 internal val Context.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
 internal const val hideFocusDigits = "hideFocusDigits"
 
-internal fun View.focusPress() {
+internal fun View.focusPress(pressedScale: Float = .98f) {
     fun scale(factor: Float) = ObjectAnimator.ofPropertyValuesHolder(this,
         PropertyValuesHolder.ofFloat(View.SCALE_X, factor),
         PropertyValuesHolder.ofFloat(View.SCALE_Y, factor),
@@ -28,7 +28,7 @@ internal fun View.focusPress() {
         interpolator = PathInterpolator(.32f, .72f, 0f, 1f)
     }
     stateListAnimator = StateListAnimator().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), scale(.98f))
+        addState(intArrayOf(android.R.attr.state_pressed), scale(pressedScale))
         addState(intArrayOf(), scale(1f))
     }
 }

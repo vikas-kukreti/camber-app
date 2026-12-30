@@ -24,9 +24,9 @@ window, hover over an icon to see its name. On phones, swipe left or right acros
 to switch tabs. The timer stays in place. **Today** always shows the current
 local day. In short phone windows you can find these
 shortcuts in **…**. On Today, **Up next** and **Suggestions** use your
-schedule, recent work and resume notes to pick the same task. The dial shows
-the duration that play will start, up to a full hour. **Count up** leaves
-the dial open. On an empty day, use the start button to focus without a task.
+schedule, recent work and resume notes to pick the same task. The caption
+beside **Up next** shows the duration or **Count up**. Press play to start.
+On an empty day, use the start button to focus without a task.
 
 - **Quick capture.** Try `DSA 45m`, `Buy groceries tomorrow at 6pm`,
   `Submit assignment Friday` or `Read every night at 9`. Camber recognizes

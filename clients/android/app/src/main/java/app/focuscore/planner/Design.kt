@@ -42,6 +42,8 @@ object Design {
     const val rowOuter = 16
     const val rowInner = 3
     const val rowGap = 2
+    const val featuredPlay = 48
+    const val compactPlay = 42
     const val bannerRadius = 22
     const val mobileGutter = 18
     const val desktopGutter = 32

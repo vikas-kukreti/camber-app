@@ -100,7 +100,7 @@ internal class WeekStrip(
             setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(when {
                 selectedDay -> Color.WHITE
-                current -> host.paper
+                current -> host.accent
                 !inMonth -> calendarMuted
                 else -> host.ink
             })
@@ -122,20 +122,19 @@ internal class WeekStrip(
             val x = width / 2f
             val y = height / 2f
             val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
-            if (selectedDay || current) {
-                marker.color = if (selectedDay) host.actionFill else host.accent
+            if (selectedDay) {
+                marker.color = host.actionFill
                 canvas.drawCircle(x, y, radius, marker)
-                if (current && !selectedDay) {
-                    marker.style = Paint.Style.STROKE
-                    marker.strokeWidth = host.dp(1).toFloat()
-                    marker.color = host.accent
-                    canvas.drawCircle(x, y, radius - marker.strokeWidth / 2, marker)
-                    marker.style = Paint.Style.FILL
-                }
+            } else if (current) {
+                marker.style = Paint.Style.STROKE
+                marker.strokeWidth = host.dp(1).toFloat()
+                marker.color = host.accent
+                canvas.drawCircle(x, y, radius - marker.strokeWidth / 2, marker)
+                marker.style = Paint.Style.FILL
             }
             super.onDraw(canvas)
             if (marked && !selectedDay) {
-                marker.color = if (current) host.paper else if (inMonth) host.accent else calendarMuted
+                marker.color = if (current || inMonth) host.accent else calendarMuted
                 canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
             }
         }
@@ -179,9 +178,11 @@ internal class WeekStrip(
 
     private fun destination(forward: Boolean): LocalDate {
         val step = if (forward) 1L else -1L
-        if (expanded) return date.plusMonths(step)
-        val start = weekStart.plusWeeks(step)
-        return if (today.with(weekday, 1L) == start) today else start
+        if (!expanded) return date.plusWeeks(step)
+        val target = date.plusMonths(step)
+        // Return to the original week after a short month clamps the 29th–31st.
+        val home = selected ?: today.plusDays(1)
+        return if (target.year == home.year && target.month == home.month) home else target
     }
 
     private fun stopPaging() {

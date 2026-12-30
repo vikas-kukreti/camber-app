@@ -20,7 +20,7 @@
 
 - [x] Align heading, task and metadata hierarchy and accommodate enlarged text.
 - [x] Keep tab selections legible through reversible swipes, direct jumps and reduced motion.
-- [x] Separate neutral task rows with canvas gaps and quiet play controls. Retain the featured dial on Today.
+- [x] Separate neutral task rows with canvas gaps and quiet play controls. Keep Up next solid and show duration in its caption.
 - [x] Keep moving content legible under the fixed phone controls with backdrop filtering, tint and opaque fallbacks.
 
 ## Release gate

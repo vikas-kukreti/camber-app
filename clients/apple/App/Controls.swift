@@ -905,44 +905,6 @@ struct AgendaRowSurface: ViewModifier {
     }
 }
 
-private struct MinuteTicks: Shape {
-    func path(in rect: CGRect) -> Path {
-        var ticks = Path()
-        let radius = min(rect.width, rect.height) / 2
-        for index in 0..<60 {
-            let angle = CGFloat(index) * .pi / 30
-            let inner = radius - (index.isMultiple(of: 5) ? 4 : 2)
-            let x = sin(angle), y = -cos(angle)
-            ticks.move(to: CGPoint(x: rect.midX + x * inner, y: rect.midY + y * inner))
-            ticks.addLine(to: CGPoint(x: rect.midX + x * radius, y: rect.midY + y * radius))
-        }
-        return ticks
-    }
-}
-
-// A static preview of the configured session, independent of the live clock.
-private struct StartDial: View {
-    let minutes: Int
-    let compact: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let size: CGFloat = compact ? 54 : 66
-        let accent = Design.focusSignal(scheme)
-        ZStack {
-            MinuteTicks().stroke(accent.opacity(0.48), lineWidth: 0.9)
-            if minutes > 0 {
-                Circle().inset(by: 1).trim(from: 0, to: min(1, CGFloat(minutes) / 60))
-                    .stroke(accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            Circle().fill(actionFill).padding(8)
-            Image(systemName: "play.fill").font(.system(size: compact ? 16 : 20))
-                .foregroundStyle(.white).offset(x: 1)
-        }.frame(width: size, height: size)
-    }
-}
-
 struct MoveToToday: View {
     let task: Item
     let move: () -> Void
@@ -989,7 +951,7 @@ struct TaskRow: View {
     private var estimate: String {
         guard let minutes = focusMinutes else { return "" }
         if minutes == 0 { return "Count up" }
-        return Design.durationText(minutes) + (task.minutes == 0 ? " timer" : "")
+        return Design.durationText(minutes) + (task.minutes == minutes ? "" : " timer")
     }
     private var metadata: String {
         var parts = [String]()
@@ -1062,8 +1024,15 @@ struct TaskRow: View {
     }
 
     @ViewBuilder private var play: some View {
-        if let focusMinutes {
-            StartDial(minutes: focusMinutes, compact: small)
+        if featured {
+            let size = small ? Design.compactPlay : Design.featuredPlay
+            let target: CGFloat = small ? 54 : 66
+            Image(systemName: "play.fill").resizable().scaledToFit()
+                .frame(width: small ? 13 : 15, height: small ? 15 : 17)
+                .foregroundStyle(Design.canvas(scheme)).offset(x: 1)
+                .frame(width: size, height: size)
+                .background(Design.focusSignal(scheme), in: Circle())
+                .frame(width: target, height: target)
         } else {
             Image(systemName: "play.fill").font(.system(size: 13))
                 .foregroundStyle(Design.taskPlayInk(scheme))
@@ -1121,7 +1090,7 @@ struct TaskRow: View {
                 }.accessibilityLabel(Design.viewTask).help(Design.viewTask)
             } else if !task.done {
                 Button { act("start") } label: { play }
-                    .buttonStyle(Press(scale: 0.92))
+                    .buttonStyle(Press(scale: 0.96))
                     .accessibilityLabel((switching ? "Switch focus to " : "Start ") + task.title)
                     .accessibilityValue(estimate)
                     .help(switching ? Design.switchFocus : Design.startFocus)

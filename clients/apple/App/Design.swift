@@ -82,6 +82,8 @@ enum Design {
     static let rowOuter: CGFloat = 16
     static let rowInner: CGFloat = 3
     static let rowGap: CGFloat = 2
+    static let featuredPlay: CGFloat = 48
+    static let compactPlay: CGFloat = 42
     static let bannerRadius: CGFloat = 22
     static let mobileGutter: CGFloat = 18
     static let desktopGutter: CGFloat = 32

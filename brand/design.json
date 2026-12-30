@@ -42,6 +42,8 @@
     "rowOuter": 16,
     "rowInner": 3,
     "rowGap": 2,
+    "featuredPlay": 48,
+    "compactPlay": 42,
     "bannerRadius": 22,
     "mobileGutter": 18,
     "desktopGutter": 32,

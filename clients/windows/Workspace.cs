@@ -667,7 +667,6 @@ sealed partial class Agenda
         readonly Pen arc;
         readonly bool large;
         public Pen? Track { get; init; }
-        public bool MinuteMarks { get; init; }
         static readonly DependencyProperty RevealProperty = DependencyProperty.Register(
             "Reveal", typeof(double), typeof(Dial),
             new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -692,21 +691,6 @@ sealed partial class Agenda
         {
             var c = Width / 2;
             var r = c - (large ? Design.DialInset : arc.Thickness / 2);
-            if (MinuteMarks)
-            {
-                var minute = new Pen(arc.Brush, 1);
-                var hour = new Pen(arc.Brush, 1.5);
-                dc.PushOpacity(.56);
-                for (int i = 0; i < 60; i++)
-                {
-                    var (x, y) = Math.SinCos(i * Math.Tau / 60);
-                    Point Mark(double radius) => new(c + x * radius, c - y * radius);
-                    bool major = i % 5 == 0;
-                    dc.DrawLine(major ? hour : minute, Mark(r - 4), Mark(r - (major ? 8 : 6)));
-                }
-                dc.Pop();
-                if (value <= 0) return; // Count up has no duration arc or track.
-            }
             dc.PushOpacity(value >= 1 || Track != null ? 1 : .21);
             dc.DrawEllipse(null, value >= 1 ? arc : Track ?? arc, new Point(c, c), r, r);
             dc.Pop();

@@ -6,6 +6,8 @@ import android.content.res.Configuration
 import android.graphics.Insets
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.VectorDrawable
 import android.os.Looper
 import android.view.KeyEvent
@@ -316,6 +318,26 @@ class AgendaTest {
         until { bars().any { it.isSelected } }
         assertEquals(target, bars().single { it.isSelected }.tag)
         assertTrue(button("Next week").isEnabled)
+        root().tree().filterIsInstance<TextView>().single { it.text == Design.openDay && it.isShown }.selectTab()
+        assertEquals(target, controller.get().app.selectedDate)
+        assertTrue(button("Open Upcoming").isSelected)
+        val draft = root().tree().filterIsInstance<EditText>().single()
+        val title = "Review project costs"
+        draft.setText(title)
+        button("Save task").performClick()
+        until { controller.get().currentPage != null }
+        val form = checkNotNull(controller.get().currentPage)
+        assertTrue(form.tree().filterIsInstance<TextView>().any { it.isShown && it.text.startsWith("This date is in the past") })
+        assertTrue(form.tree().filterIsInstance<EditText>().any { it.text.toString() == title })
+        assertTrue(controller.get().app.view!!.tasks().none { it.getString("title") == title })
+        form.dismiss()
+        until { controller.get().currentPage == null }
+        controller.recreate()
+        until { root().tree().any { it.isShown && it.contentDescription == "Open Upcoming" && it.isSelected } }
+        controller.get().onKeyUp(KeyEvent.KEYCODE_ESCAPE, KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        until { bars().any { it.isSelected } }
+        assertEquals(target, bars().single { it.isSelected }.tag)
+        assertEquals(null, controller.get().app.selectedDate)
         root().tree().filterIsInstance<TextView>().single { it.text == Design.showWeek && it.isShown }.performClick()
         assertTrue(bars().none { it.isSelected })
         controller.pause().stop().destroy()
@@ -533,6 +555,19 @@ class AgendaTest {
     }
 
     @Test
+    fun returningFromFebruaryRestoresTheSelectedWeek() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val end = LocalDate.of(2027, 1, 31)
+        var page = end
+        fun strip() = WeekStrip(controller.get(), page, emptySet(), true, {}, end, { page = it }) {}
+        strip().page(true)
+        assertEquals(LocalDate.of(2027, 2, 28), page)
+        strip().page(false)
+        assertEquals(end, page)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     fun calendarSoftensOnlyWeekdaysAndAdjacentMonths() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
@@ -579,6 +614,12 @@ class AgendaTest {
     private fun addOn(date: LocalDate): String {
         val pattern = if (date.year == LocalDate.now().year) "MMM d" else "MMM d, uuuu"
         return "Add to ${date.format(java.time.format.DateTimeFormatter.ofPattern(pattern))}"
+    }
+
+    private fun playFill(button: View): Int {
+        val face = (button.background as InsetDrawable).drawable as GradientDrawable
+        assertEquals(GradientDrawable.OVAL, face.shape)
+        return face.color!!.defaultColor
     }
 
     private fun until(check: () -> Boolean) {
@@ -793,8 +834,8 @@ class AgendaTest {
             .put("minutes", 5).put("repeat", "none")
         app.send(command("save").put("task", alternative))
         until { control("Start Arrange files") != null }
-        assertTrue((control("Start Study trees") as ImageButton).background is StartDial)
-        assertFalse((control("Start Arrange files") as ImageButton).background is StartDial)
+        assertEquals(controller.get().accent, playFill(control("Start Study trees")!!))
+        assertEquals(Design.taskPlay(controller.get().dark), playFill(control("Start Arrange files")!!))
         view().menu("Suggestions")
         val suggestions = controller.get().currentPage!!
         val list = suggestions.tree().filterIsInstance<android.widget.ListView>().single()
@@ -1477,11 +1518,12 @@ class AgendaTest {
         for (play in plays) {
             val row = play.parent as ViewGroup
             if (play === plays.first()) {
-                assertTrue(play.background is StartDial)
+                assertEquals(activity.accent, playFill(play))
                 val time = if (suggested.optInt("minutes") == 0) "25 min timer" else durationText(suggested.getInt("minutes"))
                 assertTrue(row.tree().filterIsInstance<TextView>().any { it.text == "Up next  ·  $time" })
                 assertTrue(play.layoutParams.width >= activity.dp(60))
             } else {
+                assertEquals(Design.taskPlay(activity.dark), playFill(play))
                 assertEquals(Design.taskField(activity.dark), (row.background as TaskSurface).color!!.defaultColor)
                 assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
             }

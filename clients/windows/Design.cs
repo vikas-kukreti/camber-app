@@ -43,6 +43,8 @@ static class Design
     public const int RowOuter = 16;
     public const int RowInner = 3;
     public const int RowGap = 2;
+    public const int FeaturedPlay = 48;
+    public const int CompactPlay = 42;
     public const int BannerRadius = 22;
     public const int MobileGutter = 18;
     public const int DesktopGutter = 32;
