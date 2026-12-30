@@ -250,6 +250,7 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 ScrollView {
                     content().padding(.horizontal, horizontal)
                         .padding(.bottom, Footer.self == EmptyView.self ? vertical : spacing)
+                        .background { MacScrollDocument().frame(width: 1, height: 1) }
                 }.scrollBounceBehavior(.basedOnSize)
             }
         #endif

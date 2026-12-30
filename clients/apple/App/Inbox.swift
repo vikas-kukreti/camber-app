@@ -10,19 +10,8 @@ struct DaySuggestions: View {
     @State private var saving = false
     @State private var error = ""
 
-    // On macOS custom relative fonts can keep their base size even when
-    // the layout switches to accessibility sizes. Scale the type as well.
-    private func textStyle(_ font: Font, size: CGFloat) -> Font {
-        #if os(macOS)
-        if typeSize.isAccessibilitySize {
-            return .custom("GoogleSans-Regular", fixedSize: (size * 1.4).rounded())
-        }
-        #endif
-        return font
-    }
-
-    private var detail: Font { textStyle(Design.detailLabel, size: Design.metadata) }
-    private var heading: Font { textStyle(Design.summaryHeading, size: Design.summaryTitle) }
+    private var detail: Font { typeSize.formFont(Design.detailLabel, size: Design.metadata) }
+    private var heading: Font { typeSize.formFont(Design.summaryHeading, size: Design.summaryTitle) }
 
     private func recommendation(_ task: Item, _ suggestion: Store.Suggestion) -> some View {
         let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -81,7 +70,7 @@ struct DaySuggestions: View {
 
     @ViewBuilder private func group(_ title: String, _ tasks: [Item], start: Bool = false) -> some View {
         if !tasks.isEmpty {
-            Text(title).font(textStyle(Design.sectionHeading, size: Design.sectionTitle)).accessibilityAddTraits(.isHeader)
+            Text(title).font(typeSize.formFont(Design.sectionHeading, size: Design.sectionTitle)).accessibilityAddTraits(.isHeader)
                 #if os(macOS)
                 .foregroundStyle(title == Design.overdue ? Design.danger(scheme) : Design.ink(scheme))
                 .padding(.top, 16).padding(.bottom, 8)
@@ -97,7 +86,7 @@ struct DaySuggestions: View {
                 #endif
                 layout {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(task.title).font(textStyle(Design.taskHeading, size: Design.taskTitle))
+                        Text(task.title).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
                             #if os(macOS) && FOCUS_SMOKE_TEST
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                 if task.title == "Meditate" { ClockRenderProbe.suggestionLine = height }
