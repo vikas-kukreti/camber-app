@@ -1,6 +1,21 @@
 from pathlib import Path
 src=Path('clients/windows')
 prog=src/'Program.cs'
+fixture=Path('wpf-checks/followup.cs').read_text()
+if Path('wpf-checks/note-only').exists():
+    # Reuse the same session, layout and keyboard checks with the original
+    # production bindings, avoiding another 60-second wait in each theme.
+    def between(start,end):
+        a=fixture.index(start)
+        return fixture[a:fixture.index(end,a)]
+    fixture=(
+        between('            void Log(', '            await Resize(750);')+
+        between('            var item=state!', '            Button RowPhase()')+
+        between('            void PhaseFixture(', '            PhaseFixture(paused:false,rest:true,prep:true);')+
+        between('            void FocusFrame(', '            var finishButton=')+
+        between('            await Resize(730,2.25);', '            PhaseFixture(300,paused:false,rest:true,retained:true);')+
+        between('            string FocusLocation(){', '            async Task Privacy(')+
+        fixture[fixture.index('            Log($"completed '):])
 t=prog.read_text().replace('ThemeMode = ThemeMode.System','ThemeMode = Environment.GetEnvironmentVariable("C142DARK")=="1"?ThemeMode.Dark:ThemeMode.Light')
 t=t.replace('using (var owner = new Mutex', '''AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.ExceptionObject.ToString());Environment.Exit(2);};
         using (var owner = new Mutex''')
@@ -12,7 +27,7 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
             Call(new{op="open",path=Path.GetFullPath("plan.json")});
             Call(new{op="sounds",value=false});Call(new{op="goal",minutes=60});
             Accept(Call(new{op="read"}));await Task.Delay(250);
-''' + Path('wpf-checks/followup.cs').read_text()+'''
+''' + fixture+'''
             File.AppendAllText("trace.txt","PASS\\n");Environment.Exit(0);
         };
     }

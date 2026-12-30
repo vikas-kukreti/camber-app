@@ -445,8 +445,9 @@
                     view.Focus();await SendKeys("{PGUP}");Check(view.VerticalOffset==0,"PageUp returns to top");
                     view.ScrollToTop();await Task.Delay(140);Snap("expanded-"+id+"-return",win);
                     Check(fade.IsVisible&&view.VerticalOffset==0&&Box(primary,win)==p&&Box(secondary,win)==q&&Box(largeClock!,win)==initialDigits,"top anchors");
-                    step.Focus();step.BringIntoView();await Task.Delay(220);Snap("expanded-scroll-keyboard",win);
-                    Check(step.IsKeyboardFocused&&!fade.IsVisible&&Box(step,win).Bottom<=Box(view,win).Bottom+1&&Box(primary,win)==p&&Box(largeClock!,win)==initialDigits,"Next step focus");
+                    await SendKeys("{TAB}",420);Snap("expanded-scroll-keyboard",win);
+                    Log($"Keyboard step bottom inset {Box(view,win).Bottom-Box(step,win).Bottom}, offset {view.VerticalOffset}/{view.ScrollableHeight}");
+                    Check(step.IsKeyboardFocused&&!fade.IsVisible&&Box(step,win).Bottom<=Box(view,win).Bottom-3.5&&Box(primary,win)==p&&Box(largeClock!,win)==initialDigits,"Next step focus");
                 }
             }
             await Expanded("focus");PhaseFixture(notes:true);await Expanded("paused");
