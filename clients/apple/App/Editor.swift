@@ -841,7 +841,9 @@ struct Preferences: View {
                     HStack(spacing: 12) {
                         Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
                         Spacer()
-                        BackToPlan(action: back).keyboardShortcut(.cancelAction)
+                        // Keep the label legible as enabled switches scroll behind the blur.
+                        BackToPlan(foreground: scheme == .dark ? Color.white : Design.ink(scheme), action: back)
+                            .keyboardShortcut(.cancelAction)
                     }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
                         .frame(maxWidth: Design.desktopWidth)
                 } footer: { EmptyView() } pages: { _ in
