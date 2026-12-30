@@ -17,6 +17,7 @@
             case sidebar(count: Int?, size: DynamicTypeSize)
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
+        static let immersiveStep = PassthroughSubject<Int, Never>()
         static let scroll = PassthroughSubject<String, Never>()
         static let transparency = CurrentValueSubject<PlanTransparency, Never>(.system)
         static var slowPhase = false
@@ -94,6 +95,24 @@
         let field = samples[samples.count / 2]
         let ink = samples[dark ? samples.count - 10 : 9]
         return (max(ink, field) + 0.05) / (min(ink, field) + 0.05)
+    }
+
+    // The recording indicator belongs to macOS and appears only in the
+    // display composite. Match the entire antialiased disk observed on the
+    // 1× runner, centered eight pixels from the top and right edges. A partial
+    // disk, wrong color, or even one extra edge pixel must fail the check.
+    private func recordingPixel(x: Int, y: Int, width: Int, red: Int, green: Int, blue: Int) -> Bool {
+        let dx = abs(2 * (width - 8 - x) - 1)
+        let dy = abs(2 * (8 - y) - 1)
+        let expected: (Int, Int, Int)
+        switch dx * dx + dy * dy {
+        case 2, 10: expected = (84, 82, 204)
+        case 18: expected = (73, 71, 177)
+        case 26: expected = (42, 41, 101)
+        case 34: expected = (17, 16, 39)
+        default: return false
+        }
+        return max(abs(red - expected.0), abs(green - expected.1), abs(blue - expected.2)) <= 5
     }
 
     // Measure the window-server composite, including the strip *outside*
@@ -229,6 +248,23 @@
 
     private func checkFocusOptions() {
         checkWeekReport()
+        precondition(Design.immersiveShiftSeconds == 60 && Design.immersivePositions.count == 9)
+        for safe in [CGSize(width: 320, height: 568), CGSize(width: 660, height: 294),
+                     CGSize(width: 1440, height: 880)] {
+            let bounds = CGRect(origin: .zero, size: safe)
+                .insetBy(dx: Design.immersiveInset, dy: Design.immersiveInset)
+            let size = CGSize(width: bounds.width * 0.84, height: bounds.height * 0.8)
+            var centers = [CGPoint]()
+            for index in 0..<9 {
+                let center = ImmersivePlacement(step: index).center(in: bounds, size: size)
+                precondition(!centers.contains(center))
+                precondition(abs(center.x - bounds.midX) <= (bounds.width - size.width) / 2 + 0.01)
+                precondition(abs(center.y - bounds.midY) <= (bounds.height - size.height) / 2 + 0.01)
+                centers.append(center)
+            }
+            precondition(centers.first == CGPoint(x: bounds.midX, y: bounds.midY))
+            precondition(ImmersivePlacement(step: 9).center(in: bounds, size: size) == centers.first)
+        }
         for (width, sidebar, content) in [(560, 106, 422), (609, 106, 471), (610, 106, 472), (658, 106, 520),
                                           (699, 106, 561), (700, 187, 473), (735, 187, 508), (740, 187, 513),
                                           (746, 187, 519), (747, 187, 520), (899, 187, 672), (900, 221, 623),
@@ -310,6 +346,7 @@
             return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
         }
         plan.session = session("first", start: 5, end: 1805)
+        precondition(plan.session?.immersiveTopic == "Writing")
         precondition(plan.session?.desktopPhase(hideTime: true) == "Starting soon")
         precondition(plan.session?.desktopPhase(hideTime: false) == Design.focusIn)
         precondition(plan.session?.desktopRowPhase == "Starting soon")
@@ -340,6 +377,7 @@
         precondition(times == [1810, 2115, 3020, 3320])
         precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
         plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
+        precondition(plan.session?.immersiveTopic == "Break" && plan.session?.rootID == "first")
         precondition(AgendaSections(plan, destination: .day, day: today, today: today).current == nil)
         precondition(plan.session?.finishSymbol == "forward.end" && plan.session?.finishLabel == Design.skipBreak)
         precondition(plan.session?.isActive(active) == false)
@@ -476,6 +514,7 @@
                 }
             }
         }
+        let captureDisplay = ProcessInfo.processInfo.environment["TEST_IMMERSIVE_DISPLAY"] == "1"
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
@@ -490,15 +529,38 @@
             let artwork = name == "empty" || name.hasPrefix("finished")
             try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
             // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
-            // Capture only this smoke-test window, including its composited layers.
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            let target = sheet ? window.attachedSheet! : window
-            capture.arguments = ["-x", "-o", "-l\(target.windowNumber)", url.path]
-            try! capture.run()
-            capture.waitUntilExit()
-            precondition(capture.terminationStatus == 0)
+            func capture(_ arguments: [String], to file: URL) {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                process.arguments = ["-x"] + arguments + [file.path]
+                try! process.run()
+                process.waitUntilExit()
+                precondition(process.terminationStatus == 0)
+            }
+            let immersive = name.hasPrefix("immersive-")
+            let target = immersive ? NSApp.keyWindow! : sheet ? window.attachedSheet! : window
+            if immersive {
+                precondition(target !== window && target.screen === window.screen && target.frame == window.screen!.frame)
+            }
+            // Preserve both unmodified PNGs before checking either of them.
+            let display = immersive && captureDisplay
+            if display, !store.hideTime, let session = store.plan.session, session.pause == nil {
+                // Capture on the settled side of a tick so a changing seconds
+                // digit cannot be mistaken for an overlay between the two reads.
+                let untilTick = store.plan.clockEnd(session).timeIntervalSinceNow.truncatingRemainder(dividingBy: 1)
+                if untilTick < 0.5 {
+                    try! await Task.sleep(for: .seconds(untilTick + 0.16))
+                } else if untilTick > 0.84 {
+                    try! await Task.sleep(for: .seconds(untilTick - 0.84))
+                }
+            }
+            let windowURL = display ? url.deletingLastPathComponent().appendingPathComponent(name + "-window.png") : url
+            capture(["-o", "-l\(target.windowNumber)"], to: windowURL)
+            if display {
+                let index = NSScreen.screens.firstIndex(where: { $0 === target.screen })!
+                capture(["-D\(index + 1)"], to: url)
+            }
             if name == "settings" {
                 precondition(window.isKeyWindow && window.attachedSheet == nil)
                 return
@@ -510,16 +572,65 @@
             }
             // Verify the first task and compact timer have a tinted surface,
             // and that Pip appears on empty and finished days.
-            guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
-                preconditionFailure("Missing plan screenshot")
+            func readPixels(_ file: URL) -> CGContext {
+                guard let image = NSBitmapImageRep(data: try! Data(contentsOf: file))?.cgImage else {
+                    preconditionFailure("Missing plan screenshot")
+                }
+                // Normalize the capture to top-down RGBA bytes.
+                let width = image.width, height = image.height
+                let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                        bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return context
             }
-            // Normalize the capture to top-down RGBA bytes.
-            let width = image.width, height = image.height
-            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let context = readPixels(windowURL)
+            let width = context.width, height = context.height
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
+            if immersive {
+                let inset = Int(Design.immersiveInset * CGFloat(width) / target.frame.width) - 2
+                var left = width, right = 0, top = height, bottom = 0, peak = 0
+                let composite = display ? readPixels(url) : nil
+                if let composite { precondition(composite.width == width && composite.height == height) }
+                let screen = composite?.data?.assumingMemoryBound(to: UInt8.self)
+                var indicator = 0
+                withExtendedLifetime((context, composite)) {
+                    for y in 0..<height {
+                        for x in 0..<width {
+                            let index = 4 * (y * width + x)
+                            let r = Int(pixels[index]), g = Int(pixels[index + 1]), b = Int(pixels[index + 2])
+                            let value = max(r, g, b)
+                            precondition(pixels[index + 3] == 255 && value - min(r, g, b) <= 10)
+                            if let screen {
+                                let sr = Int(screen[index]), sg = Int(screen[index + 1]), sb = Int(screen[index + 2])
+                                if max(abs(sr - r), abs(sg - g), abs(sb - b)) > 2 {
+                                    guard value <= 2, recordingPixel(x: x, y: y, width: width, red: sr, green: sg, blue: sb) else {
+                                        print("Unexpected screen difference at", x, y, "window:", r, g, b, "display:", sr, sg, sb)
+                                        preconditionFailure("Unexpected fullscreen overlay")
+                                    }
+                                    indicator += 1
+                                }
+                            }
+                            guard value > 2 else { continue }
+                            left = min(left, x); right = max(right, x)
+                            top = min(top, y); bottom = max(bottom, y)
+                            peak = max(peak, value)
+                        }
+                    }
+                }
+                print("Fullscreen \(name) \(width)×\(height):", left, top, right, bottom, "peak:", peak, "recording indicator pixels:", indicator)
+                precondition(indicator == 0 || indicator == 32)
+                precondition(left >= inset && top >= inset && right < width - inset && bottom < height - inset)
+                precondition(store.hideTime ? (145...185).contains(peak) : peak > 200)
+                if ["immersive-center", "immersive-before-minute", "immersive-recentered", "immersive-paused"].contains(name) {
+                    precondition(abs(left + right - width) < width / 10 && abs(top + bottom - height) < height / 8)
+                } else if name == "immersive-moved" || name == "immersive-minute" {
+                    precondition(left + right < width && top + bottom < height)
+                } else if name == "immersive-paused-moved" {
+                    precondition(left + right > width && top + bottom > height)
+                }
+                return
+            }
             let dark = appearance == .darkAqua
             if name == "today" || name == "inbox-finished-task" ||
                 name.hasPrefix("idle-half-green-") || name.hasPrefix("idle-opaque-") {
@@ -574,8 +685,10 @@
             // Establish focus in the real window independently of the host's
             // Tab preference. Send Return through AppKit to the focused button.
             window.makeKeyAndOrderFront(nil)
+            await waitFor { window.isKeyWindow && window.attachedSheet == nil }
             ClockRenderProbe.requestSidebarFocus.send(Destination.day.rawValue)
             ClockRenderProbe.previewSidebarHover.send(Destination.inbox.rawValue)
+            await waitFor { ClockRenderProbe.sidebarFocus == Destination.day.rawValue }
             await capturePlan("sidebar-selected-focus-hover", .aqua, settle: 240)
             precondition(ClockRenderProbe.sidebarFocus == Destination.day.rawValue && destination.wrappedValue == .day)
             ClockRenderProbe.previewSidebarHover.send(nil)
@@ -584,7 +697,8 @@
             await waitFor { ClockRenderProbe.draft == draft }
             for utility in ["Suggestions", "Settings"] {
                 ClockRenderProbe.requestSidebarFocus.send(utility)
-                await waitFor { ClockRenderProbe.sidebarFocus == utility }
+                await waitFor { window.isKeyWindow && ClockRenderProbe.sidebarFocus == utility }
+                print("Sending Return to sidebar:", utility, "responder:", window.firstResponder as Any)
                 for kind in [NSEvent.EventType.keyDown, .keyUp] {
                     let event = NSEvent.keyEvent(
                         with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -593,14 +707,15 @@
                     NSApp.sendEvent(event)
                 }
                 if utility == "Suggestions" {
-                    await waitFor { window.attachedSheet?.isKeyWindow == true }
+                    await waitFor { window.attachedSheet?.isKeyWindow == true && ClockRenderProbe.sidebarFocus == nil }
                     ClockRenderProbe.navigation.send(.suggestions(false, enlarged: false))
                     await waitFor { window.attachedSheet == nil && window.isKeyWindow }
                 } else {
-                    await waitFor { settings.wrappedValue }
+                    await waitFor { settings.wrappedValue && ClockRenderProbe.sidebarFocus == nil }
                     try! await Task.sleep(for: .milliseconds(320))
                     settings.wrappedValue = false
                 }
+                await waitFor { window.isKeyWindow && ClockRenderProbe.sidebarFocus == utility }
                 await capturePlan("sidebar-return-\(utility.lowercased())", utility == "Settings" ? .darkAqua : .aqua)
                 print("Sidebar return:", utility, "focus:", ClockRenderProbe.sidebarFocus as Any)
                 precondition(ClockRenderProbe.sidebarFocus == utility && destination.wrappedValue == .day)
@@ -1070,9 +1185,23 @@
                                end: now + 1_440_000, pause: nil, resting: false,
                                preparing: false, countdown: true, rest: 5)
             store.displayFixtureSession(free)
+            precondition(free.immersiveTopic == "Focus")
             await capturePlan("free-focus", .darkAqua, settle: 480)
             checkAnchor()
+            store.immersive.present(store, session: free)
+            await capturePlan("immersive-free", .darkAqua)
+            store.hideTime = true
+            await capturePlan("immersive-hidden", .aqua)
+            store.displayFixtureSession(hour)
+            precondition(!store.immersive.isPresented && store.hideTime)
+            store.hideTime = false
+            store.immersive.present(store, session: hour)
+            await capturePlan("immersive-paused", .darkAqua)
+            ClockRenderProbe.immersiveStep.send(2)
+            await capturePlan("immersive-paused-moved", .darkAqua, settle: 440)
+            precondition(store.menuClock.label == "1:00:00")
             store.displayFixtureSession(nil)
+            precondition(!store.immersive.isPresented)
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
             // Keep all diagnostic captures if the host cannot render the strips.
@@ -1211,7 +1340,42 @@
             if planWindow != nil {
                 expanded.wrappedValue = true
                 await waitFor { ClockRenderProbe.expanded }
-                if switchPrompt { await capturePlan("focus", .aqua) }
+                if switchPrompt {
+                    await capturePlan("focus", .aqua)
+                    let before = NSApp.presentationOptions
+                    let hidden = store.hideTime
+                    store.immersive.present(store, session: store.plan.session!)
+                    await waitFor { store.immersive.isPresented && NSApp.keyWindow != nil && NSApp.keyWindow !== window }
+                    let presentation = NSApp.keyWindow!
+                    let clock = ContinuousClock()
+                    let entered = clock.now
+                    await capturePlan("immersive-center", .aqua)
+                    if captureDisplay {
+                        let period = Design.immersiveShiftSeconds
+                        precondition(store.menuClock.remaining > Double(period + 10))
+                        let beforeShift = store.menuClock.remaining
+                        try! await clock.sleep(until: entered + .seconds(period - 2))
+                        await capturePlan("immersive-before-minute", .aqua)
+                        try! await clock.sleep(until: entered + .seconds(period))
+                        await capturePlan("immersive-minute", .aqua, settle: 650)
+                        precondition(store.plan.session?.id == id && store.immersive.isPresented)
+                        precondition(abs(beforeShift - store.menuClock.remaining - Double(period)) < 3)
+                        // Return to center before exercising the explicit step independently.
+                        ClockRenderProbe.immersiveStep.send(0)
+                        await capturePlan("immersive-recentered", .darkAqua, settle: 440)
+                    }
+                    ClockRenderProbe.immersiveStep.send(1)
+                    await capturePlan("immersive-moved", .darkAqua, settle: 440)
+                    let escape = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: presentation.windowNumber,
+                        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                        isARepeat: false, keyCode: 53)!
+                    NSApp.postEvent(escape, atStart: true)
+                    await waitFor { !store.immersive.isPresented && window.isKeyWindow }
+                    precondition(NSApp.presentationOptions == before && store.hideTime == hidden)
+                    precondition(window.frame == frame && expanded.wrappedValue && store.plan.session?.id == id)
+                }
             }
             try! await Task.sleep(for: .seconds(3))
             if let planWindow {

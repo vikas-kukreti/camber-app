@@ -53,8 +53,8 @@ struct TimerTools: View {
     @ObservedObject var store: Store
     let session: Session
     var edit: (() -> Void)?
+    var fullscreen = false
     #if os(iOS)
-        var fullscreen = false
         @Environment(\.liveTimerFace) private var live
         @Environment(PlayerMotion.self) private var motion
     #endif
@@ -87,7 +87,12 @@ struct TimerTools: View {
                 #if os(iOS)
                     .keyboardShortcut(fullscreen && live ? KeyboardShortcut("n") : nil)
                 #endif
-            Button(store.hideTime ? "Show time" : "Hide time", systemImage: store.hideTime ? "eye" : "eye.slash") {
+            if !fullscreen {
+                Button(Design.immersiveMode, systemImage: "eye") {
+                    perform { store.immersive.present(store, session: session) }
+                }
+            }
+            Button(store.hideTime ? "Show time" : "Hide time", systemImage: store.hideTime ? "clock" : "clock.badge.xmark") {
                 perform { store.hideTime.toggle() }
             }
             if !session.task.isEmpty, !session.resting,

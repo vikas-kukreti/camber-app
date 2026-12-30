@@ -359,6 +359,7 @@ extension Date {
 }
 
 final class Store: ObservableObject {
+    @MainActor lazy var immersive = ImmersiveMode()
     private let reminders = AnytimeReminders()
     private var cue: AVAudioPlayer?
     private var cuePlayers: [String: AVAudioPlayer] = [:]
@@ -370,13 +371,16 @@ final class Store: ObservableObject {
         @MainActor lazy var quickPanel = QuickPanel()
     #endif
     @Published private(set) var plan = Plan()
-    #if os(macOS) && FOCUS_SMOKE_TEST
+    #if FOCUS_SMOKE_TEST || (os(iOS) && IMMERSIVE_FIXTURE)
     // Render pre-aged snapshots after all engine interactions. Never send the
     // synthetic session to the engine, notifications, or persistent storage.
     @MainActor func displayFixtureSession(_ session: Session?) {
+        immersive.reconcile(session)
         plan.session = session
         breakPreview = session?.resting == true ? session?.title : nil
+        #if os(macOS)
         menuClock.update(plan)
+        #endif
     }
     #endif
     @Published private(set) var openError = ""
@@ -386,9 +390,11 @@ final class Store: ObservableObject {
     @Published var timerSheet: TimerSheet?
     @Published var hideTime = UserDefaults.standard.bool(forKey: "hideTime") {
         didSet {
+            #if !IMMERSIVE_FIXTURE
             UserDefaults.standard.set(hideTime, forKey: "hideTime")
             #if os(iOS)
                 updateActivity()
+            #endif
             #endif
         }
     }
@@ -425,7 +431,7 @@ final class Store: ObservableObject {
         #endif
         #if FOCUS_SHORTCUT_TEST
             preferredMinutes = ProcessInfo.processInfo.arguments.contains("-countUp") ? 0 : 45
-        #elseif !FOCUS_SMOKE_TEST
+        #elseif !FOCUS_SMOKE_TEST && !IMMERSIVE_FIXTURE
             let center = UNUserNotificationCenter.current()
             reminders.openToday = { [weak self] in self?.anytimeOpened = UUID() }
             center.delegate = reminders
@@ -879,6 +885,7 @@ final class Store: ObservableObject {
                 promptAfterFocus = update.breakPrompt != nil && (old.session?.rest ?? update.rest) == 0
             }
             logs.removeAll(keepingCapacity: true)
+            immersive.reconcile(update.session)
             plan = update
             if let task = notice?.undo, !update.tasks.contains(where: { $0.id == task.id && $0.version == task.version }) {
                 notice = nil
@@ -916,7 +923,7 @@ final class Store: ObservableObject {
             }
             playCue(from: old, expired: expired)
             #if os(macOS)
-                timerPopup.update(from: old, store: self, expired: expired)
+                if !immersive.isPresented { timerPopup.update(from: old, store: self, expired: expired) }
             #else
                 if let expired, !expired.resting, expired.rest == 0, update.session == nil, update.breakPrompt == nil {
                     show(Notice(message: "Focus complete"))
@@ -943,13 +950,16 @@ final class Store: ObservableObject {
         }
     }
     @MainActor func refreshReminders() {
-        #if !FOCUS_SMOKE_TEST && !FOCUS_SHORTCUT_TEST
+        #if !FOCUS_SMOKE_TEST && !FOCUS_SHORTCUT_TEST && !IMMERSIVE_FIXTURE
             if plan.serial > 0 { reminders.update(plan) }
         #endif
     }
 
     #if os(iOS)
         private func updateActivity() {
+            #if IMMERSIVE_FIXTURE
+            return
+            #else
             let current = plan
             let next = breakPreview
             Task { @MainActor in
@@ -975,6 +985,7 @@ final class Store: ObservableObject {
                     _ = try? Activity.request(attributes: Countdown(session: s.rootID), content: content)
                 }
             }
+            #endif
         }
     #endif
 }
