@@ -7,7 +7,6 @@ struct FocusScreen: View {
     let viewport: CGSize
     let step: NextStep?
     let detail: String
-    let finish: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -16,6 +15,13 @@ struct FocusScreen: View {
     private var signal: Color { session.style.signal(scheme) }
     private var task: Item? { store.plan.tasks.first { session.isActive($0) } }
     private var phase: String { session.desktopPhase(hideTime: store.hideTime) }
+
+    // Leave the ordinary centered player intact. When enlarged notes can
+    // fill a page, use the existing stage footer for the same controls.
+    static func pinnedTask(_ plan: Plan, session: Session, size: DynamicTypeSize) -> Item? {
+        guard size.isAccessibilitySize, !session.resting else { return nil }
+        return plan.tasks.first { session.isActive($0) && !$0.resumeNote.isEmpty }
+    }
 
     private func clock(_ remaining: TimeInterval) -> some View {
         let seconds = session.seconds(remaining)
@@ -43,6 +49,9 @@ struct FocusScreen: View {
             Text(phase).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
                 .foregroundStyle(signal)
                 .contentTransition(.identity)
+                #if FOCUS_SMOKE_TEST
+                .onChange(of: phase, initial: true) { _, value in ClockRenderProbe.fullPhase = value }
+                #endif
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(wide ? 21 : Design.timerTitle)))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 5).fixedSize(horizontal: false, vertical: true)
@@ -59,11 +68,28 @@ struct FocusScreen: View {
             } else {
                 if let task, !task.resumeNote.isEmpty {
                     Button { store.timerSheet = .note(task, session) } label: {
-                        Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(.subheadline)
+                        Label(task.resumeNote, systemImage: "note.text")
+                            .font(typeSize.formFont(.subheadline, size: Design.metadata))
                             .labelStyle(ControlLabelStyle())
+                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+                            .frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
                     }.foregroundStyle(Design.muted(scheme)).help(Design.editResumeNote)
+                        .accessibilityLabel(task.resumeNote).accessibilityHint(Design.editResumeNote)
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            ClockRenderProbe.fullNote = $0
+                        }
+                        #endif
                 }
-                step
+                if let step {
+                    step.fixedSize(horizontal: false, vertical: true)
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            ClockRenderProbe.fullStep = $0
+                        }
+                        #endif
+                }
             }
             if !store.hideTime {
                 SessionTime(session: session, end: store.plan.clockEnd(session)) { clock($0) }
@@ -76,10 +102,56 @@ struct FocusScreen: View {
             .frame(maxWidth: .infinity)
     }
 
-    private var actions: some View {
-        return VStack(spacing: 4) {
+    var body: some View {
+        Group {
+            if wide {
+                HStack(spacing: 0) {
+                    info
+                    FocusActions(store: store, session: session, task: task, wide: true).frame(maxWidth: .infinity)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    info
+                    if Self.pinnedTask(store.plan, session: session, size: typeSize) == nil {
+                        FocusActions(store: store, session: session, task: task)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+        }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)
+            .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
+            .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
+            .animation(reduced ? nil : Design.phaseMotion, value: store.hideTime)
+    }
+}
+
+// Read the content's size category inside the stage, just as FocusScreen
+// does, including when the window overrides the system text size.
+struct PinnedFocusActions: View {
+    @ObservedObject var store: Store
+    let session: Session
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if let task = FocusScreen.pinnedTask(store.plan, session: session, size: typeSize) {
+            FocusActions(store: store, session: session, task: task)
+        }
+    }
+}
+
+private struct FocusActions: View {
+    @ObservedObject var store: Store
+    let session: Session
+    let task: Item?
+    var wide = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(spacing: 4) {
             TimerActions(session: session, size: .stacked, fullscreen: true,
-                         toggle: { store.togglePause(session) }, finish: finish)
+                         toggle: { store.togglePause(session) }, finish: session.finishAction(store, task: task))
             if !session.resting && !session.task.isEmpty {
                 AdaptiveRow(spacing: 10, alignment: .center, measureFit: true) {
                     if let task {
@@ -105,24 +177,6 @@ struct FocusScreen: View {
             }
             #endif
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 16)
-    }
-
-    var body: some View {
-        Group {
-            if wide {
-                HStack(spacing: 0) { info; actions.frame(maxWidth: .infinity) }
-            } else {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    info
-                    actions
-                    Spacer(minLength: 0)
-                }
-            }
-        }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)
-            .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
-            .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
-            .animation(reduced ? nil : Design.phaseMotion, value: store.hideTime)
     }
 }
 #endif

@@ -150,12 +150,13 @@ struct AdaptiveRow<Content: View>: View {
 // owns interaction and identity so lazy lists can address each result.
 struct DetailRow<Content: View, Trailing: View>: View {
     var disclosure = false
+    var fixedAccessory = false
     @ViewBuilder let content: () -> Content
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         #if os(macOS)
-        let stacks = !disclosure
+        let stacks = !disclosure && !fixedAccessory
         #else
         let stacks = false
         #endif
