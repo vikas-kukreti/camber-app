@@ -54,7 +54,7 @@ jobs:
             xcrun simctl io "$device" screenshot "screens/$2-end.png"
           }
           capture seed seed
-          record route-tabs tabs 9
+          record route-tabs tabs 15
           capture today today
           capture today-edge edge
           capture today-half half

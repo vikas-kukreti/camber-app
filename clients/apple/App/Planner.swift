@@ -1534,7 +1534,7 @@ struct Agenda: View {
                     store.start(item)
                 }
             } else if key == "route-tabs" {
-                try? await Task.sleep(for: .milliseconds(2000))
+                try? await Task.sleep(for: .milliseconds(6000))
                 destination = .progress
                 try? await Task.sleep(for: .milliseconds(750))
                 destination = .day
