@@ -262,21 +262,42 @@ class TimerMotionTest {
             }
             assertTrue(row.bottom < rail.y && rail.alpha == 1f)
             panel.place(opening)
-            draw(pixels)
             fun ink(key: String): Rect {
                 val parts = listOf(player, panel).map { it.findViewWithTag<View>(key) }
                 val alphas = parts.map { it.alpha }
-                parts.forEach { it.alpha = 0f }
-                draw(base)
-                parts.forEachIndexed { i, view -> view.alpha = alphas[i] }
+                // Compare adjacent draws of the same frame. Restoring a TextView's
+                // alpha can change antialiasing on its next software draw, so a
+                // shared reference can count clock pixels as part of the rail.
+                draw(pixels)
+                try {
+                    parts.forEach { it.alpha = 0f }
+                    draw(base)
+                } finally {
+                    parts.forEachIndexed { i, view -> view.alpha = alphas[i] }
+                }
                 return changedPixels(pixels, base, width)
             }
+            val track = ink("session-rail")
             val label = ink("session-phase")
             val reading = ink("session-clock")
-            val track = ink("session-rail")
             assertTrue("phase $label at $opening", label.height() >= host.dp(8))
             assertTrue("digits $reading at $opening", reading.height() >= host.dp(9))
             assertTrue("track $track at $opening", track.width() >= host.dp(230))
+            // At this width the controls sit below the rail throughout the drag.
+            // Allow one pixel per edge for the moving round rect's fractional bounds.
+            fun bounds(root: ViewGroup, view: View) = Rect(0, 0, view.width, view.height).also {
+                root.offsetDescendantRectToMyCoords(view, it)
+            }
+            val start = bounds(player, rail)
+            val end = bounds(panel, panel.findViewWithTag("session-rail"))
+            fun edge(from: Int, to: Int, actual: Int) {
+                assertEquals("track $track at $opening from $start to $end",
+                    from + opening * (to - from), actual.toFloat(), 1f)
+            }
+            edge(start.left, end.left, track.left)
+            edge(start.top, end.top, track.top)
+            edge(start.right, end.right, track.right)
+            edge(start.bottom, end.bottom, track.bottom)
             assertFalse("phase and digits overlap at $opening", Rect.intersects(label, reading))
             assertTrue("digits $reading hit progress $track at $opening", reading.bottom < track.top)
         }
