@@ -120,8 +120,8 @@ extension View {
 // macOS can keep custom fonts at their base size even when the layout has
 // switched to the accessibility categories. Keep the native scaling on iOS.
 extension DynamicTypeSize {
-    func formFont(_ font: Font, size: CGFloat) -> Font {
-        #if os(macOS)
+    #if os(macOS)
+    func desktopPointSize(_ size: CGFloat) -> CGFloat {
         let scale: CGFloat
         switch self {
         case .accessibility1: scale = 1.3
@@ -129,9 +129,16 @@ extension DynamicTypeSize {
         case .accessibility3: scale = 1.55
         case .accessibility4: scale = 1.75
         case .accessibility5: scale = 2
-        default: return font
+        default: return size
         }
-        return .custom("GoogleSans-Regular", fixedSize: (size * scale).rounded())
+        return (size * scale).rounded()
+    }
+    #endif
+
+    func formFont(_ font: Font, size: CGFloat) -> Font {
+        #if os(macOS)
+        guard isAccessibilitySize else { return font }
+        return .custom("GoogleSans-Regular", fixedSize: desktopPointSize(size))
         #else
         return font
         #endif
@@ -835,7 +842,11 @@ struct TaskRow: View {
     let act: (String) -> Void
     var active: Session?
     @State private var hovered = false
+    #if os(macOS)
+    private var titleSize: CGFloat { typeSize.desktopPointSize(21) }
+    #else
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
+    #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -894,8 +905,14 @@ struct TaskRow: View {
         return Button(action: edit) {
             VStack(alignment: .leading, spacing: featured ? 5 : 3) {
                 if featured {
-                    Text("\(Design.nextUp) · \(estimate)").font(Design.detailLabel.weight(.medium))
+                    Text("\(Design.nextUp) · \(estimate)")
+                        .font(typeSize.formFont(Design.detailLabel, size: Design.metadata).weight(.medium))
                         .foregroundStyle(Design.featuredSignal(scheme))
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            ClockRenderProbe.featuredCaption = $0
+                        }
+                        #endif
                 }
                 Text(task.title)
                     .font(featured ? .system(size: titleSize, weight: .semibold, design: .rounded)
@@ -903,6 +920,11 @@ struct TaskRow: View {
                     .lineSpacing(2).strikethrough(task.done)
                     .foregroundStyle(titleInk)
                     .accessibilityLabel("\(action): \(task.title)")
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        if featured { ClockRenderProbe.featuredTitle = $0 }
+                    }
+                    #endif
                 if overdue || !detail.isEmpty || !task.notes.isEmpty {
                     HStack(spacing: 5) {
                         if overdue || !detail.isEmpty {
@@ -919,7 +941,7 @@ struct TaskRow: View {
                 if !task.resumeNote.isEmpty && !task.done {
                     Label(task.resumeNote, systemImage: "note.text").lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .labelStyle(ControlLabelStyle())
-                        .font(Design.detailLabel)
+                        .font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
                         .foregroundStyle(featured ? Design.featuredDetail(scheme) : Design.focusSignal(scheme))
                 }
                 if let worked { worked.foregroundStyle(detailInk) }
@@ -939,6 +961,11 @@ struct TaskRow: View {
                 .frame(width: size, height: size)
                 .background(Design.featuredSignal(scheme), in: Circle())
                 .frame(width: target, height: target)
+                #if FOCUS_SMOKE_TEST
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    ClockRenderProbe.featuredPlay = $0
+                }
+                #endif
         } else {
             RoundActionIcon(target: Design.mobileTarget)
         }
@@ -1035,7 +1062,11 @@ struct TaskRow: View {
 
     private var content: some View {
         let muted = featured ? Design.featuredDetail(scheme) : Design.muted(scheme)
+        #if os(macOS)
+        let stacked = false
+        #else
         let stacked = typeSize.isAccessibilitySize
+        #endif
         return HStack(alignment: stacked ? .top : .center, spacing: Design.taskGap) {
             if active?.resting == true {
                 Image(systemName: "clock").font(.title2).controlSymbol().foregroundStyle(muted)
@@ -1048,7 +1079,7 @@ struct TaskRow: View {
                 CompletionButton(name: task.title, done: task.done) { act("done") }
                     .foregroundStyle(muted)
             }
-            AdaptiveRow(spacing: Design.taskGap) {
+            AdaptiveRow(spacing: Design.taskGap, measureFit: true) {
                 title
                 if !task.done { actions }
             }

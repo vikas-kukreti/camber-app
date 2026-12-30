@@ -66,19 +66,67 @@ extension View {
     }
 }
 
+#if os(macOS)
+// Preserve the same two controls as their text grows. Measure the whole
+// title/metadata block and the trailing action before deciding to stack.
+private struct FittingRow: Layout {
+    let spacing: CGFloat
+    let verticalSpacing: CGFloat
+
+    private func frames(_ views: Subviews, width: CGFloat?) -> [CGRect] {
+        guard let first = views.first else { return [] }
+        let ideal = first.sizeThatFits(.unspecified)
+        let trailing = views.dropFirst().first?.sizeThatFits(.unspecified)
+        let total = ideal.width + (trailing.map { spacing + $0.width } ?? 0)
+        let available = width.flatMap { $0.isFinite ? $0 : nil } ?? total
+        let stacked = total > available
+        let room = stacked ? available : available - (total - ideal.width)
+        let leading = first.sizeThatFits(.init(width: max(0, room), height: nil))
+        guard let trailing else { return [CGRect(origin: .zero, size: leading)] }
+        if stacked {
+            return [CGRect(origin: .zero, size: leading),
+                    CGRect(origin: CGPoint(x: 0, y: leading.height + verticalSpacing), size: trailing)]
+        }
+        let height = max(leading.height, trailing.height)
+        return [CGRect(origin: CGPoint(x: 0, y: (height - leading.height) / 2), size: leading),
+                CGRect(origin: CGPoint(x: available - trailing.width, y: (height - trailing.height) / 2), size: trailing)]
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(subviews, width: proposal.width).reduce(CGRect.zero) { $0.union($1) }.size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+#endif
+
 // A single stack switches axis without rebuilding its focusable children.
 struct AdaptiveRow<Content: View>: View {
     var spacing: CGFloat = Design.groupActionGap
     var verticalSpacing: CGFloat? = nil
     var alignment: HorizontalAlignment = .leading
     var stacks = true
+    var measureFit = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    var body: some View {
-        let layout = stacks && typeSize.isAccessibilitySize
+    private var layout: AnyLayout {
+        #if os(macOS)
+        if stacks && measureFit && typeSize.isAccessibilitySize {
+            return AnyLayout(FittingRow(spacing: spacing, verticalSpacing: verticalSpacing ?? spacing))
+        }
+        #endif
+        return stacks && typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: alignment, spacing: verticalSpacing ?? spacing))
             : AnyLayout(HStackLayout(spacing: spacing))
+    }
+
+    var body: some View {
         layout { content() }
     }
 }
@@ -96,7 +144,7 @@ struct DetailRow<Content: View, Trailing: View>: View {
         #else
         let stacks = false
         #endif
-        AdaptiveRow(stacks: stacks) {
+        AdaptiveRow(stacks: stacks, measureFit: true) {
             VStack(alignment: .leading, spacing: 4) { content() }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -77,20 +77,28 @@ struct SidebarButton: View {
             #endif
     }
 
+    private func badge(_ value: String) -> some View {
+        Text(value).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+            .monospacedDigit().fixedSize()
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.sidebarBadge = $0
+            }
+            #endif
+    }
+
     @ViewBuilder private var label: some View {
         if let value = item.badge {
-            let count = Text(value).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
-                .monospacedDigit().fixedSize()
             // Let the count move below the label before either loses size.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 0) {
                     title.fixedSize()
                     Spacer(minLength: Design.controlGap)
-                    count
+                    badge(value)
                 }
                 VStack(alignment: .trailing, spacing: 0) {
                     title.frame(maxWidth: .infinity, alignment: .leading)
-                    count
+                    badge(value)
                 }
             }
         } else {
@@ -128,8 +136,14 @@ struct SidebarButton: View {
             }
         }
         .onHover { hovered = $0 }
+        .onKeyPress(.return) {
+            guard focused else { return .ignored }
+            action()
+            return .handled
+        }
         .navigationLabel(item, selected: selected)
         #if FOCUS_SMOKE_TEST
+        .onReceive(ClockRenderProbe.previewSidebarHover) { hovered = $0 == item.title }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
             ClockRenderProbe.sidebarFrames[item.title] = $0
         }
