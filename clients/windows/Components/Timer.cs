@@ -16,12 +16,14 @@ sealed class TimerDisclosure : Button
     {
         UI.StyleAction(this);
         var label = UI.Text(phase, Design.Metadata, signal);
-        var arrow = UI.Glyph(UI.Symbol.Up, signal, 18);
-        arrow.Margin = new Thickness(4, 0, 0, 0);
+        const int arrowSize = 16;
+        var arrow = UI.Glyph(UI.Symbol.Up, signal, arrowSize);
+        arrow.Margin = new Thickness(2, 0, 0, 0);
         Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, arrow } };
         Background = Brushes.Transparent;
         Foreground = signal;
-        Padding = new Thickness(4, 0, 4, 0);
+        // The chevron's drawing ends four units inside its box.
+        Padding = new Thickness(10, 6, 6, 6);
         BorderThickness = new Thickness(0);
         Margin = new Thickness(8, 0, 0, 0);
         VerticalAlignment = VerticalAlignment.Center;
@@ -29,7 +31,7 @@ sealed class TimerDisclosure : Button
         ToolTip = $"{Design.ExpandTimer}: {task}";
         AutomationProperties.SetName(this, $"{Design.ExpandTimer}: {task}, {phase}");
         void Fit() => Width = UI.WidestLabel(Design.Metadata, "Starting focus", "Starting break",
-            "Break paused", "Counting up") + 18 + 4 + 2 * (4 + 3);
+            "Break paused", "Counting up") + arrowSize + arrow.Margin.Left + Padding.Left + Padding.Right + 6;
         Fit();
         OnTypeChange(this, Fit);
     }
@@ -53,30 +55,103 @@ static partial class UI
             AutomationProperties.SetHelpText(other, other.ToolTip.ToString());
         }
         primary.MinHeight = other.MinHeight = expanded ? 54 : 48;
-        if (expanded) primary.MinWidth = other.MinWidth = 174;
+        if (expanded)
+        {
+            void Fit()
+            {
+                // Reserve the full button including its icon, gap, padding and
+                // internal hit gutters for every phase at this text size.
+                var chrome = 21 + 6 + primary.Padding.Left + primary.Padding.Right + 6;
+                primary.MinWidth = Math.Max(174, chrome + WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer));
+                other.MinWidth = Math.Max(174, chrome + WidestLabel(Design.ActionLabelSize,
+                    Design.FinishTask, Design.SkipBreak, Design.EndSession));
+            }
+            Fit();
+            OnTypeChange(primary, Fit);
+        }
         return (primary, other);
     }
 
-    internal static Grid PlayerStrip(TextBlock clock, StackPanel details, Button expand,
+    // Let long task details scroll independently of the clock and transport.
+    // Reserve the same secondary action area for a break as for a task.
+    internal static Grid ExpandedPlayer(StackPanel summary, FrameworkElement? digits, StackPanel timing,
+        StackPanel controls, StackPanel secondary, string endLabel)
+    {
+        var scroll = new ScrollViewer { Content = summary, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        summary.VerticalAlignment = VerticalAlignment.Bottom;
+        summary.Margin = new Thickness(Design.GroupInset, 0, Design.GroupInset, 0);
+        var face = new Border { Child = digits };
+        var body = ReadingColumn(scroll, scroll, face, timing, controls, secondary);
+        body.Margin = new Thickness(24, 8, 24, 12);
+        var clockRow = body.RowDefinitions[1];
+        double pairedWidth = 0;
+        void Arrange()
+        {
+            var separate = body.ActualWidth < pairedWidth;
+            secondary.Orientation = separate ? Orientation.Vertical : Orientation.Horizontal;
+            secondary.MinHeight = (separate ? 2 : 1) * Math.Max(Design.DesktopTarget, Math.Ceiling(TypeSize(20)) + 20);
+            var tight = body.ActualHeight < TypeSize(350);
+            controls.Margin = new Thickness(0, tight ? 12 : 42, 0, 6);
+            if (digits != null)
+            {
+                // Share the remaining height with the note and next step.
+                // Let enlarged text use two thirds on a short display.
+                clockRow.Height = new GridLength(tight ? .48 : 1, GridUnitType.Star);
+                face.Padding = new Thickness(0, tight ? 4 : 12, 0, tight ? 6 : 16);
+            }
+        }
+        void Measure()
+        {
+            const int chrome = 21 + 6 + 2 * (14 + 3);
+            pairedWidth = WidestLabel(Design.Metadata, Design.AddResumeNote, Design.EditResumeNote) +
+                WidestLabel(Design.Metadata, endLabel) + 2 * chrome + Design.ControlGap;
+            body.MaxWidth = Math.Max(620, TypeSize(420));
+            body.MaxHeight = (digits == null ? 60 : 296) + TypeSize(180);
+            clockRow.MaxHeight = digits == null ? 0 : 176;
+            Arrange();
+        }
+        Measure();
+        body.SizeChanged += (_, _) => Arrange();
+        OnTypeChange(body, Measure);
+        return body;
+    }
+
+    internal static Grid PlayerDetails(TextBlock clock, FrameworkElement grip, StackPanel details)
+    {
+        var content = ReadingRow(details, grip, details);
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetRow(details, 1);
+        content.Children.Insert(0, clock);
+        return content;
+    }
+
+    internal static Grid PlayerStrip(TextBlock clock, FrameworkElement grip, StackPanel details, Button expand,
         Button toggle, Button finish, Button more)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            Children = { toggle, finish, more } };
-        var strip = ReadingRow(expand, expand, actions);
+            Children = { toggle, finish } };
+        var strip = ReadingRow(expand, expand, actions, more);
+        more.VerticalAlignment = VerticalAlignment.Center;
         strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         // A compact action has a 21-unit icon, six-unit gap, four-unit
         // padding on each side and three-unit internal hit gutters.
         const int chrome = 21 + 6 + 2 * (4 + 3);
-        double primary = 0, secondary = 0, compactActions = 0, minimum = 0;
+        double primary = 0, secondary = 0, minimum = 0, stackedClock = 0;
         void Measure()
         {
             primary = WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer);
             secondary = WidestLabel(Design.ActionLabelSize, Design.FinishTask, Design.SkipBreak, Design.EndSession);
-            var phase = WidestLabel(Design.Metadata, "Break paused  ", "Counting up  ", Design.Focusing + "  ");
-            var digits = WidestLabel(18, "8:88:88");
-            compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
-            minimum = phase + digits + compactActions + 40;
+            // Count up can reach two-digit hours; a paused break uses a
+            // longer phase but only minutes and seconds.
+            var counting = WidestLabel(Design.Metadata, "Counting up  ");
+            var longClock = counting + WidestLabel(18, "88:88:88");
+            stackedClock = counting + WidestLabel(21, "88:88:88") + Design.MobileIcon + Design.DesktopTarget + 2 * 8 + 4 + 6 + 12;
+            var pausedBreak = WidestLabel(Design.Metadata, "Break paused  ") + WidestLabel(18, "88:88");
+            var compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
+            minimum = Math.Max(longClock, pausedBreak) + compactActions + 40;
             if (strip.ActualWidth > 0) Arrange(strip.ActualWidth);
         }
         void Arrange(double width)
@@ -84,20 +159,31 @@ static partial class UI
             var mode = WorkspaceLayout.PlayerAt(width);
             bool stacked = mode == PlayerLayout.Stacked || width < minimum;
             bool compact = !stacked && (mode == PlayerLayout.Compact || width < minimum + 48);
-            var padding = stacked && width < compactActions + 16 ? 2 : compact ? 4 : 7;
+            var padding = stacked ? 12 : compact ? 4 : 7;
             toggle.Padding = finish.Padding = new Thickness(padding, 4, padding, 4);
             toggle.MinWidth = Math.Max(compact ? 96 : 106, primary + chrome + 2 * (padding - 4));
             finish.MinWidth = Math.Max(compact ? 120 : 132, secondary + chrome + 2 * (padding - 4));
-            clock.FontSize = TypeSize(compact ? 18 : 21);
-            details.Margin = compact ? new Thickness(3, 0, 4, 0) : new Thickness(8, 0, 12, 0);
-            expand.Padding = new Thickness(compact ? 0 : 4, 0, 0, 0);
-            expand.Margin = new Thickness(compact ? 2 : 8, 5, stacked ? 8 : 0, stacked ? 0 : 5);
+            // More moves beside the clock when the transport is below it.
+            // At the largest scale put the chevron beside the task only, so
+            // even a two-digit hour count fits without shrinking the verbs.
+            bool wideClock = stacked && width < stackedClock;
+            bool compactClock = compact || wideClock;
+            clock.FontSize = TypeSize(compactClock ? 18 : 21);
+            Grid.SetRow(grip, wideClock ? 1 : 0);
+            Grid.SetRowSpan(grip, wideClock ? 1 : 2);
+            Grid.SetColumn(clock, wideClock ? 0 : 1);
+            Grid.SetColumnSpan(clock, wideClock ? 2 : 1);
+            details.Margin = compactClock ? new Thickness(3, 0, 4, 0) : new Thickness(6, 0, 6, 0);
+            clock.Margin = wideClock ? new Thickness(0) : details.Margin;
+            expand.Padding = new Thickness(compactClock ? 0 : 4, 0, 0, 0);
+            expand.Margin = new Thickness(wideClock ? 7 : compact ? 2 : 8, 5, 0, stacked ? 0 : 5);
+            more.Margin = new Thickness(0, 0, wideClock ? 0 : compact ? 4 : 8, 0);
             Grid.SetRow(actions, stacked ? 1 : 0);
             Grid.SetColumn(actions, stacked ? 0 : 1);
             Grid.SetColumnSpan(expand, stacked ? 2 : 1);
-            Grid.SetColumnSpan(actions, stacked ? 2 : 1);
+            Grid.SetColumnSpan(actions, stacked ? 3 : 1);
             actions.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
-            actions.Margin = new Thickness(0, stacked ? 2 : 0, stacked ? 0 : compact ? 4 : 8, stacked ? 5 : 0);
+            actions.Margin = new Thickness(0, stacked ? 2 : 0, 0, stacked ? 5 : 0);
         }
         Measure();
         OnTypeChange(strip, Measure);

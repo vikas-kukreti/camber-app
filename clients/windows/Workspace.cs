@@ -204,23 +204,68 @@ sealed partial class Agenda
             return text;
         }
         var today = page == Page.Today;
-        var title = Text(today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year
-            ? "ddd, MMM d" : "ddd, MMM d, yyyy"), today ? Design.DayTitle : Design.EmptyTitle);
+        var format = selected.Year == DateTime.Today.Year ? "MMM\u00a0d" : "MMM\u00a0d, yyyy";
+        var heading = today ? "Today" : selected.ToString("ddd, " + format);
+        var title = Text(heading, today ? Design.DayTitle : Design.EmptyTitle);
         if (today) title.FontWeight = FontWeights.SemiBold;
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
+        var details = Detail("");
+        var summary = DaySummary(planned, log, details);
+        var search = SearchButton();
         Button? back = null;
-        if (today) caption.Children.Add(Detail(selected.ToString("dddd, MMMM d")));
+        Action? fitHeading = null;
+        if (today)
+        {
+            var full = selected.ToString("dddd, MMMM\u00a0d");
+            var shortDate = selected.ToString("ddd, MMM\u00a0d");
+            var date = Detail(full);
+            caption.Children.Add(date);
+            double width = 0;
+            void FitDate()
+            {
+                if (width == 0) width = WidestLabel(Design.Metadata, full);
+                date.Text = caption.ActualWidth >= width ? full : shortDate;
+            }
+            caption.SizeChanged += (_, e) => { if (e.WidthChanged) FitDate(); };
+            OnTypeChange(caption, () => { width = 0; FitDate(); });
+        }
         else
         {
-            back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent);
+            back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent, out var label);
             back.Padding = new Thickness(4);
+            back.ToolTip = "All upcoming";
+            back.HorizontalAlignment = HorizontalAlignment.Left;
+            var shortDate = selected.ToString(format);
+            AutomationProperties.SetName(title, selected.ToLongDateString());
+            void FitBack()
+            {
+                var width = viewport.ActualWidth;
+                var stacked = width < WidestLabel(Design.EmptyTitle, shortDate) + 3 * Design.DesktopTarget;
+                var available = width - (stacked ? 0 : 3 * Design.DesktopTarget);
+                var required = WidestLabel(Design.EmptyTitle, heading);
+                title.Text = available >= required ? heading : shortDate;
+                var room = stacked ? width - 2 * Design.DesktopTarget - 44 : available - required;
+                label.Visibility = room >= WidestLabel(Design.ActionLabelSize, label.Text)
+                    ? Visibility.Visible : Visibility.Collapsed;
+                Grid.SetColumnSpan(caption, stacked ? 4 : 1);
+                Grid.SetColumn(back, stacked ? 0 : 1);
+                Grid.SetRow(back, stacked ? 1 : 0);
+                Grid.SetRow(summary, stacked ? 1 : 0);
+                Grid.SetRow(search, stacked ? 1 : 0);
+            }
+            fitHeading = FitBack;
             TrackFocus(back, "All upcoming");
         }
-        var details = Detail("");
-        var bar = ReadingRow(caption, caption, back, DaySummary(planned, log, details), SearchButton());
+        var bar = ReadingRow(caption, caption, back, summary, search);
+        if (fitHeading != null)
+        {
+            bar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            bar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            OnArrangePlan(fitHeading);
+        }
         var group = new StackPanel { Children = { bar, details } };
-        if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
+        if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan || TypeSize(1) >= 2 ? 8 : 16));
         header.Children.Add(group);
     }
 
