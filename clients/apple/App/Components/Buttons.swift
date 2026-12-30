@@ -97,12 +97,14 @@ struct OverflowIcon: View {
 struct BackToPlan: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Button(action: action) {
             Label(Design.backToPlan, systemImage: "chevron.down")
                 .labelStyle(ControlLabelStyle())
-                .font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
+                .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+                .foregroundStyle(Design.muted(scheme))
                 .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
         }.buttonStyle(Press())
     }

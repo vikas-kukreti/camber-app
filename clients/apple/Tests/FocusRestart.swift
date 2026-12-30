@@ -14,18 +14,30 @@
             case choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
             case editor(Item?), enlargeDuration
-            case sidebar(count: Int?, enlarged: Bool)
+            case sidebar(count: Int?, size: DynamicTypeSize)
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
         static let scroll = PassthroughSubject<String, Never>()
         static let transparency = CurrentValueSubject<PlanTransparency, Never>(.system)
         static var slowPhase = false
-        static var suggestionLine: CGFloat = 0
+        static var suggestionTitle = CGRect.zero
+        static var suggestionMove = CGRect.zero
+        static var capturePrompt = CGRect.zero
+        static var featuredCaption = CGRect.zero
+        static var featuredTitle = CGRect.zero
+        static var featuredPlay = CGRect.zero
+        static var fullTitle = CGRect.zero
+        static var fullActions = CGRect.zero
+        static let requestSidebarFocus = PassthroughSubject<String?, Never>()
+        static let previewSidebarHover = PassthroughSubject<String?, Never>()
+        static var sidebarFocus: String?
         static var player = CGSize.zero
         static var pauseFrame = CGRect.zero
         static var finishFrame = CGRect.zero
         static var moreFrame = CGRect.zero
         static var sidebarFrames = [String: CGRect]()
+        static var sidebarLabels = [String: CGRect]()
+        static var sidebarBadge = CGRect.zero
         static var scheduleFrame = CGRect.zero
         static var durationPreview = CGRect.zero
         static var durationStart = CGRect.zero
@@ -52,6 +64,36 @@
             widths[key] = icon.size.width
             menuLabels.insert(label)
         }
+    }
+
+    // Use the solid interiors of the capture glyphs and the adjacent field
+    // from the same sRGB composite. The principal edge pixels are antialiased.
+    private func captureContrast(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int,
+                                 window: CGSize, prompt: CGRect, dark: Bool) -> Double {
+        let scale = CGFloat(width) / window.width
+        let center = window.height - (window.height < 600 ? 10 : 16) - Design.desktopTarget / 2
+        let x0 = max(0, Int(prompt.minX * scale)), x1 = min(width, Int(prompt.maxX * scale))
+        let y0 = max(0, Int((center - prompt.height / 2) * scale))
+        let y1 = min(height, Int((center + prompt.height / 2) * scale))
+        precondition(x1 > x0 && y1 > y0)
+        let linear = (0...255).map { channel -> Double in
+            let s = Double(channel) / 255
+            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+        }
+        var samples = [Double]()
+        for y in y0..<y1 {
+            for x in x0..<x1 {
+                let i = 4 * (y * width + x)
+                let r = linear[Int(pixels[i])]
+                let g = linear[Int(pixels[i + 1])]
+                let b = linear[Int(pixels[i + 2])]
+                samples.append(0.2126 * r + 0.7152 * g + 0.0722 * b)
+            }
+        }
+        samples.sort()
+        let field = samples[samples.count / 2]
+        let ink = samples[dark ? samples.count - 10 : 9]
+        return (max(ink, field) + 0.05) / (min(ink, field) + 0.05)
     }
 
     // Measure the window-server composite, including the strip *outside*
@@ -200,7 +242,8 @@
         }
         let inbox = Destination.inbox.navigationItem(inboxCount: 123)
         precondition(inbox.name == "Inbox, 123 open" && inbox.badge == "123")
-        precondition(Destination.inbox.navigationItem(inboxCount: 1200).badge == "999+")
+        let capped = Destination.inbox.navigationItem(inboxCount: 1200)
+        precondition(capped.badge == "999+" && capped.name == "Inbox, 1200 open")
         precondition(Destination.inbox.navigationItem(inboxCount: 0).badge == nil)
         precondition(Design.presets == [15, 25, 45, 60] && Design.focusPresets == [5, 15, 25, 45])
         precondition(Design.breakPresets == [0, 5, 10])
@@ -404,7 +447,7 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
-        func checkSidebar() {
+        func checkSidebar(badge: Bool = false) {
             let layout = DesktopLayout(width: window.frame.width)
             let rows = (Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"])
                 .compactMap { ClockRenderProbe.sidebarFrames[$0] }
@@ -416,6 +459,21 @@
             }
             for (previous, next) in zip(rows, rows.dropFirst()) {
                 precondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
+            }
+            if badge {
+                let labels = ClockRenderProbe.sidebarLabels
+                let count = ClockRenderProbe.sidebarBadge
+                let inbox = labels["Inbox"]!
+                let suggestions = labels["Suggestions"]!
+                let row = ClockRenderProbe.sidebarFrames["Inbox"]!
+                precondition(row.insetBy(dx: -1, dy: -1).contains(count))
+                precondition(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1)
+                precondition(count.minX >= inbox.maxX + Design.controlGap - 1 || count.minY >= inbox.maxY - 1)
+                for title in Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"] {
+                    let label = labels[title]!
+                    precondition(ClockRenderProbe.sidebarFrames[title]!.insetBy(dx: -1, dy: -1).contains(label))
+                    precondition(abs(label.minX - suggestions.minX) <= 1 && label.height >= labels["Today"]!.height - 1)
+                }
             }
         }
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
@@ -463,6 +521,15 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
+            if name == "today" || name == "inbox-finished-task" ||
+                name.hasPrefix("idle-half-green-") || name.hasPrefix("idle-opaque-") {
+                let ratio = withExtendedLifetime(context) {
+                    captureContrast(pixels, width: width, height: height, window: target.frame.size,
+                                    prompt: ClockRenderProbe.capturePrompt, dark: dark)
+                }
+                print("Capture contrast \(name):", ratio, ClockRenderProbe.capturePrompt)
+                precondition(ratio >= 4.5, "Capture text contrast below 4.5:1")
+            }
             if sheet && (name.contains("scroll") || name == "focus-controls-enlarged-end") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
             }
@@ -502,6 +569,45 @@
             }
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
             precondition(samples > (tinted ? 3000 : 350))
+        }
+        func sidebarInteractions() async {
+            // Establish focus in the real window independently of the host's
+            // Tab preference. Send Return through AppKit to the focused button.
+            window.makeKeyAndOrderFront(nil)
+            ClockRenderProbe.requestSidebarFocus.send(Destination.day.rawValue)
+            ClockRenderProbe.previewSidebarHover.send(Destination.inbox.rawValue)
+            await capturePlan("sidebar-selected-focus-hover", .aqua, settle: 240)
+            precondition(ClockRenderProbe.sidebarFocus == Destination.day.rawValue && destination.wrappedValue == .day)
+            ClockRenderProbe.previewSidebarHover.send(nil)
+            let draft = "Review the launch plan"
+            ClockRenderProbe.navigation.send(.draft(draft))
+            await waitFor { ClockRenderProbe.draft == draft }
+            for utility in ["Suggestions", "Settings"] {
+                ClockRenderProbe.requestSidebarFocus.send(utility)
+                await waitFor { ClockRenderProbe.sidebarFocus == utility }
+                for kind in [NSEvent.EventType.keyDown, .keyUp] {
+                    let event = NSEvent.keyEvent(
+                        with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                        isARepeat: false, keyCode: 36)!
+                    NSApp.sendEvent(event)
+                }
+                if utility == "Suggestions" {
+                    await waitFor { window.attachedSheet?.isKeyWindow == true }
+                    ClockRenderProbe.navigation.send(.suggestions(false, enlarged: false))
+                    await waitFor { window.attachedSheet == nil && window.isKeyWindow }
+                } else {
+                    await waitFor { settings.wrappedValue }
+                    try! await Task.sleep(for: .milliseconds(320))
+                    settings.wrappedValue = false
+                }
+                await capturePlan("sidebar-return-\(utility.lowercased())", utility == "Settings" ? .darkAqua : .aqua)
+                print("Sidebar return:", utility, "focus:", ClockRenderProbe.sidebarFocus as Any)
+                precondition(ClockRenderProbe.sidebarFocus == utility && destination.wrappedValue == .day)
+                precondition(ClockRenderProbe.draft == draft)
+            }
+            ClockRenderProbe.requestSidebarFocus.send(nil)
+            ClockRenderProbe.navigation.send(.draft(""))
         }
         func scrollView(in target: NSWindow) -> NSScrollView? {
             func find(_ view: NSView) -> NSScrollView? {
@@ -726,11 +832,14 @@
             ClockRenderProbe.navigation.send(.suggestions(true, enlarged: false))
             await capturePlan("suggestions-dark", .darkAqua, settle: 450, sheet: true)
             await capturePlan("suggestions-light", .aqua, sheet: true)
-            let normalLine = ClockRenderProbe.suggestionLine
+            let normalLine = ClockRenderProbe.suggestionTitle.height
             ClockRenderProbe.navigation.send(.suggestions(true, enlarged: true))
             await capturePlan("suggestions-enlarged", .aqua, sheet: true)
-            print("Suggestion title line height:", normalLine, "→", ClockRenderProbe.suggestionLine)
-            precondition(normalLine > 0 && ClockRenderProbe.suggestionLine > normalLine * 1.2)
+            let enlarged = ClockRenderProbe.suggestionTitle
+            let moveButton = ClockRenderProbe.suggestionMove
+            print("Suggestion title:", normalLine, "→", enlarged, "action:", moveButton)
+            precondition(normalLine > 0 && enlarged.height > normalLine * 1.2)
+            precondition(moveButton.minX > enlarged.maxX && moveButton.minY < enlarged.maxY)
             if scrollBy(260, in: window.attachedSheet) {
                 await capturePlan("suggestions-enlarged-scroll", .darkAqua, sheet: true)
             }
@@ -889,6 +998,30 @@
                 precondition(abs(buttons[2].maxX - (layout.contentTrailing - 6)) <= 1)
                 checkSidebar()
             }
+            let longTask = store.plan.tasks.first { $0.title.hasPrefix("Read a chapter about") }!
+            let longHour = Session(id: "fixture-long-hour", title: longTask.title, task: longTask.id,
+                                   start: hour.start, end: hour.end, pause: now, resting: false,
+                                   preparing: false, countdown: true, rest: 0)
+            store.displayFixtureSession(longHour)
+            window.setContentSize(NSSize(width: 700, height: 660))
+            ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility2))
+            ClockRenderProbe.scroll.send("top")
+            await capturePlan("draft-enlarged-hour", .aqua)
+            let actions = [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]
+            precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
+            precondition(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget })
+            precondition(!actions[0].intersects(actions[1]) && actions[0].maxX <= actions[2].minX)
+            expanded.wrappedValue = true
+            await capturePlan("expanded-enlarged-hour", .darkAqua, settle: 460)
+            let full = ClockRenderProbe.fullActions
+            print("Enlarged hour:", ClockRenderProbe.fullTitle, "controls:", full)
+            precondition(ClockRenderProbe.fullTitle.height > 0 && ClockRenderProbe.fullTitle.maxY < full.minY)
+            precondition(full.height >= 2 * Design.desktopTarget && ClockRenderProbe.draft == draft)
+            if full.maxY > window.frame.height - 32, scrollBy(1000) {
+                await capturePlan("expanded-enlarged-actions", .aqua, settle: 240)
+            }
+            expanded.wrappedValue = false
+            ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
             ClockRenderProbe.navigation.send(.draft(""))
             window.setContentSize(NSSize(width: 735, height: 628))
             var elapsed = Session(id: "fixture", title: title, task: task.id, start: now - 720_000,
@@ -961,21 +1094,39 @@
                 window.setContentSize(NSSize(width: 560, height: 480))
                 await capturePlan("sidebar-compact", .darkAqua)
                 checkSidebar()
-                ClockRenderProbe.navigation.send(.sidebar(count: 123, enlarged: false))
+                ClockRenderProbe.navigation.send(.sidebar(count: 123, size: .large))
                 window.setContentSize(NSSize(width: 700, height: 628))
                 await capturePlan("sidebar-narrow", .aqua)
-                checkSidebar()
-                ClockRenderProbe.navigation.send(.sidebar(count: 123, enlarged: true))
+                checkSidebar(badge: true)
+                let regular = ClockRenderProbe.sidebarLabels["Inbox"]!
+                let baseHeights = [ClockRenderProbe.featuredTitle, ClockRenderProbe.featuredCaption,
+                                   ClockRenderProbe.capturePrompt, ClockRenderProbe.sidebarBadge].map(\.height)
+                ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility1))
                 await capturePlan("sidebar-enlarged", .darkAqua)
-                checkSidebar()
-                ClockRenderProbe.navigation.send(.sidebar(count: 123, enlarged: false))
+                checkSidebar(badge: true)
+                precondition(ClockRenderProbe.sidebarLabels["Inbox"]!.width > regular.width * 1.15)
+                let largeHeights = [ClockRenderProbe.featuredTitle, ClockRenderProbe.featuredCaption,
+                                    ClockRenderProbe.capturePrompt, ClockRenderProbe.sidebarBadge].map(\.height)
+                print("Title, caption, prompt, badge heights:", baseHeights, "→", largeHeights)
+                for (base, large) in zip(baseHeights, largeHeights) {
+                    precondition(base > 0 && large > base * 1.15)
+                }
+                let play = ClockRenderProbe.featuredPlay
+                precondition(play.minX > ClockRenderProbe.featuredCaption.maxX && play.minY < ClockRenderProbe.featuredTitle.maxY)
+                await sidebarInteractions()
+                ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility5))
+                await capturePlan("sidebar-reflow", .aqua)
+                checkSidebar(badge: true)
+                precondition(ClockRenderProbe.sidebarBadge.minY >= ClockRenderProbe.sidebarLabels["Inbox"]!.maxY - 1)
+                precondition(ClockRenderProbe.sidebarLabels["Suggestions"]!.height > regular.height * 2)
+                ClockRenderProbe.navigation.send(.sidebar(count: 123, size: .large))
                 window.setContentSize(NSSize(width: 900, height: 660))
                 await capturePlan("sidebar-medium", .darkAqua)
-                checkSidebar()
+                checkSidebar(badge: true)
                 window.setContentSize(NSSize(width: 1120, height: 660))
                 await capturePlan("sidebar-wide", .aqua)
-                checkSidebar()
-                ClockRenderProbe.navigation.send(.sidebar(count: nil, enlarged: false))
+                checkSidebar(badge: true)
+                ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
                 window.setFrame(initial, display: true)
             }
             destination.wrappedValue = .upcoming

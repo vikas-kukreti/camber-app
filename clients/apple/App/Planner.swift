@@ -104,8 +104,14 @@ struct PlannerApp: App {
             }.menuBarExtraStyle(.menu)
         #else
             WindowGroup {
+                #if FOCUS_SHORTCUT_TEST
+                MobileAgenda(store: store)
+                    .frame(width: 320)
+                    .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-enlarged") ? .accessibility3 : .large)
+                #else
                 MobileAgenda(store: store)
                     .task { await PreviewUpdates.check() }
+                #endif
             }.onChange(of: phase) { _, newPhase in
                 guard store.plan.serial > 0 else { return }
                 store.send("visible", ["value": newPhase != .background || store.plan.session != nil])
@@ -626,7 +632,7 @@ private struct QuickCapture<Trailing: View>: View {
                 Image(systemName: task.day.isEmpty ? "tray" : "calendar").controlSymbol()
                 Text(detail).lineLimit(2)
                 Image(systemName: "pencil").controlSymbol()
-            }.font(Design.detailLabel).foregroundStyle(Design.focusSignal(scheme))
+            }.font(typeSize.formFont(Design.detailLabel, size: Design.metadata)).foregroundStyle(Design.focusSignal(scheme))
                 .frame(minHeight: target)
         }.buttonStyle(Press()).accessibilityHint("Edit task details").help("Edit task details")
             .disabled(drafts.saving)
@@ -637,8 +643,10 @@ private struct QuickCapture<Trailing: View>: View {
         let detailsLabel = "\(add) with details"
         #if os(macOS)
         let iconFont = Font.system(size: 19)
+        let prompt = Text("")
         #else
         let iconFont = Font.title3
+        let prompt = Text(label).foregroundStyle(Design.muted(scheme))
         #endif
         return HStack(spacing: 0) {
             IconButton(label: detailsLabel, symbol: blank ? "plus" : "ellipsis.circle", font: iconFont) { details(task) }
@@ -649,12 +657,26 @@ private struct QuickCapture<Trailing: View>: View {
                     .opacity(fades.draftActions)
                 #endif
             TextField(label, text: Binding(get: { title }, set: { drafts.titles[destination] = $0 }),
-                      prompt: Text(label).foregroundStyle(Design.muted(scheme)),
+                      prompt: prompt,
                       axis: typeSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .textFieldStyle(.plain)
                 #if os(macOS)
-                .font(Design.actionLabel)
+                // AppKit dims native placeholders even with an explicit
+                // foreground style. Draw the same label once at full contrast.
+                .overlay(alignment: .leading) {
+                    if title.isEmpty {
+                        Text(label).foregroundStyle(Design.muted(scheme))
+                            .padding(.leading, focused.wrappedValue ? 2 : 0)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                            #if FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                ClockRenderProbe.capturePrompt = $0
+                            }
+                            #endif
+                    }
+                }
+                .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
                 #else
                 .font(.body)
                 #endif
@@ -683,7 +705,8 @@ private struct QuickCapture<Trailing: View>: View {
             }
             #if os(macOS)
                 if blank && !focused.wrappedValue {
-                    Text("⌘N").font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                    Text("⌘N").font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                        .foregroundStyle(Design.muted(scheme))
                         .padding(.trailing, 14).accessibilityHidden(true)
                 }
             #endif
@@ -697,7 +720,7 @@ struct Agenda: View {
         @Environment(\.openWindow) private var openWindow
         @State private var enlargedSuggestions = false
         @State private var enlargedDuration = false
-        @State private var enlargedPlan = false
+        @State private var planTypeSize = DynamicTypeSize.large
         @State private var previewCount: Int?
     #endif
     @ObservedObject var store: Store
@@ -1000,7 +1023,7 @@ struct Agenda: View {
         #else
             workspace.tint(accent)
                 #if FOCUS_SMOKE_TEST
-                    .dynamicTypeSize(enlargedPlan ? .accessibility1 : .large)
+                    .dynamicTypeSize(planTypeSize)
                     .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
                     .onChange(of: highlighted) { _, row in ClockRenderProbe.selectedRow = row }
                     .onChange(of: drafts.titles[captureDay]) { _, text in ClockRenderProbe.draft = text ?? "" }
@@ -1015,9 +1038,9 @@ struct Agenda: View {
                             suggestions = show
                         case .editor(let task): editing = task
                         case .enlargeDuration: enlargedDuration = true
-                        case .sidebar(let count, let enlarged):
+                        case .sidebar(let count, let size):
                             previewCount = count
-                            enlargedPlan = enlarged
+                            planTypeSize = size
                         case .draft(let text):
                             drafts.titles[captureDay] = text
                             if text.isEmpty { closeCapture() } else { showCapture() }
@@ -1456,7 +1479,8 @@ struct Agenda: View {
                 }
                 #if os(macOS)
                     Button { store.timerSheet = .capture } label: {
-                        Label("Capture", systemImage: "tray.and.arrow.down").font(Design.actionLabel)
+                        Label("Capture", systemImage: "tray.and.arrow.down")
+                            .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
                             .labelStyle(ControlLabelStyle())
                             .frame(minHeight: Design.controlTarget)
                     }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
@@ -1768,17 +1792,18 @@ struct Agenda: View {
                         .keyboardShortcut(.cancelAction)
                     #endif
             } else if (desktop || !capturing) && !planningDay {
-                #if os(macOS)
+                // Only the background is shared. Both native controls own
+                // their press, cancellation and accessibility independently.
                 HStack(spacing: 0) {
                     IconButton(label: "\(Design.startFocus), \(store.timerLabel) without a task",
-                               symbol: "clock", font: .system(size: 19),
+                               symbol: "clock", font: shortcutFont,
                                hint: "Start \(store.timerLabel) without a task (⇧⌘P)", action: startPomodoro)
                         .foregroundStyle(Design.ink(scheme))
+                        #if os(iOS)
+                        .keyboardShortcut("p", modifiers: [.command, .shift])
+                        #endif
                     durationButton(floating: true)
-                }.floatingCapsule()
-                #else
-                durationButton(floating: true)
-                #endif
+                }.fixedSize().floatingCapsule()
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -1791,6 +1816,11 @@ struct Agenda: View {
     }
 
     private let actionSize = Design.controlTarget
+    #if os(macOS)
+    private let shortcutFont = Font.system(size: 19)
+    #else
+    private let shortcutFont = Font.title3
+    #endif
 
     private func startPomodoro() {
         store.start(nil) {
@@ -1808,7 +1838,7 @@ struct Agenda: View {
         Menu {
             Button("Start \(store.timerLabel)", systemImage: "play.fill", action: startPomodoro)
                 #if os(iOS)
-                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .keyboardShortcut(floating ? nil : KeyboardShortcut("p", modifiers: [.command, .shift]))
                 #endif
             if store.preferredMinutes != 5 {
                 Button("Start 5 minutes") { store.start(nil, minutes: 5) }
@@ -1821,15 +1851,7 @@ struct Agenda: View {
         } label: {
             #if os(iOS)
             if floating {
-                HStack(spacing: 0) {
-                    Image(systemName: "clock").font(.title3).controlSymbol()
-                        .foregroundStyle(Design.ink(scheme)).frame(width: actionSize)
-                    Image(systemName: "chevron.down").font(.callout).controlSymbol()
-                        .foregroundStyle(muted).frame(width: actionSize)
-                }
-                .frame(height: actionSize)
-                .floatingCapsule()
-                .contentShape(Rectangle())
+                ControlIcon(symbol: "chevron.down", font: .callout).foregroundStyle(muted)
             } else {
                 durationIcon
             }
@@ -1837,12 +1859,8 @@ struct Agenda: View {
                 ControlIcon(symbol: "chevron.down", font: .system(size: 14)).foregroundStyle(muted)
             #endif
         }.controlMenu()
-        #if os(macOS)
-            .frame(width: actionSize, height: actionSize)
+            .controlTarget()
             .accessibilityLabel(Design.focusDuration).help("Choose task or duration")
-        #else
-            .accessibilityLabel(Design.focusDuration).help("Start a timer · \(store.timerLabel)")
-        #endif
     }
 
     private var durationIcon: some View {
