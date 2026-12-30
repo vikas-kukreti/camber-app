@@ -41,6 +41,12 @@ object Design {
     const val mobileGutter = 18
     const val desktopGutter = 32
     const val desktopWidth = 650
+    const val workspaceWidth = 840
+    const val railWidth = 64
+    const val sidebarWidth = 156
+    const val sidebarThreshold = 700
+    const val sidebarMedium = 900
+    const val sidebarWide = 1100
     const val desktopTarget = 44
     const val mobileTarget = 48
     const val fieldRadius = 14

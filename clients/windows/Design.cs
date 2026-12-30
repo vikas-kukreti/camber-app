@@ -42,6 +42,12 @@ static class Design
     public const int MobileGutter = 18;
     public const int DesktopGutter = 32;
     public const int DesktopWidth = 650;
+    public const int WorkspaceWidth = 840;
+    public const int RailWidth = 64;
+    public const int SidebarWidth = 156;
+    public const int SidebarThreshold = 700;
+    public const int SidebarMedium = 900;
+    public const int SidebarWide = 1100;
     public const int DesktopTarget = 44;
     public const int MobileTarget = 48;
     public const int FieldRadius = 14;

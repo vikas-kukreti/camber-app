@@ -60,6 +60,11 @@
     }
 
     private func checkFocusOptions() {
+        for (width, sidebar, content) in [(560, 64, 464), (700, 156, 504), (740, 156, 544),
+                                          (900, 184, 660), (1100, 200, 836), (1440, 200, 840)] {
+            let layout = DesktopLayout(width: CGFloat(width))
+            precondition(layout.sidebar == CGFloat(sidebar) && layout.content == CGFloat(content))
+        }
         let today = "2026-12-13"
         var plan = Plan()
         precondition(!plan.intervals && plan.goal == 0)
@@ -291,6 +296,14 @@
             precondition(recommended?.reason.isEmpty == false)
             precondition(!calendar.visible && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
             await capturePlan("today", .aqua)
+            if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
+                let initial = window.frame
+                window.setContentSize(NSSize(width: 560, height: 480))
+                await capturePlan("sidebar-compact", .darkAqua)
+                window.setContentSize(NSSize(width: 1120, height: 660))
+                await capturePlan("sidebar-wide", .aqua)
+                window.setFrame(initial, display: true)
+            }
             calendar.toggleVisibility()
             let weekHeight = Design.weekdayHeight + Design.controlTarget
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }

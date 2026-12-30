@@ -115,7 +115,7 @@ sealed partial class Agenda
         var preview = Text("", Design.Metadata, Accent);
         preview.TextWrapping = TextWrapping.NoWrap;
         preview.TextTrimming = TextTrimming.CharacterEllipsis;
-        preview.Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0);
+        preview.Margin = new Thickness(0, 6, 0, 0);
         preview.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         captureTitle.TextChanged += (_, _) =>
@@ -145,22 +145,21 @@ sealed partial class Agenda
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, TimerOptions() } }
         };
         var bar = ReadingRow(frame, frame, focusActions);
-        bar.Margin = new Thickness(Design.DesktopGutter, 10, Design.DesktopGutter, 18);
+        bar.Margin = new Thickness(0, 10, 0, 18);
         return new StackPanel { Children = { timerRow, preview, bar } };
     }
 
     void SetActions(bool emptyDay = false)
     {
-        player.MaxWidth = Design.DesktopWidth + 2 * Design.DesktopGutter;
         actionsBar ??= CaptureBar();
         timerRow.Child = session == null ? null : TimerCard(session, false);
-        string target = inboxOpen ? "" : day;
+        string target = inboxOpen ? "" : DayKey(captureDate);
         if (captureDay != target)
         {
             captureDay = target;
             SetDraft(drafts.GetValueOrDefault(target, ""));
         }
-        var name = inboxOpen ? Design.AddToInbox : selected == DateTime.Today ? "Add a task" : $"Add to {selected:MMM d}";
+        var name = inboxOpen ? Design.AddToInbox : captureDate == DateTime.Today ? "Add a task" : $"Add to {captureDate:MMM d}";
         placeholder!.Text = name + (session == null ? "  ·  Ctrl+K" : "  ·  Keep focusing");
         AutomationProperties.SetName(captureTitle, name);
         captureTitle.ToolTip = "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";

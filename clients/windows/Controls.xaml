@@ -72,6 +72,11 @@
                         <Trigger Property="Tag" Value="Disclosure">
                             <Setter TargetName="Feedback" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
+                        <Trigger Property="Tag" Value="Sidebar">
+                            <Setter TargetName="Face" Property="CornerRadius" Value="9"/>
+                            <Setter TargetName="Feedback" Property="CornerRadius" Value="9"/>
+                            <Setter TargetName="Focus" Property="CornerRadius" Value="9"/>
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Feedback" Property="Opacity" Value="0.18"/>
                         </Trigger>

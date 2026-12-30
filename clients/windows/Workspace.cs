@@ -21,8 +21,8 @@ sealed partial class Agenda
     readonly Border scene = new();
     readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Secondary,
         BorderBrush = Edge, BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
-        Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
+        CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3),
+        Margin = new Thickness(0, 6, 0, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
     bool folded = true, completedVisible, moreChoices;
     string? choicePrompt;
@@ -171,8 +171,8 @@ sealed partial class Agenda
         action.Margin = new Thickness(12, 0, 0, 0);
         var button = Btn(ReadingRow(message, message, action), OpenSync, Surface);
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        button.Margin = new Thickness(Design.DesktopGutter, 4, Design.DesktopGutter, 0);
-        button.MaxWidth = Design.DesktopWidth;
+        button.Margin = new Thickness(expanded ? Design.DesktopGutter : 0, 4, expanded ? Design.DesktopGutter : 0, 0);
+        button.MaxWidth = expanded ? Design.DesktopWidth : Design.WorkspaceWidth;
         button.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(button, AutomationLiveSetting.Polite);
         void Refresh()
@@ -202,7 +202,7 @@ sealed partial class Agenda
         return button;
     }
 
-    StackPanel Tools(int count, string? planned = null)
+    StackPanel Tools(string? planned = null)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var search = Btn(Glyph(Symbol.Search, Ink), FindTask, Paper);
@@ -226,13 +226,7 @@ sealed partial class Agenda
             menu.Items.Add(item);
             return item;
         }
-        if (inboxOpen || selected != DateTime.Today)
-            Option(Symbol.Sun, "Today", () => SelectDay(DateTime.Today));
-        Option(Symbol.Calendar, "Upcoming", Upcoming);
-        if (!inboxOpen)
-            Option(Symbol.Inbox, $"{Design.Inbox}   {count}", () => ShowInbox(true));
         Option(Symbol.Bulb, "Suggestions", Suggestions);
-        Option(Symbol.Clock, "Progress", Progress);
         menu.Items.Add(new Separator());
         var settings = Option(Symbol.Settings, "Settings", Settings);
         settings.InputGestureText = "Ctrl+,";
@@ -251,7 +245,7 @@ sealed partial class Agenda
     void SelectDay(DateTime value)
     {
         DismissNotice();
-        inboxOpen = false;
+        page = Page.Today;
         if (selected != value.Date) folded = true;
         date = value.Date == DateTime.Today ? null : value.Date;
         Draw();
@@ -259,7 +253,7 @@ sealed partial class Agenda
     }
 
     bool shortPlan;
-    bool compactPlan => shortPlan || ActualWidth < Design.DesktopWidth;
+    bool compactPlan => shortPlan || viewport.ActualWidth < 520;
     Action? arrangePlan;
 
     void OnArrangePlan(Action arrange)
@@ -270,7 +264,8 @@ sealed partial class Agenda
 
     Action? toggleCalendar, toggleMonth;
     bool calendarOpen, monthOpen;
-    void AddCalendar(int inboxCount, string planned, IEnumerable<JsonNode> tasks, JsonArray? repeats, JsonNode log)
+    readonly StackPanel calendarPanel = new();
+    void AddCalendar(string planned, IEnumerable<JsonNode> tasks, JsonArray? repeats, JsonNode log)
     {
         var today = selected == DateTime.Today;
         var title = today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
@@ -286,11 +281,11 @@ sealed partial class Agenda
         heading.Padding = new Thickness(0, 2, 6, 2);
         heading.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(heading, today ? $"Today, {selected:D}" : title);
-        var bar = ReadingRow(heading, heading, ShowGoal ? GoalProgress(log) : null, Tools(inboxCount, planned));
+        var bar = ReadingRow(heading, heading, ShowGoal ? GoalProgress(log) : null, Tools(planned));
         OnArrangePlan(() => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
         header.Children.Add(bar);
         var calendar = new Border();
-        header.Children.Add(calendar);
+        calendarPanel.Children.Add(calendar);
         void Reveal(bool visible)
         {
             calendarOpen = visible;

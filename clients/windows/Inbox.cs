@@ -13,26 +13,13 @@ sealed partial class Agenda
 {
     void ShowInbox(bool open)
     {
-        DismissNotice();
-        inboxOpen = open;
-        Draw();
-        viewport.ScrollToTop();
-        header.MoveFocus(new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First));
-    }
-
-    FrameworkElement InboxHeading()
-    {
-        var back = Btn(IconLabel(Symbol.Left, Design.BackToDay, Accent), () => ShowInbox(false), Paper, Accent);
-        back.Padding = new Thickness(0);
-        back.HorizontalAlignment = HorizontalAlignment.Left;
-        AutomationProperties.SetName(back, Design.BackToDay);
-        return ReadingRow(back, back, Tools(0));
+        if (open) Navigate(Page.Inbox);
+        else SelectDay(selected);
     }
 
     void DrawInbox(List<JsonNode> tasks)
     {
         int count = tasks.Count(t => !(bool)t["done"]!);
-        rows.Children.Add(Text(Design.Inbox, Design.PageTitle));
         rows.Children.Add(Text($"Unscheduled · {count} open", Design.Metadata, Muted));
         if (tasks.Count == 0)
         {

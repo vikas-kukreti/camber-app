@@ -628,6 +628,7 @@ struct TimerCard: View {
     let session: Session
     var viewport: CGSize? = nil
     var solo = false
+    var stackedControls = false
     var expand: (() -> Void)?
     var edit: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -771,7 +772,8 @@ struct TimerCard: View {
     }
     #endif
     private var strip: some View {
-        HStack(spacing: 4) {
+        let layout = stackedControls ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             Button { expand?() } label: {
                 HStack(spacing: stripGap) {
                     #if os(macOS)
@@ -803,7 +805,10 @@ struct TimerCard: View {
                     .multilineTextAlignment(.leading).contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
             #if os(macOS)
-                controls.fixedSize()
+                HStack(spacing: 4) {
+                    controls.fixedSize()
+                    TimerTools(store: store, session: session, edit: edit).foregroundStyle(signal)
+                }
             #else
                 let running = session.pause == nil
                 Button {
@@ -818,8 +823,8 @@ struct TimerCard: View {
                         .animation(reduced ? nil : Design.arrivalMotion, value: running)
                 }.buttonStyle(Press(scale: 0.93)).accessibilityLabel(running ? "Pause" : "Resume")
                 Button(action: finish) { finishIcon }.accessibilityLabel(finishLabel)
+                TimerTools(store: store, session: session, edit: edit).foregroundStyle(signal)
             #endif
-            TimerTools(store: store, session: session, edit: edit).foregroundStyle(signal)
         }.buttonStyle(Press())
             #if os(iOS)
                 .padding(.horizontal, 4).padding(.vertical, 7)

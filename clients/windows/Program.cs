@@ -63,7 +63,7 @@ sealed partial class Agenda : Window
     Action<JsonNode, string>? updateTrayClock;
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
-    bool inboxOpen, inboxFolded = true;
+    bool inboxFolded = true;
     readonly TextBlock clock = Text("", 21);
     readonly System.Windows.Documents.Run clockDigits = new();
     TextBlock? largeClock;
@@ -200,30 +200,23 @@ sealed partial class Agenda : Window
             Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
         Background = Paper; FontFamily = Body;
         clearNotice.Tick += (_, _) => DismissNotice();
-        var content = new StackPanel { MaxWidth = Design.DesktopWidth };
-        SizeChanged += (_, e) =>
-        {
-            // Reflow the heading and first task without replacing focused controls.
-            shortPlan = e.NewSize.Height < 600;
-            content.Margin = new Thickness(Design.DesktopGutter, shortPlan ? 12 : 26, Design.DesktopGutter, 10);
-            arrangePlan?.Invoke();
-        };
-        content.Children.Add(header);
+        var content = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        content.Children.Add(calendarPanel);
         content.Children.Add(scene);
         content.Children.Add(rows);
         viewport.Content = content;
         viewport.SizeChanged += (_, _) => CenterScene();
         header.SizeChanged += (_, _) => CenterScene();
-        var shell = ReadingColumn(viewport, viewport, SyncRecovery(), notice, player);
+        var shell = Workspace(ReadingColumn(viewport, header, viewport, SyncRecovery(), notice, player));
         var opening = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         Content = opening;
         PreviewKeyDown += (_, e) =>
         {
             if (state == null || state["breakPrompt"] != null) return;
-            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && inboxOpen)
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && page != Page.Today)
             {
-                ShowInbox(false);
+                SelectDay(selected);
                 e.Handled = true;
                 return;
             }
@@ -236,7 +229,7 @@ sealed partial class Agenda : Window
             }
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
-                if (e.Key == Key.M && !inboxOpen)
+                if (e.Key == Key.M && page == Page.Today)
                 {
                     if (calendarOpen) toggleMonth?.Invoke();
                     else { monthOpen = true; toggleCalendar?.Invoke(); }
@@ -464,8 +457,6 @@ sealed partial class Agenda : Window
         if ((change || edited) && updateTrayClock != null) tray.ContextMenuStrip?.Close();
         refreshSettings?.Invoke();
         refreshSearch?.Invoke();
-        reloadUpcoming?.Invoke();
-        reloadProgress?.Invoke();
         var phaseChanged = previous != null && session != null && Phase(previous) != Phase(session);
         var finished = previous != null && !FocusPlan.CountingUp(previous) && previous["pause"] == null &&
             (long)previous["end"]! - (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)next["offset"]!) is >= -3000 and <= 0;
@@ -576,7 +567,6 @@ sealed partial class Agenda : Window
             lastDay = DateTime.Today;
             needsDraw = true;
             refreshSearch?.Invoke();
-            reloadUpcoming?.Invoke();
         }
         if (needsDraw && plannerVisible) Draw();
         tick.IsEnabled = session != null && session["pause"] == null &&
@@ -780,7 +770,18 @@ sealed partial class Agenda : Window
             var more = MenuButton(Symbol.More, "Session options", actions.ToArray());
             if (current != null) System.Windows.Automation.AutomationProperties.SetHelpText(more, EndAndKeepOpen);
             Track(more, "more");
-            var strip = ReadingRow(details, miniDial, details, toggle, finish, more);
+            var stripActions = new StackPanel { Orientation = Orientation.Horizontal, Children = { toggle, finish, more } };
+            var strip = ReadingRow(details, miniDial, details, stripActions);
+            strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            OnArrangePlan(() =>
+            {
+                bool stacked = viewport.ActualWidth < 520;
+                Grid.SetRow(stripActions, stacked ? 1 : 0);
+                Grid.SetColumn(stripActions, stacked ? 0 : 2);
+                Grid.SetColumnSpan(stripActions, stacked ? 3 : 1);
+                stripActions.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            });
             strip.Margin = new Thickness(14, 8, 14, 8);
             var card = new StackPanel { Children = { strip } };
             if (continueTask != null) card.Children.Add(continueTask);
@@ -797,7 +798,7 @@ sealed partial class Agenda : Window
                 card.Children.Add(resume);
             }
             return new Border { Background = SessionField(s), CornerRadius = new CornerRadius(Design.CardRadius),
-                Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0), Child = card };
+                Margin = new Thickness(0, 6, 0, 0), Child = card };
         }
         var layout = new DockPanel { Background = Paper };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620 };
@@ -921,7 +922,7 @@ sealed partial class Agenda : Window
     }
 
     void CenterScene() => scene.MinHeight = scene.Child == null || calendarOpen || state?["breakPrompt"] != null
-        ? 0 : Math.Max(0, viewport.ActualHeight - header.ActualHeight - (shortPlan ? 22 : 36));
+        ? 0 : Math.Max(0, viewport.ActualHeight - 10);
 
     void Draw(JsonNode? focusSuggestion = null)
     {
@@ -929,11 +930,13 @@ sealed partial class Agenda : Window
         needsDraw = false;
         updateFocusTime = null;
         taskButtons.Clear();
-        header.Children.Clear(); rows.Children.Clear();
+        header.Children.Clear(); rows.Children.Clear(); calendarPanel.Children.Clear();
+        tickProgress = null;
         scene.MinHeight = 0;
         arrangePlan = null;
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
         toggleCalendar = toggleMonth = null;
+        sidebar.Visibility = state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
         if (state["breakPrompt"] is { } prompt)
         {
             timerRow.Child = null;
@@ -946,11 +949,19 @@ sealed partial class Agenda : Window
         var pinned = session == null ? null : SessionTask(session);
         bool Active(JsonNode task) => task == pinned;
         var inbox = tasks.Where(t => t["day"]!.ToString() == "" && !Active(t)).ToList();
-        if (inboxOpen)
+        updateSidebar?.Invoke(inbox.Count(t => !(bool)t["done"]!));
+        if (page != Page.Today)
         {
             scene.Child = null;
-            header.Children.Add(InboxHeading());
-            DrawInbox(inbox);
+            if (page == Page.Progress) DrawProgress();
+            else
+            {
+                var title = Text(page.ToString(), Design.PageTitle);
+                header.Children.Add(ReadingRow(title, title, Tools()));
+                if (inboxOpen) DrawInbox(inbox);
+                else DrawUpcoming(rows, DateTime.Today,
+                    tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != "").ToList(), pinned);
+            }
             SetActions();
             return;
         }
@@ -985,7 +996,7 @@ sealed partial class Agenda : Window
                 focusSuggestion == null ? SuggestedTask : () => focusSuggestion["task"]?.ToString());
         var firstAction = session == null ? planned.FirstOrDefault(t => !Preview(t)) : null;
         var minutes = planned.Sum(t => (long)t["minutes"]!);
-        AddCalendar(inbox.Count(t => !(bool)t["done"]!), $"{planned.Count} open" + (minutes > 0 ? $" · {minutes} min estimated" : ""),
+        AddCalendar($"{planned.Count} open" + (minutes > 0 ? $" · {minutes} min estimated" : ""),
             tasks, repeats?["busy"]?.AsArray(), log);
         string focused = ShowGoal ? "" : FocusDuration((long)log["total"]!);
         var welcome = list.Count == 0;
@@ -1365,7 +1376,7 @@ sealed partial class Agenda : Window
             error.Text = "";
         }
         void ClearValidation(object? sender, RoutedEventArgs _) => ClearError(sender);
-        var draftDay = capture ? "" : day;
+        var draftDay = capture ? "" : DayKey(captureDate);
         var draft = t == null ? drafts.GetValueOrDefault(draftDay, "") : "";
         var title = new TextBox { Text = t?["title"]?.ToString() ?? draft,
             FontFamily = Body, FontWeight = FontWeights.Normal, FontSize = Design.TaskTitle };
@@ -1378,7 +1389,7 @@ sealed partial class Agenda : Window
             Field(body, "Where to resume", resumeNote);
             resumeNote.TextChanged += ClearValidation;
         }
-        var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? (capture ? "" : day),
+        var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? draftDay,
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         var details = new StackPanel();
         Field(details, "Date · leave empty for Inbox", date);
@@ -1514,7 +1525,7 @@ sealed partial class Agenda : Window
                 if (draft.Length > 0) ClearDraft(draftDay, draft);
                 if (task.day == "" && inboxOpen) viewport.ScrollToTop();
                 else if (task.day == "") ShowNotice("Saved to Inbox", "View", () => ShowInbox(true));
-                else if (copy || inboxOpen || task.day != day && task.day != t?["day"]?.ToString()) Destination(task.day);
+                else if (copy || inboxOpen || task.day != draftDay && task.day != t?["day"]?.ToString()) Destination(task.day);
             }
         }, ActionFill, White);
         if (t != null) Docked(actions, Btn("Delete task", async () =>

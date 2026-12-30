@@ -25,6 +25,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
 | Plan | Date heading | all | Start with seven dates. The date and chevron expand to the month and return to the selected week. No separate mode button. |
 | Plan | Overdue | all | Always expanded on Today below Up next, or first without it. Heading, count and date highlighted. Verify Start, Move to today, Complete and Undo. No empty state while work remains |
+| Plan | Left sidebar | desktop | Resize across 700, 900 and 1100 with a draft and active timer. Verify centered icons and tooltips below 700, labels and Inbox count above, visible selection, keyboard focus and no bottom navigation. Check Upcoming → task and Progress → previous week during sync. Expanded focus covers navigation; returning restores it. |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |

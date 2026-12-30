@@ -946,7 +946,7 @@ struct Agenda: View {
         #endif
     }
 
-    private func feedback(_ notice: Store.Notice) -> some View {
+    private func feedback(_ notice: Store.Notice, paneWidth: CGFloat? = nil) -> some View {
         let message = Label {
             Text(notice.message)
         } icon: {
@@ -995,10 +995,10 @@ struct Agenda: View {
                 actions.frame(maxWidth: .infinity, alignment: .trailing)
             }.padding(.vertical, 8)
         }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
-            .padding(.horizontal, 16).frame(maxWidth: 680, minHeight: 48, alignment: .leading)
+            .padding(.horizontal, 16).frame(maxWidth: paneWidth ?? 680, minHeight: 48, alignment: .leading)
             .background(Design.selection(scheme).opacity(0.94), in: RoundedRectangle(cornerRadius: Design.cardRadius))
             .overlay { RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
-            .padding(.horizontal, desktop ? 16 : Design.mobileGutter)
+            .padding(.horizontal, paneWidth != nil ? 0 : desktop ? 16 : Design.mobileGutter)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -1496,12 +1496,16 @@ struct Agenda: View {
         #endif
     }
 
-    private var showsDock: Bool {
+    #if os(iOS)
+    private var showsDock: Bool { !capturing && heightClass != .compact }
+    #endif
+
+    private func openDestination(_ item: Destination) {
+        closeCapture()
         #if os(iOS)
-            return !capturing && heightClass != .compact
-        #else
-            return !typeSize.isAccessibilitySize
+            if phone && item != destination { destination = item; return }
         #endif
+        if item == .day { choose(.now) } else { destination = item }
     }
 
     private var addInTimerMenu: Bool {
@@ -1513,7 +1517,7 @@ struct Agenda: View {
         #endif
     }
 
-    private func planActions(solo: Bool) -> some View {
+    private func planActions(solo: Bool, compact: Bool = false) -> some View {
         #if os(iOS)
             let showingTimer = store.plan.session != nil && !capturePresented && !capturing
             let swap: AnyTransition = reduceMotion ? .identity : .offset(y: 12).combined(with: .opacity)
@@ -1524,7 +1528,7 @@ struct Agenda: View {
         return VStack(spacing: 8) {
             if let session = store.plan.session, showingTimer {
                 HStack(spacing: 6) {
-                    activeTimer(session, solo: solo)
+                    activeTimer(session, solo: solo, compact: compact)
                         #if os(macOS)
                         .modifier(LiftTimer(lift: lift, expanded: $expanded, current: { session.id == store.plan.session?.id }))
                         #else
@@ -1540,31 +1544,27 @@ struct Agenda: View {
                         .disabled(player.moving)
                         .id(session.id)
                         #endif
-                    if !showsDock && !addInTimerMenu { addShortcut }
+                    #if os(macOS)
+                        addShortcut
+                    #else
+                        if !showsDock && !addInTimerMenu { addShortcut }
+                    #endif
                 }.transition(swap)
                 if solo { Spacer(minLength: 0) }
             } else {
                 captureActions.transition(swap)
             }
+            #if os(iOS)
             if showsDock {
                 HStack(spacing: 8) {
                     PlanDock(destination: destination, today: today, inboxCount: inbox.filter { !$0.done }.count,
-                             desktop: desktop) { item in
-                        closeCapture()
-                        #if os(iOS)
-                            // Returning to the day tab restores its date. Reselecting goes to Today.
-                            if phone && item != destination { destination = item; return }
-                        #endif
-                        if item == .day { choose(.now) }
-                        else { destination = item }
-                    }
+                             desktop: desktop, open: openDestination)
                     if showingTimer && !addInTimerMenu { addShortcut }
                 }
-                #if os(iOS)
-                    .modifier(PlayerDockFade(motion: player))
-                    .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
-                #endif
+                .modifier(PlayerDockFade(motion: player))
+                .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
             }
+            #endif
         }.animation(motion, value: showingTimer)
             #if os(iOS)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: showsDock)
@@ -1576,7 +1576,7 @@ struct Agenda: View {
         return Button(action: showCapture) {
             Image(systemName: "plus").font(.title3.weight(.medium)).foregroundStyle(accent)
                 #if os(macOS)
-                    .frame(width: 34, height: 32)
+                    .frame(width: Design.controlTarget, height: Design.controlTarget)
                     .background(surface, in: RoundedRectangle(cornerRadius: 9))
                 #else
                     .frame(width: Design.mobileTarget, height: Design.mobileTarget)
@@ -1807,7 +1807,7 @@ struct Agenda: View {
     private func heading(_ destination: Destination, narrow: Bool, log: DayLog) -> some View {
         let isDay = destination == .day
         let crowded = !today || !isDay || (showSyncRecovery && store.plan.goal > 0)
-        let stacked = !desktop && (typeSize.isAccessibilitySize || (crowded && (narrow || typeSize >= .xLarge)))
+        let stacked = typeSize.isAccessibilitySize || (crowded && narrow && showSyncRecovery)
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                              : AnyLayout(HStackLayout(spacing: desktop ? 12 : 5))
         return layout {
@@ -1822,7 +1822,7 @@ struct Agenda: View {
                 if isDay && today && store.plan.goal > 0 {
                     FocusGoal(goal: store.plan.goal, log: log, offset: store.plan.offset)
                 }
-                if (!isDay && !showsDock) || (isDay && !today) { returnToday }
+                if isDay && !today { returnToday }
                 headingActions
             }
         }
@@ -1843,6 +1843,7 @@ struct Agenda: View {
                 if showSyncRecovery { syncRecovery(compact: false) }
             #endif
             Menu {
+                #if os(iOS)
                 if !showsDock {
                     ForEach(Destination.allCases, id: \.self) { item in
                         if destination != item || (item == .day && !today) {
@@ -1854,6 +1855,7 @@ struct Agenda: View {
                     }
                     Divider()
                 }
+                #endif
                 Button("Suggestions", systemImage: "lightbulb") { suggestions = true }
                 Button("Settings", systemImage: "slider.horizontal.3") {
                     capturing = false
@@ -1948,16 +1950,24 @@ struct Agenda: View {
             let solo = destination == .day && today && store.plan.session != nil && !capturePresented
                 && !calendarPull.visible && sections.open.isEmpty && sections.overdue.isEmpty
                 && sections.completed.isEmpty && !typeSize.isAccessibilitySize
-            VStack(spacing: 0) {
-                // Keep the legacy scrollbar in the gutter so month columns stay fixed.
-                GeometryReader { available in
-                    agendaContent(destination, sections, busy: busy, log: log,
-                                  width: available.size.width, height: available.size.height)
-                }.frame(minHeight: solo ? 102 : nil)
-                UpdateNotice().frame(maxWidth: Design.desktopWidth).padding(.horizontal, Design.desktopGutter)
-                if let notice = store.notice { feedback(notice) }
-                planActions(solo: solo).frame(maxWidth: Design.desktopWidth)
-                    .padding(.horizontal, Design.desktopGutter).padding(.vertical, 8)
+            GeometryReader { window in
+                let layout = DesktopLayout(width: window.size.width)
+                let short = window.size.height < 600
+                HStack(spacing: 0) {
+                    PlanSidebar(width: layout.sidebar, short: short, destination: destination,
+                                today: today, inboxCount: inbox.filter { !$0.done }.count, open: openDestination)
+                    VStack(spacing: 0) {
+                        GeometryReader { available in
+                            agendaContent(destination, sections, busy: busy, log: log,
+                                          width: available.size.width, height: available.size.height,
+                                          narrow: layout.content < 520, gutter: layout.gutter, short: short)
+                        }.frame(minHeight: solo ? 102 : nil)
+                        UpdateNotice().frame(maxWidth: layout.content)
+                        if let notice = store.notice { feedback(notice, paneWidth: layout.content) }
+                        planActions(solo: solo, compact: layout.content < 520)
+                            .frame(maxWidth: layout.content).padding(.vertical, short ? 8 : 16)
+                    }
+                }
             }.tint(accent).foregroundStyle(Design.ink(scheme))
                 .animation(reduceMotion ? nil : timerMotion, value: solo)
         #else
@@ -2075,20 +2085,23 @@ struct Agenda: View {
     }
 
     private func agendaContent(_ page: Destination, _ sections: AgendaSections, busy: Set<String>, log: DayLog,
-                               width: CGFloat?, height: CGFloat, narrow: Bool = false) -> some View {
+                               width: CGFloat?, height: CGFloat, narrow: Bool = false,
+                               gutter: CGFloat = Design.desktopGutter, short: Bool = false) -> some View {
         let key = day
         #if os(macOS)
-            let spacing: CGFloat = 18
+            let spacing: CGFloat = short ? 10 : 18
+            let maxWidth = Design.workspaceWidth
             let pin = height > 310 && !typeSize.isAccessibilitySize
-            let header = heading(page, narrow: narrow, log: log).padding(.top, 22)
+            let header = heading(page, narrow: narrow, log: log).padding(.top, short ? 12 : 22)
         #else
             let spacing: CGFloat = 0
+            let maxWidth = Design.desktopWidth
         #endif
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
                 #if os(macOS)
                     if pin {
-                        header.frame(maxWidth: Design.desktopWidth).padding(.horizontal, Design.desktopGutter)
+                        header.frame(maxWidth: maxWidth).padding(.horizontal, gutter)
                     }
                 #endif
                 ScrollView {
@@ -2105,7 +2118,7 @@ struct Agenda: View {
                         if page == .progress {
                             WeekProgress(store: store, open: choose)
                         } else {
-                            taskList(page, sections, log: log, height: height, compact: narrow || height < 350)
+                            taskList(page, sections, log: log, height: height, compact: short || narrow || height < 350)
                                 #if os(iOS)
                                 .keyframeAnimator(initialValue: CGFloat.zero, trigger: page == .day ? key : "") { content, offset in
                                     content.offset(x: reduceMotion ? 0 : offset)
@@ -2115,14 +2128,14 @@ struct Agenda: View {
                                 }
                                 #endif
                         }
-                    }.padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter)
+                    }.padding(.horizontal, desktop ? gutter : Design.mobileGutter)
                         #if os(macOS)
-                            .padding(.top, pin ? 16 : 0)
+                        .padding(.top, pin ? (short ? 10 : 16) : 0)
                         #else
                             .padding(.top, 6)
                         #endif
                         .padding(.bottom, 12)
-                        .frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
+                        .frame(maxWidth: maxWidth + 2 * gutter)
                         .frame(width: width)
                         .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
                         .id("top")
@@ -2191,7 +2204,7 @@ struct Agenda: View {
         }
     }
 
-    private func activeTimer(_ session: Session, solo: Bool) -> some View {
+    private func activeTimer(_ session: Session, solo: Bool, compact: Bool) -> some View {
         let active = store.plan.tasks.first { session.isActive($0) }
         let edit = { if let active { editTask(active) } }
         #if os(iOS)
@@ -2203,7 +2216,8 @@ struct Agenda: View {
                 expanded = true
             }, edit: edit, add: add)
         #else
-            let card = TimerCard(store: store, session: session, solo: solo, expand: { expanded = true }, edit: edit)
+            let card = TimerCard(store: store, session: session, solo: solo, stackedControls: compact,
+                                 expand: { expanded = true }, edit: edit)
         #endif
         return card
         .background {
