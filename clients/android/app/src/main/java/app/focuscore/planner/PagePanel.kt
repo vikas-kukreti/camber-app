@@ -78,6 +78,22 @@ internal class PagePanel(
         foot.setPadding(foot.paddingLeft, 0, foot.paddingRight, bottom + bottomSpace)
     }
 
+    override fun addFocusables(views: ArrayList<View>, direction: Int, focusableMode: Int) {
+        if (footer == null || descendantFocusability == FOCUS_BLOCK_DESCENDANTS ||
+            (direction != FOCUS_FORWARD && direction != FOCUS_BACKWARD)) {
+            super.addFocusables(views, direction, focusableMode)
+            return
+        }
+        // Both fixed bars overlap the full-height scroller, so spatial sorting
+        // groups Start with Cancel. FocusFinder walks this same list backwards
+        // for Shift+Tab. When the IME moves Start into the form, foot is empty.
+        val first = views.size
+        head.addFocusables(views, direction, focusableMode)
+        viewport.addFocusables(views, direction, focusableMode)
+        foot.addFocusables(views, direction, focusableMode)
+        views.subList(first, views.size).removeAll { !it.isEnabled }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Measure live headers (validation, text scaling, search status) before the list so
         // even a wrap-content sheet gets the right height on the first IME animation frame.
