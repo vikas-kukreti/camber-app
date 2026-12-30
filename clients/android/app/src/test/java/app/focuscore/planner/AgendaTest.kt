@@ -854,7 +854,12 @@ class AgendaTest {
         assertEquals("Start at AVL rotations", input().text.toString())
         save()
         until { control("Resume note: Start at AVL rotations") != null }
-        control("Hide time")!!.performClick()
+        control("Timer options")!!.performClick()
+        control("Hide time")!!.navigateBack()
+        control(Design.immersiveMode)!!.performClick()
+        assertTrue(view().tree().none { it.isShown && it is SessionClock })
+        assertTrue(view().tree().none { it.isShown && it.contentDescription == Design.backToPlan })
+        control(Design.exitImmersive)!!.performClick()
         control(Design.backToPlan)!!.navigateBack()
         fun checkHidden() {
             val clock = view().tree().filterIsInstance<SessionClock>().single()
@@ -915,14 +920,15 @@ class AgendaTest {
         drag(MotionEvent.ACTION_UP)
         ShadowUiAutomation.setAnimationScaleCompat(0f)
         until { control(Design.backToPlan) != null }
-        assertTrue(control("Show time") != null)
+        assertTrue(control(Design.immersiveMode) != null)
         assertEquals(watch.getString("id"), session()!!.getString("id"))
         control(Design.backToPlan)!!.navigateBack()
         control("Resume")!!.performClick()
         until { session()?.isNull("pause") == true }
         checkHidden()
         control(Design.expandTimer)!!.performClick()
-        control("Show time")!!.performClick()
+        control("Timer options")!!.performClick()
+        control("Show time")!!.navigateBack()
         control(Design.backToPlan)!!.navigateBack()
         assertTrue(view().tree().filterIsInstance<SessionClock>().single().text.isNotEmpty())
         assertEquals(watch.getString("id"), session()!!.getString("id"))
@@ -1083,6 +1089,94 @@ class AgendaTest {
             app.view = original
             controller.pause().stop().destroy()
             RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun immersiveUsesTheLiveSessionAndReturnsToTheRightPlayer() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val app = controller.get().app
+        val main = shadowOf(Looper.getMainLooper())
+        fun root() = controller.get().window.decorView
+        fun visible() = root().tree().filter { it.isShown }
+        fun button(label: String) = visible().first { it.contentDescription == label }
+        fun overlay() = visible().filterIsInstance<ImmersiveTimer>().single()
+        fun clock() = visible().filterIsInstance<SessionClock>().single()
+        until { app.view != null && visible().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("task", "").put("title", "Pomodoro").put("id", "first")
+            .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
+        fun publish(current: JSONObject?) {
+            val state = JSONObject(original.toString()).put("session", current ?: JSONObject.NULL)
+            app.view = state
+            app.listener!!(state)
+            main.idleFor(Duration.ofMillis(500))
+        }
+        val guard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
+        try {
+            publish(session)
+            val before = app.view
+            button("Timer options").performClick()
+            button(Design.immersiveMode).navigateBack()
+            assertEquals(Design.exitImmersive, overlay().contentDescription)
+            assertEquals(listOf("Focus", "25:00"), visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertTrue(overlay().isFocused)
+            val first = overlay()
+            first.onWindowFocusChanged(true)
+            assertTrue(first.keepScreenOn)
+            first.onWindowFocusChanged(false)
+            assertFalse(first.keepScreenOn)
+            // Robolectric does not dispatch aggregated visibility to a newly attached child.
+            clock().onVisibilityAggregated(true)
+            main.idleFor(Duration.ofMillis(1200))
+            assertEquals("24:59", clock().text.toString())
+            val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
+            assertTrue(controller.get().onKeyUp(escape.keyCode, escape))
+            assertFalse(first.isAttachedToWindow)
+            assertTrue(before === app.view)
+            button(Design.expandTimer).performClick()
+            main.idleFor(Duration.ofMillis(500))
+            button(Design.immersiveMode).performClick()
+            publish(session.put("pause", now + 10000))
+            val paused = overlay()
+            assertEquals("24:50", clock().text.toString())
+            main.idleFor(Duration.ofSeconds(2))
+            assertEquals("24:50", clock().text.toString())
+            assertTrue(overlay() === paused)
+            @Suppress("DEPRECATION")
+            controller.get().onBackPressed()
+            assertTrue(button(Design.resumeTimer).isShown)
+            button(Design.immersiveMode).performClick()
+            controller.recreate()
+            main.idleFor(Duration.ofMillis(500))
+            assertEquals(paused.session.id, overlay().session.id)
+            controller.pause().resume()
+            assertTrue(visible().none { it is ImmersiveTimer })
+            button(Design.immersiveMode).performClick()
+            publish(session.put("id", "second"))
+            assertTrue(visible().none { it is ImmersiveTimer })
+            guard.setKeyguardLocked(true)
+            button(Design.immersiveMode).performClick()
+            assertTrue(visible().none { it is ImmersiveTimer })
+            guard.setKeyguardLocked(false)
+            publish(session.put("resting", true).put("remainingFocus", 5).put("title", "Private project"))
+            button(Design.immersiveMode).performClick()
+            assertEquals(listOf("Break", "24:50"), visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            val group = overlay().getChildAt(0)
+            main.idleFor(Duration.ofSeconds(59))
+            assertEquals(0f, group.translationX, 0f)
+            assertEquals(0f, group.translationY, 0f)
+            main.idleFor(Duration.ofMillis(1500))
+            assertTrue(group.translationX < 0f && group.translationY < 0f)
+            assertEquals("24:50", clock().text.toString())
+            publish(null)
+            assertFalse(visible().any { it is ImmersiveTimer || it is SessionClock })
+        } finally {
+            guard.setKeyguardLocked(false)
+            app.view = original
+            controller.pause().stop().destroy()
         }
     }
 
@@ -1838,7 +1932,7 @@ class AgendaTest {
         assertEquals(null, shadowOf(activity).nextStartedActivity)
         keyguard.setKeyguardLocked(false)
         controller.resume()
-        val timer = root.tree().filterIsInstance<PullFrame>().single { it.findViewWithTag<View>(TimerAction.Visibility) != null }
+        val timer = root.tree().filterIsInstance<PullFrame>().single { it.findViewWithTag<View>(TimerAction.Immersive) != null }
         timer.dispatchApplyWindowInsets(WindowInsets.Builder()
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
             .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())

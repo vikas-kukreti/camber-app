@@ -510,7 +510,7 @@ struct MobilePlayer: View {
                     place(OverflowIcon(), in: rect, flight)
                 }
                 if let rect = flight.frame(.eye, full: true), let more = flight.frame(.more, full: false) {
-                    place(Image(systemName: store.hideTime ? "eye" : "eye.slash").controlSymbol(),
+                    place(Image(systemName: "eye").controlSymbol(),
                           in: flight.interpolate(more, rect), flight).opacity(reveal)
                 }
                 if let rect = flight.frame(.sync, full: true), let more = flight.frame(.more, full: false) {
