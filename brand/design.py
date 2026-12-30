@@ -56,6 +56,8 @@ def validate(colors, palette, focus):
         check(palette["muted"][mode], palette["selection"][mode])
         for phase in ("focus", "pause", "break"):
             field = palette[phase + "Field"][mode]
+            # The keyboard focus ring uses one accent through phase changes.
+            check(accent, field, minimum=3)
             for backdrop in ("surface", "canvas"):
                 check(palette[phase + "Signal"][mode], palette[backdrop][mode])
             check(palette[phase + "Signal"][mode], field)
@@ -91,6 +93,8 @@ def component_metrics(spec):
         raise ValueError("Compact navigation must leave room for a full control target")
     if metrics["playerCompactWidth"] >= metrics["playerWrapWidth"]:
         raise ValueError("The compact player must fit below the standard player width")
+    if metrics["desktopTarget"] < 44 or metrics["mobileTarget"] < 48:
+        raise ValueError("Minimum target sizes are 44 on desktop and 48 on phones")
     return metrics
 
 

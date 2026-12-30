@@ -49,8 +49,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Check native design tokens and text contrast
-        run: python3 brand/design.py --check
+      - name: Check native components, generated tokens and text contrast
+        run: python3 -m unittest brand.test_components
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
