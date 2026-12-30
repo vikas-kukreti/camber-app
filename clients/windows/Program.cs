@@ -252,7 +252,7 @@ sealed partial class Agenda : Window
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += PreferencesChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= PreferencesChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.TimeChanged -= ClockChanged;
-        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "app.focuscore.planner");
+        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "app.focuscore.planner"+(Dark?"D":"L"));
         async void OpenPlan()
         {
             opening.Children.Clear();
@@ -561,6 +561,7 @@ sealed partial class Agenda : Window
 
     void EnterImmersive(JsonNode shown, Button opener)
     {
+        File.AppendAllText("evidence/checks.txt",$"EnterImmersive ownerActive={Window.GetWindow(opener)?.IsActive}, enabled={opener.IsEnabled}, old={shown["id"]}, now={session?["id"]}\n");
         if (immersive != null || session?["id"]?.ToString() != shown["id"]!.ToString() ||
             Window.GetWindow(opener) is not { IsActive: true, IsEnabled: true } owner) return;
         // A separate owned HWND keeps both the planner's normal/maximized
@@ -575,7 +576,11 @@ sealed partial class Agenda : Window
             }, DispatcherPriority.Input);
         };
         UpdateClock();
+        window.Activated += (_, _) => File.AppendAllText("evidence/checks.txt","Activated\n");
+        window.Deactivated += (_, _) => File.AppendAllText("evidence/checks.txt","Deactivated\n");
+        window.Closed += (_, _) => File.AppendAllText("evidence/checks.txt","Closed\n");
         window.Show();
+        File.AppendAllText("evidence/checks.txt",$"Shown active={window.IsActive}\n");
     }
     // The plan and fullscreen timer share the phase brushes. Reversing a
     // transition starts at the displayed color even after a control rebuild.
@@ -606,7 +611,6 @@ sealed partial class Agenda : Window
     void TrackFocus(Control button, object key)
     {
         button.Tag = key;
-        if (immersive != null && Equals(immersive.Opener.Tag, key)) immersive.Opener = button;
         if (Equals(restoreFocus, key))
         {
             button.Loaded += (_, _) => { if (IsActive) button.Focus(); };
@@ -695,9 +699,13 @@ sealed partial class Agenda : Window
                     actions.Add(new(Design.MoveToToday, () => MoveToToday(current), Symbol.Schedule));
             }
             Button more = null!;
-            actions.Add(new(Design.ImmersiveMode, () => EnterImmersive(s, more), Symbol.Eye));
+            // Let the native context menu return activation to the planner
+            // before showing another window. Recheck the session and owner then.
+            actions.Add(new(Design.ImmersiveMode, () => Dispatcher.InvokeAsync(
+                () => EnterImmersive(s, more), DispatcherPriority.ContextIdle), Symbol.Eye));
             actions.Add(privacy);
             more = MenuButton(Symbol.More, "Timer options", signal, actions.ToArray());
+            if (immersive?.Owner == this) immersive.Opener = more;
             if (current != null) System.Windows.Automation.AutomationProperties.SetHelpText(more, EndAndKeepOpen);
             Track(more, "more");
             var card = new StackPanel();
@@ -721,6 +729,7 @@ sealed partial class Agenda : Window
         capture.ToolTip = "Save to Inbox (Ctrl+K)";
         var eye = IconButton(Symbol.Eye, Design.ImmersiveMode, ink: Muted);
         eye.Click += (_, _) => EnterImmersive(s, eye);
+        if (immersive != null && immersive.Owner == overlay) immersive.Opener = eye;
         var options = MenuButton(Symbol.More, "Timer options", Muted, privacy);
         capture.Margin = eye.Margin = new Thickness(0, 14, 0, 4);
         options.Margin = new Thickness(0, 14, 20, 4);

@@ -68,9 +68,16 @@ sealed partial class Agenda
             await Task.Delay(230);
             if(save)Snap("menu");
             var item=more.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Header.ToString()==caption);
+            item.Click += (_,_)=>Log($"MENU CLICK {caption}");
             ((IInvokeProvider)new MenuItemAutomationPeer(item).GetPattern(PatternInterface.Invoke)!).Invoke();
             await Task.Delay(360);
             Log($"Entered {caption}, active {IsActive}, foreground {GetForegroundWindow()}, planner {Hwnd(this)}, immersive {immersive?.IsActive}");
+            if(caption==Design.ImmersiveMode && immersive==null)
+            {
+                Check(false,"Unable to enter from menu");
+                EnterImmersive(session!,more);
+                await Task.Delay(350);
+            }
         }
         Activate();
         await Task.Delay(300);

@@ -11,12 +11,20 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
+      - uses: actions/cache@v4
+        id: rust
+        with:
+          path: engine/target/debug/planner_engine.dll
+          key: immersive-engine-${{ hashFiles('engine/src/**','engine/Cargo.lock') }}
+          save-always: true
       - name: Test and build
         run: |
           dotnet run --file clients/windows/tests/Navigation.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked --manifest-path engine/Cargo.toml
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path engine/target/debug/planner_engine.dll)) {
+            cargo build --locked --manifest-path engine/Cargo.toml
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
           dotnet build clients/windows -c Release -o app
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item engine/target/debug/planner_engine.dll app

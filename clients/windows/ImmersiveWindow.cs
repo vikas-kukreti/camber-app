@@ -27,14 +27,14 @@ sealed class ImmersiveWindow : Window
     const uint Continuous = 0x80000000, DisplayRequired = 2;
     readonly TextBlock topic = Text("", Design.TimerTitle, ImmersiveTopic);
     readonly TextBlock digits = Text("", Design.TimerDigits * 2, ImmersiveDigits);
-    readonly Viewbox clock;
+    readonly Grid clock = new() { Margin = new Thickness(0, Design.ControlGap, 0, 0) };
     readonly Viewbox group = new() { StretchDirection = StretchDirection.DownOnly };
     readonly TranslateTransform translation = new();
     readonly DispatcherTimer shift = new() { Interval = TimeSpan.FromSeconds(Design.ImmersiveShiftSeconds) };
     readonly Button exit;
     bool closing;
     int step;
-    internal Control Opener { get; set; }
+    internal Button Opener { get; set; }
 
     internal ImmersiveWindow(Window owner, Button opener)
     {
@@ -54,8 +54,8 @@ sealed class ImmersiveWindow : Window
         digits.TextWrapping = TextWrapping.NoWrap;
         digits.TextAlignment = TextAlignment.Center;
         Typography.SetNumeralAlignment(digits, FontNumeralAlignment.Tabular);
-        clock = new Viewbox { Child = digits, StretchDirection = StretchDirection.DownOnly,
-            Margin = new Thickness(0, Design.ControlGap, 0, 0) };
+        clock.Children.Add(new Viewbox { Child = digits, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
         group.Child = new StackPanel { Children = { topic, clock } };
         group.RenderTransform = translation;
         group.SizeChanged += (_, _) => Position(false);
@@ -65,11 +65,13 @@ sealed class ImmersiveWindow : Window
             // digits independently so a long clock doesn't shrink the topic.
             var width = Math.Max(1, e.NewSize.Width - 2 * Design.ImmersiveInset);
             var height = Math.Max(1, e.NewSize.Height - 2 * Design.ImmersiveInset);
-            topic.MaxWidth = clock.MaxWidth = width * .70;
+            topic.MaxWidth = width * .70;
             topic.FontSize = Math.Min(TypeSize(Design.TimerTitle), Math.Min(width * .06, height * .08));
             topic.LineHeight = Math.Ceiling(topic.FontSize * 1.32);
             topic.MaxHeight = 3 * topic.LineHeight;
-            clock.MaxHeight = height * .36;
+            // Keep the same anchor as the reading crosses the hour boundary.
+            clock.Width = Math.Min(width * .70, digits.FontSize * 4.5);
+            clock.Height = Math.Min(height * .36, digits.FontSize * 1.33);
             group.MaxHeight = height * .72;
             Position(false);
         };
@@ -95,6 +97,7 @@ sealed class ImmersiveWindow : Window
         Loaded += (_, _) =>
         {
             if (closing) return;
+            System.IO.File.AppendAllText("evidence/checks.txt",$"Loaded active={IsActive}\n");
             if (!IsActive) { Close(); return; }
             CoverMonitor();
             exit.Focus();
