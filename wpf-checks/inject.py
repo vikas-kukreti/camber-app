@@ -2,6 +2,8 @@ from pathlib import Path
 src=Path('clients/windows')
 prog=src/'Program.cs'
 t=prog.read_text().replace('ThemeMode = ThemeMode.System','ThemeMode = Environment.GetEnvironmentVariable("C142DARK")=="1"?ThemeMode.Dark:ThemeMode.Light')
+t=t.replace('using (var owner = new Mutex', '''AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.ExceptionObject.ToString());Environment.Exit(2);};
+        using (var owner = new Mutex''')
 t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
         WindowStartupLocation=WindowStartupLocation.Manual; Top=Left=20; ShowInTaskbar=false;
         Application.Current.DispatcherUnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.Exception.ToString());Environment.Exit(2);};
@@ -18,6 +20,8 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
     struct CheckContrast { public uint Size,Flags; public IntPtr DefaultScheme; }
     [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)]
     static extern bool ContrastInfo(uint action,uint size,ref CheckContrast value,uint flags);
+    [DllImport("user32.dll",EntryPoint="keybd_event")]
+    static extern void NativeKey(byte vk,byte scan,uint flags,UIntPtr extra);
 ''' + t[t.index('    void NotifyUpdate'):]
 prog.write_text(t)
 p=src/'Components/Theme.cs'

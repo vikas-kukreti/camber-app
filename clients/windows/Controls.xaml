@@ -111,9 +111,15 @@
     </Style>
     <Style x:Key="Action" TargetType="ButtonBase">
         <Style.Resources>
-            <ResourceDictionary>
-                <Thickness x:Key="ActionFocusInset">0</Thickness>
-                <ControlTemplate x:Key="ActionTemplate" TargetType="ButtonBase">
+            <Thickness x:Key="ActionFocusInset">0</Thickness>
+        </Style.Resources>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <!-- This template owns keyboard focus in both standard and contrast themes. -->
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ButtonBase">
                     <!-- Keep the gutter inside the target so the whole 44-unit
                          cell responds, without growing the visible button. -->
                     <Border x:Name="Target" Background="Transparent" Padding="3">
@@ -177,16 +183,7 @@
                         </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
-            </ResourceDictionary>
-        </Style.Resources>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="HorizontalContentAlignment" Value="Center"/>
-        <Setter Property="Template" Value="{StaticResource ActionTemplate}"/>
-        <Style.Triggers>
-            <!-- Suppress the native adorner before focus, only while this template owns the ring. -->
-            <Trigger Property="Template" Value="{StaticResource ActionTemplate}">
-                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            </Trigger>
-        </Style.Triggers>
+            </Setter.Value>
+        </Setter>
     </Style>
 </ResourceDictionary>

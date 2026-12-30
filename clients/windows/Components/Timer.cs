@@ -15,11 +15,22 @@ sealed class TimerDisclosure : Button
     internal TimerDisclosure(string phase, string task, Brush signal, Action expand)
     {
         UI.StyleAction(this);
-        var label = UI.Text(phase, Design.Metadata, signal);
+        var compact = UI.CompactPreparation(phase);
+        var label = UI.Text(compact ?? phase, Design.Metadata, signal);
         const int arrowSize = 16;
         var arrow = UI.Glyph(UI.Symbol.Up, signal, arrowSize);
         arrow.Margin = new Thickness(2, 0, 0, 0);
-        Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, arrow } };
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, arrow } };
+        if (compact != null)
+        {
+            // Use the leading inset for the symbol so the schedule target,
+            // chevron and disclosure width stay in their existing slots.
+            var pause = UI.Glyph(UI.Symbol.Pause, signal, 12);
+            pause.Margin = new Thickness(-6, 0, 0, 0);
+            line.Children.Insert(0, pause);
+            AutomationProperties.SetName(label, phase);
+        }
+        Content = line;
         Background = Brushes.Transparent;
         Foreground = signal;
         // The chevron's drawing ends four units inside its box.
@@ -39,6 +50,14 @@ sealed class TimerDisclosure : Button
 
 static partial class UI
 {
+    internal const string PausedBeforeFocus = "Paused before focus", PausedBeforeBreak = "Paused before break";
+    internal static string? CompactPreparation(string phase) => phase switch
+    {
+        PausedBeforeFocus => "Before focus",
+        PausedBeforeBreak => "Before break",
+        _ => null
+    };
+
     // Reserve both verbs and all secondary actions so the primary target
     // never shifts when a session pauses, resumes or enters a break.
     internal static (Button Toggle, Button Finish) TransportButtons(bool running, bool expanded, Action toggle,
@@ -96,8 +115,9 @@ static partial class UI
         {
             fade.Visibility = !summary.IsKeyboardFocusWithin &&
                 scroll.VerticalOffset < scroll.ScrollableHeight ? Visibility.Visible : Visibility.Collapsed;
-            fade.Height = Math.Min(TypeSize(10), scroll.ViewportHeight / 4);
-            fade.Margin = new Thickness(0, 0, Math.Max(0, scroll.ActualWidth - scroll.ViewportWidth), 0);
+            // Cover the last antialiased pixel at fractional viewport heights.
+            fade.Height = Math.Min(TypeSize(10), scroll.ViewportHeight / 4) + 1;
+            fade.Margin = new Thickness(0, 0, Math.Max(0, scroll.ActualWidth - scroll.ViewportWidth), -1);
         }
         scroll.ScrollChanged += (_, _) => UpdateFade();
         summary.IsKeyboardFocusWithinChanged += (_, _) => UpdateFade();
@@ -147,7 +167,7 @@ static partial class UI
     }
 
     internal static Grid PlayerStrip(TextBlock clock, FrameworkElement grip, StackPanel details, Button expand,
-        Button toggle, Button finish, Button more)
+        Button toggle, Button finish, Button more, Action<double, int>? fitPhase = null)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Children = { toggle, finish } };
@@ -203,6 +223,11 @@ static partial class UI
             Grid.SetColumnSpan(actions, stacked ? 3 : 1);
             actions.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
             actions.Margin = new Thickness(0, stacked ? 2 : 0, 0, stacked ? 5 : 0);
+            // Adapt only the phase to the space left by the existing layout.
+            // Preparation must never change the transport breakpoints.
+            fitPhase?.Invoke(width - more.MinWidth - more.Margin.Right - (stacked ? 0 : toggle.MinWidth + finish.MinWidth)
+                - expand.Margin.Left - expand.Padding.Left - 6 - (wideClock ? 0 : Design.MobileIcon)
+                - clock.Margin.Left - clock.Margin.Right, compactClock ? 18 : 21);
         }
         Measure();
         OnTypeChange(strip, Measure);
@@ -210,17 +235,41 @@ static partial class UI
         return strip;
     }
 
-    internal static void ClockLine(TextBlock display, Run digits, Brush signal, string phase, bool hidden)
+    internal static Action<double, int>? ClockLine(TextBlock display, Run digits, Brush signal, string phase, bool hidden)
     {
         if (display.Parent is Panel old) old.Children.Remove(display);
         display.Foreground = signal;
         display.TextWrapping = TextWrapping.NoWrap;
         Typography.SetNumeralAlignment(display, FontNumeralAlignment.Tabular);
         display.Inlines.Clear();
-        var status = new Run(phase + (hidden ? "" : "  "));
+        var gap = hidden ? "" : "  ";
+        var status = new Run(phase + gap);
         SizeRun(status, Design.Metadata);
         display.Inlines.Add(status);
         display.Inlines.Add(digits);
+        if (CompactPreparation(phase) is not { } compact) return null;
+
+        var pause = Glyph(Symbol.Pause, signal, Design.Metadata);
+        pause.Margin = new Thickness(-2, 0, 0, -2);
+        var marker = new InlineUIContainer(pause);
+        double measuredSize = 0, required = 0;
+        return (width, size) =>
+        {
+            // A rebuilt strip reuses the same clock and digits.
+            var first = display.Inlines.FirstInline;
+            if (first != status && first != marker) return;
+            if (measuredSize != TypeSize(size))
+            {
+                measuredSize = TypeSize(size);
+                // Only the five-second lead-in uses these labels.
+                required = WidestLabel(Design.Metadata, phase + gap) + (hidden ? 0 : WidestLabel(size, "88:88"));
+            }
+            var shorten = width < required;
+            if (shorten == (first == marker)) return;
+            status.Text = (shorten ? compact : phase) + gap;
+            if (shorten) display.Inlines.InsertBefore(status, marker);
+            else display.Inlines.Remove(marker);
+        };
     }
 
     internal static Grid ElapsedBar(Brush signal, bool visible, out ScaleTransform? progress)

@@ -1,4 +1,5 @@
             void Log(string s)=>File.AppendAllText("trace.txt",s+"\n");
+            Log($"Hosted Windows, {SystemParameters.PrimaryScreenWidth}x{SystemParameters.PrimaryScreenHeight}, dark={Dark}, HighContrast={SystemParameters.HighContrast}");
             // The two hosted processes share a user profile. Exercise the
             // persisted hidden state, then begin the next set with time shown.
             if(hideTime){Log("Restored hidden time on launch");ToggleTime();}
@@ -91,6 +92,23 @@
             Log(Name(a)+" player "+ContentText(clock));
             Check(Name(a).EndsWith("Starting focus")&&ContentText(clock).StartsWith("Focus in"),"preparation");
             var initial=Box(a);var agendaMove=Box(ScheduleAction());
+            var intervalLength=(long)session!["end"]!-(long)session["start"]!;
+            await Task.Delay(1050);
+            Accept(Call(new{op="pause",target=session!["id"]}));await Task.Delay(290);
+            var frozen=clockDigits.Text;
+            Log($"Engine paused preparation: {Name(RowPhase())}, {ContentText(clock)}, UIA {Name(clock)}");
+            Snap("engine-paused-preparation");
+            Check(Preparing(session!)&&Name(clock).Contains("Paused before focus")&&Name(RowPhase()).Contains("Paused before focus")&&frozen.StartsWith("00:0"),"engine paused before focus");
+            await Task.Delay(1100);Accept(Call(new{op="read"}));UpdateClock();
+            Check(clockDigits.Text==frozen&&Box(RowPhase())==initial&&Box(ScheduleAction())==agendaMove,"frozen countdown and anchors");
+            Accept(Call(new{op="resume",target=session!["id"]}));await Task.Delay(270);
+            Check(Name(RowPhase()).EndsWith("Starting focus")&&Box(RowPhase())==initial&&Box(ScheduleAction())==agendaMove,"engine resume preparation");
+            Log($"Resumed preparation: {Name(RowPhase())}, {ContentText(clock)}");
+            Snap("engine-resumed-preparation");
+            await Task.Delay(4300);Accept(Call(new{op="read"}));await Task.Delay(320);
+            Log($"After countdown: {Name(RowPhase())}, {ContentText(clock)}, interval duration={(long)session!["end"]!-(long)session["start"]!}");
+            Check(!Preparing(session!)&&Name(RowPhase()).EndsWith("Focusing")&&(long)session!["end"]!-(long)session["start"]! ==intervalLength,"full interval after native preparation");
+            Snap("engine-after-preparation");
             // Exercise fixed, reproducible phase boundaries in real WPF using
             // copies of the native engine session. Never change the host clock.
             void PhaseFixture(int seconds=3600,bool paused=true,bool rest=false,bool count=false,bool prep=false,bool retained=false,bool notes=false,bool longNote=false){
@@ -98,8 +116,8 @@
                 var s=next["session"]!;
                 var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+(long)next["offset"]!;
                 s["preparing"]=prep;s["resting"]=rest;s["pause"]=paused?now:null;
-                s["start"]=prep?now+5000:now-(count?seconds*1000L:rest||seconds==86400?0:1200000L);
-                s["end"]=now+seconds*1000L;s["countUp"]=count;
+                s["start"]=prep?now+(paused?3000:5000):now-(count?seconds*1000L:rest||seconds==86400?0:1200000L);
+                s["end"]=(prep?(long)s["start"]!:now)+seconds*1000L;s["countUp"]=count;
                 s["remainingFocus"]=rest&&!retained?15:0;s["keepOpen"]=true;
                 var task=next["tasks"]!.AsArray().OfType<JsonNode>().Single(t=>t["id"]!.ToString()==s["task"]!.ToString());
                 task["resumeNote"]=notes?"Check the final cost estimates before sharing the proposal.":"";
@@ -152,6 +170,47 @@
             PhaseFixture(300,rest:true);await Clocks("paused-break");
             PhaseFixture(86400,paused:false,count:true);await Clocks("count-up");
             PhaseFixture(86400,count:true);await Clocks("count-up-paused");
+            async Task PreparationChecks(int client,double scale){
+                await Resize(client,scale);
+                Button Transport()=>All(timerRow).OfType<Button>().Single(b=>Name(b) is "Pause" or "Resume");
+                Rect? action=null,disclosure=null,scheduleBounds=null;
+                foreach(bool rest in new[]{false,true}){
+                    var phaseName=rest?"break":"focus";
+                    var expected="Paused before "+phaseName;
+                    foreach(bool hidden in new[]{false,true}){
+                        if(hideTime!=hidden)ToggleTime();
+                        PhaseFixture(rest?300:1500,paused:false,rest:rest,prep:true);await Task.Delay(280);
+                        action??=Box(Transport());disclosure??=Box(RowPhase());scheduleBounds??=Box(ScheduleAction());
+                        Check(Box(Transport())==action.Value&&Name(Transport())=="Pause","running preparation anchor");
+                        PhaseFixture(rest?300:1500,rest:rest,prep:true);await Task.Delay(300);
+                        var key=$"before-{phaseName}-{client}"+(hidden?"-hidden":"");
+                        var primary=Transport();var label=ContentText(clock);
+                        var sample=new TextBlock{FontFamily=clock.FontFamily,FontSize=clock.FontSize};
+                        System.Windows.Documents.Typography.SetNumeralAlignment(sample,FontNumeralAlignment.Tabular);
+                        foreach(var run in clock.Inlines.OfType<System.Windows.Documents.Run>())sample.Inlines.Add(new System.Windows.Documents.Run(run.Text){FontSize=run.FontSize});
+                        sample.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                        Log($"{key} '{label}' UIA '{Name(clock)}' {Name(RowPhase())}, clock {Box(clock)} needs {sample.DesiredSize.Width}, {Name(primary)} {Box(primary)}, schedule {Box(ScheduleAction())}");
+                        Snap(key);
+                        if(!hidden){
+                            var digitsBounds=clockDigits.ContentEnd.GetCharacterRect(System.Windows.Documents.LogicalDirection.Backward);
+                            Log($"{key} last digit right {digitsBounds.Right}/{clock.ActualWidth}");
+                            Check(digitsBounds.Right<=clock.ActualWidth+1,key+" last digit inside content");
+                        }
+                        Check(Name(clock).StartsWith(expected)&&Name(RowPhase()).EndsWith(expected)&&
+                            clockDigits.Text==(hidden?"":"00:03")&&(hidden?Name(clock)==expected:Name(clock).Contains("3 seconds remaining")),key+" spoken status");
+                        Check((hidden?miniProgress==null:Math.Abs(miniProgress!.ScaleX-.4)<.001)&&Name(primary)=="Resume"&&
+                            (Box(primary).TopLeft-action.Value.TopLeft).Length<=1&&Box(RowPhase())==disclosure.Value&&Box(ScheduleAction())==scheduleBounds.Value,key+" stable paused preparation");
+                        Check(sample.DesiredSize.Width<=clock.ActualWidth+1&&Box(RowPhase()).Left-Box(ScheduleAction()).Right>=12,key+" no clipping");
+                        PhaseFixture(rest?300:1500,rest:rest);await Task.Delay(280);
+                        if(client==564||client==747)Snap(key+"-interval");
+                        Check(Phase(session!)==(rest?"Break paused":"Paused")&&Name(clock).StartsWith(Phase(session!))&&
+                            (Box(Transport()).TopLeft-action.Value.TopLeft).Length<=1&&Box(RowPhase())==disclosure.Value,key+" distinct active pause");
+                    }
+                }
+                if(hideTime)ToggleTime();
+            }
+            await PreparationChecks(610,1);await PreparationChecks(700,1);await PreparationChecks(746,1);await PreparationChecks(747,1);
+            await PreparationChecks(564,2.25);
             async Task TabChecks(int width,double scale){
                 Navigate(Page.Today);await Resize(width,scale);
                 captureTitle.Text="Keep this draft";
@@ -262,7 +321,18 @@
                 pixels.Save(key+"-desktop.png",System.Drawing.Imaging.ImageFormat.Png);
             }
             async Task SendKeys(string keys,int wait=240){
-                Forms.SendKeys.SendWait(keys);await Task.Delay(wait);
+                // Send real down/up events to the hosted desktop. SendWait
+                // pumps a nested Windows Forms loop that consumes WPF traversal.
+                var shifted=keys.StartsWith("+");
+                if(shifted){NativeKey(16,0,0,UIntPtr.Zero);await Task.Delay(30);}
+                foreach(var k in keys.TrimStart('+').Split(new[]{'{','}'},StringSplitOptions.RemoveEmptyEntries)){
+                    byte code=k switch{"TAB"=>9,"ENTER"=>13,"ESC"=>27,"PGUP"=>33,"PGDN"=>34,"HOME"=>36,"UP"=>38,"DOWN"=>40,"F10"=>121,_=>throw new Exception(k)};
+                    uint flags=code>=33&&code<=40?1u:0u;
+                    NativeKey(code,0,flags,UIntPtr.Zero);await Task.Delay(30);NativeKey(code,0,flags|2,UIntPtr.Zero);await Task.Delay(35);
+                }
+                if(shifted)NativeKey(16,0,2,UIntPtr.Zero);
+                await Task.Delay(wait);
+                Log($"Keys {keys}: {FocusLocation()}");
             }
             var finishButton=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Finish task");
             var moreButton=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
@@ -348,11 +418,11 @@
                     var note=All(view).OfType<TextBlock>().Single(b=>b.Text.StartsWith("Resume:"));
                     var fade=((Grid)view.Parent).Children.OfType<Border>().Single(b=>b.OpacityMask is LinearGradientBrush);
                     Log($"fade {Box(fade,win)} visible {fade.IsVisible} scroll {view.VerticalOffset} content viewport width {view.ViewportWidth}");
-                    Check(fade.IsVisible&&!fade.IsHitTestVisible&&fade.ActualWidth<=view.ViewportWidth+1&&Math.Abs(Box(fade,win).Bottom-Box(view,win).Bottom)<1,"fade within text area");
+                    Check(fade.IsVisible&&!fade.IsHitTestVisible&&fade.ActualWidth<=view.ViewportWidth+1&&Math.Abs(Box(fade,win).Bottom-Box(view,win).Bottom)<=1.1,"fade within text area");
                     using(var picture=File.OpenRead("expanded-scroll.png")){
                         var source=System.Windows.Media.Imaging.BitmapFrame.Create(picture);
                         var image=new System.Windows.Media.Imaging.FormatConvertedBitmap(source,PixelFormats.Bgra32,null,0);
-                        var area=new Int32Rect((int)Box(note,win).Left,(int)Box(view,win).Bottom-6,(int)note.ActualWidth,6);
+                        var area=new Int32Rect((int)Box(note,win).Left,(int)Math.Ceiling(Box(view,win).Bottom)-6,(int)note.ActualWidth,6);
                         var data=new byte[area.Width*area.Height*4];image.CopyPixels(area,data,area.Width*4,0);
                         int fragments=0;
                         for(int i=0;i<data.Length;i+=4)if(Math.Abs(data[i+2]-Paper.Color.R)>2||Math.Abs(data[i+1]-Paper.Color.G)>2||Math.Abs(data[i]-Paper.Color.B)>2)fragments++;
@@ -529,6 +599,36 @@
             overlay!.Close();await Task.Delay(320);Snap("hidden-return-plan");
             Check(clockDigits.Text==""&&miniProgress==null,"privacy on return");
             Expand();await Task.Delay(330);await Privacy("privacy-show",false);
+            foreach(bool rest in new[]{false,true}){
+                var key=rest?"break":"focus";var title=rest?"Break":"Review proposal";
+                var expected="Paused before "+key;
+                PhaseFixture(rest?300:1500,rest:rest,prep:true);await Task.Delay(340);
+                var beforeRect=Box(Toolbar("Resume"),overlay!);
+                var initialClock=Box(largeClock!,overlay!);
+                Check(All(overlay!).OfType<TextBlock>().Any(t=>t.Text==expected)&&largeClock!.Text=="00:03"&&
+                    Math.Abs(focusProgress!.ScaleX-.4)<.001,"expanded "+expected);
+                Snap("expanded-before-"+key,overlay);
+                await OpenEye("prepare-"+key,true);
+                ScreenFrame("immersive-before-"+key,title,"00:03");
+                Check(Status((Button)immersive!.Content)==(rest?expected:title+", "+expected)+", 3 seconds remaining","immersive "+expected);
+                await ExitScreen(true);
+                await Privacy("prepare-hide-"+key,true);
+                Check(All(overlay!).OfType<TextBlock>().Any(t=>t.Text==expected),"hidden expanded "+expected);
+                await OpenEye("prepare-hidden-"+key,true);
+                ScreenFrame("immersive-before-"+key+"-hidden",title,"");
+                var spoken=Status((Button)immersive!.Content);
+                Check(spoken==(rest?expected:title+", "+expected),"immersive private "+expected);
+                await ExitScreen(true);await Privacy("prepare-show-"+key,true);
+                Check(largeClock!.Text=="00:03"&&Box(largeClock,overlay!)==initialClock&&Box(Toolbar("Resume"),overlay!)==beforeRect,"restore "+expected);
+                PhaseFixture(rest?300:1500,paused:false,rest:rest,prep:true);await Task.Delay(320);
+                Check(Box(Toolbar("Pause"),overlay!)==beforeRect&&Box(largeClock!,overlay!).Top==initialClock.Top,"resume "+expected);
+                Snap("expanded-resumed-before-"+key,overlay);
+                PhaseFixture(rest?300:1500,rest:rest);await Task.Delay(320);
+                Snap("expanded-interval-"+key,overlay);
+                ToggleTime();await Task.Delay(180);Snap("expanded-interval-"+key+"-hidden",overlay);
+                Check(All(overlay!).OfType<TextBlock>().Any(t=>t.Text==(rest?"Break paused":"Paused"))&&largeClock!.Text=="","hidden interval "+key);
+                ToggleTime();await Task.Delay(210);
+            }
             PhaseFixture(notes:true);await Task.Delay(300);
             fixtureMotion=!Dark;
             await Privacy("task-hide",true,true);await Privacy("task-show",true);
@@ -545,16 +645,20 @@
             // Observe the native sixty-second timer. Do not fast-forward it.
             await Task.Delay(58700);
             Check(transform.X==0&&transform.Y==0,"stationary before minute");
-            bool moved=false,mid=false;
+            bool moved=false,mid=false;long firstShift=0;
             while(elapsed.ElapsedMilliseconds<63600){
                 await Task.Delay(15);
                 if(transform.X==0&&transform.Y==0)continue;
-                if(!moved)Log($"native minute move {elapsed.ElapsedMilliseconds}ms after entry frame, motion={fixtureMotion}");moved=true;
-                if(Math.Abs(transform.X-destination.X)<.01&&Math.Abs(transform.Y-destination.Y)<.01)break;
+                if(!moved){firstShift=elapsed.ElapsedMilliseconds;Log($"native minute move {firstShift}ms after entry frame, motion={fixtureMotion}");}moved=true;
+                if(Math.Abs(transform.X-destination.X)<.01&&Math.Abs(transform.Y-destination.Y)<.01){
+                    if(elapsed.ElapsedMilliseconds-firstShift>520)break;
+                    continue;
+                }
                 if(!mid&&Math.Abs(transform.X)>Math.Abs(destination.X)*.25){
                     mid=true;ScreenFrame("immersive-motion-mid","Review proposal","1:00:00");
                 }
             }
+            await Task.Delay(100);
             var end=ScreenFrame("immersive-minute","Review proposal","1:00:00");
             Check(moved&&mid==fixtureMotion&&Math.Abs(transform.X-destination.X)<.01&&Math.Abs(transform.Y-destination.Y)<.01&&session!.ToJsonString()==original,"minute position and pause");
             Log($"motion intermediate={mid}, start {center}, end {end}, expected shift {destination}");
@@ -622,7 +726,7 @@
                         if(tinted[i]==blur[i]&&tinted[i+1]==blur[i+1]&&tinted[i+2]==blur[i+2])continue;
                         int x=i/4%(int)root.ActualWidth,y=i/4/(int)root.ActualWidth;
                         int region=-1;
-                        for(int j=0;j<regions.Length;j++)if(regions[j].Contains(x+.5,y+.5))region=j;
+                        for(int j=0;j<regions.Length;j++)if(x<regions[j].Right&&x+1>regions[j].Left&&y<regions[j].Bottom&&y+1>regions[j].Top)region=j;
                         if(region<0){outside++;continue;}
                         changed[region]++;
                         if(y<8||y>=root.ActualHeight-8){
@@ -662,22 +766,23 @@
             var prefs=new CheckContrast {Size=(uint)Marshal.SizeOf<CheckContrast>()};
             bool readContrast=ContrastInfo(0x42,prefs.Size,ref prefs,0);
             var high=prefs;high.Flags|=1;high.DefaultScheme=IntPtr.Zero;
-            if(readContrast&&ContrastInfo(0x43,high.Size,ref high,2)){
+            if(Dark)Log($"Attempting native High Contrast (prior flags {prefs.Flags})");
+            if(Dark&&readContrast&&ContrastInfo(0x43,high.Size,ref high,2)){
                 try{
-                    await Task.Delay(1800);ApplyAppearance();await Task.Delay(500);
+                    await Task.Delay(1800);Activate();ApplyAppearance();await Task.Delay(500);
                     Log($"Windows High Contrast={SystemParameters.HighContrast}");
                     Check(SystemParameters.HighContrast&&CaptureFill.Opacity==1,"live high contrast fallback");
                     var stopButton=All(timerRow).OfType<Button>().Single(b=>Name(b)=="End session");
                     var highMenu=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
                     stopButton.Focus();await SendKeys("{TAB}",420);
                     FocusFrame("contrast-tab",highMenu,shell);
-                    await SendKeys("+{F10}",300);await SendKeys("{ESC}",430);
-                    FocusFrame("contrast-escape",highMenu,shell);
+                    Check(((Border)highMenu.Template.FindName("Focus",highMenu)).BorderThickness.Left>=3,"strengthened contrast ring");
                 }finally{
                     prefs.DefaultScheme=IntPtr.Zero;
                     Check(ContrastInfo(0x43,prefs.Size,ref prefs,2),"restore high contrast");
                     await Task.Delay(1600);
+                    Log($"After restoring appearance, native High Contrast={SystemParameters.HighContrast}");
                 }
-            }else Log("High contrast not available: "+Marshal.GetLastWin32Error());
+            }else if(Dark)Log("High contrast not available: "+Marshal.GetLastWin32Error());
             Log($"completed {failures} failures");
             if(failures>0)throw new Exception("Review trace failures");

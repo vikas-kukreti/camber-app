@@ -421,7 +421,7 @@ sealed partial class Agenda : Window
                 !OwnedWindows.OfType<Window>().Any(w => w.IsActive))
             {
                 Notify(session == null ? "Session complete" :
-                    Preparing(session) && !hideTime ? $"{Phase(session)} 5 seconds" : Phase(session),
+                    Preparing(session) && session["pause"] == null && !hideTime ? $"{Phase(session)} 5 seconds" : Phase(session),
                     SessionTitle((session ?? previous)!), timeout: 3000);
             }
             if (session == null && !editingSession) overlay?.Close();
@@ -451,9 +451,13 @@ sealed partial class Agenda : Window
     static bool Preparing(JsonNode s) => (bool)s["preparing"]!;
     string Phase(JsonNode s, bool withCountdown = true)
     {
-        if (s["pause"] != null) return (bool)s["resting"]! ? "Break paused" : Design.Paused;
-        if (FocusPlan.CountingUp(s)) return "Counting up";
         bool rest = (bool)s["resting"]!;
+        if (s["pause"] != null)
+        {
+            if (Preparing(s)) return rest ? PausedBeforeBreak : PausedBeforeFocus;
+            return rest ? "Break paused" : Design.Paused;
+        }
+        if (FocusPlan.CountingUp(s)) return "Counting up";
         if (Preparing(s)) return hideTime || !withCountdown ? (rest ? "Starting break" : "Starting focus") :
             rest ? Design.BreakIn : Design.FocusIn;
         return rest ? Design.OnBreak : Design.Focusing;
@@ -679,7 +683,7 @@ sealed partial class Agenda : Window
         if (!expanded)
         {
             var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
-            ClockLine(clock, clockDigits, signal, Phase(s), hideTime);
+            var fitPhase = ClockLine(clock, clockDigits, signal, Phase(s), hideTime);
             var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             // A full interval description can crowd the task out of a
             // one-line preview. Keep it in the tooltip and expanded view.
@@ -726,7 +730,7 @@ sealed partial class Agenda : Window
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
-            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more));
+            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more, fitPhase));
             return Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
         }
         var layout = new DockPanel { Background = Paper };
@@ -776,12 +780,18 @@ sealed partial class Agenda : Window
             if (steps.OfType<JsonNode>().FirstOrDefault(step => (bool?)step["done"] != true) is { } step)
             {
                 var label = $"{Design.NextStep} · {step["title"]}";
+                const double focusInset = 4;
                 var check = new CheckBox
                 {
                     Content = Text(label, 16), HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalContentAlignment = VerticalAlignment.Center, MinHeight = Design.DesktopTarget,
+                    Margin = new Thickness(0, 0, 0, focusInset),
                     Foreground = Ink, Cursor = Cursors.Hand
                 };
+                // Tab can jump straight to the step from above the scrolling note.
+                // Include the native focus outline in the reveal request.
+                check.GotKeyboardFocus += (_, _) => check.BringIntoView(
+                    new Rect(0, -focusInset, check.ActualWidth, check.ActualHeight + 2 * focusInset));
                 Track(check, "step");
                 System.Windows.Automation.AutomationProperties.SetName(check, label);
                 bool submitting = false;
