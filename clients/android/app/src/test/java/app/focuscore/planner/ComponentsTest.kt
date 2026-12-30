@@ -118,11 +118,29 @@ class ComponentsTest {
         try {
             RuntimeEnvironment.setFontScale(2f)
             val host = Robolectric.buildActivity(Agenda::class.java).get()
-            val preview = PairedCaption(host, host.muted)
+            val preview = PairedCaption(host, host.muted).apply {
+                gravity = android.view.Gravity.CENTER
+                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                setPadding(0, host.dp(4), 0, host.dp(4))
+            }
             val slot = with(host) { column().apply { add(preview) } }
+            val narrow = host.dp(320 - 2 * Design.mobileGutter)
+            // Toggle Skip breaks twice at the same width and height. Android
+            // can update the existing text layout without measuring again.
+            preview.bindFocusPreview(1440, 5, false)
+            slot.place(narrow)
+            for ((rest, detail) in listOf(0 to "No breaks", 5 to "5 min break after")) {
+                preview.bindFocusPreview(1440, rest, false)
+                assertEquals("1440 min focus\n$detail", preview.text.toString())
+                slot.place(narrow)
+                val layout = preview.layout
+                assertEquals(2, layout.lineCount)
+                assertEquals("1440 min focus", layout.text.substring(0, layout.getLineEnd(0)).trimEnd())
+                assertEquals(detail, layout.text.substring(layout.getLineStart(1)))
+            }
             fun check(minutes: Int, rest: Int, intervals: Boolean, expected: String) {
                 preview.bindFocusPreview(minutes, rest, intervals)
-                slot.place(host.dp(320 - 2 * Design.mobileGutter))
+                slot.place(narrow)
                 assertEquals("$minutes min focus\n$expected", preview.text.toString())
                 if (!expected.contains('\n')) assertEquals(2, preview.lineCount)
                 slot.place(host.dp(900))

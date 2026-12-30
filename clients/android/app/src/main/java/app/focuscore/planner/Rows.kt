@@ -32,15 +32,20 @@ internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.meta
         stacked = split
         // Interval instructions start a new paragraph in both arrangements.
         firstLine = inline.substringBefore('\n')
-        text = inline
+        // TextView can redraw a same-height replacement without another measure
+        // pass (e.g. toggling Skip breaks). Use the current slot immediately.
+        showForWidth(if (measuredWidth > 0) measuredWidth else Int.MAX_VALUE)
+    }
+
+    private fun showForWidth(slot: Int) {
+        val available = slot - compoundPaddingLeft - compoundPaddingRight
+        val value = if (inline != stacked && paint.measureText(firstLine) > available) stacked else inline
+        if (!value.contentEquals(text)) text = value
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val available = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
-        val wrap = inline != stacked && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
-            paint.measureText(firstLine) > available
-        val value = if (wrap) stacked else inline
-        if (!value.contentEquals(text)) text = value
+        showForWidth(if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE
+            else MeasureSpec.getSize(widthMeasureSpec))
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 }
