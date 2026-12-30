@@ -63,6 +63,7 @@ class FocusScreenTest {
     @Test fun immersivePhaseAndDurationAreAvailableSeparatelyWithoutExtraLabels() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
+        val root = host.findViewById<ViewGroup>(android.R.id.content)
         val now = System.currentTimeMillis()
         val state = JSONObject().put("offset", 0)
         val session = JSONObject().put("id", "s").put("task", "a").put("title", "Plan summer trip")
@@ -70,6 +71,7 @@ class FocusScreenTest {
         val screen = ImmersiveTimer(host, ImmersiveSession("s")) {}
         fun checkLabels(title: String, description: String, reading: String? = null, duration: String? = null) {
             screen.bind(state, session)
+            assertTrue(screen.nodes().all { it.isAttachedToWindow })
             val labels = screen.nodes().filterIsInstance<TextView>().toList()
             val visible = listOfNotNull(title, reading)
             assertEquals(visible, labels.map { it.text.toString() })
@@ -81,6 +83,8 @@ class FocusScreenTest {
             assertNull(labels.filterIsInstance<SessionClock>().singleOrNull()?.contentDescription)
         }
         try {
+            // Android populates the standard accessibility descriptions only on attached views.
+            root.addView(screen)
             checkLabels("Plan summer trip", "Paused · Plan summer trip", "25:00", "25 minutes remaining")
             session.put("title", "Break")
             checkLabels("Break", "Paused · Task: Break", "25:00", "25 minutes remaining")
@@ -101,6 +105,7 @@ class FocusScreenTest {
             session.put("preparing", false)
             checkLabels("Break", "Break")
         } finally {
+            root.removeView(screen)
             host.focusPrefs.edit().remove(hideFocusDigits).apply()
             controller.pause().stop().destroy()
         }
