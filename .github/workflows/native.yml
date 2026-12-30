@@ -29,34 +29,43 @@ jobs:
           codesign --force --deep --sign - "$app"
           xcrun simctl install "$device" "$app"
           mkdir -p screens
-          xcrun simctl ui "$device" content_size accessibility-large
           dir=$(xcrun simctl get_app_container "$device" app.focuscore.planner data)
-          for mode in light dark; do
+          capture() {
+            name=$1
+            mode=$2
+            shift 2
             xcrun simctl ui "$device" appearance "$mode"
-            xcrun simctl io "$device" recordVideo --codec=h264 "screens/$mode.mp4" &
+            xcrun simctl io "$device" recordVideo --codec=h264 "screens/$name.mp4" &
             rec=$!
             sleep 3
-            xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner -enlarged
-            for stage in running paused resumed reversed; do
-              marker="$dir/Documents/rail-$stage"
+            xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner "$@"
+            for stage in launch returned finished; do
+              marker="$dir/Documents/opening-$stage"
               for i in {1..90}; do
                 [[ -s "$marker" ]] && break
                 sleep 1
               done
-              xcrun simctl io "$device" screenshot "screens/$mode-$stage.png"
+              xcrun simctl io "$device" screenshot "screens/$name-$stage.png"
               if [[ ! -s "$marker" ]]; then
                 kill -INT "$rec"
                 wait "$rec" || true
-                ls -l "$dir/Documents"
                 exit 1
               fi
-              mv "$marker" "screens/$mode-$stage.txt"
+              mv "$marker" "screens/$name-$stage.txt"
             done
             kill -INT "$rec"
             wait "$rec" || true
-            test -s "screens/$mode.mp4"
+            test -s "screens/$name.mp4"
             xcrun simctl terminate "$device" app.focuscore.planner
-          done
+          }
+          xcrun simctl ui "$device" content_size accessibility-large
+          capture light light -enlarged
+          capture dark dark -enlarged -countUp
+          capture reduced light -enlarged -reduced
+          capture reduced-dark dark -enlarged -reduced
+          xcrun simctl ui "$device" content_size large
+          capture regular light
+          capture regular-dark dark
       - uses: actions/upload-artifact@v7
         if: always()
         with:

@@ -1464,44 +1464,28 @@ struct Agenda: View {
         .task(id: phase == .active && store.plan.serial > 0) {
             guard phase == .active, store.plan.serial > 0 else { return }
             func mark(_ stage: String) async {
-                let file = URL.documentsDirectory.appendingPathComponent("rail-" + stage)
+                let file = URL.documentsDirectory.appendingPathComponent("opening-" + stage)
                 try! Data(stage.utf8).write(to: file)
-                for _ in 0..<600 {
+                for _ in 0..<900 {
                     if !FileManager.default.fileExists(atPath: file.path) { return }
                     try? await Task.sleep(for: .milliseconds(100))
                 }
-                preconditionFailure("No screenshot acknowledgment: " + stage)
+                preconditionFailure("Opening capture did not run")
             }
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(5))
+            await mark("launch")
             destination = .upcoming
-            try? await Task.sleep(for: .seconds(1))
-            startFreeTimer(minutes: 5)
-            try? await Task.sleep(for: .seconds(10))
-            let current = store.plan.session!
-            precondition(expanded && !player.moving && current.pause == nil && !current.preparing)
-            await mark("running")
-            store.togglePause(current)
-            try? await Task.sleep(for: .seconds(3))
-            let paused = store.plan.session!
-            precondition(paused.id == current.id && paused.pause != nil)
-            await mark("paused")
-            store.togglePause(paused)
-            try? await Task.sleep(for: .seconds(4))
-            let resumed = store.plan.session!
-            precondition(resumed.id == current.id && resumed.pause == nil)
-            await mark("resumed")
-            store.togglePause(resumed)
-            for _ in 0..<200 {
-                if store.plan.session?.pause != nil { break }
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-            try? await Task.sleep(for: .milliseconds(110))
-            let reversing = store.plan.session!
-            precondition(reversing.pause != nil)
-            store.togglePause(reversing)
             try? await Task.sleep(for: .seconds(2))
-            precondition(store.plan.session?.id == current.id && store.plan.session?.pause == nil)
-            await mark("reversed")
+            destination = .day
+            try? await Task.sleep(for: .seconds(4))
+            await mark("returned")
+            store.save(Item(title: "Walk the dog", day: Date.now.day)) {}
+            try? await Task.sleep(for: .seconds(3))
+            let task = store.plan.tasks.first(where: { $0.title == "Walk the dog" })!
+            store.act("done", task)
+            try? await Task.sleep(for: .seconds(4))
+            precondition(store.plan.tasks.contains(where: { $0.title == "Walk the dog" && $0.done }))
+            await mark("finished")
         }
         .onChange(of: destination) { _, page in
             closeCapture()
