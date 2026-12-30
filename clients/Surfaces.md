@@ -154,6 +154,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Android | Apple | Windows |
 |---|---|---|---|
 | Plan, Inbox, feedback | `Agenda.kt`, `WeekStrip.kt` | `Planner.swift`, `Inbox.swift`, `Controls.swift` | `Program.cs`, `Workspace.cs`, `Inbox.cs` |
+| Navigation and page selection | `PlanDock.kt`, `Agenda.kt` | `AgendaSections.swift`, `Planner.swift` | `Sidebar.cs`, `PlanViews.cs`, `Program.cs` |
 | Search and editing | `TaskSearch.kt`, `TaskPages.kt`, `PlannerPage.kt`, `Surfaces.kt` | `Inbox.swift`, `Editor.swift`, `MacControls.swift` | `TaskSearch.cs`, `Program.cs`, `Controls.xaml` |
 | Timer and history | `Focus.kt`, `ProgressRing.kt` | `TimerStyle.swift`, `Controls.swift`, `Store.swift` | `Program.cs`, `Workspace.cs` |
 | System surfaces | `DayApp.kt`, `TimerCard.kt`, `BackMotion.kt` | `Planner.swift`, `LiveTimer.swift` | `Program.cs` |
