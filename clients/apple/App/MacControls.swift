@@ -69,7 +69,7 @@
         var body: some View {
             Button { open.toggle() } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: inbox ? "tray" : "calendar")
+                    Image(systemName: inbox ? "tray" : "calendar").controlSymbol()
                     if inbox {
                         Text(Design.inbox)
                     } else {

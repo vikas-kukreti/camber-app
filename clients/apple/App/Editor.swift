@@ -37,7 +37,7 @@ private struct DurationPreset: View {
 }
 
 // Keep the selection's foreground and fill together even when the parent
-// tints menus and toggles with the light-blue dark-mode accent.
+// tints menus and toggles with the lighter dark-mode accent.
 private struct ChoiceSegments<Value: Hashable>: View {
     let label: String
     let options: [Value]
@@ -438,6 +438,7 @@ struct Editor: View {
             if item.subtasks.count < Item.subtaskLimit {
                 Button(action: addSubtask) {
                     Label("Add subtask", systemImage: "plus")
+                        .labelStyle(ControlLabelStyle())
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))

@@ -11,9 +11,17 @@ extension Session {
     var finishSymbol: String { resting ? "forward.end" : task.isEmpty ? "stop" : "checkmark" }
 
     func actionIcon(primary: Bool) -> some View {
-        Image(systemName: primary ? toggleSymbol : finishSymbol)
-            .font(.system(size: primary ? 16 : 17, weight: .regular))
-            .frame(width: 18).accessibilityHidden(true)
+        Group {
+            if primary && pause == nil {
+                HStack(spacing: 5) {
+                    Capsule().frame(width: 2.3, height: 14)
+                    Capsule().frame(width: 2.3, height: 14)
+                }
+            } else {
+                Image(systemName: primary ? toggleSymbol : finishSymbol)
+                    .font(.system(size: primary ? 16 : 17)).controlSymbol()
+            }
+        }.frame(width: 20, height: 20).accessibilityHidden(true)
     }
 }
 
@@ -39,7 +47,7 @@ struct TimerActionLabel: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
         .foregroundStyle(primary ? Design.canvas(scheme) : Design.ink(scheme))
-        .background(primary ? Design.ink(scheme) : Design.selection(scheme), in: Capsule())
+        .background(primary ? Design.focusSignal(scheme) : Design.selection(scheme), in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(primary ? session.toggleLabel : session.finishLabel)
     }
@@ -110,7 +118,7 @@ struct TimerTools: View {
                 Button(session.stopLabel, systemImage: "stop") { perform { store.stop(session) } }
             }
         } label: {
-            Image(systemName: "ellipsis").font(.title3)
+            OverflowIcon()
                 .frame(width: Design.controlTarget, height: Design.controlTarget).contentShape(Rectangle())
         }
         #if os(macOS)
@@ -223,6 +231,7 @@ struct InboxCapture: View {
     var body: some View {
         let header = HStack {
             Label("Capture to Inbox", systemImage: "tray.and.arrow.down").font(Design.sectionHeading)
+                .labelStyle(ControlLabelStyle())
             Spacer()
             Button("Cancel", action: close).formAction().keyboardShortcut(.cancelAction)
         }
@@ -231,7 +240,7 @@ struct InboxCapture: View {
                 TextField("What’s on your mind?", text: $text).font(Design.taskHeading)
                     .textFieldStyle(.plain).focused($typing).submitLabel(.done).onSubmit(save)
                 Button(action: save) {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(Design.focusSignal(scheme))
+                    Image(systemName: "arrow.up.circle.fill").font(.title2).controlSymbol().foregroundStyle(Design.focusSignal(scheme))
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.buttonStyle(Press()).disabled(blank).opacity(blank ? 0.45 : 1).accessibilityLabel(Design.addToInbox)
             }.padding(.leading, 14).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
@@ -250,7 +259,7 @@ struct InboxCapture: View {
                     fields
                 }.padding(18)
             #endif
-        }.onAppear { typing = true }.disabled(saving)
+        }.tint(Design.focusSignal(scheme)).onAppear { typing = true }.disabled(saving)
             .interactiveDismissDisabled(saving || !blank)
             #if os(macOS)
                 .frame(width: 440)

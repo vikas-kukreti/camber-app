@@ -359,9 +359,11 @@
                 for y in ys {
                     for x in xs {
                         let i = (y * width + x) * 4
-                        let red = Int(pixels[i]), blue = Int(pixels[i + 2])
-                        if tinted || artwork {
-                            if blue - red > (tinted ? 13 : 50) { matches += 1 }
+                        let red = Int(pixels[i]), green = Int(pixels[i + 1])
+                        if name == "today" {
+                            if green < 60 && green - red > 27 { matches += 1 }
+                        } else if tinted || artwork {
+                            if green - red > (tinted ? 9 : 50) { matches += 1 }
                         } else if night ? red > 130 : red < 125 { matches += 1 }
                     }
                 }

@@ -180,7 +180,7 @@ struct PlayerGesture: ViewModifier {
 }
 
 enum PlayerPart: Hashable {
-    case surface, title, phase, digits, progress, pause, finish, chevron, more, eye, context, caption, note
+    case surface, title, phase, digits, progress, pause, finish, chevron, more, eye, sync, context, caption, note
 }
 
 struct PlayerMark: Hashable {
