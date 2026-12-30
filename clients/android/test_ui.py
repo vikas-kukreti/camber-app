@@ -87,7 +87,15 @@ def enter_immersive():
     return find("Exit immersive mode", role="android.widget.Button")
 
 
-def capture_immersive(name, topic, hidden):
+def spoken_duration(reading, elapsed=False):
+    # Compare speech with the clock in this same hierarchy, even across a tick.
+    parts = [int(value) for value in reading.split(":")]
+    units = ("hour", "minute", "second")[-len(parts):]
+    words = [f"{n} {unit}" + ("" if n == 1 else "s") for n, unit in zip(parts, units) if n]
+    return (", ".join(words) or "0 seconds") + (" elapsed" if elapsed else " remaining")
+
+
+def capture_immersive(name, topic, hidden, *, spoken_topic=None, elapsed=False):
     capture(name)
     tree = device.dump_hierarchy(root_in_active=True)
     (out / f"{name}.xml").write_text(tree)
@@ -101,13 +109,20 @@ def capture_immersive(name, topic, hidden):
     labels = [n for n in nodes if n.get("text")]
     texts = [n.get("text") for n in labels]
     boxes = [tuple(map(int, re.findall(r"-?\d+", n.get("bounds")))) for n in labels]
+    expected = [spoken_topic or f"Focusing · {topic}"]
     if hidden:
         assert texts == [topic], texts
     else:
         timer = r"\d{1,2}:\d{2}(:\d{2})?"
         assert len(texts) == 2 and texts[0] == topic and re.fullmatch(timer, texts[1]), texts
+        expected.append(spoken_duration(texts[1], elapsed))
         title, digits = boxes
         assert title[3] < digits[1] and digits[3] - digits[1] > title[3] - title[1], boxes
+    # Phase belongs to the topic, duration to the visible clock. A hidden timer
+    # must leave no duration on a parent, the exit button or a spare node.
+    descriptions = [n.get("content-desc") for n in nodes if n.get("content-desc")]
+    assert descriptions == ["Exit immersive mode", *expected], (name, descriptions, expected)
+    assert [n.get("content-desc") for n in labels] == expected, (name, texts, expected)
     with Image.open(out / f"{name}.png") as capture_image:
         image = capture_image.convert("RGB")
         w, h = image.size
@@ -129,13 +144,14 @@ def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_ke
         tap("Timer options")
     enter_immersive()
     entered = time.monotonic()
-    (w, h), texts, boxes = capture_immersive(name, topic, hidden)
+    spoken_topic = f"{'Paused' if paused else 'Focusing'} · {topic}"
+    (w, h), texts, boxes = capture_immersive(name, topic, hidden, spoken_topic=spoken_topic)
     if paused:
         # The first shift is from center to upper left. Capture after the motion
         # settles and use the new label bounds for the full-screen black check.
         assert abs(boxes[0][0] + boxes[0][2] - w) <= 2, boxes
         time.sleep(max(0, entered + 60 - time.monotonic()))
-        size, later, shifted = capture_immersive(name + "-shifted", topic, hidden)
+        size, later, shifted = capture_immersive(name + "-shifted", topic, hidden, spoken_topic=spoken_topic)
         assert size == (w, h) and later == texts, (size, texts, later)
         dx = shifted[0][0] - boxes[0][0]
         dy = shifted[0][1] - boxes[0][1]
@@ -821,6 +837,9 @@ def break_picker():
     tap("Pause")
     find("Paused")
     capture("break-paused")
+    enter_immersive()
+    capture_immersive("break-immersive-paused", "Break", False, spoken_topic="Paused · Break")
+    tap("Exit immersive mode")
     tap("Resume")
     find("What’s next\\?")
     find("Back to plan")
@@ -881,6 +900,15 @@ def focus_options():
     check_quiet(False)
     tap("Resume")
     check_quiet(True)
+    tap("End session")
+    check_quiet(False)
+    tap("Focus duration")
+    tap("Count up")
+    tap("Start focus")
+    find("Counting up")
+    enter_immersive()
+    capture_immersive("stopwatch-immersive", "Focus", False, spoken_topic="Counting up · Focus", elapsed=True)
+    tap("Exit immersive mode")
     tap("End session")
     check_quiet(False)
     menu("Settings.*")

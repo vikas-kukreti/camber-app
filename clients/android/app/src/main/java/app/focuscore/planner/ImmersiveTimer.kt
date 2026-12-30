@@ -2,6 +2,7 @@ package app.focuscore.planner
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.os.Build
 import android.os.SystemClock
@@ -33,6 +34,17 @@ internal class ImmersiveTimer(
         if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
     }
     private var clock: SessionClock? = null
+    private val visibilityChanged = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+        if (key == hideFocusDigits) {
+            if (prefs.getBoolean(key, false)) {
+                removeClock()
+            } else {
+                host.app.view?.let { state ->
+                    state.optJSONObject("session")?.takeIf(session::follows)?.let { bind(state, it) }
+                }
+            }
+        }
+    }
     private val period = Design.immersiveShiftSeconds * 1000L
     private val elapsed get() = SystemClock.uptimeMillis() - session.entered
     private val shift = Runnable { move(animated = true) }
@@ -72,22 +84,45 @@ internal class ImmersiveTimer(
         }
     }
 
-    fun bind(state: JSONObject, current: JSONObject) {
-        topic.text = when {
-            current.getBoolean("resting") -> Design.onBreak
-            current.optString("task").isEmpty() -> "Focus"
-            else -> current.optString("title").trim().ifEmpty { "Focus" }
-        }
+    private fun removeClock() {
         clock?.let(group::removeView)
-        clock = if (host.focusPrefs.getBoolean(hideFocusDigits, false)) null else
-            SessionClock(host, state, current).apply {
-                textDirection = TEXT_DIRECTION_LTR
-                letterSpacing = -.035f
-                setTextColor(Design.immersiveDigits(host.dark))
-                if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
-                setAutoSizeTextTypeUniformWithConfiguration(8, Design.timerDigits * 3 / 2, 1, TypedValue.COMPLEX_UNIT_SP)
-                group.addView(this, LinearLayout.LayoutParams(-1, -2))
-            }
+        clock = null
+    }
+
+    fun bind(state: JSONObject, current: JSONObject) {
+        val resting = current.getBoolean("resting")
+        val task = !resting && current.optString("task").isNotEmpty()
+        val title = when {
+            resting -> Design.onBreak
+            task -> current.optString("title").trim().ifEmpty { "Focus" }
+            else -> "Focus"
+        }
+        // Keep phase and topic on one node, independent of the ticking duration.
+        // A task called Break still belongs to the focus interval, even on pause.
+        val paused = !current.isNull("pause")
+        val preparing = current.optBoolean("preparing")
+        val phase = if (preparing) {
+            val label = if (resting) "Preparing for break" else "Preparing for focus"
+            if (paused) "${Design.paused} · $label" else label
+        } else current.phase()
+        val description = when {
+            task && title.equals(Design.onBreak, ignoreCase = true) -> "$phase · Task: $title"
+            phase.equals(title, ignoreCase = true) -> phase
+            !task && (preparing || phase == Design.focusing) -> phase
+            else -> "$phase · $title"
+        }
+        if (topic.text.toString() != title) topic.text = title
+        if (topic.contentDescription != description) topic.contentDescription = description
+        removeClock()
+        if (host.focusPrefs.getBoolean(hideFocusDigits, false)) return
+        clock = SessionClock(host, state, current, describeDuration = true).apply {
+            textDirection = TEXT_DIRECTION_LTR
+            letterSpacing = -.035f
+            setTextColor(Design.immersiveDigits(host.dark))
+            if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
+            setAutoSizeTextTypeUniformWithConfiguration(8, Design.timerDigits * 3 / 2, 1, TypedValue.COMPLEX_UNIT_SP)
+            group.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -152,6 +187,7 @@ internal class ImmersiveTimer(
     @Suppress("DEPRECATION")
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        host.focusPrefs.registerOnSharedPreferenceChangeListener(visibilityChanged)
         val window = host.window
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.apply {
@@ -179,6 +215,7 @@ internal class ImmersiveTimer(
 
     @Suppress("DEPRECATION")
     override fun onDetachedFromWindow() {
+        host.focusPrefs.unregisterOnSharedPreferenceChangeListener(visibilityChanged)
         keepScreenOn = false
         removeCallbacks(shift)
         travelX = -1

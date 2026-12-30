@@ -28,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1334,6 +1335,26 @@ class AgendaTest {
             clock().onVisibilityAggregated(true)
             main.idleFor(Duration.ofMillis(1200))
             assertEquals("24:59", clock().text.toString())
+            val ticking = clock()
+            assertEquals("24 minutes, 59 seconds remaining", ticking.createAccessibilityNodeInfo().contentDescription)
+            assertEquals(View.ACCESSIBILITY_LIVE_REGION_NONE, ticking.accessibilityLiveRegion)
+            assertNull(ticking.contentDescription)
+            // Hiding time must not wait for another tick or engine snapshot.
+            val prefs = controller.get().focusPrefs
+            try {
+                prefs.edit().putBoolean(hideFocusDigits, true).apply()
+                assertFalse(ticking.isAttachedToWindow)
+                assertTrue(visible().none { it is SessionClock })
+                val stale = ticking.createAccessibilityNodeInfo()
+                assertNull(stale.text)
+                assertNull(stale.contentDescription)
+                assertEquals(listOf(Design.exitImmersive, Design.focusing),
+                    overlay().tree().mapNotNull { it.createAccessibilityNodeInfo().contentDescription?.toString() }.toList())
+            } finally {
+                prefs.edit().putBoolean(hideFocusDigits, false).apply()
+            }
+            assertTrue(clock().createAccessibilityNodeInfo().contentDescription.toString().endsWith(" remaining"))
+            assertTrue(overlay() === first)
             val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
             assertTrue(controller.get().onKeyUp(escape.keyCode, escape))
             assertFalse(first.isAttachedToWindow)
@@ -1388,6 +1409,7 @@ class AgendaTest {
             publish(intervalBreak)
             assertTrue(overlay() === running)
             assertEquals(listOf("Break", "04:50"), visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertEquals("Paused · Break", visible().filterIsInstance<TextView>().first().contentDescription)
             main.idleFor(Duration.ofSeconds(28))
             assertEquals(0f, group.translationX, 0f)
             assertEquals(0f, group.translationY, 0f)
@@ -1398,6 +1420,7 @@ class AgendaTest {
             assertTrue(overlay() === running)
             assertEquals(listOf("Private project", "24:50"),
                 visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertEquals("Paused · Private project", visible().filterIsInstance<TextView>().first().contentDescription)
             assertTrue(group.translationX < 0f && group.translationY < 0f)
             controller.recreate()
             main.idleFor(Duration.ofMillis(500))
