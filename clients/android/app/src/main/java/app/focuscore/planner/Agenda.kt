@@ -39,12 +39,13 @@ class Agenda : Surfaces() {
         // Either the observer or the command can publish first. Let the start
         // callback present the matching timer without building a hidden plan.
         val session = state.optJSONObject("session")
+        val wasImmersive = immersiveTimer != null
         if (startingTask == null || session == null || session.getString("task") != startingTask ||
             session.getBoolean("resting") || session.getString("id") == lastSession) draw()
         search?.refresh()
         settings?.refresh(state)
         (currentPage as? Suggestions)?.refresh(state)
-        if (resumed && settings == null) requestReminderAlerts(state)
+        if (resumed && !wasImmersive && settings == null && unlocked) requestReminderAlerts(state)
     }
     private var search: TaskSearch? = null
     private var pendingQuery: Bundle? = null
@@ -516,13 +517,16 @@ class Agenda : Surfaces() {
     private val unlocked get() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    internal fun enterImmersive(id: String) = enterImmersive(ImmersiveSession(id))
+    internal fun enterImmersive(id: String) {
+        if (id == lastSession) enterImmersive(ImmersiveSession(id))
+    }
 
     private fun enterImmersive(target: ImmersiveSession) {
         if (!resumed || !unlocked || top !== pages || lifting || focusSlide.closing) return
         val state = app.view ?: return
         val current = state.optJSONObject("session") ?: return
-        if (current.optString("id") != target.id) return
+        // A rotation can straddle a transition to the next interval.
+        if (!target.follows(current)) return
         val timer = ImmersiveTimer(this, target, ::exitImmersive)
         timer.bind(state, current)
         immersiveTimer = timer
@@ -754,7 +758,7 @@ class Agenda : Surfaces() {
         settings?.returned()
         app.view?.let {
             app.reminders.update(it)
-            if (settings == null) requestReminderAlerts(it)
+            if (immersiveTimer == null && settings == null && unlocked) requestReminderAlerts(it)
         }
     }
 
@@ -1181,8 +1185,9 @@ class Agenda : Surfaces() {
         val state = app.view ?: return
         val wasShowingTimer = showingTimer
         val s = state.optJSONObject("session")
-        immersiveTimer?.let { timer ->
-            if (s == null || timer.session.id != s.getString("id") || !unlocked) exitImmersive()
+        val presentation = immersiveTimer
+        presentation?.let { timer ->
+            if (s == null || !unlocked || !timer.session.follows(s)) exitImmersive()
             else timer.bind(state, s)
         }
         if (Build.VERSION.SDK_INT < 33) {
@@ -1205,7 +1210,10 @@ class Agenda : Surfaces() {
             clearPreview()
         }
         val phaseChanged = lastPhase != s?.phase()
+        // Update both players with the new phase ID without opening an expanded
+        // timer behind an immersive presentation launched from the compact player.
         if (
+            presentation == null &&
             changed &&
                 lastSession != null &&
                 s?.getBoolean("resting") == true &&
@@ -1308,7 +1316,7 @@ class Agenda : Surfaces() {
                     slide.reset()
                     clearPreview()
                 }
-            } else if (changed) content.arrive()
+            } else if (changed && immersiveTimer == null) content.arrive()
             else if (showingTimer && plan.root.visibility == View.VISIBLE && startBounds == null) {
                 // Keep both measured endpoints on the same revision during a remote pause or edit.
                 renderPlan(plan, state, s, tab, selected)
@@ -1384,7 +1392,7 @@ class Agenda : Surfaces() {
             } else {
                 surface.player.addView(timer(state, s, clock, phaseChanged && !entering, ::addTask, ::expandTimer))
             }
-            if (changed && !switching) surface.player.revealControl(dp(10))
+            if (changed && !switching && immersiveTimer == null) surface.player.revealControl(dp(10))
             if (phaseChanged && !entering && active != null) {
                 surface.player.findViewWithTag<View>("session-phase")?.revealControl(dp(3))
             }

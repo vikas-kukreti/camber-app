@@ -15,7 +15,9 @@ import android.widget.LinearLayout
 import org.json.JSONObject
 
 // Retained only across configuration changes, never across a background launch.
-internal data class ImmersiveSession(val id: String, val entered: Long = SystemClock.uptimeMillis())
+internal data class ImmersiveSession(val id: String, val entered: Long = SystemClock.uptimeMillis()) {
+    fun follows(current: JSONObject) = sessionRoot(id) == sessionRoot(current.getString("id"))
+}
 
 /** The only visible and interactive surface while the planner is covered. */
 @SuppressLint("ViewConstructor")
