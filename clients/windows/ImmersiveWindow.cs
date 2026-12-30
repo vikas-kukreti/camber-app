@@ -101,7 +101,7 @@ sealed class ImmersiveWindow : Window
             if (!IsActive) { Close(); return; }
             CoverMonitor();
             exit.Focus();
-            SetThreadExecutionState(Continuous | DisplayRequired);
+            System.IO.File.AppendAllText("evidence/checks.txt",$"Display acquired: previous {SetThreadExecutionState(Continuous | DisplayRequired):x}\n");
             shift.Start();
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.SessionSwitch += SessionChanged;
@@ -117,7 +117,7 @@ sealed class ImmersiveWindow : Window
             SystemEvents.SessionSwitch -= SessionChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             shift.Stop();
-            SetThreadExecutionState(Continuous);
+            System.IO.File.AppendAllText("evidence/checks.txt",$"Display released: previous {SetThreadExecutionState(Continuous):x}\n");
         };
     }
 

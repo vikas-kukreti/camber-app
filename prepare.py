@@ -25,4 +25,6 @@ s=(src/p.name).read_text().replace('    void Position(bool animate)','''    inte
     void Position(bool animate)''')
 s=s.replace('            if (!IsActive)', '''            System.IO.File.AppendAllText("evidence/checks.txt",$"Loaded active={IsActive}\\\\n");
             if (!IsActive)''')
+s=s.replace('            SetThreadExecutionState(Continuous | DisplayRequired);','''            System.IO.File.AppendAllText("evidence/checks.txt",$"Display acquired: previous {SetThreadExecutionState(Continuous | DisplayRequired):x}\\\\n");''')
+s=s.replace('            SetThreadExecutionState(Continuous);','''            System.IO.File.AppendAllText("evidence/checks.txt",$"Display released: previous {SetThreadExecutionState(Continuous):x}\\\\n");''')
 p.write_text(s.replace('\\\\n','\\n'))

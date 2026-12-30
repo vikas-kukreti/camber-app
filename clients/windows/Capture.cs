@@ -129,6 +129,19 @@ sealed partial class Agenda
         Snap("expanded-center");
         Change(s=>s["pause"]=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         var pause=w.Digits;
+        if(!Dark)
+        {
+            var center=w.Group.TranslatePoint(default,w);
+            await Task.Delay(TimeSpan.FromSeconds(57));
+            Snap("minute-before");
+            Check(w.Group.TranslatePoint(default,w)==center,"Clock did not move early");
+            await Task.Delay(TimeSpan.FromSeconds(3.5));
+            Snap("minute-after");
+            var after=w.Group.TranslatePoint(default,w);
+            Check(after.X<center.X && after.Y<center.Y && pause==w.Digits,"Paused clock moved at 60 seconds without a tick");
+            w.TestMove(0,false);
+            await Task.Delay(200);
+        }
         w.TestMove(1,true);
         await Task.Delay(120);
         Snap("moving");
@@ -140,6 +153,14 @@ sealed partial class Agenda
             Snap("position"+i);
         }
         Check(pause==w.Digits && w.Digits==largeClock!.Text,"Paused time stable across all positions");
+        Change(s=>s["end"]=(long)s["pause"]!+3600000L);
+        await Task.Delay(130);
+        Snap("hour");
+        var hourGroup=w.Group.TranslatePoint(default,w);
+        Change(s=>s["end"]=(long)s["pause"]!+3599000L);
+        await Task.Delay(120);
+        Snap("below-hour");
+        Check(w.Digits=="59:59" && w.Group.TranslatePoint(default,w)==hourGroup,"Stable hour transition");
         SetCursorPos(14,35);
         mouse_event(2,0,0,0,0);
         mouse_event(4,0,0,0,0);
