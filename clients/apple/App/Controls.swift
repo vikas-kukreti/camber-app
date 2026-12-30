@@ -123,6 +123,7 @@ struct ControlLabelStyle: LabelStyle {
 }
 
 struct BackToPlan: View {
+    var foreground: Color? = nil
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -130,7 +131,7 @@ struct BackToPlan: View {
         Button(action: action) {
             Label(Design.backToPlan, systemImage: "chevron.down")
                 .labelStyle(ControlLabelStyle())
-                .font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
+                .font(Design.actionLabel).foregroundStyle(foreground ?? Design.muted(scheme))
                 .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
         }.buttonStyle(Press())
     }

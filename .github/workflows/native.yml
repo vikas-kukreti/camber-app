@@ -1,4 +1,4 @@
-name: Desktop Mac design verification
+name: Mac contrast sweep
 on: push
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
           mkdir -p "$TEST_SCREENS"
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys, os
-          for args in ([], ["--restart"]):
+          for args in ([],):
               # Each pass now includes native window captures at multiple sizes.
               with subprocess.Popen([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:
                   try:

@@ -635,6 +635,11 @@ private struct QuickCapture<Trailing: View>: View {
     private func entry(_ task: Item) -> some View {
         let add = task.day == destination ? label : Design.captureLabel(day: task.day)
         let detailsLabel = "\(add) with details"
+        #if os(macOS)
+        let prompt = Text("")
+        #else
+        let prompt = Text(label).foregroundStyle(Design.muted(scheme))
+        #endif
         return HStack(spacing: 0) {
             Button { details(task) } label: {
                 Image(systemName: blank ? "plus" : "ellipsis.circle")
@@ -653,11 +658,20 @@ private struct QuickCapture<Trailing: View>: View {
                     .opacity(fades.draftActions)
                 #endif
             TextField(label, text: Binding(get: { title }, set: { drafts.titles[destination] = $0 }),
-                      prompt: Text(label).foregroundStyle(Design.muted(scheme)),
+                      prompt: prompt,
                       axis: typeSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .textFieldStyle(.plain)
                 #if os(macOS)
+                // AppKit dims native placeholders even with an explicit
+                // foreground style. Draw the same label once at full contrast.
+                .overlay(alignment: .leading) {
+                    if title.isEmpty {
+                        Text(label).foregroundStyle(Design.muted(scheme))
+                            .padding(.leading, focused.wrappedValue ? 2 : 0)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
                 .font(Design.actionLabel)
                 #else
                 .font(.body)

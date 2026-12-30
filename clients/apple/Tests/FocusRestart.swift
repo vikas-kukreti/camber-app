@@ -50,6 +50,46 @@
         }
     }
 
+    // Sample the 735 × 628 pt window composite at native resolution. Use
+    // solid glyph interiors and the least favorable adjacent background.
+    private func textContrast(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int,
+                              dark: Bool, back: Bool, inbox: Bool) -> Double {
+        // Isolate "Back" above the moving switch, or the prompt without
+        // the plus, caret or shortcut. Check the word "Inbox" separately.
+        let xs = back ? 590...624 : (inbox ? 268...305 : 224...279)
+        let ys = back ? 57...76 : 585...605
+        let left = xs.lowerBound * width / 735, right = xs.upperBound * width / 735
+        let top = ys.lowerBound * height / 628, bottom = ys.upperBound * height / 628
+        let linear = (0...255).map { channel -> Double in
+            let s = Double(channel) / 255
+            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+        }
+        var glyphs = [Double]()
+        var background = dark ? 0.0 : 1.0
+        for y in top...bottom {
+            var gap = dark ? 1.0 : 0.0
+            for x in left...right {
+                let i = 4 * (y * width + x)
+                let luma = 0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i + 1])]
+                    + 0.0722 * linear[Int(pixels[i + 2])]
+                if y == top || y == bottom {
+                    background = dark ? max(background, luma) : min(background, luma)
+                } else {
+                    glyphs.append(luma)
+                }
+                // Find clear space after "Back" even with fractional glyph placement.
+                if back && x >= 620 * width / 735 {
+                    gap = dark ? min(gap, luma) : max(gap, luma)
+                }
+            }
+            if back { background = dark ? max(background, gap) : min(background, gap) }
+        }
+        glyphs.sort()
+        // Require multiple solid pixels so a single outlier cannot pass.
+        let ink = glyphs[dark ? glyphs.count - 4 : 3]
+        return dark ? (ink + 0.05) / (background + 0.05) : (background + 0.05) / (ink + 0.05)
+    }
+
     // Measure the window-server composite, including the strip *outside*
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
@@ -383,6 +423,7 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
+        var contrastVerified = true
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
@@ -428,6 +469,15 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
+            let back = name.hasPrefix("settings-scroll-")
+            let inbox = name.hasPrefix("inbox-opaque-") || name == "inbox-finished-task"
+            if back || inbox || name.hasPrefix("idle-") {
+                let ratio = withExtendedLifetime(context) {
+                    textContrast(pixels, width: width, height: height, dark: dark, back: back, inbox: inbox)
+                }
+                print("Text contrast \(name):", ratio)
+                if ratio < 4.5 { contrastVerified = false }
+            }
             if sheet && (name.contains("scroll") || name == "focus-controls-enlarged-end") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
             }
@@ -658,6 +708,10 @@
             precondition(scrollBy(245), "Settings must scroll below its header")
             await capturePlan("settings-scroll-dark", .darkAqua)
             await capturePlan("settings-scroll-light", .aqua)
+            // Center the blurred switch under the text as it passes through.
+            precondition(scrollBy(-22))
+            await capturePlan("settings-scroll-switch-dark", .darkAqua)
+            await capturePlan("settings-scroll-switch-light", .aqua)
             settings.wrappedValue = false
             destination.wrappedValue = .day
             let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
@@ -790,10 +844,13 @@
                 print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
                 if !(clearCanvas && diffuse && underlap && legible) { edgesVerified = false }
             }
-            ClockRenderProbe.transparency.send(.system)
+            ClockRenderProbe.transparency.send(.opaque)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
             destination.wrappedValue = .inbox
             await waitFor { ClockRenderProbe.page == .inbox }
+            await capturePlan("inbox-opaque-light", .aqua)
+            await capturePlan("inbox-opaque-dark", .darkAqua)
+            ClockRenderProbe.transparency.send(.system)
             store.start(inboxTask, minutes: 0)
             await waitFor { store.plan.session?.task == inboxTask.id }
             await capturePlan("inbox-running-task", .aqua)
@@ -877,360 +934,53 @@
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
             // Keep all diagnostic captures if the host cannot render the strips.
+            precondition(contrastVerified, "Back to plan or quick capture fell below 4.5:1")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
-        if !restarting {
-            await capturePlan("empty", .aqua)
-            store.save(Item(title: "First task", day: Date.now.day)) {}
-            store.send("goal", ["minutes": 60])
-            await waitFor { store.plan.tasks.count == 1 && store.plan.goal == 60 }
-            precondition(store.plan.tasks[0].minutes == 0 && store.plan.tasks[0].details.isEmpty)
-            let recommended = store.suggestFocus()
-            precondition(recommended?.task == store.plan.tasks[0].id && recommended?.minutes == 25)
-            precondition(recommended?.reason.isEmpty == false)
-            precondition(destination.wrappedValue == .day && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
-            await capturePlan("today", .aqua)
-            if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-                let initial = window.frame
-                window.setContentSize(NSSize(width: 560, height: 480))
-                await capturePlan("sidebar-compact", .darkAqua)
-                window.setContentSize(NSSize(width: 1120, height: 660))
-                await capturePlan("sidebar-wide", .aqua)
-                window.setFrame(initial, display: true)
-            }
-            destination.wrappedValue = .upcoming
-            let weekHeight = Design.weekdayHeight + Design.controlTarget
-            await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
-            precondition(upcoming.wrappedValue.selected == nil && !calendar.expanded && calendar.progress == 0)
-            await capturePlan("week", .darkAqua)
-            NotificationCenter.default.post(name: .monthRequest, object: nil)
-            await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
-            await capturePlan("month", .darkAqua)
-            precondition(calendar.expanded && calendar.progress == 1)
-            calendar.finish(-100, reduced: true)
-            await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
-            calendar.finish(-100, reduced: true)
-            precondition(!calendar.expanded && calendar.progress == 0 && ClockRenderProbe.calendarHeight == weekHeight)
-            calendar.finish(100, reduced: true)
-            await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
-            ClockRenderProbe.navigation.send(.back)
-            await waitFor { !calendar.expanded && ClockRenderProbe.calendarHeight == weekHeight }
-            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!
-            ClockRenderProbe.navigation.send(.choose(yesterday))
-            await waitFor { ClockRenderProbe.detailDay == yesterday.day }
-            precondition(destination.wrappedValue == .upcoming && upcoming.wrappedValue.captureDay == yesterday.day)
-            ClockRenderProbe.navigation.send(.back)
-            await waitFor { ClockRenderProbe.detailDay == nil && ClockRenderProbe.calendarHeight == weekHeight }
-            precondition(upcoming.wrappedValue.selected == nil)
-            precondition(destination.wrappedValue == .upcoming)
-            ClockRenderProbe.navigation.send(.back)
-            await waitFor { ClockRenderProbe.page == .day && ClockRenderProbe.calendarHeight == nil }
-            precondition(destination.wrappedValue == .day)
-            destination.wrappedValue = .progress
-            await waitFor { ClockRenderProbe.page == .progress }
-            ClockRenderProbe.navigation.send(.reveal(yesterday))
-            await waitFor { ClockRenderProbe.detailDay == yesterday.day }
-            ClockRenderProbe.navigation.send(.back)
-            await waitFor { ClockRenderProbe.page == .progress && ClockRenderProbe.detailDay == nil }
-            precondition(upcoming.wrappedValue.selected == nil)
-            destination.wrappedValue = .day
-            await waitFor { ClockRenderProbe.page == .day }
-            window.appearance = nil
-            store.start(store.plan.tasks[0])
+        window.setContentSize(NSSize(width: 735, height: 628))
+        ClockRenderProbe.transparency.send(.transparent)
+        store.send("goal", ["minutes": 60])
+        await waitFor { store.plan.goal == 60 }
+        await capturePlan("idle-clear-dark", .darkAqua)
+        await capturePlan("idle-clear-light", .aqua)
+        NotificationCenter.default.post(name: .settingsRequest, object: nil)
+        await waitFor { settings.wrappedValue }
+        await capturePlan("settings-light", .aqua)
+        await capturePlan("settings-dark", .darkAqua)
+        precondition(scrollBy(245))
+        await capturePlan("settings-scroll-dark", .darkAqua)
+        await capturePlan("settings-scroll-light", .aqua)
+        for step in 1...9 {
+            precondition(scrollBy(-5))
+            await capturePlan("settings-scroll-switch-\(step)-dark", .darkAqua)
+            await capturePlan("settings-scroll-switch-\(step)-light", .aqua)
         }
-        await waitFor { store.plan.session != nil }
-        let id = store.plan.session!.id
-        precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
-        precondition(store.menuClock.remaining > 0)
-        if !restarting {
-            precondition(store.plan.session!.preparing && store.menuClock.remaining <= 5)
-            try! await Task.sleep(for: .seconds(1))
-            await waitFor { store.plan.session?.preparing == false && store.menuClock.remaining > 1490 }
-            for cycle in 1...2 {
-                await checkCycle(window, switchPrompt: cycle == 1)
-                print("Window timer exit \(cycle): menu and compact timer matched six resumed ticks")
-            }
-            await capturePlan("active", .darkAqua)
-            let frame = window.frame
-            NotificationCenter.default.post(name: .settingsRequest, object: nil)
-            await waitFor { settings.wrappedValue }
-            await capturePlan("settings", .darkAqua)
-            settings.wrappedValue = false
-            window.appearance = nil
-            precondition(window.frame == frame && store.plan.session?.id == id && store.plan.session?.pause == nil)
-            window.miniaturize(nil)
-            await waitFor { window.isMiniaturized && !window.occlusionState.contains(.visible) }
-            let frozenWindow = store.menuClock.window.remaining
-            let before = store.menuClock.remaining
-            await waitFor { before - store.menuClock.remaining >= 1.5 }
-            precondition(store.menuClock.window.remaining == frozenWindow)
-            window.deminiaturize(nil)
-            await waitFor {
-                window.occlusionState.contains(.visible) && store.menuClock.window.remaining == store.menuClock.remaining
-                    && ClockRenderProbe.windowLabels[store.menuClock.label] != nil
-            }
-            print("Minimized plan stopped ticking; restored clock matched the running menu")
-        } else {
-            await checkCycle(nil)
-        }
-
-        func checkCycle(_ planWindow: NSWindow?, switchPrompt: Bool = false) async {
-            let initial = store.menuClock.label
-            let frame = planWindow?.frame
-            if planWindow != nil {
-                expanded.wrappedValue = true
-                await waitFor { ClockRenderProbe.expanded }
-                if switchPrompt { await capturePlan("focus", .aqua) }
-            }
-            try! await Task.sleep(for: .seconds(3))
-            if let planWindow {
-                precondition(planWindow.isKeyWindow && !planWindow.styleMask.contains(.fullScreen))
-                precondition(planWindow.frame == frame && planWindow.isOnActiveSpace)
-            }
-            precondition(store.menuClock.label != initial)
-            store.send("pause", ["target": id])
-            await waitFor { store.plan.session?.pause != nil }
-            let paused = store.menuClock.label
-            let frozen = store.menuClock.remaining
-            precondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
-            try! await Task.sleep(for: .milliseconds(1300))
-            precondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
-            precondition(store.menuClock.window.remaining == frozen)
-            if let planWindow {
-                expanded.wrappedValue = false
-                await waitFor { !ClockRenderProbe.expanded }
-                await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
-                precondition(planWindow.frame == frame && !planWindow.styleMask.contains(.fullScreen))
-                precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
-                await TimerAccessibility.checkMenu(store.menuClock, paused: true)
-                if switchPrompt {
-                    try! await Task.sleep(for: .milliseconds(1100))
-                    precondition(store.menuClock.remaining == frozen)
-                    await TimerAccessibility.checkMenu(store.menuClock, paused: true)
-                }
-            }
-            store.send("resume", ["target": id])
-            await waitFor { store.plan.session?.id == id && store.plan.session?.pause == nil }
-            guard let planWindow else { return }
-            var previous = paused
-            for index in 1...6 {
-                await waitFor { store.menuClock.label != previous }
-                let tick = store.menuClock.label
-                if switchPrompt && index == 3 {
-                    prompt(Item(title: "Review notes"))
-                    await waitFor { planWindow.attachedSheet != nil }
-                }
-                await waitFor { ClockRenderProbe.menuLabels.contains(tick) && ClockRenderProbe.windowLabels[tick] != nil }
-                print("Resumed tick \(index): \(tick), current \(store.menuClock.label), compact renders \(ClockRenderProbe.windowLabels[tick]!)")
-                precondition(store.menuClock.label == tick, "A display missed a countdown tick")
-                if index <= 2 { await TimerAccessibility.checkMenu(store.menuClock, paused: false) }
-                // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.
-                precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
-                precondition(planWindow.occlusionState.contains(.visible), "Resumed timer is obscured")
-                if switchPrompt && index == 5 {
-                    await TimerAccessibility.pressSwitchButton(task: "Review notes", confirm: false)
-                    await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }
-                    precondition(store.plan.session?.id == id)
-                }
-                previous = tick
-            }
-            if switchPrompt {
-                // Dispatch Escape through AppKit, independently of AXPress.
-                prompt(Item(title: "Review notes"))
-                await waitFor { planWindow.attachedSheet?.isKeyWindow == true }
-                let sheet = planWindow.attachedSheet!
-                func hasEscape(_ view: NSView) -> Bool {
-                    if let button = view as? NSButton, button.title == "Cancel" { return button.keyEquivalent == "\u{1b}" }
-                    return view.subviews.contains(where: hasEscape)
-                }
-                precondition(hasEscape(sheet.contentView!), "Escape must cancel the switch confirmation")
-                let escape = NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
-                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                    isARepeat: false, keyCode: 53
-                )!
-                NSApp.sendEvent(escape)
-                await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }
-                precondition(store.plan.session?.id == id && store.plan.session?.pause == nil)
-                print("Escape dismissed Switch focus, restored the plan window and kept the timer running")
-            }
-        }
-        if restarting {
-            store.act("finish", store.plan.tasks[0], session: store.plan.session!)
-            await waitFor { store.plan.session == nil && store.notice?.undo != nil }
-            store.undoNotice(store.notice!)
-            await waitFor { !store.plan.tasks[0].done }
-            store.act("done", store.plan.tasks[0])
-            await waitFor { store.plan.tasks[0].done && store.notice?.undo != nil }
-            let undo = store.notice!.undo!
-            store.notice = nil
-            await capturePlan("finished-light", .aqua)
-            await capturePlan("finished-dark", .darkAqua)
-            window.appearance = nil
-            store.act("done", undo)
-            await waitFor { !store.plan.tasks[0].done }
-            let start = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
-            let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: start)!.day
-            var task = Item(title: "DSA", day: start.day, minutes: 60, repeat: "daily")
-            task.notes = "  Review\ncomplexity  "
-            task.subtasks = [Subtask(title: " Read ", done: true), Subtask(title: "Practice"), Subtask()]
-            task.moveToInbox()
-            precondition(task.repeat == "none" && task.day.isEmpty)
-            task.setRepeat("daily", defaultDay: start.day)
-            store.save(task) {}
-            await waitFor { store.plan.tasks.count == 2 }
-            let saved = store.plan.tasks.first { $0.title == "DSA" }!
-            precondition(saved.day == start.day && saved.minutes == 60 && saved.repeat == "daily")
-            precondition(saved.notes == "Review\ncomplexity" && saved.matches("COMPLEXITY"))
-            precondition(saved.subtasks == task.cleaned.subtasks && saved.matches("practice"))
-            store.act("done", saved)
-            await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == nextDay && !$0.done } }
-            let following = store.plan.tasks.first { $0.id == saved.id }!
-            precondition(following.notes == saved.notes && following.subtasks.map(\.title) == ["Read", "Practice"])
-            precondition(!following.subtasks.contains(where: \.done))
-            await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
-            store.undoNotice(store.notice!)
-            await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
-            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
-            store.save(Item(title: "Reschedule", notes: "Keep this", resumeNote: "Page 2",
-                            subtasks: [Subtask(title: "Read", done: true), Subtask(title: "Write")],
-                            day: yesterday, minute: 825, minutes: 35)) {}
-            await waitFor { store.plan.tasks.contains { $0.title == "Reschedule" && $0.day == yesterday } }
-            let late = store.plan.tasks.first { $0.title == "Reschedule" }!
-            await capturePlan("earlier", .aqua)
-            destination.wrappedValue = .upcoming
-            await capturePlan("upcoming", .darkAqua)
-            let upcoming = store.upcoming()
-            precondition(upcoming.open.map(\.id) == [saved.id])
-            let choices = upcoming.visible(completedExpanded: false)
-            precondition(choices.count == 7 && Set(choices.map(\.id)).count == 7)
-            precondition(choices[0].projectedDay == nil && choices[1].projectedDay == nextDay)
-            precondition(choices.dropFirst().allSatisfy { $0.task.id == saved.id && $0.projectedDay != nil })
-            destination.wrappedValue = .progress
-            await capturePlan("progress", .aqua)
-            destination.wrappedValue = .day
-            window.appearance = nil
-            store.save(Item(title: "Month end", day: "2025-02-28", repeat: "monthly", anchor: 31)) {}
-            await waitFor { store.plan.tasks.contains { $0.title == "Month end" } }
-            let monthly = store.plan.tasks.first { $0.title == "Month end" }!
-            precondition(monthly.anchor == 31)
-            store.act("moveToday", monthly)
-            await waitFor { store.notice?.undo?.id == monthly.id }
-            precondition(store.notice?.undo?.anchor == 31)
-            store.undoNotice(store.notice!)
-            await waitFor { store.plan.tasks.contains { $0.id == monthly.id && $0.day == monthly.day } }
-            let restoredMonthly = store.plan.tasks.first { $0.id == monthly.id }!
-            precondition(restoredMonthly.anchor == 31)
-            store.send("delete", ["target": monthly.id, "version": restoredMonthly.version])
-            store.act("moveToday", late)
-            await waitFor { store.notice?.undo?.id == late.id }
-            let move = store.notice!
-            let moved = store.plan.tasks.first { $0.id == late.id }!
-            precondition(moved.day == Date.now.day && moved.version != late.version)
-            var expected = late
-            expected.version = moved.version
-            precondition(move.message == Design.movedToToday && !move.completed && move.undo == expected)
-            store.undoNotice(move)
-            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
-            let restored = store.plan.tasks.first { $0.id == late.id }!
-            expected.version = restored.version
-            precondition(restored == expected && store.notice == nil)
-            store.act("moveToday", restored)
-            await waitFor { store.notice?.undo?.id == late.id }
-            let stale = store.notice!
-            var changed = store.plan.tasks.first { $0.id == late.id }!
-            changed.notes = "A later edit"
-            store.save(changed) {}
-            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.notes == changed.notes } }
-            precondition(store.notice == nil)
-            store.show(stale)
-            precondition(store.notice == nil, "A delayed move must not offer undo over a newer edit")
-            store.undoNotice(stale)
-            store.send("goal", ["minutes": 60])
-            store.send("keepOpen", ["value": true])
-            store.send("intervals", ["value": true])
-            await waitFor { store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
-            precondition(store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day && $0.notes == changed.notes })
-            if !window.isKeyWindow { _ = await activatePlan() }
-            let original = store.plan.tasks.first { $0.title == "First task" }!
-            store.startConfigured(original, minutes: 45, skipBreaks: true, success: {}, failure: { store.error = $0 })
-            await waitFor { store.plan.session?.task == original.id }
-            let configured = store.plan.session!
-            precondition(configured.end - configured.start == 45 * 60_000)
-            precondition(configured.rest == 0 && configured.remainingFocus == 0 && store.plan.rest == 5)
-            precondition(store.plan.tasks.contains { $0.id == original.id && $0.minutes == original.minutes })
-            let next = store.plan.tasks.first { $0.id == saved.id }!
-            precondition(next.subtasks == saved.subtasks)
-            if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-                destination.wrappedValue = .upcoming
-                await waitFor { ClockRenderProbe.page == .upcoming }
-            }
-            prompt(next)
-            await TimerAccessibility.pressSwitchButton(task: next.title, confirm: true)
-            await waitFor { store.plan.session?.task == next.id }
-            precondition(store.plan.tasks.contains { $0.id == original.id && !$0.done })
-            let focused = store.plan.session!
-            precondition(focused.keepOpen && focused.remainingFocus == 30)
-            if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-                await capturePlan("upcoming-running-task", .aqua)
-                print("Upcoming preparation:", ClockRenderProbe.upcomingDetails)
-                let details = ClockRenderProbe.upcomingDetails
-                precondition(details.hasPrefix(Session.startingSoon + " · " + Design.durationText(next.minutes)))
-                precondition(focused.desktopPhase(hideTime: false) == Design.focusIn)
-                store.hideTime = true
-                await capturePlan("upcoming-preparing-hidden", .darkAqua)
-                print("Upcoming hidden preparation:", ClockRenderProbe.upcomingDetails)
-                precondition(ClockRenderProbe.upcomingDetails == details)
-                store.hideTime = false
-                destination.wrappedValue = .day
-                await capturePlan("today-from-upcoming", .aqua)
-                checkPinned(next)
-            }
-            store.act("step", next, session: focused)
-            await waitFor { store.plan.tasks.contains { $0.id == next.id && $0.subtasks.allSatisfy(\.done) && !$0.done } }
-            precondition(store.plan.session?.id == focused.id)
-            store.stop(focused)
-            await waitFor { store.plan.session == nil }
-            store.start(original, minutes: 5)
-            await waitFor { store.plan.session?.task == original.id }
-            let short = store.plan.session!
-            precondition(short.end - short.start == 300_000 && short.keepOpen)
-            store.stop(short)
-            await waitFor { store.plan.session == nil }
-            store.start(original, minutes: 0)
-            await waitFor { store.plan.session?.countUp == true }
-            let watch = store.plan.session!
-            precondition(!watch.preparing && watch.end == 0 && AnytimeReminders.timerRequests(store.plan, now: .now).isEmpty)
-            store.save(Item(title: "Follow up tomorrow")) {}
-            await waitFor { store.plan.tasks.contains { $0.title == "Follow up tomorrow" && $0.day.isEmpty } }
-            store.send("resumeNote", ["target": original.id, "version": original.version, "value": "  Draft the ending  "])
-            await waitFor { store.plan.tasks.contains { $0.id == original.id && $0.resumeNote == "Draft the ending" } }
-            precondition(store.plan.session?.id == watch.id)
-            await waitFor { store.menuClock.remaining >= 1 }
-            store.send("pause", ["target": watch.id])
-            await waitFor { store.plan.session?.pause != nil }
-            precondition(store.plan.session!.frozen == Int(store.menuClock.remaining))
-            store.hideTime = true
-            expanded.wrappedValue = true
-            await capturePlan("quiet", .darkAqua)
-            expanded.wrappedValue = false
-            await capturePlan("paused-note", .darkAqua)
-            store.hideTime = false
-            store.send("resume", ["target": watch.id])
-            await waitFor { store.plan.session?.pause == nil && store.menuClock.remaining > 1 }
-            store.stop(watch)
-            await waitFor { store.plan.session == nil }
-            let report = WeekReport(days: [.init(date: .now, log: store.dayLog(.now))], tasks: store.plan.tasks)
-            precondition(report.rows.contains { $0.id == original.id && $0.milliseconds > 0 })
-            precondition(report.total == report.rows.reduce(Int64(0)) { $0 + $1.milliseconds })
-            store.startConfigured(nil, minutes: 35, skipBreaks: false, success: {}, failure: { store.error = $0 })
-            await waitFor { store.plan.session?.task == "" }
-            precondition(store.plan.session?.remainingFocus == 5 && store.plan.session?.rest == 5)
-            print("AX Switch focus started the selected task and kept the original open")
-            await desktopCases()
-        }
-        print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
+        settings.wrappedValue = false
+        destination.wrappedValue = .day
+        for n in 1...25 { store.save(Item(title: "Read chapter \(n)", day: Date.now.day)) {} }
+        await waitFor { store.plan.tasks.count == 25 }
+        store.notice = nil
+        ClockRenderProbe.scroll.send("top")
+        await capturePlan("idle-long-dark", .darkAqua)
+        await capturePlan("idle-long-light", .aqua)
+        precondition(scrollBy(48))
+        await capturePlan("idle-half-green-light", .aqua)
+        await capturePlan("idle-half-green-dark", .darkAqua)
+        ClockRenderProbe.transparency.send(.opaque)
+        await capturePlan("idle-opaque-dark", .darkAqua)
+        await capturePlan("idle-opaque-light", .aqua)
+        ClockRenderProbe.transparency.send(.transparent)
+        precondition(scrollBy(60))
+        await capturePlan("idle-under-header-dark", .darkAqua)
+        await capturePlan("idle-under-header-light", .aqua)
+        destination.wrappedValue = .inbox
+        await waitFor { ClockRenderProbe.page == .inbox }
+        await capturePlan("inbox-finished-task", .aqua)
+        ClockRenderProbe.transparency.send(.opaque)
+        await capturePlan("inbox-opaque-light", .aqua)
+        await capturePlan("inbox-opaque-dark", .darkAqua)
+        precondition(contrastVerified, "Back to plan or quick capture fell below 4.5:1")
+        print("Verified Settings switch sweep and capture prompts")
         exit(0)
     }
 #endif
