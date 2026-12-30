@@ -2,7 +2,7 @@
 
 ## P0 · Safe actions and accessibility
 
-- [x] Use untinted live blur through Android’s bottom gesture area and opaque canvas when blur is unavailable or high contrast is enabled.
+- [x] Match live blur at both edges of the phone planner, with translucent gray controls and opaque canvas when blur is unavailable or contrast is increased.
 
 - [x] Prioritize Pause and Resume in Windows compact and expanded timers. Keep Finish task and End session distinct.
 - [x] Offer Move to today with immediate Undo on every client. Preserve dates, repeat details and history, and protect intervening edits.

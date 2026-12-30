@@ -569,11 +569,6 @@ private struct QuickCapture<Trailing: View>: View {
     private var title: String { drafts.titles[destination] ?? "" }
     private var blank: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private let target = Design.controlTarget
-    #if os(macOS)
-        private let radius: CGFloat = 10
-    #else
-        private let radius = Design.fieldRadius
-    #endif
 
     private func submit() {
         guard !blank, !drafts.saving else { return }
@@ -607,8 +602,13 @@ private struct QuickCapture<Trailing: View>: View {
                         .padding(.bottom, 6)
                         .transition(reduced ? .identity : .offset(y: 8).combined(with: .opacity))
                 }
+                HStack(spacing: Design.controlGap) {
+                    entry(task)
+                    trailing().opacity(fades.timer)
+                }
+            #else
+                entry(task)
             #endif
-            entry(task)
         }
         #if os(iOS)
             .animation(reduced ? nil : Design.arrivalMotion, value: blank)
@@ -680,17 +680,25 @@ private struct QuickCapture<Trailing: View>: View {
                         .padding(.trailing, 12).accessibilityHidden(true)
                 }
             #endif
-            trailing()
-                #if os(iOS)
-                    .opacity(fades.timer)
-                #endif
+            #if os(macOS)
+                trailing()
+            #endif
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: target)
-            .planMaterial(Design.surface(scheme), in: RoundedRectangle(cornerRadius: radius))
+            #if os(iOS)
+            .background { FloatingPlanSurface() }
             .overlay {
-                RoundedRectangle(cornerRadius: radius)
+                Capsule()
                     .strokeBorder(focused.wrappedValue ? Design.focusSignal(scheme) : Color.clear)
                     .allowsHitTesting(false)
             }
+            #else
+            .planMaterial(Design.surface(scheme), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(focused.wrappedValue ? Design.focusSignal(scheme) : Color.clear)
+                    .allowsHitTesting(false)
+            }
+            #endif
     }
 }
 
@@ -1543,7 +1551,7 @@ struct Agenda: View {
                             .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                             .controlCapsule(tasks.isEmpty ? actionFill : Design.selection(scheme), scheme: scheme, primary: tasks.isEmpty)
                     }
-                    durationButton
+                    durationButton()
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
@@ -1708,10 +1716,12 @@ struct Agenda: View {
                         .frame(width: actionSize, height: actionSize)
                 }.accessibilityLabel("Back to timer").help("Back to timer")
                     #if os(iOS)
+                        .buttonStyle(Press())
+                        .background { FloatingPlanSurface() }
                         .keyboardShortcut(.cancelAction)
                     #endif
             } else if (desktop || !capturing) && !planningDay {
-                durationButton
+                durationButton(floating: true)
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -1737,7 +1747,7 @@ struct Agenda: View {
         }
     }
 
-    private var durationButton: some View {
+    private func durationButton(floating: Bool = false) -> some View {
         Menu {
             Button("Start \(store.timerLabel)", systemImage: "play.fill", action: startPomodoro)
                 #if os(iOS)
@@ -1752,9 +1762,23 @@ struct Agenda: View {
             Divider()
             Button("Choose task or duration…", systemImage: "slider.horizontal.3") { store.choosingDuration = true }
         } label: {
-            Image(systemName: "timer").font(.title3).controlSymbol()
-                .foregroundStyle(muted).frame(width: actionSize, height: actionSize)
+            #if os(iOS)
+            if floating {
+                HStack(spacing: 0) {
+                    Image(systemName: "clock").font(.title3).controlSymbol()
+                        .foregroundStyle(Design.ink(scheme)).frame(width: actionSize)
+                    Image(systemName: "chevron.down").font(.callout).controlSymbol()
+                        .foregroundStyle(muted).frame(width: actionSize)
+                }
+                .frame(height: actionSize)
+                .background { FloatingPlanSurface() }
                 .contentShape(Rectangle())
+            } else {
+                durationIcon
+            }
+            #else
+                durationIcon
+            #endif
         }
         #if os(macOS)
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -1762,6 +1786,12 @@ struct Agenda: View {
             .buttonStyle(.plain).menuOrder(.fixed)
         #endif
             .accessibilityLabel(Design.focusDuration).help("Start a timer · \(store.timerLabel)")
+    }
+
+    private var durationIcon: some View {
+        Image(systemName: "timer").font(.title3).controlSymbol()
+            .foregroundStyle(muted).frame(width: actionSize, height: actionSize)
+            .contentShape(Rectangle())
     }
 
     private func searchButton(active: Bool) -> some View {

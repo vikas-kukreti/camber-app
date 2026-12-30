@@ -233,6 +233,7 @@ struct PlanDock: View {
             }
         }.frame(minWidth: CGFloat(pages.count) * Design.mobileTarget).frame(height: Design.mobileTarget)
             .padding(4)
+            .background { FloatingPlanSurface() }
     }
 }
 #endif
