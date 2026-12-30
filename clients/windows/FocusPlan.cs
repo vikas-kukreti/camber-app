@@ -14,6 +14,23 @@ static class FocusPlan
     public const string Goal = "Daily focus goal";
 
     public static int Remaining(JsonNode s) => (int?)s["remainingFocus"] ?? 0;
+
+    // The occurrence stays active between intervals. A final break may
+    // still offer Continue, but no longer owns a row in the planner.
+    public static bool IsActive(JsonNode? s, JsonNode task) =>
+        s != null && (!(bool)s["resting"]! || Remaining(s) > 0) &&
+        !(bool)task["done"]! && task["id"]!.ToString() == s["task"]!.ToString();
+
+    public static bool IsOverdue(string date, string today) =>
+        date.Length > 0 && string.CompareOrdinal(date, today) < 0;
+
+    // Visibility on Today does not change a task's date or estimate.
+    public static bool ShowsOnToday(JsonNode task, string today, JsonNode? pinned)
+    {
+        var day = task["day"]!.ToString();
+        return day == today || task == pinned || IsOverdue(day, today) && !(bool)task["done"]!;
+    }
+
     public static int Minutes(JsonNode task, int fallback = Design.DefaultMinutes) =>
         (int)task["minutes"]! is > 0 and var minutes ? minutes : fallback;
     public static bool CountingUp(JsonNode s) => (bool?)s["countUp"] == true;

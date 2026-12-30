@@ -1,6 +1,5 @@
 """Regenerate checked-in branding. No Python dependencies in native builds."""
 from io import BytesIO
-from copy import deepcopy
 import json
 from pathlib import Path
 import re
@@ -32,12 +31,6 @@ if layers["background"].find("rect").get("fill").upper() != colors["primary"].up
     raise ValueError("The app icon background in mark.svg must match the brand primary")
 foreground = ("dial", "check")
 paths = [p for key in foreground for p in layers[key].findall("path") if "filter" not in p.attrib]
-palette = json.loads((brand / "design.json").read_text())["palette"]
-light = deepcopy(layers)
-light["background"].find("rect").set("fill", palette["featuredField"][0])
-for key, role in (("dial", "featuredInk"), ("check", "featuredSignal")):
-    for path in light[key].findall("path"):
-        path.set("stroke", palette[role][0])
 
 
 def write(file, text):
@@ -53,15 +46,15 @@ def symbol(ink):
     return f'<g stroke="{ink}" stroke-linecap="round" stroke-linejoin="round" fill="none">{strokes}</g>'
 
 
-def artwork(keys, inset=0, variant=layers):
-    body = "".join(ElementTree.tostring(variant[key], encoding="unicode") for key in keys)
+def artwork(keys, inset=0):
+    body = "".join(ElementTree.tostring(layers[key], encoding="unicode") for key in keys)
     side = 512 + 2 * inset
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="{-inset} {-inset} {side} {side}">
 {body}</svg>"""
 
 
-def icon(radius, variant=layers):
-    return artwork(layers, variant=variant).replace('<rect width="512"', f'<rect rx="{radius * 5.12:g}" width="512"')
+def icon(radius):
+    return artwork(layers).replace('<rect width="512"', f'<rect rx="{radius * 5.12:g}" width="512"')
 
 
 def raster(svg, size):
@@ -77,7 +70,6 @@ def public_assets():
     image = svg_to_bytes(svg_path=str(brand / "horizon.svg"), width=1440, height=648)
     Image.open(BytesIO(image)).convert("RGB").resize((960, 432), Image.Resampling.LANCZOS).save(horizon)
     write(assets / "icon.svg", icon(23))
-    write(assets / "icon-light.svg", icon(23, light))
     raster(icon(23), 512).save(assets / "icon.png")
     raster(icon(0), 512).convert("RGB").save(assets / "play-store.png")
     write(root / "site.webmanifest", json.dumps({
@@ -130,11 +122,10 @@ def android_assets():
     # 108dp at xxxhdpi. Let the launcher move and mask the two layers independently.
     # A 688-unit viewport keeps even the antialiased edge within 32dp of center.
     inset = 88
-    for directory, variant in (("drawable-xxxhdpi", layers), ("drawable-notnight-xxxhdpi", light)):
-        density = android / directory
-        density.mkdir(exist_ok=True)
-        raster(artwork(["background"], variant=variant), 432).convert("RGB").save(density / "launcher_background.png")
-        raster(artwork(foreground, inset, variant), 432).save(density / "launcher_mark.png")
+    density = android / "drawable-xxxhdpi"
+    density.mkdir(exist_ok=True)
+    raster(artwork(["background"]), 432).convert("RGB").save(density / "launcher_background.png")
+    raster(artwork(foreground, inset), 432).save(density / "launcher_mark.png")
     for filename, dp, padding in (("launcher_mono", 108, inset), ("status_mark", 20, -38)):
         shapes = "\n".join(
             f'        <path android:strokeColor="#FFFFFF" android:strokeLineCap="round" '
@@ -168,25 +159,20 @@ def apple_assets():
     groups = []
     for key in foreground:
         raster(artwork([key]), 1024).save(package / "Assets" / f"{key}.png")
-        raster(artwork([key], variant=light), 1024).save(package / "Assets" / f"{key}-light.png")
         groups.append({
             "name": key.title(),
-            "layers": [{"image-name-specializations": [
-                {"value": f"{key}-light.png"},
-                {"appearance": "dark", "value": f"{key}.png"},
-            ], "name": key, "glass": False}],
+            "layers": [{"image-name": f"{key}.png", "name": key, "glass": False}],
             "shadow": {"kind": "neutral", "opacity": 0},
             "translucency": {"enabled": False, "value": 0.5},
         })
 
-    def solid(variant):
-        background = variant["background"].find("rect").attrib["fill"]
-        return "srgb:" + ",".join(f"{v / 255:.5f}" for v in bytes.fromhex(background[1:])) + ",1.0"
-
+    # Pin both standard appearances to the same fill; only system tint is automatic.
+    background = layers["background"].find("rect").attrib["fill"]
+    solid = "srgb:" + ",".join(f"{v / 255:.5f}" for v in bytes.fromhex(background[1:])) + ",1.0"
     write(package / "icon.json", json.dumps({
         "fill-specializations": [
-            {"value": {"solid": solid(light)}},
-            {"appearance": "dark", "value": {"solid": solid(layers)}},
+            {"value": {"solid": solid}},
+            {"appearance": "dark", "value": {"solid": solid}},
             {"appearance": "tinted", "value": "automatic"},
         ],
         "groups": groups,

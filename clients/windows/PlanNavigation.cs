@@ -10,6 +10,7 @@ enum Page { Today, Inbox, Upcoming, Progress }
 readonly record struct PlanLocation(Page Page, DateTime? Agenda = null, DateTime? Anchor = null, bool Month = false)
 {
     public bool Overview => Page == Page.Upcoming && Agenda == null;
+    public bool OffersFocusShortcut => Page is Page.Today or Page.Inbox || Overview;
     public DateTime CalendarDate(DateTime today) => Anchor ?? today.AddDays(1);
     public DateTime CaptureDate(DateTime today) => Overview ? today.AddDays(1) : Agenda ?? today;
 

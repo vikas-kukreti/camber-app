@@ -103,31 +103,26 @@ sealed partial class Agenda
     void ReminderSetting(StackPanel body)
     {
         int minute = (int)state!["reminder"]!;
-        var row = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 6, 0, 0) };
-        var enabled = new CheckBox
-        {
-            Content = Design.AnytimeReminder, Foreground = Ink, FontSize = 15,
-            VerticalContentAlignment = VerticalAlignment.Center, IsChecked = minute >= 0
-        };
-        row.Children.Add(enabled);
+        var enabled = SettingSwitch(Design.AnytimeReminder);
+        enabled.IsChecked = minute >= 0;
+        enabled.Margin = new Thickness(0, 0, 18, 0);
         ComboBox Picker(string label, int size, int index)
         {
             var box = new ComboBox
             {
                 ItemsSource = Enumerable.Range(0, size).Select(n => n.ToString("00")),
-                SelectedIndex = index, IsEnabled = minute >= 0, MinWidth = 68, MinHeight = Design.DesktopTarget,
+                SelectedIndex = index, IsEnabled = minute >= 0, MinWidth = 80, MinHeight = Design.DesktopTarget,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
             System.Windows.Automation.AutomationProperties.SetName(box, label);
-            Docked(row, box, Dock.Right);
             return box;
         }
         int initial = minute < 0 ? 540 : minute;
         var minutes = Picker("Reminder minute", 60, initial % 60);
         var colon = Text(" : ");
         colon.VerticalAlignment = VerticalAlignment.Center;
-        Docked(row, colon, Dock.Right);
         var hours = Picker("Reminder hour (24-hour clock)", 24, initial / 60);
+        var row = ReadingRow(enabled, enabled, PickerFrame(hours), colon, PickerFrame(minutes));
         bool updating = false;
         async void Save(object sender, RoutedEventArgs args)
         {
@@ -146,7 +141,8 @@ sealed partial class Agenda
             row.IsEnabled = true;
             updating = false;
         }
-        enabled.Click += Save;
+        enabled.Checked += Save;
+        enabled.Unchecked += Save;
         hours.SelectionChanged += Save;
         minutes.SelectionChanged += Save;
         body.Children.Add(row);

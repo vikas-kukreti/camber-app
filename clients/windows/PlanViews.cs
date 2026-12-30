@@ -44,7 +44,7 @@ sealed partial class Agenda
     void DrawUpcoming(StackPanel list, DateTime today, IEnumerable<JsonNode> tasks, JsonNode[] repeats, JsonNode? pinned)
     {
         var tomorrow = today.AddDays(1);
-        var upcoming = tasks.Where(t => t != pinned && string.CompareOrdinal(t["day"]!.ToString(), DayKey(today)) > 0)
+        var upcoming = tasks.Where(t => string.CompareOrdinal(t["day"]!.ToString(), DayKey(today)) > 0)
             .ToLookup(t => t["day"]!.ToString());
         var week = Enumerable.Range(1, 7).Select(n => DayKey(today.AddDays(n)));
         foreach (var key in week.Union(upcoming.Select(g => g.Key)).Order(StringComparer.Ordinal))
@@ -80,9 +80,16 @@ sealed partial class Agenda
                 var info = new StackPanel();
                 info.Children.Add(Text(task["title"]!.ToString(), Design.TaskTitle));
                 var details = TaskDetails(task, false, compact: true, preview: task["day"]!.ToString() != key);
-                if (details.Length > 0) info.Children.Add(Text(details, Design.Metadata, TaskDetail));
+                if (details.Length > 0)
+                {
+                    var detail = Text(details, Design.Metadata, TaskDetail);
+                    detail.Margin = new Thickness(0, 4, 0, 0);
+                    info.Children.Add(detail);
+                }
                 var id = task["id"]!.ToString();
-                var row = Btn(info, () => RevealTask(id, date), System.Windows.Media.Brushes.Transparent);
+                bool active = task == pinned && task["day"]!.ToString() == key;
+                var row = Btn(active ? ReadingRow(info, info, ActivePhase(session!)) : info,
+                    () => RevealTask(id, date), Brushes.Transparent);
                 TrackFocus(row, (key, id));
                 row.Padding = new Thickness(16, 10, 16, 10);
                 AutomationProperties.SetName(row, $"{label}, {stamp}, {task["title"]} {details}".TrimEnd());

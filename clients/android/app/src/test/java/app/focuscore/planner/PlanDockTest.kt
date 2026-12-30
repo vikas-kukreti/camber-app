@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -13,7 +14,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import java.time.Duration
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,12 +30,20 @@ import org.robolectric.shadows.ShadowUiAutomation
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w320dp-h640dp-mdpi")
 class PlanDockTest {
+    private fun PlanDock.checkBackplate(host: Agenda) {
+        val plate = background as GradientDrawable
+        assertEquals((host.card and 0xffffff) or (153 shl 24), plate.color!!.defaultColor)
+        assertEquals(host.dp(32).toFloat(), plate.cornerRadius, 0f)
+    }
+
     // Capture what the dock actually draws, including extra or faded pills.
     private fun PlanDock.pill(): RectF {
         val bounds = mutableListOf<RectF>()
         draw(object : Canvas() {
             override fun drawRoundRect(left: Float, top: Float, right: Float, bottom: Float,
                 rx: Float, ry: Float, paint: Paint) {
+                // Native GradientDrawable draws the dock-wide fill and border first.
+                if (left < paddingLeft && right > this@pill.width - paddingRight && top < paddingTop) return
                 assertEquals(34, paint.alpha)
                 bounds.add(RectF(left, top, right, bottom))
             }
@@ -105,7 +114,7 @@ class PlanDockTest {
         try {
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 val dock = PlanDock(controller.get()) {}.apply {
-                    assertNull(background)
+                    checkBackplate(controller.get())
                     layoutDirection = direction
                     measure(View.MeasureSpec.makeMeasureSpec(284, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(58, View.MeasureSpec.EXACTLY))
@@ -181,7 +190,7 @@ class PlanDockTest {
             val dock = PlanDock(host) {}
             val pager = TabPager(host, dock, { _, _ -> false }, { column() }, {})
             val plan = PlanFrame(host, pager, column(), column().apply { visibility = View.GONE },
-                column(), TimerHandle(host, {}, { _, _ -> }), dock)
+                column().apply { minimumHeight = 68 }, TimerHandle(host, {}, { _, _ -> }), dock)
             fun render(frame: BarFrame): Bitmap {
                 frame.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
@@ -193,22 +202,36 @@ class PlanDockTest {
             }
             plan.applyInsets(0, 32, 0, 24)
             for (underlay in listOf(host.paper, Color.MAGENTA)) {
-                // A software draw must conceal even a bright row beneath the
-                // bars. Include the dock's inner padding to catch a backplate.
+                // The opaque fallback must conceal even a bright row. Only the
+                // rounded backplate should change the canvas around the tabs.
                 pager.setBackgroundColor(underlay)
                 val image = render(plan)
-                for (y in listOf(0, 31, dock.top + 2, dock.bottom - 2, 615, 616, 639))
+                dock.checkBackplate(host)
+                for (y in listOf(0, 31, dock.top - 1, dock.bottom, 615, 616, 639))
                     image.checkLine(y, host.paper)
+                for (y in listOf(dock.top + 2, dock.bottom - 3)) {
+                    for (x in listOf(0, dock.left, dock.right - 1, image.width - 1))
+                        assertEquals(host.paper, image.getPixel(x, y))
+                    val gray = Color.red(image.getPixel(image.width / 2, y))
+                    assertEquals(.6 * Color.red(host.card) + .4 * Color.red(host.paper), gray.toDouble(), 1.0)
+                }
                 assertEquals(underlay, image.getPixel(0, 320))
             }
             for (surface in listOf(host.paper, host.card)) {
                 val rows = android.widget.FrameLayout(host).apply { setBackgroundColor(Color.MAGENTA) }
                 val header = host.column().apply { setPadding(0, 12, 0, 12); addView(rows) }
-                val panel = PagePanel(host, header, rows, null, surface)
+                val footer = host.row().apply { minimumHeight = 48 }
+                val panel = PagePanel(host, header, rows, footer, surface)
                 panel.insets(32, 24)
                 val image = render(panel)
-                for (y in listOf(0, 31, 616, 639)) image.checkLine(y, surface)
+                val lines = listOf(0, 31, 43, panel.footerTop, 615, 616, 639)
+                for (y in lines) image.checkLine(y, surface)
                 assertEquals(Color.MAGENTA, image.getPixel(0, 320))
+                // Sheets and Settings must preserve the same untinted pixels
+                // through their controls and safe areas when filtering returns.
+                image.eraseColor(Color.MAGENTA)
+                panel.drawBarOverlays(Canvas(image), blurred = true)
+                for (y in lines) image.checkLine(y, Color.MAGENTA)
             }
         }
     }
@@ -228,7 +251,8 @@ class PlanDockTest {
                 main.idle()
                 Thread.yield()
             }
-            assertNull(dock.background)
+            dock.checkBackplate(controller.get())
+            val backplate = dock.background
             ShadowUiAutomation.setAnimationScaleCompat(1f)
             ShadowChoreographer.setPaused(true)
             val today = pager.getChildAt(0)
@@ -236,6 +260,7 @@ class PlanDockTest {
             tap(PlanTab.Progress)
             assertEquals(2, pager.childCount)
             frames(11)
+            assertSame(backplate, dock.background)
             val middle = dock.pill().centerX()
             assertEquals(.5f, -today.translationX / pager.width, .12f)
             assertEquals(.5f, middle / dock.width, .12f)

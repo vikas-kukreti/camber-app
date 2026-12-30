@@ -66,17 +66,21 @@ sealed partial class Agenda
         ShowLocation();
     }
 
-    Grid Workspace(Grid pane)
+    Grid Workspace(StackPanel content)
     {
+        var topBar = new StackPanel { Children = { header, SyncRecovery() } };
+        var bottomBar = new StackPanel { Children = { notice, player } };
+        var pane = ReadingColumn(viewport, topBar, viewport, bottomBar);
         var shell = ReadingRow(pane, sidebar, pane);
-        pane.MaxWidth = Design.WorkspaceWidth;
+        ScrollBackdrop(pane, viewport, content, topBar, bottomBar);
+        topBar.MaxWidth = viewport.MaxWidth = bottomBar.MaxWidth = Design.WorkspaceWidth;
         var destinations = new StackPanel();
         var tools = new StackPanel();
         var items = ReadingColumn(destinations, destinations, tools);
         sidebar.Child = items;
         Button Row(string label, string path, Action action, Page? target = null, string? hint = null)
         {
-            var icon = Glyph(path, Muted, 20);
+            var icon = Glyph(path, Muted, Design.MobileIcon);
             var name = Text(label, Design.Metadata, Muted);
             name.Margin = new Thickness(10, 0, 0, 0);
             var count = Text("", 13, Muted);
@@ -98,6 +102,7 @@ sealed partial class Agenda
                 bool compact = sidebar.Width == Design.RailWidth;
                 name.Visibility = count.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
                 button.Padding = new Thickness(compact ? 0 : 8, 0, compact ? 0 : 8, 0);
+                button.MinHeight = compact ? 48 : Design.DesktopTarget;
                 button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
             };
             if (target == null)
@@ -144,10 +149,13 @@ sealed partial class Agenda
             sidebar.Width = width;
             shortPlan = e.NewSize.Height < 600;
             var top = shortPlan ? 12 : 26;
-            items.Margin = new Thickness(8, top, 8, shortPlan ? 8 : 16);
-            pane.Margin = new Thickness(gutter, top, gutter, 0);
+            int inset = width == Design.RailWidth ? 16 : width == Design.SidebarWidth ? 8 : 12;
+            items.Margin = new Thickness(inset, top, inset, shortPlan ? 12 : 18);
+            topBar.Margin = new Thickness(gutter, top, gutter, 0);
+            viewport.Margin = bottomBar.Margin = new Thickness(gutter, 0, gutter, 0);
+            arrangePlan?.Invoke();
         };
-        pane.SizeChanged += (_, _) => arrangePlan?.Invoke();
+        viewport.SizeChanged += (_, _) => arrangePlan?.Invoke();
         return shell;
     }
 }

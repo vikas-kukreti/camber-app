@@ -4,12 +4,17 @@ permissions:
   contents: read
 jobs:
   desktop:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 22
     env:
       SDK: macosx
     steps:
       - uses: actions/checkout@v7
+      - name: Select Xcode 26
+        run: |
+          app=$(python3 -c 'from pathlib import Path; import re; print(max(Path("/Applications").glob("Xcode_26*.app"),key=lambda x: tuple(map(int,re.findall(r"\d+",x.name)))))')
+          sudo xcode-select --switch "$app/Contents/Developer"
+          xcodebuild -version
       - uses: dtolnay/rust-toolchain@stable
       - name: Install XcodeGen for both Mac architectures
         working-directory: ${{ runner.temp }}

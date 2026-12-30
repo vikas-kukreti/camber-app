@@ -54,7 +54,7 @@ object Design {
     const val desktopGutter = 32
     const val desktopWidth = 650
     const val workspaceWidth = 840
-    const val railWidth = 64
+    const val railWidth = 88
     const val sidebarWidth = 156
     const val sidebarThreshold = 700
     const val sidebarMedium = 900

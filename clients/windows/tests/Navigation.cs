@@ -18,7 +18,9 @@ var nav = new PlanNavigation();
 ReturnPoint Here(double scroll = 0) => new(nav.Current, scroll, false, "row");
 
 Check(nav.Current.Page == Page.Today && !nav.CanGoBack, "Launch on Today");
+Check(nav.Current.OffersFocusShortcut, "Today offers focus even with no tasks");
 nav.Navigate(Page.Upcoming, Here());
+Check(nav.Current.OffersFocusShortcut, "Upcoming overview offers focus");
 Check(nav.Current.Overview && !nav.Current.Month && nav.Current.CalendarDate(today) == tomorrow,
     "Start at tomorrow's week across New Year, without selecting tomorrow");
 Check(nav.Current.CalendarDate(tomorrow) == tomorrow.AddDays(1), "Follow midnight while unpaged");
@@ -29,6 +31,7 @@ nav.Expand(true);
 nav.Browse(1, today);
 var overview = Here(420);
 nav.Select(today, overview);
+Check(!nav.Current.OffersFocusShortcut, "Planning a specific date hides focus, even for today");
 Check(nav.Current.Page == Page.Upcoming && nav.Current.Agenda == today && nav.Current.Month,
     "Today's calendar cell stays inside Upcoming and preserves month mode");
 nav.Select(past, Here());
@@ -40,8 +43,10 @@ Check(nav.Back() == overview, "Back restores the original overview, scroll and f
 nav.Select(tomorrow, Here(18));
 var detail = Here(105);
 nav.Navigate(Page.Inbox, detail);
+Check(nav.Current.OffersFocusShortcut, "Inbox offers focus");
 Check(nav.Current.CaptureDate(today) == today && nav.Back() == detail, "Inbox schedules today and returns to the day");
 nav.Navigate(Page.Progress, detail);
+Check(!nav.Current.OffersFocusShortcut, "Progress has no capture or focus shortcut");
 var progress = Here(75);
 nav.Reveal(past, today, progress);
 Check(nav.Current.Agenda == past && nav.PreviousPage == Page.Progress && nav.Back() == progress,
@@ -69,3 +74,21 @@ Check(FocusPlan.DayTotals([estimated, untimed], 1) == "2 scheduled for today · 
     "Explicit estimates describe only the selected day's tasks");
 Check(FocusPlan.DayTotals([estimated], 0) == "1 open · 25 min estimated",
     "A selected Upcoming day keeps its own totals");
+
+var task = new JsonObject { ["id"] = "active", ["done"] = false };
+var session = new JsonObject { ["task"] = "active", ["resting"] = false, ["remainingFocus"] = 15 };
+Check(FocusPlan.IsActive(session, task), "A running interval owns its task");
+session["resting"] = true;
+Check(FocusPlan.IsActive(session, task), "Keep the occurrence during an intermediate break");
+session["remainingFocus"] = 0;
+session["keepOpen"] = true;
+Check(!FocusPlan.IsActive(session, task), "A final break releases even a retained occurrence");
+Check(!FocusPlan.IsOverdue("", "2026-12-31") && !FocusPlan.IsOverdue("2027-01-01", "2026-12-31") &&
+    FocusPlan.IsOverdue("2026-12-30", "2026-12-31"), "Inbox and future pins never add to Overdue");
+foreach (var source in new[] { "", "2027-01-01" })
+{
+    task["day"] = source;
+    Check(FocusPlan.ShowsOnToday(task, "2026-12-31", task) &&
+        !FocusPlan.ShowsOnToday(task, "2026-12-31", null) && task["day"]!.ToString() == source,
+        "Only the pinned Inbox or future occurrence is visible on Today, with its source preserved");
+}

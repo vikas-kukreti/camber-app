@@ -15,6 +15,32 @@ sealed partial class Agenda
 {
     const string EndAndKeepOpen = Design.EndSession + " (keep task open)";
 
+    // Bind completion to the session that produced this row, including
+    // when a remote edit or switch arrives before the click is handled.
+    Button TaskCheck(JsonNode task, bool active, bool featured = false)
+    {
+        var shown = active ? session : null;
+        bool between = shown != null && (bool)shown["resting"]!;
+        bool done = (bool)task["done"]!;
+        var check = Btn(featured ? Glyph(Symbol.Ring, FeaturedDetail) : TaskMark(done),
+            between ? null : shown != null ? () => FinishTask(shown) : () => Toggle(task), Brushes.Transparent);
+        check.IsEnabled = !between;
+        check.Padding = new Thickness(4);
+        TrackFocus(check, (task["id"]!.ToString(), "toggle"));
+        check.ToolTip = between ? "Finish when focus resumes" : active ? Design.FinishTask : done ? "Reopen task" : "Complete task";
+        ToolTipService.SetShowOnDisabled(check, between);
+        var verb = between ? "On break: " : active ? "Finish " : done ? "Reopen " : "Complete ";
+        AutomationProperties.SetName(check, verb + task["title"]);
+        return check;
+    }
+
+    TextBlock ActivePhase(JsonNode shown)
+    {
+        var label = Text(Phase(shown), Design.Metadata, phaseInk);
+        label.Margin = new Thickness(8, 0, 10, 0);
+        return label;
+    }
+
     static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
     {
         var icon = glyph == Symbol.More ? Glyph(glyph, Ink) : Glyph(glyph, Muted, 18);
@@ -27,6 +53,18 @@ sealed partial class Agenda
         foreach (var (caption, run) in options)
         {
             var item = new MenuItem { Header = caption, MinHeight = Design.DesktopTarget };
+            string? itemIcon = caption switch
+            {
+                EndAndKeepOpen => Symbol.Stop,
+                FocusPlan.ContinueTask => Symbol.Play,
+                "Capture a distraction" => Symbol.Add,
+                "Hide time" => Symbol.EyeOff,
+                "Show time" => Symbol.Eye,
+                "Schedule for today" or Design.MoveToToday => Symbol.Schedule,
+                Design.AddResumeNote or Design.EditResumeNote or Design.EditTask => Symbol.Edit,
+                _ => null
+            };
+            if (itemIcon != null) item.Icon = Glyph(itemIcon, Muted, 18);
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
@@ -147,7 +185,7 @@ sealed partial class Agenda
             input.IsReadOnly = false;
             actions.IsEnabled = true;
             if (saved) dialog.DialogResult = true;
-        }, ActionFill, White);
+        }, Accent, Paper);
         save.IsDefault = true;
         actions.Children.Add(save);
         dialog.PreviewKeyDown += (_, e) =>

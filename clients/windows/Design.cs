@@ -55,7 +55,7 @@ static class Design
     public const int DesktopGutter = 32;
     public const int DesktopWidth = 650;
     public const int WorkspaceWidth = 840;
-    public const int RailWidth = 64;
+    public const int RailWidth = 88;
     public const int SidebarWidth = 156;
     public const int SidebarThreshold = 700;
     public const int SidebarMedium = 900;

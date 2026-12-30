@@ -12,9 +12,9 @@ The open **C** stands for Camber. Five minute marks follow its right edge, and t
 
 Use [`mark.svg`](mark.svg) as the original artwork. Its 512 × 512 view box contains three layers: `background` (very dark forest green `#03180C`, matching `brand.json`), `dial` (soft white) and `check` (mint). The C has a 57-unit stroke, the check 43 and the marks 18. Center the combined bounds of the C and minute marks at (256, 256). Use round ends and joins. Keep all three layers flat, without gradients, glow or shadow.
 
-- **Appearances:** Match the flat Up next field in each theme. Generate the light variant from the original paths using `featuredField`, `featuredInk` and `featuredSignal`. Keep the forest green mark as the fallback wherever only one image is supported.
-- **Android:** Supply separate 108 dp background and foreground layers, with a `notnight` override for the light appearance. Keep all foreground pixels inside the central 66 dp circle. The launcher chooses the mask and uses the monochrome vector for themed icons. Use the compact single-color mark for notifications.
-- **iOS and macOS:** The shared `AppIcon.icon` gives the dial and check separate transparent layers, each with light and dark variants. Let the system apply tint, clear effects and corner masks. Xcode generates compatibility icons for earlier releases. The idle Mac menu bar uses a template image.
+- **Appearances:** Always use the original forest green background (`#03180C`), soft white dial and mint check. Keep the icon independent of changes to the Up next row and the system appearance.
+- **Android:** Supply one pair of 108 dp background and foreground layers for both appearances. Keep all foreground pixels inside the central 66 dp circle. The launcher chooses the mask and uses the monochrome vector for themed icons. Use the compact single-color mark for notifications.
+- **iOS and macOS:** The shared `AppIcon.icon` gives the dial and check separate transparent layers over one solid forest green fill. Let the system apply tint, clear effects and corner masks. Xcode generates compatibility icons for earlier releases. The idle Mac menu bar uses a template image.
 - **Windows:** Use the multi-size `App.ico` for the app, taskbar, tray and installer. Keep the silhouette legible at 16 px.
 - **Web:** Use the rounded SVG for the favicon and site header. Use the full-bleed square PNG for maskable shortcuts, Apple touch icons and the Play Store.
 
@@ -32,7 +32,7 @@ Use a 1.4-unit stroke on a 24-unit grid with rounded caps and joins, or the ligh
 
 Keep controls compact within full-sized targets (48 on phones and 44 on desktop). Use subtly translucent neutral fills and fine `edge` borders on secondary controls. Leave navigation icons unboxed. Use consistent insets for fields, dialogs, settings and overlays, with a distinct focus outline for keyboard navigation.
 
-Use one symbol for each action. Play and Resume use a filled triangle; Pause uses two rounded bars. On phones, give Start focus, Pause and Resume a `focusSignal` fill with `canvas` text and symbols. Keep the same glyph, size, weight and foreground through compact, dragging, fullscreen and locked presentations. Let the capsule widen to reveal the label. Change the symbol and its verb together while the phase colors animate. Finish task uses a check, End session a square and Skip break a triangle with an end bar. Windows keeps its text buttons at both sizes. Use the plain calendar for dates and navigation and calendar-plus for scheduling a task.
+Use one symbol for each action. Play and Resume use a filled triangle; Pause uses two rounded bars. Give primary timer actions a `focusSignal` fill with `canvas` text and symbols. Keep the same glyph, size, weight and foreground through compact, dragging, fullscreen and locked presentations. Let the capsule widen to reveal the label. Change the symbol and its verb together while the phase colors animate. Finish task uses a check, End session a square and Skip break a triangle with an end bar. On desktop, show the verb beside the symbol in the compact and expanded timer. Use the plain calendar for dates and navigation and calendar-plus for scheduling a task.
 
 Align the leading edge of featured and ordinary task titles. In the Android editor keep each field’s leading icon 8 dp from its label, including in RTL. Use the same outlined and selected presets for estimates, focus duration and break length. Call the short note about continuing work a **Resume note**, separate from permanent task notes.
 
@@ -42,7 +42,7 @@ While idle on Today, feature one **Up next** task using the same local-time reco
 
 Use one solid `featuredSignal` circle (forest green in light mode, mint in dark mode) with a `featuredPlayInk` play symbol, optically centered slightly to the right. Match the caption to the circle. The circle measures 48 units or 42 in a compact row, with a larger transparent target. In short Android windows use 40 within a 48-unit target. Keep the same shape for every duration. A partial ring suggests work has already started, so reserve progress marks for active sessions and goals.
 
-On Today, place **Overdue · count** immediately after Up next, or first when there is no featured task. Keep every pending row expanded in the scrolling list. Use a static accessible heading without a chevron. Only Completed can fold. Omit the heading when the group empties. A running occurrence stays in the player, and overdue work prevents an empty or finished day.
+On Today, place **Overdue · count** immediately after Up next or the active desktop task, or first when neither is present. Keep every pending row expanded in the scrolling list. Use a static accessible heading without a chevron. Only Completed can fold. Omit the heading when the group empties. Keep the running occurrence in the player on phones. On desktop, show it once at the top of the list and exclude it from the overdue group. Overdue work prevents an empty or finished day.
 
 Use `danger` for the heading, count and original date. Keep titles, notes, repeat details and actions in their usual colors. Use **Yesterday**, a short date for other days this year, and include the year for older work. Announce the overdue state and full date. This pairs the date emphasis familiar from [Microsoft To Do’s Planned list](https://techcommunity.microsoft.com/discussions/to-do/to-do---my-day---view-previous-days-list/1241046/replies/3582133) with [TickTick’s distinct Overdue group](https://help.ticktick.com/articles/7056594711640801280). The label keeps the meaning clear without color.
 
@@ -90,12 +90,18 @@ The static face in `clients/shared/font` comes from [Google Sans](https://github
 
   | Client width | Sidebar | Main pane gutters |
   | --- | ---: | ---: |
-  | Under 700 | 64, icons with tooltips | 16 |
+  | Under 700 | 88, icons with tooltips | 16 |
   | 700–899 | 156 | 20 |
   | 900–1099 | 184 | 28 |
   | 1100 and up | 200 | 32 |
 
-  Cap the agenda at 840 within the space beside the sidebar. Align the page heading, calendar, rows, timer and quick capture. Wrap the compact player controls below 520 units of content width. Keep Upcoming and Progress in the main pane so task navigation and the timer remain available.
+  Cap the agenda at 840 within the space beside the sidebar. Align the page heading, calendar, rows, timer and quick capture. Keep the full cluster of Mac window controls inside the compact rail. Center each destination in the rail and give the focus shortcut its own 44-unit target with room on either side.
+
+  Use the phone planner as the visual reference. Match its surfaces, slim icons, task colors and live blur across the full width of the main pane. Give Add task and the focus shortcut separate capsules with a neutral `surface` fill at 60% opacity and a quiet outline. Keep the controls sharp. Use opaque surfaces when transparency is disabled. Place the clock and down chevron in separate targets inside the same shortcut. The clock starts focus, and the chevron opens the duration choices.
+
+  On Today, keep the active task at the top of the list through preparation, work and intermediate breaks. Match its phase to the player without duplicating the clock or offering to start it again. Leave at least 12 units between the calendar-plus scheduling action and the phase. Keep the same bottom player on all four pages, even with just one task. Show capture and draft details above the player so that Pause stays in place on Progress. Let the controls wrap below 520 units of content width. Keep the title, phase and clock readable when Pause changes to Resume. Preserve access to notes, Add, Finish and End.
+
+  Give two-line Suggestions rows at least 12 units above and below the text and 16 on either side. Leave 12 units between the text and the action. Let rows grow for long titles and metadata.
 - **Phone overlays:** Keep the header outside the pager and animate only its changing contents. Let lists scroll behind fixed controls. Use measured content margins for the first and last rows, counting the safe area and keyboard once. See [mobile layout and motion](../clients/MobileMotion.md) and [phone checks](../clients/MobileChecks.md).
 - **Translucency:** The top and bottom bars share the page canvas. Keep both transparent over empty space, with matching live blur where content passes behind them. Avoid a differently colored band at either edge. Continue the filtered backdrop through the safe areas to the physical screen edges. Reserve insets for control placement and scroll clearance. Keep individual controls, text and symbols sharp. For accessibility or where efficient filtering is unavailable, use the opaque canvas color. Desktop sidebars sit alongside the content and stay solid.
 - **Continuity:** A single phone selection capsule glides from the old tab to the chosen one over the full page change. A jump across several tabs passes over intermediate icons without selecting them. Animate every changing element, including the focus phase, progress strip, text and controls, from the displayed frame to its next position or opacity. Reverse along the same path. Keep reduced motion, immediate privacy changes and precise clock updates.
