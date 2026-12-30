@@ -751,6 +751,10 @@ private struct QuickCapture<Trailing: View>: View {
                     entry(task)
                     trailing().opacity(fades.timer)
                 }
+                // Keep tab visibility and row-level accessibility modifiers on
+                // the row, even when the native field and menu have their own
+                // containers and the clock is the only plain SwiftUI button.
+                .accessibilityElement(children: .contain)
             #else
                 if !blank {
                     preview(task).padding(.horizontal, Design.groupInset)
@@ -1976,6 +1980,10 @@ struct Agenda: View {
                         #endif
                     durationButton(floating: true)
                 }.fixedSize().floatingCapsule()
+                #if os(iOS)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("focus.shortcuts")
+                #endif
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -1984,7 +1992,9 @@ struct Agenda: View {
                     addFocused = true
                 }
             }
+            #if os(macOS)
             .accessibilityAction(.escape) { closeCapture() }
+            #endif
     }
 
     private let actionSize = Design.controlTarget
