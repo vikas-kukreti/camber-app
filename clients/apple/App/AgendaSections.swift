@@ -124,6 +124,14 @@ struct PlanSidebar: View {
                 self.returnFocus = nil
             }
             #if FOCUS_SMOKE_TEST
+            .overlayPreferenceValue(SidebarAnchors.self) { anchors in
+                GeometryReader { proxy in
+                    let measurement = SidebarMeasurement(anchors, in: proxy, presentation: presentation, typeSize: typeSize)
+                    Color.clear.onChange(of: measurement, initial: true) { _, current in
+                        ClockRenderProbe.sidebar = current
+                    }
+                }.allowsHitTesting(false).accessibilityHidden(true)
+            }
             .onReceive(ClockRenderProbe.requestSidebarFocus) { focused = $0 }
             .onChange(of: focused, initial: true) { _, item in
                 ClockRenderProbe.sidebarFocus = item
