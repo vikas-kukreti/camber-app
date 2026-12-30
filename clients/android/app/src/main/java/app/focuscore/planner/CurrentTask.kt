@@ -199,7 +199,10 @@ internal fun Agenda.compactPlayer(
                 contentDescription = "${Design.resumeNote}: $note"
             }
         }, gap = 2)
-        if (!clock.hideDigits && !session.countUp && !session.optBoolean("preparing"))
+        // Keep the empty track in place during preparation. Inserting it on
+        // the first focus tick moves the bottom-anchored timing row by 6dp
+        // and clips the translated labels against their new bounds.
+        if (!clock.hideDigits && !session.countUp)
             addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(4) })
     }
     // Keep the same face as the expanded timer, including during a drag.
@@ -336,7 +339,11 @@ private fun Agenda.playerTiming(session: JSONObject, status: String, tint: Int, 
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
-            val time = if (session.optBoolean("preparing")) "00:05" else clock.text.toString()
+            val time = if (session.optBoolean("preparing")) {
+                // Reserve the first live reading too, including its hour field.
+                val duration = session.getLong("end") - session.getLong("start")
+                android.text.format.DateUtils.formatElapsedTime(clockSeconds(duration, false))
+            } else clock.text.toString()
             val together = phaseWidth + gap + clock.paint.measureText(time) + dp(2) <= available
             orientation = if (together) HORIZONTAL else VERTICAL
             // Reserve the actual slot as well as checking it fits. On resume

@@ -145,7 +145,8 @@ internal fun Surfaces.focusLayout(
             addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 64 else if (tight) 112 else 132)).apply {
                 topMargin = dp(if (wide) 2 else if (tight) 10 else 16)
             })
-            if (!session.countUp && !session.optBoolean("preparing")) {
+            // Match the player's stationary, zero-progress preparation track.
+            if (!session.countUp) {
                 addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(3)).apply {
                     setMargins(dp(28), dp(if (wide) 2 else 10), dp(28), 0)
                 })
@@ -153,7 +154,8 @@ internal fun Surfaces.focusLayout(
             add(label(inlineDetail, Design.metadata, muted).apply {
                 tag = "session-detail"
                 gravity = Gravity.CENTER
-                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                if (android.os.Build.VERSION.SDK_INT >= 29)
+                    breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
             }.also { timing = it }, gap = if (wide) 4 else 12)
         }
         if (note != null) add(row().apply {

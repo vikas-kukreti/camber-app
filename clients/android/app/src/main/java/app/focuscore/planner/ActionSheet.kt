@@ -30,12 +30,12 @@ internal class ActionSheet(
     }
 
     fun option(name: String, tag: Any, action: () -> Unit) = with(host) {
-        items.add(textButton(name, ink) { choose(action) }.apply {
+        textButton(name, ink) { choose(action) }.apply {
             this.tag = tag
             contentDescription = name
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             pad(4, 10)
-        })
+        }.also { items.add(it) }
     }
 
     fun option(icon: Int, name: String, detail: String = "", gap: Int = 0, action: () -> Unit) = with(host) {

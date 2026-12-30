@@ -209,6 +209,147 @@ class TimerMotionTest {
         return rect
     }
 
+    @Test @Config(qualifiers = "w329dp-h658dp-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inboxCountdownKeepsItsTimingRowAndTrackThroughCollapse() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val width = 864
+        val height = 1728
+        val title = "Plan summer trip"
+        val task = JSONObject().put("id", "trip").put("day", "").put("title", title)
+        state.getJSONArray("tasks").put(task)
+        session.put("title", title).put("task", "trip").put("keepOpen", true)
+        val player = TimerHandle(host, {}, { _, _ -> })
+        val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+        val root = host.findViewById<ViewGroup>(android.R.id.content)
+        root.addView(player, FrameLayout.LayoutParams(width, -2))
+        root.addView(panel, FrameLayout.LayoutParams(width, height))
+        val main = shadowOf(Looper.getMainLooper())
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        fun update(preparing: Boolean) {
+            val start = System.currentTimeMillis() + if (preparing) 4000 else -100
+            session.put("preparing", preparing).put("start", start).put("end", start + 25 * 60000)
+            player.removeAllViews()
+            panel.removeAllViews()
+            player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+            player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            player.layout(0, 0, width, player.measuredHeight)
+            panel.addView(host.focusScreen(state, session, title) {}.apply {
+                setPadding(0, host.dp(24), 0, host.dp(48))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            panel.measure(exact(width), exact(height))
+            panel.layout(0, 0, width, height)
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(width * height)
+        val base = IntArray(pixels.size)
+        fun draw(output: IntArray) {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            panel.draw(canvas)
+            bitmap.getPixels(output, 0, width, 0, 0, width, height)
+        }
+        fun frame(opening: Float) {
+            val phase = player.findViewWithTag<TextView>("session-phase")
+            val clock = player.findViewWithTag<SessionClock>("session-clock")
+            val rail = player.findViewWithTag<TimerRail>("session-rail")
+            val row = phase.parent as ViewGroup
+            for (label in listOf(phase, clock)) {
+                assertEquals(1, label.lineCount)
+                assertTrue("${label.text} at $opening: y=${label.y}, h=${label.height}, row=${row.height}",
+                    label.y >= 0 && label.y + label.height <= row.height)
+            }
+            assertTrue(row.bottom < rail.y && rail.alpha == 1f)
+            panel.place(opening)
+            draw(pixels)
+            fun ink(key: String): Rect {
+                val parts = listOf(player, panel).map { it.findViewWithTag<View>(key) }
+                val alphas = parts.map { it.alpha }
+                parts.forEach { it.alpha = 0f }
+                draw(base)
+                parts.forEachIndexed { i, view -> view.alpha = alphas[i] }
+                return changedPixels(pixels, base, width)
+            }
+            val label = ink("session-phase")
+            val reading = ink("session-clock")
+            val track = ink("session-rail")
+            assertTrue("phase $label at $opening", label.height() >= host.dp(8))
+            assertTrue("digits $reading at $opening", reading.height() >= host.dp(9))
+            assertTrue("track $track at $opening", track.width() >= host.dp(230))
+            assertFalse("phase and digits overlap at $opening", Rect.intersects(label, reading))
+            assertTrue("digits $reading hit progress $track at $opening", reading.bottom < track.top)
+        }
+        try {
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            ShadowChoreographer.setPaused(true)
+            update(true)
+            val initialHeight = player.height
+            assertEquals(0f, player.findViewWithTag<SessionClock>("session-clock").progress, 0f)
+            frame(1f)
+            frame(.8f)
+            update(false)
+            assertEquals(initialHeight, player.height)
+            assertEquals(Design.focusing, player.findViewWithTag<TextView>("session-phase").text.toString())
+            for (opening in listOf(.8f, .52f, .35f, .24f, .12f, .03f, 0f, .18f, 0f)) {
+                frame(opening)
+                main.idleFor(Duration.ofMillis(32))
+            }
+            frame(0f)
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(qualifiers = "ldrtl-w320dp-h780dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pausedPreparationNamesTheUpcomingIntervalEvenWithTimeHidden() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val start = now + 4000
+        session.put("preparing", true).put("pause", now).put("start", start)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for (resting in listOf(false, true)) for (hidden in listOf(false, true)) {
+                val minutes = if (resting) 5 else 25
+                val expected = if (resting) "Paused before break" else "Paused before focus"
+                session.put("resting", resting).put("end", start + minutes * 60000)
+                host.focusPrefs.edit().putBoolean(hideFocusDigits, hidden).apply()
+                val clock = SessionClock(host, state, session, compact = true)
+                val card = host.compactPlayer(session, clock, {}, host.timerMenu(null, session),
+                    finishLabel = "End session", finish = {})
+                val expanded = host.focusScreen(state, session, if (resting) Design.breakTitle else "Review") {}
+                for (view in listOf<ViewGroup>(card, expanded)) {
+                    view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    view.measure(exact(320), if (view === expanded) exact(780)
+                        else View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
+                    view.layout(0, 0, 320, view.measuredHeight)
+                    val phase = view.findViewWithTag<TextView>("session-phase")
+                    assertEquals(expected, phase.text.toString())
+                    assertTrue(phase.layout.height <= phase.height)
+                    val digits = view.findViewWithTag<SessionClock>("session-clock")
+                    if (hidden) {
+                        assertTrue(digits == null || digits.text.isEmpty() && digits.contentDescription.isNullOrEmpty())
+                        assertNull(view.findViewWithTag<View>("session-rail"))
+                        assertNull(view.findViewWithTag<View>("session-detail"))
+                    } else {
+                        assertEquals("00:04", digits.text.toString())
+                        assertEquals(0f, digits.progress, 0f)
+                        if (view === card) assertTrue(phase.bottom <= digits.top || digits.right <= phase.left)
+                    }
+                }
+                assertTrue(card.findViewWithTag<View>("session-caption").contentDescription.startsWith("$expected · "))
+            }
+        } finally {
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
     @Test @Config(qualifiers = "w412dp-h914dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun progressClearsPauseWhileTheActionsMoveBelowIt() {
