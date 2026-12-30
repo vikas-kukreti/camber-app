@@ -54,11 +54,6 @@
     "desktopGutter": 32,
     "desktopWidth": 650,
     "workspaceWidth": 840,
-    "railWidth": 88,
-    "sidebarWidth": 156,
-    "sidebarThreshold": 700,
-    "sidebarMedium": 900,
-    "sidebarWide": 1100,
     "desktopTarget": 44,
     "mobileTarget": 48,
     "fieldRadius": 14,
@@ -68,6 +63,35 @@
     "timerTitle": 28,
     "timerDigits": 60,
     "phaseLabel": 16
+  },
+  "components": {
+    "action": {
+      "actionLabelSize": 15
+    },
+    "group": {
+      "groupInset": 16,
+      "groupVerticalInset": 12,
+      "groupActionGap": 12
+    },
+    "timer": {
+      "playerWrapWidth": 520
+    },
+    "sidebar": {
+      "railWidth": 106,
+      "sidebarWidth": 187,
+      "sidebarMediumWidth": 221,
+      "sidebarWideWidth": 240,
+      "sidebarThreshold": 700,
+      "sidebarMedium": 900,
+      "sidebarWide": 1100,
+      "railInset": 16,
+      "sidebarInset": 12,
+      "sidebarItemGap": 4,
+      "sidebarIconGap": 10,
+      "sidebarRowRadius": 10,
+      "sidebarIconSize": 19,
+      "sidebarLabelSize": 15
+    }
   },
   "motion": {
     "pressMs": 130,
@@ -166,6 +190,8 @@
   },
   "focus": {
     "defaultMinutes": 25,
-    "presets": [15, 25, 45, 60]
+    "presets": [15, 25, 45, 60],
+    "focusPresets": [5, 15, 25, 45],
+    "breakPresets": [0, 5, 10]
   }
 }

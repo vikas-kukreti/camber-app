@@ -54,11 +54,6 @@ object Design {
     const val desktopGutter = 32
     const val desktopWidth = 650
     const val workspaceWidth = 840
-    const val railWidth = 88
-    const val sidebarWidth = 156
-    const val sidebarThreshold = 700
-    const val sidebarMedium = 900
-    const val sidebarWide = 1100
     const val desktopTarget = 44
     const val mobileTarget = 48
     const val fieldRadius = 14
@@ -68,6 +63,25 @@ object Design {
     const val timerTitle = 28
     const val timerDigits = 60
     const val phaseLabel = 16
+    const val actionLabelSize = 15
+    const val groupInset = 16
+    const val groupVerticalInset = 12
+    const val groupActionGap = 12
+    const val playerWrapWidth = 520
+    const val railWidth = 106
+    const val sidebarWidth = 187
+    const val sidebarMediumWidth = 221
+    const val sidebarWideWidth = 240
+    const val sidebarThreshold = 700
+    const val sidebarMedium = 900
+    const val sidebarWide = 1100
+    const val railInset = 16
+    const val sidebarInset = 12
+    const val sidebarItemGap = 4
+    const val sidebarIconGap = 10
+    const val sidebarRowRadius = 10
+    const val sidebarIconSize = 19
+    const val sidebarLabelSize = 15
     const val pressMs = 130
     const val arrivalMs = 190
     const val phaseMs = 260
@@ -161,4 +175,6 @@ object Design {
     const val inboxHint = "Keep tasks here until you’re ready to pick a day."
     const val defaultMinutes = 25
     val presets = listOf(15, 25, 45, 60)
+    val focusPresets = listOf(5, 15, 25, 45)
+    val breakPresets = listOf(0, 5, 10)
 }

@@ -1,4 +1,4 @@
-# Camber 0.10.41 · cross-platform design checklist
+# Camber 0.10.42 · cross-platform design checklist
 
 ## P0 · Safe actions and accessibility
 

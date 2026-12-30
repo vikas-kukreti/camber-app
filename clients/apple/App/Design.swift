@@ -104,11 +104,6 @@ enum Design {
     static let desktopGutter: CGFloat = 32
     static let desktopWidth: CGFloat = 650
     static let workspaceWidth: CGFloat = 840
-    static let railWidth: CGFloat = 88
-    static let sidebarWidth: CGFloat = 156
-    static let sidebarThreshold: CGFloat = 700
-    static let sidebarMedium: CGFloat = 900
-    static let sidebarWide: CGFloat = 1100
     static let desktopTarget: CGFloat = 44
     static let mobileTarget: CGFloat = 48
     static let fieldRadius: CGFloat = 14
@@ -118,6 +113,25 @@ enum Design {
     static let timerTitle: CGFloat = 28
     static let timerDigits: CGFloat = 60
     static let phaseLabel: CGFloat = 16
+    static let actionLabelSize: CGFloat = 15
+    static let groupInset: CGFloat = 16
+    static let groupVerticalInset: CGFloat = 12
+    static let groupActionGap: CGFloat = 12
+    static let playerWrapWidth: CGFloat = 520
+    static let railWidth: CGFloat = 106
+    static let sidebarWidth: CGFloat = 187
+    static let sidebarMediumWidth: CGFloat = 221
+    static let sidebarWideWidth: CGFloat = 240
+    static let sidebarThreshold: CGFloat = 700
+    static let sidebarMedium: CGFloat = 900
+    static let sidebarWide: CGFloat = 1100
+    static let railInset: CGFloat = 16
+    static let sidebarInset: CGFloat = 12
+    static let sidebarItemGap: CGFloat = 4
+    static let sidebarIconGap: CGFloat = 10
+    static let sidebarRowRadius: CGFloat = 10
+    static let sidebarIconSize: CGFloat = 19
+    static let sidebarLabelSize: CGFloat = 15
     static let pressMs = 130
     static let arrivalMs = 190
     static let phaseMs = 260
@@ -211,4 +225,6 @@ enum Design {
     static let inboxHint = "Keep tasks here until you’re ready to pick a day."
     static let defaultMinutes = 25
     static let presets = [15, 25, 45, 60]
+    static let focusPresets = [5, 15, 25, 45]
+    static let breakPresets = [0, 5, 10]
 }

@@ -63,11 +63,33 @@ def validate(colors, palette, focus):
             check(palette["taskDetail"][mode], field)
     check("#FFFFFF", colors["primary"])
     check(colors["primary"], colors["highlight"])
-    options = focus["presets"]
-    if focus["defaultMinutes"] not in options:
-        raise ValueError("The default Pomodoro duration must be an editor preset")
-    if options != sorted(set(options)) or not 1 <= min(options) <= max(options) <= 1440:
-        raise ValueError("Focus durations must be distinct, sorted and within 1–1440 minutes")
+    for key in ("presets", "focusPresets"):
+        options = focus[key]
+        if focus["defaultMinutes"] not in options:
+            raise ValueError(f"{key} must include the default Pomodoro duration")
+        if options != sorted(set(options)) or not 1 <= min(options) <= max(options) <= 1440:
+            raise ValueError(f"{key} must be distinct, sorted and within 1–1440 minutes")
+    if focus["breakPresets"] != [0, 5, 10]:
+        raise ValueError("The engine supports Off, 5 and 10 minutes for breaks")
+
+
+def component_metrics(spec):
+    metrics = spec["metrics"].copy()
+    reserved = set(spec["palette"] | spec["labels"] | spec["motion"] | spec["focus"])
+    for component, values in spec["components"].items():
+        for key, value in values.items():
+            if key in metrics or key in reserved:
+                raise ValueError(f"Duplicate design token: {component}.{key}")
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"Expected a positive integer for {component}.{key}")
+            metrics[key] = value
+    for group in (("railWidth", "sidebarWidth", "sidebarMediumWidth", "sidebarWideWidth"),
+                  ("sidebarThreshold", "sidebarMedium", "sidebarWide")):
+        if any(metrics[a] >= metrics[b] for a, b in zip(group, group[1:])):
+            raise ValueError(f"Expected increasing sizes: {group}")
+    if metrics["railWidth"] - 2 * metrics["railInset"] < metrics["desktopTarget"]:
+        raise ValueError("Compact navigation must leave room for a full control target")
+    return metrics
 
 
 def generate(check=False):
@@ -89,10 +111,11 @@ def generate(check=False):
                   f"        scheme == .dark ? {rgb(dark)} : {rgb(light)}", "    }"]
         kotlin.append(f"    fun {key}(dark: Boolean) = if (dark) 0xff{dark[1:]}.toInt() else 0xff{light[1:]}.toInt()")
         cs.append(f'    public static string {title}(bool dark) => dark ? "{dark}" : "{light}";')
-    for key, value in (spec["metrics"] | spec["motion"] | spec["labels"] | spec["focus"]).items():
+    metrics = component_metrics(spec)
+    for key, value in (metrics | spec["motion"] | spec["labels"] | spec["focus"]).items():
         title = key[0].upper() + key[1:]
         literal = json.dumps(value, ensure_ascii=False)
-        size = ": CGFloat" if key in spec["metrics"] else ""
+        size = ": CGFloat" if key in metrics else ""
         swift.append(f"    static let {key}{size} = {literal}")
         if isinstance(value, list):
             kotlin.append(f"    val {key} = listOf({literal[1:-1]})")

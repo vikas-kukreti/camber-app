@@ -55,11 +55,6 @@ static class Design
     public const int DesktopGutter = 32;
     public const int DesktopWidth = 650;
     public const int WorkspaceWidth = 840;
-    public const int RailWidth = 88;
-    public const int SidebarWidth = 156;
-    public const int SidebarThreshold = 700;
-    public const int SidebarMedium = 900;
-    public const int SidebarWide = 1100;
     public const int DesktopTarget = 44;
     public const int MobileTarget = 48;
     public const int FieldRadius = 14;
@@ -69,6 +64,25 @@ static class Design
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
+    public const int ActionLabelSize = 15;
+    public const int GroupInset = 16;
+    public const int GroupVerticalInset = 12;
+    public const int GroupActionGap = 12;
+    public const int PlayerWrapWidth = 520;
+    public const int RailWidth = 106;
+    public const int SidebarWidth = 187;
+    public const int SidebarMediumWidth = 221;
+    public const int SidebarWideWidth = 240;
+    public const int SidebarThreshold = 700;
+    public const int SidebarMedium = 900;
+    public const int SidebarWide = 1100;
+    public const int RailInset = 16;
+    public const int SidebarInset = 12;
+    public const int SidebarItemGap = 4;
+    public const int SidebarIconGap = 10;
+    public const int SidebarRowRadius = 10;
+    public const int SidebarIconSize = 19;
+    public const int SidebarLabelSize = 15;
     public const int PressMs = 130;
     public const int ArrivalMs = 190;
     public const int PhaseMs = 260;
@@ -162,4 +176,6 @@ static class Design
     public const string InboxHint = "Keep tasks here until you’re ready to pick a day.";
     public const int DefaultMinutes = 25;
     public static readonly int[] Presets = [15, 25, 45, 60];
+    public static readonly int[] FocusPresets = [5, 15, 25, 45];
+    public static readonly int[] BreakPresets = [0, 5, 10];
 }
