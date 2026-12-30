@@ -7,6 +7,7 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 - Scroll a long agenda and Settings slowly: rows pass under fixed elements and the final control clears the bottom area. Check short content, gesture and three-button navigation, cutouts, landscape, large text and both appearances.
 - Open search, a nested editor and sync preferences. Move focus to the last field, hide the keyboard and return. Check insets, focus and drafts, including a remote timer start.
 - Hold and reverse a tab swipe and predictive Back. Check one stationary Search and More, stable timer, coordinated title and indicator, correct date and preserved vertical positions. Check horizontal swipes on calendar dates separately.
+- Hold just before and after the midpoint in both directions. The outgoing title and date must fade out before the incoming title appears. Check the same handoff when jumping directly from Progress to Day.
 
 ## P1
 

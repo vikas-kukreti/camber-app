@@ -177,8 +177,15 @@ internal class TabHeadings(private val host: Agenda) : FrameLayout(host) {
         }
         if (from === to) place(to, 1f, 0f)
         else {
-            place(from, (1f - fraction * 1.65f).coerceAtLeast(0f), -distance * fraction)
-            place(to, (1f - (1f - fraction) * 1.65f).coerceAtLeast(0f), distance * (1f - fraction))
+            // Fade through the midpoint. A held Back gesture must never
+            // superimpose two words, even when their baselines differ.
+            val phase = fraction * 2f - 1f
+            fun opacity(value: Float): Float {
+                val x = value.coerceIn(0f, 1f)
+                return x * (2f - x)
+            }
+            place(from, opacity(-phase), -distance * fraction)
+            place(to, opacity(phase), distance * (1f - fraction))
         }
     }
 

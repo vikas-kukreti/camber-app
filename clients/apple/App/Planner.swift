@@ -472,6 +472,17 @@ private struct TabOffset: ViewModifier {
     }
 }
 
+// Animate distance from the selected tab, then derive opacity per frame.
+// Two independent opacity animations would overlap the titles when settling.
+private struct HeadingFade: ViewModifier, Animatable {
+    var animatableData: CGFloat
+
+    func body(content: Content) -> some View {
+        let x = min(1, max(0, 1 - 2 * animatableData))
+        return content.opacity(Double(x * (2 - x)))
+    }
+}
+
 private struct TabHeading: ViewModifier {
     let drag: TabDrag
     let position: Int
@@ -481,7 +492,7 @@ private struct TabHeading: ViewModifier {
     func body(content: Content) -> some View {
         let distance = CGFloat(position) + (animated ? drag.distance / max(1, width) : 0)
         let progress = min(1, max(-1, distance))
-        return content.opacity(1 - Double(abs(progress)))
+        return content.modifier(HeadingFade(animatableData: abs(progress)))
             .offset(x: animated ? 12 * progress : 0)
             .animation(animated ? .smooth(duration: 0.26) : nil, value: position)
     }

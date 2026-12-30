@@ -321,7 +321,15 @@ class AgendaTest {
         dock.getChildAt(3).performClick()
         assertEquals(interruptedX, progressPage.translationX, .01f)
         check(PlanTab.Progress)
-        pager.dragTo(PlanTab.Day, .38f)
+        for (fraction in listOf(.38f, .48f, .50f, .52f, .75f, .48f, .38f)) {
+            pager.dragTo(PlanTab.Day, fraction)
+            assertEquals(2, titles.childCount)
+            val outgoing = titles.getChildAt(0).alpha
+            val incoming = titles.getChildAt(1).alpha
+            assertTrue(outgoing == 0f || incoming == 0f)
+            assertEquals(fraction < .5f, outgoing > 0f)
+            assertEquals(fraction > .5f, incoming > 0f)
+        }
         assertTrue(pager.getChildAt(0).translationX > 0)
         pager.cancelDrag()
         check(PlanTab.Progress)
