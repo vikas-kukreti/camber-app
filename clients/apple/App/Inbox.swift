@@ -72,11 +72,12 @@ struct DaySuggestions: View {
                 .padding(.top, 12).padding(.bottom, 6)
                 #endif
             ForEach(tasks) { task in
-                DetailRow {
+                DetailRow(fixedAccessory: true) {
                         Text(task.title).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
                             #if os(macOS) && FOCUS_SMOKE_TEST
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                                 if task.title == "Meditate" { ClockRenderProbe.suggestionTitle = frame }
+                                if task.title.hasPrefix("Read a chapter about") { ClockRenderProbe.longSuggestionTitle = frame }
                             }
                             #endif
                         #if os(macOS)
@@ -106,6 +107,7 @@ struct DaySuggestions: View {
                             #if os(macOS) && FOCUS_SMOKE_TEST
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                                 if task.title == "Meditate" { ClockRenderProbe.suggestionMove = frame }
+                                if task.title.hasPrefix("Read a chapter about") { ClockRenderProbe.longSuggestionMove = frame }
                             }
                             #endif
                     } else {

@@ -18,6 +18,16 @@ final class ImmersiveUITests: XCTestCase {
             tree.lifetime = .keepAlways
             add(tree)
         }
+        func verifyVisiblePlayer(_ action: String, privateTime: Bool = false) {
+            for label in [action, "Timer options", "Finish task"] {
+                let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
+                XCTAssertEqual(buttons.count, 1, "Unexpected count: " + label)
+                XCTAssertTrue(buttons.firstMatch.isEnabled)
+            }
+            let clock = NSPredicate(format: "label ENDSWITH %@ OR label ENDSWITH %@", " remaining", " elapsed")
+            XCTAssertEqual(app.buttons.matching(clock).count, 0)
+            XCTAssertEqual(app.staticTexts.matching(clock).count, privateTime ? 0 : 1)
+        }
         func press(_ name: String) {
             let button = app.buttons.matching(NSPredicate(format: "label == %@ AND enabled == YES", name)).firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 10), app.debugDescription)
@@ -33,6 +43,7 @@ final class ImmersiveUITests: XCTestCase {
         let eye = app.buttons["Immersive mode"].firstMatch
         XCTAssertTrue(eye.waitForExistence(timeout: 15), app.debugDescription)
         capture("before", after: 6)
+        verifyVisiblePlayer("Pause", privateTime: false)
         press("Immersive mode")
         capture("center", after: 2.5)
         XCTAssertTrue(app.buttons["Exit immersive mode"].firstMatch.exists, app.debugDescription)
@@ -43,8 +54,10 @@ final class ImmersiveUITests: XCTestCase {
         capture("shift", after: 57)
         leave()
         capture("restored")
+        verifyVisiblePlayer("Pause", privateTime: false)
         press("Pause")
         capture("paused")
+        verifyVisiblePlayer("Resume", privateTime: false)
         press("Immersive mode")
         capture("still", after: 2.5)
         let exit = app.buttons["Exit immersive mode"].firstMatch
@@ -60,6 +73,7 @@ final class ImmersiveUITests: XCTestCase {
         press("Timer options")
         press("Hide time")
         capture("private-before")
+        verifyVisiblePlayer("Resume", privateTime: true)
         press("Immersive mode")
         capture("private", after: 2.5)
         XCTAssertTrue(exit.isHittable)
@@ -68,6 +82,7 @@ final class ImmersiveUITests: XCTestCase {
         XCTAssertNil(privateValue.rangeOfCharacter(from: .decimalDigits))
         leave()
         capture("private-exit")
+        verifyVisiblePlayer("Resume", privateTime: true)
         press("Immersive mode")
         XCTAssertTrue(exit.waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
@@ -76,6 +91,7 @@ final class ImmersiveUITests: XCTestCase {
         XCTAssertTrue(eye.waitForExistence(timeout: 10))
         XCTAssertFalse(exit.exists)
         capture("foreground")
+        verifyVisiblePlayer("Resume", privateTime: true)
         app.terminate()
         for (index, kind) in ["break", "free", "count-up", "hidden"].enumerated() {
             app.launchEnvironment = ["TEST_IMMERSIVE":"timer", "TEST_CASE":kind, "TEST_STEP":String(index)]
