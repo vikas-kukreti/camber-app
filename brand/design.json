@@ -1,5 +1,7 @@
 {
   "palette": {
+    "immersiveTopic": ["#A0A0A5", "#A0A0A5"],
+    "immersiveDigits": ["#E3E3E3", "#E3E3E3"],
     "canvas": ["#FFFFFF", "#000000"],
     "surface": ["#F6F6F7", "#1D1D1E"],
     "ink": ["#202124", "#E3E3E3"],
@@ -78,6 +80,7 @@
       "groupActionGap": 12
     },
     "timer": {
+      "immersiveInset": 24,
       "playerCompactWidth": 472,
       "playerWrapWidth": 520
     },
@@ -106,6 +109,8 @@
     "dialMs": 480
   },
   "labels": {
+    "immersiveMode": "Immersive mode",
+    "exitImmersive": "Exit immersive mode",
     "openingPlan": "Opening your plan…",
     "openFailed": "Couldn’t open your plan.",
     "retry": "Try again",
@@ -194,6 +199,8 @@
     "inboxHint": "Keep tasks here until you’re ready to pick a day."
   },
   "focus": {
+    "immersiveShiftSeconds": 60,
+    "immersivePositions": [4, 0, 8, 3, 2, 7, 1, 5, 6],
     "defaultMinutes": 25,
     "presets": [15, 25, 45, 60],
     "focusPresets": [5, 15, 25, 45],

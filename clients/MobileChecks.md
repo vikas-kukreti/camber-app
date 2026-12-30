@@ -23,6 +23,8 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 
 ## P1
 
+- Tap the expanded timer’s eye. Check for an entirely black screen around the topic and time, including the cutout and gesture areas. Wait through a position change, rotate, and repeat at enlarged type with a long title and a paused timer. Verify tap, Back, accessibility escape, backgrounding and lock. Confirm normal system controls and sleep behavior return. Check that hidden time stays hidden and the topic never appears on the lock screen.
+
 - Hold the card at several intermediate positions, change direction, cancel, flick and tap. Keep the same clock running and ensure no unintended button fires. Check the reverse path, predictive Back, and screen-reader expand and collapse.
 - Start a timed task. Check **Focusing**, the thin track and elapsed fill at the first movement, halfway, and just before arrival in both directions. Include pause/resume and a partially elapsed timer. Hide time during use and make sure no digits or progress reappear in transit.
 - Check 3%, 8%, 12%, 18% and 25% expansion as the progress strip passes Pause. Look for a visible gap and an uninterrupted track. At accessibility sizes, check that Pause and Finish have space between their backgrounds throughout the move from side by side to stacked.

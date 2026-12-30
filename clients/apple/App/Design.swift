@@ -2,6 +2,12 @@
 import SwiftUI
 
 enum Design {
+    static func immersiveTopic(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 160/255, green: 160/255, blue: 165/255) : Color(red: 160/255, green: 160/255, blue: 165/255)
+    }
+    static func immersiveDigits(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 227/255, green: 227/255, blue: 227/255) : Color(red: 227/255, green: 227/255, blue: 227/255)
+    }
     static func canvas(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 0/255, green: 0/255, blue: 0/255) : Color(red: 255/255, green: 255/255, blue: 255/255)
     }
@@ -119,6 +125,7 @@ enum Design {
     static let groupInset: CGFloat = 16
     static let groupVerticalInset: CGFloat = 12
     static let groupActionGap: CGFloat = 12
+    static let immersiveInset: CGFloat = 24
     static let playerCompactWidth: CGFloat = 472
     static let playerWrapWidth: CGFloat = 520
     static let railWidth: CGFloat = 106
@@ -140,6 +147,8 @@ enum Design {
     static let phaseMs = 260
     static let tabMs = 340
     static let dialMs = 480
+    static let immersiveMode = "Immersive mode"
+    static let exitImmersive = "Exit immersive mode"
     static let openingPlan = "Opening your plan…"
     static let openFailed = "Couldn’t open your plan."
     static let retry = "Try again"
@@ -226,6 +235,8 @@ enum Design {
     static let emptyInbox = "Your inbox is clear"
     static let dayHint = "Add a task or start a 25-minute timer."
     static let inboxHint = "Keep tasks here until you’re ready to pick a day."
+    static let immersiveShiftSeconds = 60
+    static let immersivePositions = [4, 0, 8, 3, 2, 7, 1, 5, 6]
     static let defaultMinutes = 25
     static let presets = [15, 25, 45, 60]
     static let focusPresets = [5, 15, 25, 45]
