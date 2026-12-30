@@ -60,6 +60,9 @@ struct PresetButton: View {
     let choose: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if os(macOS)
+    @FocusState private var focused: Bool
+    #endif
 
     var body: some View {
         Button(action: choose) {
@@ -77,6 +80,15 @@ struct PresetButton: View {
                 #endif
                 .frame(minHeight: Design.controlTarget)
         }.buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
+            #if os(macOS)
+            .focused($focused).focusEffectDisabled()
+            .overlay {
+                if focused {
+                    Capsule().strokeBorder(Design.focusSignal(scheme), lineWidth: 2)
+                        .padding(.horizontal, -3).allowsHitTesting(false)
+                }
+            }
+            #endif
     }
 }
 

@@ -271,6 +271,7 @@ struct Editor: View {
                     TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
                         .labelsHidden().textFieldStyle(.plain).font(Design.taskHeading)
                         .focused($input, equals: .title).accessibilityLabel("Task name")
+                        .accessibilityHint(item.nameTooLong ? Design.shortenTitle : "")
                         .frame(minHeight: Design.controlTarget).onSubmit(save)
                     if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
                     MacFormDivider()
@@ -295,6 +296,7 @@ struct Editor: View {
                     .labelsHidden().focused($input, equals: .title)
                     .font(Design.summaryHeading)
                     .accessibilityLabel("Task name")
+                    .accessibilityHint(item.nameTooLong ? Design.shortenTitle : "")
                     .textInputAutocapitalization(.sentences)
                     .frame(minHeight: Design.controlTarget).submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
@@ -408,6 +410,7 @@ struct Editor: View {
                     .accessibilityValue(subtask.done ? "Completed" : "Open")
                 TextField("Subtask", text: row.title, prompt: Text("Subtask"))
                     .textFieldStyle(.plain).labelsHidden().accessibilityLabel("Subtask")
+                    .accessibilityHint(subtask.nameTooLong ? Item.shortenSubtask : "")
                     .focused($input, equals: .subtask(subtask.id))
                     .foregroundStyle(subtask.done ? Design.muted(scheme) : Design.ink(scheme))
                     .frame(maxWidth: .infinity, minHeight: Design.controlTarget).help(name)
@@ -438,8 +441,9 @@ struct Editor: View {
                     .focused($input, equals: .minutes)
                     .labelsHidden()
                     .multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                    .accessibilityLabel("Minutes")
+                    .accessibilityHint(invalidMinutes ? Design.durationRange : "")
                     #if os(iOS)
-                        .accessibilityLabel("Minutes")
                         .keyboardType(.numberPad)
                     #endif
                 Text("min").foregroundStyle(Design.muted(scheme))
@@ -552,6 +556,7 @@ struct FocusDuration: View {
                     .font(.custom("GoogleSans-Regular", fixedSize: 54)).monospacedDigit()
                     .textFieldStyle(.plain).multilineTextAlignment(.center).focused($typing)
                     .accessibilityLabel("Focus minutes").onSubmit(start)
+                    .accessibilityHint(minutes == nil ? Design.durationRange : "")
                     #if os(iOS)
                         .keyboardType(.numberPad)
                     #endif

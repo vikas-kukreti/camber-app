@@ -63,22 +63,48 @@ struct SidebarButton: View {
     private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous) }
     private var tileWidth: CGFloat? { rail ? 52 : nil }
 
+    private var title: some View {
+        Text(item.title)
+            .font(typeSize.formFont(.custom("GoogleSans-Regular", size: Design.sidebarLabelSize),
+                                    size: Design.sidebarLabelSize))
+            .tracking(typeSize.isAccessibilitySize ? -0.5 : 0)
+            .multilineTextAlignment(.leading)
+            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.sidebarLabels[item.title] = $0
+            }
+            #endif
+    }
+
+    @ViewBuilder private var label: some View {
+        if let value = item.badge {
+            let count = Text(value).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                .monospacedDigit().fixedSize()
+            // Let the count move below the label before either loses size.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    title.fixedSize()
+                    Spacer(minLength: Design.controlGap)
+                    count
+                }
+                VStack(alignment: .trailing, spacing: 0) {
+                    title.frame(maxWidth: .infinity, alignment: .leading)
+                    count
+                }
+            }
+        } else {
+            title.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     var body: some View {
         let accent = Design.focusSignal(scheme)
         Button(action: action) {
             HStack(spacing: Design.sidebarIconGap) {
                 Image(systemName: item.symbol).font(.system(size: Design.sidebarIconSize)).controlSymbol()
                     .frame(width: 22)
-                if !rail {
-                    Text(item.title)
-                        .font(typeSize.formFont(.custom("GoogleSans-Regular", size: Design.sidebarLabelSize),
-                                                size: Design.sidebarLabelSize))
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                    Spacer(minLength: 0)
-                    if let badge = item.badge {
-                        Text(badge).font(Design.detailLabel).monospacedDigit().fixedSize()
-                    }
-                }
+                if !rail { label }
             }
             .foregroundStyle(selected == true ? accent : Design.muted(scheme))
             .padding(.horizontal, rail ? 0 : Design.sidebarInset)

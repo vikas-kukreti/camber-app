@@ -1876,17 +1876,18 @@ struct Agenda: View {
                         .keyboardShortcut(.cancelAction)
                     #endif
             } else if (desktop || !capturing) && !planningDay {
-                #if os(macOS)
+                // Only the background is shared. Both native controls own
+                // their press, cancellation and accessibility independently.
                 HStack(spacing: 0) {
                     IconButton(label: "\(Design.startFocus), \(store.timerLabel) without a task",
-                               symbol: "clock", font: .system(size: 19),
+                               symbol: "clock", font: shortcutFont,
                                hint: "Start \(store.timerLabel) without a task (⇧⌘P)", action: startPomodoro)
                         .foregroundStyle(Design.ink(scheme))
+                        #if os(iOS)
+                        .keyboardShortcut("p", modifiers: [.command, .shift])
+                        #endif
                     durationButton(floating: true)
-                }.floatingCapsule()
-                #else
-                durationButton(floating: true)
-                #endif
+                }.fixedSize().floatingCapsule()
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -1899,6 +1900,11 @@ struct Agenda: View {
     }
 
     private let actionSize = Design.controlTarget
+    #if os(macOS)
+    private let shortcutFont = Font.system(size: 19)
+    #else
+    private let shortcutFont = Font.title3
+    #endif
 
     private func startPomodoro() {
         store.start(nil) {
@@ -1916,7 +1922,7 @@ struct Agenda: View {
         Menu {
             Button("Start \(store.timerLabel)", systemImage: "play.fill", action: startPomodoro)
                 #if os(iOS)
-                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .keyboardShortcut(floating ? nil : KeyboardShortcut("p", modifiers: [.command, .shift]))
                 #endif
             if store.preferredMinutes != 5 {
                 Button("Start 5 minutes") { store.start(nil, minutes: 5) }
@@ -1929,15 +1935,7 @@ struct Agenda: View {
         } label: {
             #if os(iOS)
             if floating {
-                HStack(spacing: 0) {
-                    Image(systemName: "clock").font(.title3).controlSymbol()
-                        .foregroundStyle(Design.ink(scheme)).frame(width: actionSize)
-                    Image(systemName: "chevron.down").font(.callout).controlSymbol()
-                        .foregroundStyle(muted).frame(width: actionSize)
-                }
-                .frame(height: actionSize)
-                .floatingCapsule()
-                .contentShape(Rectangle())
+                ControlIcon(symbol: "chevron.down", font: .callout).foregroundStyle(muted)
             } else {
                 durationIcon
             }
@@ -1945,12 +1943,8 @@ struct Agenda: View {
                 ControlIcon(symbol: "chevron.down", font: .system(size: 14)).foregroundStyle(muted)
             #endif
         }.controlMenu()
-        #if os(macOS)
-            .frame(width: actionSize, height: actionSize)
+            .controlTarget()
             .accessibilityLabel(Design.focusDuration).help("Choose task or duration")
-        #else
-            .accessibilityLabel(Design.focusDuration).help("Start a timer · \(store.timerLabel)")
-        #endif
     }
 
     private var durationIcon: some View {

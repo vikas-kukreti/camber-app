@@ -648,7 +648,7 @@ struct TimerCard: View {
     private var compactTime: some View {
         let gap: CGFloat = size == .compact ? 5 : Design.controlGap
         let font = typeSize.formFont(Design.detailLabel, size: Design.metadata)
-        ZStack(alignment: .leading) {
+        return ZStack(alignment: .leading) {
             // Size the two longest combinations, including the hour boundary.
             // Keep these probes out of the timeline and accessibility tree.
             if !store.hideTime {
@@ -890,6 +890,7 @@ struct TaskRow: View {
 
     private var title: some View {
         let detail = metadata
+        let action = preview ? Design.viewTask : task.archived ? "Edit series" : Design.editTask
         return Button(action: edit) {
             VStack(alignment: .leading, spacing: featured ? 5 : 3) {
                 if featured {
@@ -897,9 +898,11 @@ struct TaskRow: View {
                         .foregroundStyle(Design.featuredSignal(scheme))
                 }
                 Text(task.title)
-                    .font(featured ? .system(size: titleSize, weight: .semibold, design: .rounded) : Design.taskHeading)
+                    .font(featured ? .system(size: titleSize, weight: .semibold, design: .rounded)
+                                   : typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
                     .lineSpacing(2).strikethrough(task.done)
                     .foregroundStyle(titleInk)
+                    .accessibilityLabel("\(action): \(task.title)")
                 if overdue || !detail.isEmpty || !task.notes.isEmpty {
                     HStack(spacing: 5) {
                         if overdue || !detail.isEmpty {
@@ -909,7 +912,7 @@ struct TaskRow: View {
                         if !task.notes.isEmpty {
                             Image(systemName: "note.text").controlSymbol().accessibilityLabel("Notes")
                         }
-                    }.font(Design.detailLabel)
+                    }.font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
                         .foregroundStyle(detailInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -923,7 +926,7 @@ struct TaskRow: View {
             }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
                 .contentShape(Rectangle())
-        }.help(preview ? Design.viewTask : task.archived ? "Edit series" : "Edit task")
+        }.help(action)
     }
 
     @ViewBuilder private var play: some View {
@@ -996,7 +999,8 @@ struct TaskRow: View {
                         .foregroundStyle(active.style.signal(scheme))
                         .fixedSize().frame(minHeight: Design.desktopTarget)
                         .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
-                    }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
+                    }.accessibilityLabel("\(Design.expandTimer): \(task.title)")
+                        .accessibilityValue(phase).help(Design.expandTimer)
                 }
             } else {
                 idleActions
@@ -1018,7 +1022,7 @@ struct TaskRow: View {
                             Text(Design.viewTask).font(Design.actionLabel)
                         }
                     }.foregroundStyle(.tint).frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-                }.accessibilityLabel(Design.viewTask).help(Design.viewTask)
+                }.accessibilityLabel(Design.viewTask).accessibilityValue(task.title).help(Design.viewTask)
             } else if !task.done {
                 Button { act("start") } label: { play }
                     .buttonStyle(Press(scale: 0.96))
@@ -1062,6 +1066,9 @@ struct TaskRow: View {
     var body: some View {
         content.frame(minHeight: featured ? (small ? 88 : 110) : nil)
             .modifier(GroupedRowSurface(first: first, last: last, hovered: hovered, selected: selected, featured: featured))
+            #if os(macOS)
+            .macScrollFragment(rowID: task.id)
+            #endif
             .contextMenu {
                 Button(preview ? Design.viewTask : Design.editTask, systemImage: "pencil", action: edit)
                 if overdue { Button(Design.moveToToday, systemImage: "calendar.badge.plus") { act("moveToday") } }
