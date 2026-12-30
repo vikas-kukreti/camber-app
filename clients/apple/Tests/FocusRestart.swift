@@ -535,39 +535,47 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
+        var failedMeasurements = [Int]()
+        func measureCheck(_ condition: Bool, _ message: String = "", line: Int = #line) {
+            if !condition {
+                print("FAILED MEASUREMENT", line, message)
+                failedMeasurements.append(line)
+            }
+        }
         func checkSidebar(badge: Bool = false, stacked: Bool = false) {
             let layout = DesktopLayout(width: window.frame.width)
             let rows = (Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"])
                 .compactMap { ClockRenderProbe.sidebarFrames[$0] }
             print("Sidebar:", layout.sidebar, rows)
-            precondition(rows.count == 6)
+            measureCheck(rows.count == 6)
             for row in rows {
-                precondition(row.width >= Design.desktopTarget && row.height >= Design.desktopTarget)
-                precondition(abs(row.midX - rows[0].midX) <= 1 && abs(row.width - rows[0].width) <= 1)
+                measureCheck(row.width >= Design.desktopTarget && row.height >= Design.desktopTarget)
+                measureCheck(abs(row.midX - rows[0].midX) <= 1 && abs(row.width - rows[0].width) <= 1)
             }
             for (previous, next) in zip(rows, rows.dropFirst()) {
-                precondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
+                measureCheck(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
             }
             if badge {
                 let labels = ClockRenderProbe.sidebarLabels
                 let count = ClockRenderProbe.sidebarBadge
+                print("Measured labels", labels, "badge", count)
                 let inbox = labels["Inbox"]!
                 let suggestions = labels["Suggestions"]!
                 let row = ClockRenderProbe.sidebarFrames["Inbox"]!
-                precondition(row.insetBy(dx: -1, dy: -1).contains(count))
-                precondition(count.minX >= inbox.maxX + Design.controlGap - 1)
-                precondition(abs(count.midY - inbox.midY) <= 3)
-                if !stacked { precondition(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1) }
+                measureCheck(row.insetBy(dx: -1, dy: -1).contains(count))
+                measureCheck(count.minX >= inbox.maxX + Design.controlGap - 1)
+                measureCheck(abs(count.midY - inbox.midY) <= 3)
+                if !stacked { measureCheck(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1) }
                 for title in Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"] {
                     let label = labels[title]!
                     let button = ClockRenderProbe.sidebarFrames[title]!
-                    precondition(button.insetBy(dx: -1, dy: -1).contains(label))
-                    precondition(abs(label.height - labels["Today"]!.height) <= 1, "Wrapped sidebar label: \(title)")
+                    measureCheck(button.insetBy(dx: -1, dy: -1).contains(label))
+                    measureCheck(abs(label.height - labels["Today"]!.height) <= 1, "Wrapped sidebar label: \(title)")
                     if stacked {
                         let line = title == "Inbox" ? label.union(count) : label
-                        precondition(abs(line.midX - button.midX) <= 1 && label.minY >= button.minY + 16)
+                        measureCheck(abs(line.midX - button.midX) <= 1 && label.minY >= button.minY + 16)
                     } else {
-                        precondition(abs(label.minX - suggestions.minX) <= 1)
+                        measureCheck(abs(label.minX - suggestions.minX) <= 1)
                     }
                 }
             }
@@ -804,10 +812,10 @@
                 let field = ClockRenderProbe.captureField
                 let text = ClockRenderProbe.capturePrompt
                 print("Enlarged capture:", label, text, "field:", field)
-                precondition(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
-                precondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
-                precondition(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
-                precondition(field.maxX <= DesktopLayout(width: window.frame.width).contentTrailing + 1)
+                measureCheck(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
+                measureCheck(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
+                measureCheck(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
+                measureCheck(field.maxX <= DesktopLayout(width: window.frame.width).contentTrailing + 1)
             }
             destination.wrappedValue = .inbox
             await check("inbox", label: Design.addToInbox, dark: false)
@@ -1226,9 +1234,10 @@
             checkSidebar(badge: true, stacked: true)
             let largePhase = ClockRenderProbe.rowPhaseFrame
             let largeCalendar = ClockRenderProbe.scheduleFrame
-            precondition(largePhase.height > standardPhase.height * 1.2)
-            precondition(largeCalendar.width >= Design.desktopTarget && largeCalendar.height >= Design.desktopTarget)
-            precondition(largePhase.minX >= largeCalendar.maxX + Design.groupActionGap - 1)
+            print("Measured phases", standardPhase, largePhase, "calendar", largeCalendar)
+            measureCheck(largePhase.height > standardPhase.height * 1.2)
+            measureCheck(largeCalendar.width >= Design.desktopTarget && largeCalendar.height >= Design.desktopTarget)
+            measureCheck(largePhase.minX >= largeCalendar.maxX + Design.groupActionGap - 1)
             let resumedHour = Session(id: longHour.id, title: longHour.title, task: longHour.task,
                                       start: longHour.start, end: longHour.end, pause: nil, resting: false,
                                       preparing: false, countdown: true, rest: 0)
@@ -1245,25 +1254,25 @@
                 let phase = ClockRenderProbe.rowPhaseFrame
                 let schedule = ClockRenderProbe.scheduleFrame
                 print("Enlarged hour:", width, time, player, actions)
-                precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
-                precondition(player.width == layout.content && !time.isEmpty)
-                precondition(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget &&
+                measureCheck(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
+                measureCheck(player.width == layout.content && !time.isEmpty)
+                measureCheck(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget &&
                     $0.minX >= layout.contentLeading && $0.maxX <= layout.contentTrailing && !$0.intersects(time) })
-                precondition(actions[0].maxX <= actions[1].minX && actions[1].maxX <= actions[2].minX)
+                measureCheck(actions[0].maxX <= actions[1].minX && actions[1].maxX <= actions[2].minX)
                 if width == 700 {
-                    precondition(actions[0].minY >= time.maxY)
+                    measureCheck(actions[0].minY >= time.maxY)
                 } else {
-                    precondition(time.maxX <= actions[0].minX && actions[0].minY < time.maxY)
+                    measureCheck(time.maxX <= actions[0].minX && actions[0].minY < time.maxY)
                 }
                 store.displayFixtureSession(resumedHour)
                 await capturePlan(width == 700 ? "draft-enlarged-running" : "draft-enlarged-running-\(width)", .darkAqua)
-                precondition(ClockRenderProbe.rowPhase == resumedHour.desktopRowPhase)
-                precondition(abs(ClockRenderProbe.scheduleFrame.midX - schedule.midX) <= 1)
-                precondition(abs(ClockRenderProbe.rowPhaseFrame.midX - phase.midX) <= 1)
-                precondition(ClockRenderProbe.rowPhaseFrame.size == phase.size)
-                precondition(ClockRenderProbe.player == player)
+                measureCheck(ClockRenderProbe.rowPhase == resumedHour.desktopRowPhase)
+                measureCheck(abs(ClockRenderProbe.scheduleFrame.midX - schedule.midX) <= 1)
+                measureCheck(abs(ClockRenderProbe.rowPhaseFrame.midX - phase.midX) <= 1)
+                measureCheck(ClockRenderProbe.rowPhaseFrame.size == phase.size)
+                measureCheck(ClockRenderProbe.player == player)
                 for (before, after) in zip(actions, [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]) {
-                    precondition(abs(before.midX - after.midX) <= 1 && abs(before.midY - after.midY) <= 1)
+                    measureCheck(abs(before.midX - after.midX) <= 1 && abs(before.midY - after.midY) <= 1)
                 }
             }
             window.setContentSize(NSSize(width: 700, height: 660))
@@ -1272,8 +1281,8 @@
             await capturePlan("expanded-enlarged-hour", .darkAqua, settle: 460)
             let full = ClockRenderProbe.fullActions
             print("Enlarged hour:", ClockRenderProbe.fullTitle, "controls:", full)
-            precondition(ClockRenderProbe.fullTitle.height > 0 && ClockRenderProbe.fullTitle.maxY < full.minY)
-            precondition(full.height >= 2 * Design.desktopTarget && ClockRenderProbe.draft == draft)
+            measureCheck(ClockRenderProbe.fullTitle.height > 0 && ClockRenderProbe.fullTitle.maxY < full.minY)
+            measureCheck(full.height >= 2 * Design.desktopTarget && ClockRenderProbe.draft == draft)
             if full.maxY > window.frame.height - 32, scrollBy(1000) {
                 await capturePlan("expanded-enlarged-actions", .aqua, settle: 240)
             }
@@ -1364,6 +1373,7 @@
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
             // Keep all diagnostic captures if the host cannot render the strips.
+            precondition(failedMeasurements.isEmpty, "Geometry verification failed")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if !restarting {
