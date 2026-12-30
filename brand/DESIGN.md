@@ -4,6 +4,10 @@ Edit `design.json` for semantic colors, layout, type sizes, action labels and fo
 
 Run `python3 brand/design.py` and commit the Swift, Kotlin and C# output. `python3 brand/generate.py` also includes this step when rebuilding artwork. CI runs `python3 brand/design.py --check` to verify the generated files, minimum 4.5:1 text contrast and preset consistency.
 
+## Component library
+
+Use the [native components](Components.md) for recurring UI. The `components` section of `design.json` groups shared measurements by control. Define a size once there and use the generated `Design` member in each native implementation. Keep the shared behavior and accessibility contract with the component. A screen supplies its data, action and state. Add variants for a new density, platform or interaction when needed.
+
 ## App icon: Minute (C1)
 
 <img src="../assets/icon.png" alt="Camber’s open C, five minute marks and mint check on forest green" width="112" height="112">
@@ -90,16 +94,18 @@ The static face in `clients/shared/font` comes from [Google Sans](https://github
 
   | Client width | Sidebar | Main pane gutters |
   | --- | ---: | ---: |
-  | Under 700 | 88, icons with tooltips | 16 |
-  | 700–899 | 156 | 20 |
-  | 900–1099 | 184 | 28 |
-  | 1100 and up | 200 | 32 |
+  | Under 700 | 106, icons with tooltips | 16 |
+  | 700–899 | 187 | 20 |
+  | 900–1099 | 221 | 28 |
+  | 1100 and up | 240 | 32 |
+
+  These widths give navigation 20% more space, rounded to the nearest native unit. Use a 16-unit inset on the compact rail and 12 with labels. Keep 10 units between the icon and label. Let the Inbox count occupy the trailing edge. Align the lower utilities with the destinations. Measure the room left for the timer after subtracting the sidebar and both gutters.
 
   Cap the agenda at 840 within the space beside the sidebar. Align the page heading, calendar, rows, timer and quick capture. Keep the full cluster of Mac window controls inside the compact rail. Center each destination in the rail and give the focus shortcut its own 44-unit target with room on either side.
 
   Use the phone planner as the visual reference. Match its surfaces, slim icons, task colors and live blur across the full width of the main pane. Give Add task and the focus shortcut separate capsules with a neutral `surface` fill at 60% opacity and a quiet outline. Keep the controls sharp. Use opaque surfaces when transparency is disabled. Place the clock and down chevron in separate targets inside the same shortcut. The clock starts focus, and the chevron opens the duration choices.
 
-  On Today, keep the active task at the top of the list through preparation, work and intermediate breaks. Match its phase to the player without duplicating the clock or offering to start it again. Leave at least 12 units between the calendar-plus scheduling action and the phase. Keep the same bottom player on all four pages, even with just one task. Show capture and draft details above the player so that Pause stays in place on Progress. Let the controls wrap below 520 units of content width. Keep the title, phase and clock readable when Pause changes to Resume. Preserve access to notes, Add, Finish and End.
+  On Today, keep the active task at the top of the list through preparation, work and intermediate breaks. Match its phase to the player without duplicating the clock or offering to start it again. Leave at least 12 units between the calendar-plus scheduling action and the phase. Keep the same bottom player on all four pages, even with just one task. Show capture and draft details above the player so that Pause stays in place on Progress. Use standard spacing from 520 units of content width and compact spacing from 472 to 519. Wrap the actions below 472 or when larger text needs space. Keep the title, phase and clock readable when Pause changes to Resume. Preserve access to notes, Add, Finish and End.
 
   Give two-line Suggestions rows at least 12 units above and below the text and 16 on either side. Leave 12 units between the text and the action. Let rows grow for long titles and metadata.
 - **Phone overlays:** Keep the header outside the pager and animate only its changing contents. Let lists scroll behind fixed controls. Use measured content margins for the first and last rows, counting the safe area and keyboard once. See [mobile layout and motion](../clients/MobileMotion.md) and [phone checks](../clients/MobileChecks.md).

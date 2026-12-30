@@ -117,6 +117,7 @@ enum Design {
     static let groupInset: CGFloat = 16
     static let groupVerticalInset: CGFloat = 12
     static let groupActionGap: CGFloat = 12
+    static let playerCompactWidth: CGFloat = 472
     static let playerWrapWidth: CGFloat = 520
     static let railWidth: CGFloat = 106
     static let sidebarWidth: CGFloat = 187

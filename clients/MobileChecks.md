@@ -4,6 +4,8 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 
 ## P0
 
+- When changing [shared controls](../brand/Components.md), compare each mobile variant to the same control on a second screen. Inspect presets in the editor and focus sheet, task groups in Today and Inbox, and primary actions in both player layouts. Desktop sidebar sizes and hover states must leave phone hit areas, row spacing and gestures unchanged.
+
 - Sample both ends of Up next for a uniform `#F1F8F3` in light mode and `#03180C` in dark mode. Compare the lightness and title contrast with an ordinary task row in each appearance. Check supporting text, the completion ring, solid play circle and caption. Start a different task and verify that the former suggestion regains ordinary row colors. Stop the timer and check the new suggestion.
 - Open Today with only overdue work, then with a mix of past, current and completed tasks. Expect **Overdue · count** first or directly below Up next, with every pending row visible in the list. Check the static heading, original dates and screen-reader labels in light and dark mode. Completing, rescheduling, undoing and syncing must update the count. Check midnight, year boundaries and repeat previews. Returning from another date or restarting must never fold the group.
 - Select each tab at 320dp and wider, including Upcoming, with normal and enlarged text. Check horizontal icon and label alignment, centered inactive icons, RTL and touch areas. Hold and reverse a swipe to check for clipped or overlapping labels.

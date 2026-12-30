@@ -67,6 +67,7 @@ object Design {
     const val groupInset = 16
     const val groupVerticalInset = 12
     const val groupActionGap = 12
+    const val playerCompactWidth = 472
     const val playerWrapWidth = 520
     const val railWidth = 106
     const val sidebarWidth = 187

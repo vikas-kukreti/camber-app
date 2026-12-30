@@ -74,6 +74,7 @@
       "groupActionGap": 12
     },
     "timer": {
+      "playerCompactWidth": 472,
       "playerWrapWidth": 520
     },
     "sidebar": {

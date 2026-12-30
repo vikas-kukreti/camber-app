@@ -89,6 +89,8 @@ def component_metrics(spec):
             raise ValueError(f"Expected increasing sizes: {group}")
     if metrics["railWidth"] - 2 * metrics["railInset"] < metrics["desktopTarget"]:
         raise ValueError("Compact navigation must leave room for a full control target")
+    if metrics["playerCompactWidth"] >= metrics["playerWrapWidth"]:
+        raise ValueError("The compact player must fit below the standard player width")
     return metrics
 
 
