@@ -1,0 +1,26 @@
+# After ./build.sh iphonesimulator, generate this separate simulator project
+# with xcodegen generate --spec shortcut-tests.yml and test its Phone scheme.
+include: [project.yml]
+name: ShortcutTests
+targets:
+  Phone:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.shortcuttests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) IMMERSIVE_FIXTURE
+    scheme:
+      testTargets: [PhoneShortcutTests]
+  LiveTimer:
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.shortcuttests.live
+  PhoneShortcutTests:
+    platform: iOS
+    type: bundle.ui-testing
+    sources: [PhoneTests]
+    dependencies:
+      - target: Phone
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.focuscore.shortcuttests.ui
+        TEST_TARGET_NAME: Phone
