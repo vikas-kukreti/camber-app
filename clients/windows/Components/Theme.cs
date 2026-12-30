@@ -41,6 +41,8 @@ static class Theme
     internal static readonly SolidColorBrush FeaturedField = Swatch(Design.FeaturedField),
         FeaturedInk = Swatch(Design.FeaturedInk), FeaturedDetail = Swatch(Design.FeaturedDetail),
         FeaturedSignal = Swatch(Design.FeaturedSignal), FeaturedPlayInk = Swatch(Design.FeaturedPlayInk);
+    internal static readonly SolidColorBrush ImmersiveTopic = Swatch(Design.ImmersiveTopic),
+        ImmersiveDigits = Swatch(Design.ImmersiveDigits);
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
     internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge);
     // The selected break preset can scroll directly behind Back in narrow windows.

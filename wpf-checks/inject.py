@@ -27,6 +27,6 @@ p=src/'PlanBackdrop.cs'
 t=p.read_text()
 p.write_text((t[:t.index('            enabled = !')]+'''            enabled = !fixtureOpaque;
 '''+t[t.index('            if (scroll == viewport) CaptureFill.Opacity'):]).replace('Action? refreshBackdrop;', 'bool fixtureOpaque; Action? refreshBackdrop;'))
-for name in ['Program.cs','SlideWindow.cs','Components/Layout.cs','Components/Navigation.cs']:
+for name in ['Program.cs','SlideWindow.cs','Components/Layout.cs','Components/Navigation.cs','ImmersiveWindow.cs']:
     p=src/name
     p.write_text(p.read_text().replace('SystemParameters.ClientAreaAnimation','Planner.Components.Theme.fixtureMotion'))

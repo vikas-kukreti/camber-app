@@ -215,13 +215,182 @@
             PhaseFixture(300,rest:true,retained:true);await Expanded("break-paused");
             foreach(var set in new[]{points,ends})foreach(var r in set.Values)
                 Check((r.TopLeft-set["focus"].TopLeft).Length<=1&&(r.BottomRight-set["focus"].BottomRight).Length<=1,"expanded anchor "+r);
-            var hide=All(overlay!).OfType<Button>().Single(b=>Name(b)=="Hide time");
-            hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));overlay!.UpdateLayout();
-            Snap("eye-immediate",overlay);
-            Check(largeClock!.Text==""&&focusProgress==null&&All(overlay).OfType<Button>().Any(b=>Name(b)=="Show time"),"eye privacy");
-            await Task.Delay(110);Snap("eye-mid",overlay);
-            overlay!.Close();await Task.Delay(320);
-            Snap("eye-plan");
-            Check(clockDigits.Text==""&&miniProgress==null,"eye compact privacy");
+            // The new eye is an independent native button. Exercise the
+            // production routed key handlers and UI Automation invoke peers.
+            Button Toolbar(string title)=>All(overlay!).OfType<Button>().Single(b=>Name(b)==title);
+            Button Eye()=>Toolbar(Design.ImmersiveMode);
+            Button Options()=>Toolbar("Timer options");
+            string Status(DependencyObject item)=>System.Windows.Automation.AutomationProperties.GetItemStatus(item);
+            bool KeyEvent(UIElement el,Key key,RoutedEvent route){
+                var args=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(el)!,Environment.TickCount,key){RoutedEvent=route};
+                el.RaiseEvent(args);return args.Handled;
+            }
+            void InvokeButton(Button b){
+                var peer=new System.Windows.Automation.Peers.ButtonAutomationPeer(b);
+                Check(peer.GetName()==Name(b)&&b.IsEnabled&&b.IsVisible,"button peer "+Name(b));
+                ((System.Windows.Automation.Provider.IInvokeProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!).Invoke();
+            }
+            async Task OpenEye(string key,bool keyboard){
+                var eye=Eye();var options=Options();var win=overlay!;
+                var capture=Toolbar("Capture a distraction");
+                var before=session!.ToJsonString();
+                capture.Focus();capture.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+                Check(eye.IsKeyboardFocused,"capture to eye via Tab order "+key);
+                eye.Focus();await Task.Delay(60);Snap(key+"-button",win);
+                var e=Box(eye,win);var m=Box(options,win);
+                Log($"{key} capture {Box(capture,win)}, eye {e}, options {m}, focus {eye.IsKeyboardFocused}, hidden {hideTime}");
+                Check(e.Width>=44&&e.Height>=44&&m.Width>=44&&m.Height>=44&&e.Left>=Box(capture,win).Right&&m.Left>=e.Right&&m.Right<=win.ActualWidth,"toolbar targets");
+                if(key=="eye-paused"){
+                    eye.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+                    Check(options.IsKeyboardFocused,"eye to options via Tab order");
+                    options.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous));
+                    Check(eye.IsKeyboardFocused,"reverse Tab to eye");eye.Focus();
+                }
+                if(keyboard){
+                    bool handled=KeyEvent(eye,Key.Enter,Keyboard.KeyDownEvent);
+                    Log("eye Enter handled="+handled);
+                    await Task.Delay(90);
+                    if(immersive==null){Check(false,"Enter activation");InvokeButton(eye);}
+                }else InvokeButton(eye);
+                await Task.Delay(160);
+                if(immersive==null)throw new Exception("No active immersive HWND: "+key+" overlay active="+win.IsActive);
+                Check(immersive.IsActive&&immersive.Owner==win&&session!.ToJsonString()==before,key+" session/owner");
+            }
+            Rect ScreenFrame(string key,string expectedTopic,string expectedClock){
+                var w=immersive!;w.UpdateLayout();var exit=(Button)w.Content;
+                var group=(Viewbox)exit.Content;var panel=(StackPanel)group.Child;
+                var topic=(TextBlock)panel.Children[0];var line=(Grid)panel.Children[1];
+                var digits=(TextBlock)((Viewbox)line.Children[0]).Child;
+                var r=Box(group,w);var full=Box(exit,w);
+                var status=Status(exit);
+                Log($"{key}: {full} group {r} topic '{topic.Text}', clock '{digits.Text}', UIA '{status}', exit focused {exit.IsKeyboardFocused}");
+                Check(w.Background==Brushes.Black&&full.Left==0&&full.Top==0&&full.Width==w.ActualWidth&&full.Height==w.ActualHeight&&
+                    exit.IsKeyboardFocused&&Name(exit)==Design.ExitImmersive&&panel.Children.Count==2,key+" full screen exit");
+                Check(r.Left>=23.99&&r.Top>=23.99&&r.Right<=full.Right-23.99&&r.Bottom<=full.Bottom-23.99,key+" safe area");
+                Check(topic.Text==expectedTopic&&digits.Text==expectedClock&&topic.Foreground==ImmersiveTopic&&digits.Foreground==ImmersiveDigits,key+" topic/clock");
+                if(expectedClock=="")
+                    Check(!line.IsVisible&&Name(digits)==""&&!status.Any(char.IsDigit)&&!status.Contains("remaining")&&!status.Contains("elapsed"),key+" private accessibility");
+                else Check(line.IsVisible&&status.Contains(Name(digits))&&Name(digits).Length>0&&Box(topic,w).Bottom<=Box(digits,w).Top,key+" reading order");
+                Snap(key,w);return r;
+            }
+            async Task ExitScreen(bool escape){
+                var w=immersive!;var exit=(Button)w.Content;var opener=w.Opener;
+                var before=session!.ToJsonString();
+                if(escape)Check(KeyEvent(exit,Key.Escape,Keyboard.PreviewKeyDownEvent),"Esc handled");
+                else InvokeButton(exit);
+                await Task.Delay(180);
+                Log($"exit {(escape?"Escape":"UIA Invoke")} to {Name(opener)}, focus {opener.IsKeyboardFocused}, active {Window.GetWindow(opener)?.IsActive}");
+                Check(immersive==null&&opener.IsKeyboardFocused&&session!.ToJsonString()==before,"exit restores opener and session");
+                if(immersive!=null){immersive.Close();await Task.Delay(120);}
+            }
+            async Task Privacy(string key,bool keyboard){
+                var options=Options();var menu=options.ContextMenu!;
+                bool toHidden=!hideTime;var expected=toHidden?"Hide time":"Show time";
+                var before=session!.ToJsonString();
+                options.Focus();
+                if(keyboard)Check(KeyEvent(options,Key.Apps,Keyboard.KeyUpEvent),"Apps handled");
+                else InvokeButton(options);
+                await Task.Delay(140);
+                var choice=menu.Items.OfType<MenuItem>().Single();
+                Check(menu.IsOpen&&choice.Header.ToString()==expected&&choice.IsEnabled&&choice.ActualHeight>=44,key+" privacy item");
+                Log($"{key}: {choice.Header} {choice.RenderSize} Apps={keyboard} menu focus={choice.IsKeyboardFocused}");
+                if(keyboard)Check(choice.IsKeyboardFocused,key+" Apps to first item");
+                if(menu.IsVisible)Snap(key+"-menu",menu);
+                bool observed=false;
+                choice.Click+=(_,_)=>{
+                    observed=true;overlay!.UpdateLayout();
+                    Log($"{key} in Click: hidden={hideTime} digits='{largeClock!.Text}', progress={focusProgress!=null}, UIA='{Name(largeClock)}'");
+                    Check(hideTime==toHidden&&(largeClock.Text=="")==toHidden&&(focusProgress==null)==toHidden&&(Name(largeClock)=="")==toHidden,key+" immediate privacy");
+                    Snap(key+"-immediate",overlay);
+                };
+                if(keyboard){choice.Focus();KeyEvent(choice,Key.Enter,Keyboard.KeyDownEvent);}
+                else {
+                    var peer=new System.Windows.Automation.Peers.MenuItemAutomationPeer(choice);
+                    ((System.Windows.Automation.Provider.IInvokeProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!).Invoke();
+                }
+                await Task.Delay(90);
+                if(!observed){
+                    Check(false,key+" native item activation");
+                    menu.IsOpen=false;choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(60);
+                }
+                Snap(key+"-settled",overlay!);
+                Log($"{key}: menu closed={!menu.IsOpen}, focus restored={Options().IsKeyboardFocused}, session unchanged={session!.ToJsonString()==before}");
+                Check(!menu.IsOpen&&immersive==null&&session!.ToJsonString()==before&&hideTime==toHidden&&Eye().IsVisible,key+" separate privacy");
+                if(menu.IsOpen)menu.IsOpen=false;
+            }
+            await OpenEye("eye-break",false);ScreenFrame("immersive-break","Break","05:00");
+            await ExitScreen(true);
+            await Privacy("privacy-hide",true);await Privacy("privacy-restore",true);
+            await Privacy("privacy-hide-again",false);await OpenEye("eye-hidden",true);
+            ScreenFrame("immersive-hidden","Break","");await ExitScreen(false);
+            overlay!.Close();await Task.Delay(320);Snap("hidden-return-plan");
+            Check(clockDigits.Text==""&&miniProgress==null,"privacy on return");
+            Expand();await Task.Delay(330);await Privacy("privacy-show",false);
+            PhaseFixture(notes:true);await Task.Delay(300);
+            fixtureMotion=!Dark;
+            await OpenEye("eye-paused",true);
+            var screen=immersive!;
+            var face=(Viewbox)((Button)screen.Content).Content;
+            var transform=(TranslateTransform)face.RenderTransform;
+            var center=ScreenFrame("immersive-entry","Review proposal","1:00:00");
+            Check(Math.Abs(center.X+center.Width/2-screen.ActualWidth/2)<1&&Math.Abs(center.Y+center.Height/2-screen.ActualHeight/2)<1,"entry centered");
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            var original=session!.ToJsonString();
+            var destination=Planner.Components.ImmersiveLayout.Offset(1,screen.ActualWidth,screen.ActualHeight,face.ActualWidth,face.ActualHeight);
+            // Observe the native sixty-second timer. Do not fast-forward it.
+            await Task.Delay(58700);
+            Check(transform.X==0&&transform.Y==0,"stationary before minute");
+            bool moved=false,mid=false;
+            while(elapsed.ElapsedMilliseconds<63600){
+                await Task.Delay(15);
+                if(transform.X==0&&transform.Y==0)continue;
+                if(!moved)Log($"native minute move {elapsed.ElapsedMilliseconds}ms after entry frame, motion={fixtureMotion}");moved=true;
+                if(Math.Abs(transform.X-destination.X)<.01&&Math.Abs(transform.Y-destination.Y)<.01)break;
+                if(!mid&&Math.Abs(transform.X)>Math.Abs(destination.X)*.25){
+                    mid=true;ScreenFrame("immersive-motion-mid","Review proposal","1:00:00");
+                }
+            }
+            var end=ScreenFrame("immersive-minute","Review proposal","1:00:00");
+            Check(moved&&mid==fixtureMotion&&Math.Abs(transform.X-destination.X)<.01&&Math.Abs(transform.Y-destination.Y)<.01&&session!.ToJsonString()==original,"minute position and pause");
+            Log($"motion intermediate={mid}, start {center}, end {end}, expected shift {destination}");
+            fixtureMotion=true;
+            var rootId=session!["id"]!.ToString();
+            void Snapshot(string id,string title,bool rest=false,bool free=false,int seconds=3599){
+                var n=state!.DeepClone();n["serial"]=(long)state["serial"]!+1;
+                var s=n["session"]!;s["id"]=id;s["title"]=title;s["resting"]=rest;s["remainingFocus"]=rest?15:0;
+                if(free)s["task"]="";
+                s["end"]=(long)s["pause"]!+seconds*1000L;
+                Accept(n);UpdateClock();
+            }
+            Snapshot(rootId,"Review proposal");await Task.Delay(130);
+            var shortClock=ScreenFrame("immersive-hour-crossing","Review proposal","59:59");
+            Check(shortClock==end,"steady hour boundary");
+            Snapshot(rootId+"-rest","Review proposal",rest:true,seconds:300);await Task.Delay(150);
+            ScreenFrame("immersive-interval-break","Break","05:00");
+            Snapshot(rootId+":15","Break",seconds:900);await Task.Delay(160);
+            ScreenFrame("immersive-task-named-break","Break","15:00");
+            Check(Status((Button)screen.Content).StartsWith("Break, Paused"),"actual Break title");
+            var longTopic="Review the project budget and prepare a summary of the cost estimates and delivery schedule for the first quarter";
+            Snapshot(rootId+":15",longTopic,seconds:900);await Task.Delay(140);
+            ScreenFrame("immersive-long",longTopic,"15:00");
+            ToggleTime();ScreenFrame("immersive-hide-immediate",longTopic,"");
+            ToggleTime();ScreenFrame("immersive-restore-immediate",longTopic,"15:00");
+            await ExitScreen(false);Snap("eye-restored",overlay!);
+            Snapshot("free-sample","Untitled",free:true);await Task.Delay(160);
+            await OpenEye("eye-free",false);ScreenFrame("immersive-free","Focus","59:59");
+            Snapshot("replacement","Replacement",free:true);await Task.Delay(180);
+            Check(immersive==null&&overlay!.IsActive,"replacement dismissed immersive");
+            Snap("replacement",overlay!);overlay!.Close();await Task.Delay(340);
+            var compact=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
+            compact.Focus();KeyEvent(compact,Key.Apps,Keyboard.KeyUpEvent);await Task.Delay(150);
+            var choices=compact.ContextMenu!.Items.OfType<MenuItem>().ToList();
+            Log("compact options: "+string.Join(", ",choices.Select(c=>c.Header)));
+            Check(choices.Any(c=>c.Header.ToString()=="Hide time"),"compact privacy");
+            var immersiveChoice=choices.Single(c=>c.Header.ToString()==Design.ImmersiveMode);
+            if(compact.ContextMenu.IsVisible)Snap("compact-menu",compact.ContextMenu);
+            immersiveChoice.Focus();KeyEvent(immersiveChoice,Key.Enter,Keyboard.KeyDownEvent);
+            await Task.Delay(330);Check(immersive!=null,"compact Enter");
+            if(immersive!=null){ScreenFrame("immersive-from-compact","Focus","59:59");await ExitScreen(true);}
+            Snap("compact-return");
             Log($"completed {failures} failures");
             if(failures>0)throw new Exception("Review trace failures");

@@ -75,6 +75,7 @@ sealed partial class Agenda : Window
     Action? refreshSettings;
     SlideWindow? settingsPage;
     SlideWindow? overlay;
+    ImmersiveWindow? immersive;
     string? expandedNext;
     bool needsDraw;
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized &&
@@ -375,6 +376,7 @@ sealed partial class Agenda : Window
         var previous = session;
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
+        if (immersive != null && !FocusPlan.SameTimer(previous, session)) immersive.Close();
         if (noticeMove != null && !MoveIsCurrent(noticeMove)) DismissNotice();
         refreshSuggestionMoves?.Invoke();
         refreshSync?.Invoke();
@@ -408,14 +410,14 @@ sealed partial class Agenda : Window
             promptHeading = previous?["rest"]?.GetValue<int>() == 0 ? "Focus complete" : Design.BreakComplete;
             DismissNotice();
             viewport.ScrollToTop();
-            if (!IsActive && overlay?.IsActive != true)
+            if (!IsActive && overlay?.IsActive != true && immersive?.IsActive != true)
                 Notify(promptHeading, Design.WhatsNext);
         }
         if (change)
         {
             morningId = null;
             if (session != null) DismissNotice();
-            if (!prompt && !IsActive && overlay?.IsActive != true && (session != null || finished) &&
+            if (!prompt && !IsActive && overlay?.IsActive != true && immersive?.IsActive != true && (session != null || finished) &&
                 !OwnedWindows.OfType<Window>().Any(w => w.IsActive))
             {
                 Notify(session == null ? "Session complete" :
@@ -532,6 +534,7 @@ sealed partial class Agenda : Window
         var label = hideTime ? "" : ClockText(value);
         var description = hideTime ? "" : TimeDescription(value, countUp);
         updateTrayClock?.Invoke(session, label);
+        immersive?.Update(FocusPlan.Topic(session), Phase(session), label, description);
         if (!plannerVisible && overlay == null) return;
         var elapsed = 1 - Math.Clamp((double)value / Math.Max(1, duration), 0, 1);
         if (overlay != null && largeClock != null)
@@ -567,6 +570,25 @@ sealed partial class Agenda : Window
             TimerVisibility();
         };
         overlay.Show(); TimerVisibility();
+    }
+
+    void EnterImmersive(JsonNode shown, Button opener)
+    {
+        if (immersive != null || session?["id"]?.ToString() != shown["id"]!.ToString() ||
+            Window.GetWindow(opener) is not { IsActive: true, IsEnabled: true } owner) return;
+        // A separate owned HWND keeps both the planner's normal/maximized
+        // placement and the existing expanded page intact.
+        var window = immersive = new ImmersiveWindow(owner, opener);
+        window.Closed += (_, _) =>
+        {
+            immersive = null;
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (owner.IsActive && window.Opener.IsVisible) window.Opener.Focus();
+            }, DispatcherPriority.Input);
+        };
+        UpdateClock();
+        window.Present();
     }
     // The plan and fullscreen timer share the phase brushes. Reversing a
     // transition starts at the displayed color even after a control rebuild.
@@ -653,6 +675,7 @@ sealed partial class Agenda : Window
         }
         Track(toggle, "toggle");
         Track(finish, current == null ? "stop" : "complete");
+        var privacy = new MenuAction(TimeAction, ToggleTime, Symbol.Clock);
         if (!expanded)
         {
             var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
@@ -683,8 +706,14 @@ sealed partial class Agenda : Window
                 else if (string.CompareOrdinal(current["day"]!.ToString(), Today) < 0)
                     actions.Add(new(Design.MoveToToday, () => MoveToToday(current), Symbol.Schedule));
             }
-            actions.Add(new(TimeAction, ToggleTime, hideTime ? Symbol.Eye : Symbol.EyeOff));
-            var more = MenuButton(Symbol.More, "Timer options", signal, actions.ToArray());
+            Button more = null!;
+            // Let the native context menu return activation to the planner
+            // before showing another window. Recheck the session and owner then.
+            actions.Add(new(Design.ImmersiveMode, () => Dispatcher.InvokeAsync(
+                () => EnterImmersive(s, more), DispatcherPriority.ContextIdle), Symbol.Eye));
+            actions.Add(privacy);
+            more = MenuButton(Symbol.More, "Timer options", signal, actions.ToArray());
+            if (immersive?.Owner == this) immersive.Opener = more;
             if (current != null) System.Windows.Automation.AutomationProperties.SetHelpText(more, EndAndKeepOpen);
             Track(more, "more");
             var card = new StackPanel();
@@ -706,12 +735,16 @@ sealed partial class Agenda : Window
         Track(back, "back");
         var capture = SymbolButton(Symbol.Add, "Capture a distraction", () => SessionEntry(), Paper, Accent);
         capture.ToolTip = "Save to Inbox (Ctrl+K)";
-        var visibility = SymbolButton(hideTime ? Symbol.Eye : Symbol.EyeOff, TimeAction, ToggleTime, Paper, Muted);
-        capture.Margin = new Thickness(0, 14, 0, 4);
-        visibility.Margin = new Thickness(0, 14, 20, 4);
+        var eye = IconButton(Symbol.Eye, Design.ImmersiveMode, ink: Muted);
+        eye.Click += (_, _) => EnterImmersive(s, eye);
+        if (immersive != null && immersive.Owner == overlay) immersive.Opener = eye;
+        var options = MenuButton(Symbol.More, "Timer options", Muted, privacy);
+        capture.Margin = eye.Margin = new Thickness(0, 14, 0, 4);
+        options.Margin = new Thickness(0, 14, 20, 4);
         Track(capture, "capture");
-        Track(visibility, "time");
-        Docked(layout, ReadingRow(back, back, capture, visibility), Dock.Top);
+        Track(eye, "immersive");
+        Track(options, "more");
+        Docked(layout, ReadingRow(back, back, capture, eye, options), Dock.Top);
         var recovery = SyncRecovery(expanded: true);
         Track(recovery, "sync");
         Docked(layout, recovery, Dock.Top);
