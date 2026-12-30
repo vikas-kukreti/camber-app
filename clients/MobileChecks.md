@@ -4,6 +4,8 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 
 ## P0
 
+- Launch an empty Today on iPhone, leave and return, then complete the last task. Inspect the first visible frame and the full illustration animation at normal size and at 320 × 568 with accessibility text in both appearances. The book must stay on the desk and clear the heading. Reduce Motion should show the settled drawing immediately.
+
 - When changing [shared controls](../brand/Components.md), compare each mobile variant to the same control on a second screen. Inspect presets in the editor and focus sheet, task groups in Today and Inbox, and primary actions in both player layouts. Desktop sidebar sizes and hover states must leave phone hit areas, row spacing and gestures unchanged.
 
 - Sample both ends of Up next for a uniform `#F1F8F3` in light mode and `#03180C` in dark mode. Compare the lightness and title contrast with an ordinary task row in each appearance. Check supporting text, the completion ring, solid play circle and caption. Start a different task and verify that the former suggestion regains ordinary row colors. Stop the timer and check the new suggestion.
