@@ -70,6 +70,44 @@ static partial class UI
         return (primary, other);
     }
 
+    // Let long task details scroll independently of the clock and transport.
+    // Reserve the same secondary action area for a break as for a task.
+    internal static Grid ExpandedPlayer(StackPanel summary, FrameworkElement? digits, StackPanel timing,
+        StackPanel controls, StackPanel secondary, string endLabel)
+    {
+        var scroll = new ScrollViewer { Content = summary, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        summary.VerticalAlignment = VerticalAlignment.Bottom;
+        var face = new Border { Child = digits };
+        var body = ReadingColumn(scroll, scroll, face, timing, controls, secondary);
+        body.Margin = new Thickness(24, 8, 24, 12);
+        var clockRow = body.RowDefinitions[1];
+        if (digits != null) clockRow.Height = new GridLength(.55, GridUnitType.Star);
+        double pairedWidth = 0;
+        void Arrange()
+        {
+            var separate = body.ActualWidth < pairedWidth;
+            secondary.Orientation = separate ? Orientation.Vertical : Orientation.Horizontal;
+            secondary.MinHeight = (separate ? 2 : 1) * Math.Max(Design.DesktopTarget, Math.Ceiling(TypeSize(20)) + 20);
+            var tight = body.ActualHeight < TypeSize(350);
+            controls.Margin = new Thickness(0, tight ? 12 : 42, 0, 6);
+            if (digits != null) face.Padding = new Thickness(0, tight ? 4 : 12, 0, tight ? 6 : 16);
+        }
+        void Measure()
+        {
+            const int chrome = 21 + 6 + 2 * (14 + 3);
+            pairedWidth = WidestLabel(Design.Metadata, Design.AddResumeNote, Design.EditResumeNote) +
+                WidestLabel(Design.Metadata, endLabel) + 2 * chrome + Design.ControlGap;
+            body.MaxWidth = Math.Max(620, TypeSize(420));
+            body.MaxHeight = (digits == null ? 180 : 380) + TypeSize(140);
+            clockRow.MaxHeight = digits == null ? 0 : 176;
+            Arrange();
+        }
+        Measure();
+        body.SizeChanged += (_, _) => Arrange();
+        OnTypeChange(body, Measure);
+        return body;
+    }
+
     internal static Grid PlayerStrip(TextBlock clock, StackPanel details, Button expand,
         Button toggle, Button finish, Button more)
     {
@@ -86,10 +124,12 @@ static partial class UI
         {
             primary = WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer);
             secondary = WidestLabel(Design.ActionLabelSize, Design.FinishTask, Design.SkipBreak, Design.EndSession);
-            var phase = WidestLabel(Design.Metadata, "Break paused  ", "Counting up  ", Design.Focusing + "  ");
-            var digits = WidestLabel(18, "8:88:88");
+            // Count up can reach two-digit hours; a paused break uses a
+            // longer phase but only minutes and seconds.
+            var longClock = WidestLabel(Design.Metadata, "Counting up  ") + WidestLabel(18, "88:88:88");
+            var pausedBreak = WidestLabel(Design.Metadata, "Break paused  ") + WidestLabel(18, "88:88");
             compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
-            minimum = phase + digits + compactActions + 40;
+            minimum = Math.Max(longClock, pausedBreak) + compactActions + 40;
             if (strip.ActualWidth > 0) Arrange(strip.ActualWidth);
         }
         void Arrange(double width)
@@ -102,7 +142,7 @@ static partial class UI
             toggle.MinWidth = Math.Max(compact ? 96 : 106, primary + chrome + 2 * (padding - 4));
             finish.MinWidth = Math.Max(compact ? 120 : 132, secondary + chrome + 2 * (padding - 4));
             clock.FontSize = TypeSize(compact ? 18 : 21);
-            details.Margin = compact ? new Thickness(3, 0, 4, 0) : new Thickness(8, 0, 12, 0);
+            details.Margin = compact ? new Thickness(3, 0, 4, 0) : new Thickness(6, 0, 6, 0);
             expand.Padding = new Thickness(compact ? 0 : 4, 0, 0, 0);
             expand.Margin = new Thickness(compact ? 2 : 8, 5, stacked ? 8 : 0, stacked ? 0 : 5);
             Grid.SetRow(actions, stacked ? 1 : 0);

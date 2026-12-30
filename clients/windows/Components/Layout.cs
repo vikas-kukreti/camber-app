@@ -13,6 +13,7 @@ static partial class UI
     internal static double WidestLabel(int size, params string[] choices)
     {
         var sample = Text("", size);
+        System.Windows.Documents.Typography.SetNumeralAlignment(sample, FontNumeralAlignment.Tabular);
         double width = 0;
         foreach (var choice in choices)
         {
@@ -81,6 +82,9 @@ static partial class UI
     // constant when the caption changes and excludes the live timer action.
     internal static void FitScheduleCaption(Button button, TextBlock caption, Button edit, string title, string metadata)
     {
+        // The calendar already has its own padding. Keep the title aligned
+        // and use the space on its right for the complete overnight range.
+        edit.Padding = new Thickness(edit.Padding.Left, edit.Padding.Top, 2, edit.Padding.Bottom);
         caption.Visibility = Visibility.Collapsed;
         double required = 0;
         void Arrange()
@@ -92,7 +96,7 @@ static partial class UI
                 var action = WidestLabel(Design.ActionLabelSize, caption.Text) + caption.Margin.Left + 21;
                 // Include both button templates' three-unit target gutters.
                 required = text + edit.Padding.Left + edit.Padding.Right + action +
-                    button.Padding.Left + button.Padding.Right + 12 + 2;
+                    button.Padding.Left + button.Padding.Right + 12 + Design.ControlGap;
             }
             caption.Visibility = edit.ActualWidth + button.ActualWidth >= required
                 ? Visibility.Visible : Visibility.Collapsed;

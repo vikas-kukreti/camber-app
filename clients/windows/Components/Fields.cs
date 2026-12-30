@@ -68,7 +68,8 @@ static partial class UI
             // Measure the destination against the whole empty field. The
             // shortcut can disappear without reducing the hint's own width.
             fitShortcut = () => keys.Visibility =
-                input.Text.Length == 0 && hint.ActualWidth + Design.ControlGap + keys.ActualWidth + Design.GroupInset <= slot.ActualWidth
+                input.Text.Length == 0 && WidestLabel(Design.SectionTitle, hint.Text) +
+                    Design.ControlGap + keys.ActualWidth + Design.GroupInset <= slot.ActualWidth
                     ? Visibility.Visible : Visibility.Hidden;
             void Fit(object? sender, SizeChangedEventArgs args) => fitShortcut();
             slot.SizeChanged += Fit;

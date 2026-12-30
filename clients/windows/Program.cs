@@ -701,7 +701,7 @@ sealed partial class Agenda : Window
             return Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
         }
         var layout = new DockPanel { Background = Paper };
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620, Margin = new Thickness(24) };
+        var stack = new StackPanel();
         var back = BackToPlan(() => overlay?.Close());
         Track(back, "back");
         var capture = SymbolButton(Symbol.Add, "Capture a distraction", () => SessionEntry(), Paper, Accent);
@@ -725,16 +725,9 @@ sealed partial class Agenda : Window
         if (reveal) Appear(phase);
         Center(stack, phase);
         var heading = Text(rest ? Design.BreakTitle : title, Design.TimerTitle);
-        heading.TextTrimming = TextTrimming.CharacterEllipsis;
-        heading.MaxHeight = 132;
         Center(stack, heading);
         if (current?["resumeNote"]?.ToString() is { Length: > 0 } savedNote)
-        {
-            var note = Text("Resume: " + savedNote, 16, signal);
-            note.MaxHeight = 74;
-            note.TextTrimming = TextTrimming.CharacterEllipsis;
-            Center(stack, note);
-        }
+            Center(stack, Text("Resume: " + savedNote, 16, signal));
         if (rest)
         {
             Center(stack, Text(Design.BreakHint, 16, Muted));
@@ -773,31 +766,31 @@ sealed partial class Agenda : Window
         largeClock = Text("", Design.TimerDigits * 2);
         System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         largeClock.TextWrapping = TextWrapping.NoWrap;
-        if (!hideTime) stack.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
-            Height = 148, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 16) });
+        var digits = hideTime ? null : new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center };
+        var timing = new StackPanel();
         focusProgress = null;
         if (timed)
         {
             var bar = ElapsedBar(signal, true, out focusProgress);
             bar.MaxWidth = 430;
             bar.Margin = new Thickness(0, 0, 0, 10);
-            stack.Children.Add(bar);
+            timing.Children.Add(bar);
             var end = FocusPlan.LocalEnd(s, DateTimeOffset.Now);
             var detail = !running || Preparing(s) ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
                 rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
-            Center(stack, Text(detail, Design.Metadata, Muted));
+            Center(timing, Text(detail, Design.Metadata, Muted));
         }
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        controls.Margin = new Thickness(0, 42, 0, 6);
         controls.Children.Add(toggle);
         controls.Children.Add(finish);
-        stack.Children.Add(controls);
+        var secondary = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         if (retained != null)
         {
             var continueTask = SymbolButton(Symbol.Play, FocusPlan.ContinueTask, ContinueTask, Brushes.Transparent, signal);
             DescribeStart(continueTask, StartMinutes(retained), $"End break and continue {retained["title"]}");
             Track(continueTask, "continue");
-            stack.Children.Add(continueTask);
+            secondary.Children.Add(continueTask);
         }
         if (current != null)
         {
@@ -805,10 +798,10 @@ sealed partial class Agenda : Window
             var note = SymbolButton(Symbol.Edit, ResumeNoteAction(current), () => SessionEntry(current), Paper, Accent, Design.Metadata);
             Track(stop, "stop");
             Track(note, "note");
-            stack.Children.Add(new WrapPanel { Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center, Children = { note, stop } });
+            secondary.Children.Add(note);
+            secondary.Children.Add(stop);
         }
-        layout.Children.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        layout.Children.Add(ExpandedPlayer(stack, digits, timing, controls, secondary, EndAndKeepOpen));
         return layout;
     }
 

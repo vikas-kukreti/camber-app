@@ -39,14 +39,18 @@
             Check(hover.Opacity>.08&&focus.Opacity==0,"hover");
             Hover(false);selectedNav.Focus();await Task.Delay(190);Snap("selected-focus");Log($"focused {hover.Opacity}, ring {focus.Opacity}");
             Check(hover.Opacity<.01&&focus.Opacity>.7,"focus");
+            Keyboard.ClearFocus();
             async Task Dest(string key){
                 await Task.Delay(220);Snap(key);
                 var h=placeholder!;var shortcut=All(capturePanel).OfType<TextBlock>().Single(b=>b.Text=="Ctrl+K");
                 Log($"{key}: {h.Text} {Box(h)}, shortcut {shortcut.Visibility}, header {Box(header)}, viewport {Box(viewport)}");
                 Check(h.IsVisible&&h.Text==Name(captureTitle)&&h.TextTrimming==TextTrimming.None&&(!shortcut.IsVisible||Box(h).Right+7<=Box(shortcut).Left),key+" destination");
+                Check(!shortcut.IsVisible || h.ActualHeight<1.6*h.FontSize,key+" shortcut on wrapped hint");
                 Check(All(header).OfType<Button>().Where(b=>b.IsVisible).All(b=>b.ActualWidth>=44&&b.ActualHeight>=44&&Box(b).Right<=shell.ActualWidth+1),key+" targets");
             }
             await Resize(564,2.25,644);await Dest("featured-225");
+            Check(All(header).OfType<TextBlock>().Any(t=>t.Text.Contains("\u00a0")&&t.ActualHeight<1.6*t.FontSize),"short date");
+            viewport.ScrollToEnd();await Task.Delay(180);Snap("featured-225-end");
             Navigate(Page.Inbox);await Dest("inbox-225");
             Navigate(Page.Upcoming);await Dest("upcoming-225");
             SelectDay(DateTime.Today.AddDays(10));await Dest("selected-225");
@@ -98,6 +102,16 @@
                 Check(txt.Contains("next\u00a0day")&&meta.ActualHeight<=19&&Box(RowPhase()).Left-Box(move).Right>=11.9,"overnight "+w);
             }
             Check(sizes[746]==sizes[747],"747 reflow");
+            var captionThreshold=0;
+            for(int w=780;w<=830;w++){
+                shell.Width=w;shell.UpdateLayout();
+                var meta=All(taskButtons[0]).OfType<TextBlock>().Single(t=>ContentText(t).Contains("Yesterday"));
+                Check(meta.ActualHeight<=19,"caption reflow "+w);
+                if(ScheduleAction().ActualWidth>50&&captionThreshold==0){
+                    captionThreshold=w;Log($"caption first visible {w} text {Box(meta)} schedule {Box(ScheduleAction())}");Snap("schedule-threshold");
+                }
+            }
+            Check(captionThreshold>780,"caption measurement");
             async Task Clocks(string key){
                 await Task.Delay(290);
                 foreach(int w in new[]{610,746,747}){
@@ -109,13 +123,15 @@
                     var primary=All(timerRow).OfType<Button>().First(b=>Name(b) is "Pause" or "Resume");
                     Snap($"{key}-{viewport.ActualWidth}");
                     Log($"{key}: {visible} needs {sample.DesiredSize.Width} available {clock.ActualWidth}, {Name(primary)} {Box(primary)}, width {viewport.ActualWidth}");
-                    Check(sample.DesiredSize.Width<=clock.ActualWidth+.5&&primary.ActualHeight>=44&&clockDigits.Text.Length>0,"clock "+key+" "+w);
+                    Check(sample.DesiredSize.Width+1<=Box(primary).Left-Box(clock).Left-(w==747?9:7)&&primary.ActualHeight>=44&&clockDigits.Text.Length>0,"clock "+key+" "+w);
+                    Check(clock.FontSize==(w==747?21:18),"clock mode "+key+" "+w);
                     if(key=="hour")Check(clockDigits.Text=="1:00:00"&&Name(primary)=="Resume","hour resume "+w);
                 }
             }
             await Clocks("hour");PhaseFixture(86400);await Clocks("maximum");
             PhaseFixture(300,rest:true);await Clocks("paused-break");
             PhaseFixture(86400,paused:false,count:true);await Clocks("count-up");
+            PhaseFixture(86400,count:true);await Clocks("count-up-paused");
             PhaseFixture(3600,paused:false);await Task.Delay(320);
             Log($"progress before reversal {miniProgress?.ScaleX}");
             Check(miniProgress?.ScaleX is >.2 and <.4,"partial progress");
@@ -137,25 +153,28 @@
             Check(clockDigits.Text==""&&miniProgress==null,"compact privacy");
             Log($"reduced: immediate open, hidden clock '{clockDigits.Text}', no progress {miniProgress==null}");
             ToggleTime();fixtureMotion=true;
+            await Resize(564,2.25,644);Snap("narrow-focus");
             await Resize(730,2.25);
             PhaseFixture(paused:false,notes:true);await Task.Delay(300);Expand();await Task.Delay(400);
-            var points=new Dictionary<string,Rect>();
+            var points=new Dictionary<string,Rect>();var ends=new Dictionary<string,Rect>();
             async Task Expanded(string id){
                 await Task.Delay(340);var win=overlay!;
                 var primary=All(win).OfType<Button>().Single(b=>Name(b) is "Pause" or "Resume");
                 var secondary=All(win).OfType<Button>().Single(b=>Name(b) is "Finish task" or "Skip break");
                 var view=All(win).OfType<ScrollViewer>().First();
-                var p=points[id]=Box(primary,win);var q=Box(secondary,win);
+                var p=points[id]=Box(primary,win);var q=ends[id]=Box(secondary,win);
                 Log($"{id} {Name(primary)} {p} {Name(secondary)} {q} scroll {view.ScrollableHeight}");
                 Snap("expanded-"+id,win);
-                Check(q.Right<=win.ActualWidth&&p.Left>=0,"expanded horizontal "+id);
+                Check(q.Right<=win.ActualWidth&&p.Left>=0&&p.Bottom<=win.ActualHeight&&Box(largeClock!,win).Bottom<p.Top,"expanded bounds "+id);
+                Check(All(win).OfType<Button>().Where(b=>b.IsVisible).All(b=>Box(b,win).Bottom<=win.ActualHeight+1&&Box(b,win).Right<=win.ActualWidth+1&&b.ActualHeight>=44),"expanded actions "+id);
                 if(view.ScrollableHeight>0){view.ScrollToEnd();await Task.Delay(140);Snap("expanded-"+id+"-end",win);}
             }
             await Expanded("focus");PhaseFixture(notes:true);await Expanded("paused");
             PhaseFixture(300,paused:false,rest:true,retained:true);await Expanded("break");
             Check(All(overlay!).OfType<Button>().Any(b=>Name(b)==FocusPlan.ContinueTask),"continue");
             PhaseFixture(300,rest:true,retained:true);await Expanded("break-paused");
-            foreach(var r in points.Values)Check(Math.Abs(r.X-points["focus"].X)<=1&&Math.Abs(r.Width-points["focus"].Width)<=1,"expanded anchor "+r);
+            foreach(var set in new[]{points,ends})foreach(var r in set.Values)
+                Check((r.TopLeft-set["focus"].TopLeft).Length<=1&&(r.BottomRight-set["focus"].BottomRight).Length<=1,"expanded anchor "+r);
             overlay!.Close();await Task.Delay(320);
             Log($"completed {failures} failures");
             if(failures>0)throw new Exception("Review trace failures");
