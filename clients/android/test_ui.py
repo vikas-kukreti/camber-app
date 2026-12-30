@@ -534,6 +534,11 @@ def check_gesture_backdrop():
     tap("Open Upcoming")
     find("Open Tomorrow: Idle deadline")
     width, height = device.window_size()
+    _, top, _, bottom = find("Open Progress")
+    # Start beneath the dock's 5dp padding and hairline. Leave the gap
+    # above the gesture inset in the sample so a seam there fails the test.
+    sample_top = bottom + round((bottom - top) * 7 / 48)
+    assert height - sample_top > 12
     samples = []
     for name in ("safe-area", "safe-area-scrolled"):
         if samples:
@@ -541,7 +546,7 @@ def check_gesture_backdrop():
         capture(name)
         assert find("Expand timer") == timer
         with Image.open(out / f"{name}.png") as image:
-            band = image.crop((width // 8, height - width // 11, width * 3 // 10, height - 2)).convert("L")
+            band = image.crop((width // 8, sample_top, width * 3 // 10, height - 2)).convert("L")
             samples.append(band)
             # A hard join at the gesture inset or unfiltered text will leave
             # an abrupt change in adjacent scan lines.
