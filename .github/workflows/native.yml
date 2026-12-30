@@ -4,8 +4,8 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-26-intel
-    timeout-minutes: 30
+    runs-on: macos-latest
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -16,12 +16,11 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: |
-          sed -i '' 's/aarch64-apple-ios-sim/x86_64-apple-ios/g' clients/apple/build.sh
-          bash clients/apple/build.sh iphonesimulator
+      - run: bash clients/apple/build.sh iphonesimulator
       - name: Exercise planner in iPhone simulator
         run: |
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[] | .[] | select(.name|startswith("iPhone"))] | last | .udid')
+          echo "Booting $device"
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           app=clients/apple/build/Build/Products/Release-iphonesimulator/Camber.app
@@ -29,6 +28,7 @@ jobs:
           xcrun simctl install "$device" "$app"
           mkdir -p screens
           capture() {
+            echo "Rendering $2"
             SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
             sleep 3
             xcrun simctl io "$device" screenshot "screens/$2.png"
@@ -52,6 +52,7 @@ jobs:
           capture full focus
           capture reduced reduced
           video() {
+            echo "Recording $1"
             xcrun simctl io "$device" recordVideo --codec=h264 "screens/$1.mp4" &
             recorder=$!
             sleep 1
