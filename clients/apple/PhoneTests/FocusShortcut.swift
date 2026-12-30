@@ -185,6 +185,126 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testEnlargedCaptureActivationAfterNavigation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-enlarged")
+        app.launch()
+        let prefix = "320pt-enlarged-upcoming-activation"
+        let field = "Add to tomorrow"
+        let start = "Start focus, 45 min without a task"
+        let player = NSPredicate(format: "label IN %@", ["Pause", "Resume", "End session", "Back to plan", "Timer options"] as NSArray)
+        func assertIdle() {
+            XCTAssertEqual(app.buttons.matching(player).count, 0)
+            XCTAssertFalse(app.buttons["Start 5 minutes"].exists)
+        }
+
+        button(app, "Open Upcoming", timeout: 10).tap()
+        checkShortcutTargets(app, startLabel: start, field: field)
+        capture(app, "\(prefix)-01-controls")
+        button(app, "\(field) with details").tap()
+        let editor = app.textFields["Task name"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        let cancel = button(app, "Cancel")
+        XCTAssertTrue(app.staticTexts[field].exists)
+        XCTAssertTrue(app.buttons["Save"].exists && !app.buttons["Save"].isEnabled)
+        assertIdle()
+        capture(app, "\(prefix)-02-details")
+        cancel.tap()
+        XCTAssertTrue(waitUntil { !editor.exists && !app.buttons["Cancel"].exists })
+        XCTAssertTrue(button(app, "Open Upcoming").isSelected)
+
+        button(app, "Focus duration").tap()
+        _ = button(app, "Start 5 minutes")
+        XCTAssertEqual(app.buttons.matching(player).count, 0)
+        capture(app, "\(prefix)-03-disclosure")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.18)).tap()
+        XCTAssertTrue(waitUntil { !app.buttons["Start 5 minutes"].exists })
+        assertIdle()
+        button(app, start).tap()
+        _ = expandedPause(app)
+        XCTAssertFalse(editor.exists || app.buttons["Start 5 minutes"].exists)
+        capture(app, "\(prefix)-04-clock")
+        button(app, "End session").tap()
+        XCTAssertTrue(button(app, "Open Upcoming").isSelected)
+
+        // Deliver keystrokes to the actual first responder. Do not tap a
+        // keyboard key to infer focus: the simulator may use a hardware keyboard.
+        let fields = app.textFields.matching(NSPredicate(format: "label == %@", field))
+        guard let input = settledTarget(fields) else {
+            capture(app, "\(prefix)-missing-entry")
+            XCTFail("Upcoming capture did not return")
+            return
+        }
+        input.tap()
+        XCTAssertTrue(waitUntil { !app.buttons["Focus duration"].exists && !app.buttons["Open Upcoming"].exists })
+        app.typeText("Draft")
+        XCTAssertTrue(waitUntil { fields.firstMatch.exists && fields.firstMatch.value as? String == "Draft" })
+        XCTAssertEqual(fields.count, 1)
+        XCTAssertTrue(app.buttons[field].isEnabled)
+        XCTAssertFalse(editor.exists || app.buttons[start].exists)
+        assertIdle()
+        capture(app, "\(prefix)-05-focused-draft")
+    }
+
+    @MainActor
+    func testEnlargedCountUpSummaryClearance() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-enlarged", "-countUp"]
+        app.launch()
+        let prefix = "320pt-enlarged-count-up-summary"
+        button(app, "Start focus, Count up without a task", timeout: 10).tap()
+        _ = expandedPause(app)
+        let elapsed = NSPredicate(format: "label ENDSWITH ' elapsed' AND label != '0 seconds elapsed'")
+        XCTAssertTrue(app.staticTexts.matching(elapsed).firstMatch.waitForExistence(timeout: 12))
+        let end = button(app, "End session")
+        let action = app.buttons["Count up"]
+        end.tap()
+        XCTAssertTrue(waitUntil { action.exists })
+        let initialBottom = action.frame.maxY
+        capture(app, "\(prefix)-01-saved")
+        scrollContent(app)
+
+        // Time saved lasts six seconds. Read every bound from one native
+        // snapshot so notice expiry cannot turn an overlap into a pass.
+        let snapshot = try app.snapshot()
+        capture(app, "\(prefix)-02-scrolled")
+        func flatten(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
+            [node] + node.children.flatMap { flatten($0) }
+        }
+        let nodes = flatten(snapshot)
+        func unique(_ type: XCUIElement.ElementType, _ label: String) throws -> CGRect {
+            let matches = nodes.filter { $0.elementType == type && $0.label == label }
+            XCTAssertEqual(matches.count, 1, label)
+            return try XCTUnwrap(matches.first).frame
+        }
+        let viewport = try XCTUnwrap(nodes.first { $0.elementType == .scrollView && $0.isEnabled }).frame
+        XCTAssertEqual(viewport.width, 320, accuracy: 1)
+        XCTAssertEqual(viewport.height, 568, accuracy: 1)
+        let top = try unique(.button, "Search open tasks").maxY
+        let notice = try unique(.staticText, "Time saved")
+        let entry = try XCTUnwrap(nodes.first { $0.identifier == "capture.entry" }).frame
+        let summaries = nodes.filter { $0.elementType == .staticText && $0.label.hasSuffix(" focused today") }
+        XCTAssertEqual(summaries.count, 1)
+        let summary = try XCTUnwrap(summaries.first).frame
+        let countUp = try unique(.button, "Count up")
+        // The notice label is centered in a minimum 48pt surface. The capture
+        // row has its own 8pt top inset immediately below that surface.
+        let noticeTop = notice.midY - max(48, notice.height) / 2
+        XCTAssertTrue(viewport.contains(summary) && viewport.contains(countUp))
+        XCTAssertLessThanOrEqual(notice.maxY, entry.minY - 7)
+        XCTAssertGreaterThanOrEqual(summary.minY, top)
+        XCTAssertGreaterThan(summary.height, 48, "The entire enlarged summary should occupy both lines")
+        XCTAssertLessThanOrEqual(summary.maxY, countUp.minY)
+        XCTAssertGreaterThanOrEqual(countUp.height, 47)
+        XCTAssertLessThan(countUp.maxY, initialBottom)
+        XCTAssertLessThanOrEqual(countUp.maxY, noticeTop - 12)
+        XCTAssertLessThanOrEqual(countUp.maxY, entry.minY - 8)
+        XCTAssertTrue(action.isHittable)
+    }
+
+    @MainActor
     func testEnlargedPausedPreparation() {
         continueAfterFailure = false
         let app = XCUIApplication()

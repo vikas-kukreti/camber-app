@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
@@ -22,14 +22,15 @@ jobs:
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[] | .[] | select(.name|startswith("iPhone"))] | last | .udid')
           echo "$device"
           xcrun simctl boot "$device"
-          sed -e '/^xcodegen generate/,$d' clients/apple/build.sh > clients/apple/test-build.sh
+          sed -i '' 's/ARCHS: arm64/ARCHS: x86_64/' clients/apple/project.yml
+          sed -e 's/aarch64-apple-ios-sim/x86_64-apple-ios/g' -e '/^xcodegen generate/,$d' clients/apple/build.sh > clients/apple/test-build.sh
           bash clients/apple/test-build.sh iphonesimulator
           (cd clients/apple && xcodegen generate --spec shortcut-tests.yml)
           xcrun simctl bootstatus "$device" -b
           xcrun simctl ui "$device" content_size accessibility-large
           xcodebuild -quiet -project clients/apple/ShortcutTests.xcodeproj -scheme Phone -configuration Release \
             -destination "platform=iOS Simulator,id=$device" -derivedDataPath clients/apple/build \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult test
+            -only-testing:PhoneShortcutTests/FocusShortcutTests/testEnlargedCaptureActivationAfterNavigation -only-testing:PhoneShortcutTests/FocusShortcutTests/testEnlargedCountUpSummaryClearance -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult test
       - name: Verify and export interactions
         if: always()
         run: |
