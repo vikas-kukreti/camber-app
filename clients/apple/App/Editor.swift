@@ -675,7 +675,16 @@ struct FocusDuration: View {
     }
 
     var body: some View {
-        ScrollSheet {
+        #if os(macOS)
+        // Leave the default break preview clear of the pinned Start button.
+        // Multiline previews and validation still scroll with the fields.
+        let inset: CGFloat = 14
+        let gap: CGFloat = 10
+        #else
+        let inset: CGFloat = 20
+        let gap: CGFloat = 14
+        #endif
+        ScrollSheet(vertical: inset) {
             HStack {
                 if !typeSize.isAccessibilitySize {
                     Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
@@ -696,7 +705,7 @@ struct FocusDuration: View {
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
         } content: {
-                VStack(spacing: 14) {
+                VStack(spacing: gap) {
                     if typeSize.isAccessibilitySize {
                         Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
                     }
@@ -725,6 +734,9 @@ struct FocusDuration: View {
                     } else if let minutes {
                         Text(store.plan.focusPreview(minutes, skipBreaks: skip))
                             .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                            #if os(macOS)
+                            .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                            #endif
                     } else {
                         Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
                     }

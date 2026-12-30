@@ -10,12 +10,26 @@ struct DaySuggestions: View {
     @State private var saving = false
     @State private var error = ""
 
+    // On macOS custom relative fonts can keep their base size even when
+    // the layout switches to accessibility sizes. Scale the type as well.
+    private func textStyle(_ font: Font, size: CGFloat) -> Font {
+        #if os(macOS)
+        if typeSize.isAccessibilitySize {
+            return .custom("GoogleSans-Regular", fixedSize: (size * 1.4).rounded())
+        }
+        #endif
+        return font
+    }
+
+    private var detail: Font { textStyle(Design.detailLabel, size: Design.metadata) }
+    private var heading: Font { textStyle(Design.summaryHeading, size: Design.summaryTitle) }
+
     private func recommendation(_ task: Item, _ suggestion: Store.Suggestion) -> some View {
         let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                                                  : AnyLayout(HStackLayout(spacing: 16))
         return VStack(alignment: .leading, spacing: 8) {
-            Text(Design.suggested).font(Design.detailLabel).foregroundStyle(Design.focusSignal(scheme))
-            Text(task.title).font(Design.summaryHeading)
+            Text(Design.suggested).font(detail).foregroundStyle(Design.focusSignal(scheme))
+            Text(task.title).font(heading)
             if !task.resumeNote.isEmpty {
                 Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(Design.actionLabel)
                     .labelStyle(ControlLabelStyle())
@@ -67,7 +81,7 @@ struct DaySuggestions: View {
 
     @ViewBuilder private func group(_ title: String, _ tasks: [Item], start: Bool = false) -> some View {
         if !tasks.isEmpty {
-            Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader)
+            Text(title).font(textStyle(Design.sectionHeading, size: Design.sectionTitle)).accessibilityAddTraits(.isHeader)
                 #if os(macOS)
                 .foregroundStyle(title == Design.overdue ? Design.danger(scheme) : Design.ink(scheme))
                 .padding(.top, 16).padding(.bottom, 8)
@@ -83,16 +97,21 @@ struct DaySuggestions: View {
                 #endif
                 layout {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(task.title).font(Design.taskHeading)
+                        Text(task.title).font(textStyle(Design.taskHeading, size: Design.taskTitle))
+                            #if os(macOS) && FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                if task.title == "Meditate" { ClockRenderProbe.suggestionLine = height }
+                            }
+                            #endif
                         #if os(macOS)
                         if !start && !task.day.isEmpty {
                             let suffix = task.details.isEmpty ? "" : " · " + task.details
                             let yesterday = Date.localDay.date(from: task.day).map { Calendar.current.isDateInYesterday($0) } ?? false
                             let date = Text(yesterday ? Design.yesterday : task.dateLabel).foregroundStyle(Design.danger(scheme))
-                            Text("\(date)\(suffix)").font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
+                            Text("\(date)\(suffix)").font(detail).foregroundStyle(Design.detailInk(scheme))
                                 .accessibilityLabel("\(Design.overdue), \(task.dateLabel)\(suffix)")
                         } else if !task.details.isEmpty {
-                            Text(task.details).font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
+                            Text(task.details).font(detail).foregroundStyle(Design.detailInk(scheme))
                         }
                         #else
                         let detail = [!start && !task.day.isEmpty ? task.dateLabel : "", task.details].filter { !$0.isEmpty }
@@ -104,7 +123,12 @@ struct DaySuggestions: View {
                         #if os(macOS)
                         .fixedSize(horizontal: false, vertical: true)
                         #endif
-                    if !start && !task.day.isEmpty {
+                    #if os(macOS)
+                    let move = !start
+                    #else
+                    let move = !start && !task.day.isEmpty
+                    #endif
+                    if move {
                         MoveToToday(task: task) { add(task) }
                     } else {
                         Button {
@@ -113,7 +137,7 @@ struct DaySuggestions: View {
                         } label: {
                             Image(systemName: start ? "play.fill" : "plus")
                                 #if os(macOS)
-                                .font(start ? .system(size: 13) : .system(size: 19, weight: .light))
+                                .font(.system(size: 13))
                                 #else
                                 .font(start ? .system(size: 16) : .title3.weight(.light))
                                 #endif
@@ -146,7 +170,7 @@ struct DaySuggestions: View {
         ScrollSheet {
             HStack {
                 if !typeSize.isAccessibilitySize {
-                    Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
+                    Label("Suggestions", systemImage: "lightbulb").font(heading)
                         .labelStyle(ControlLabelStyle())
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -156,7 +180,7 @@ struct DaySuggestions: View {
         } footer: { EmptyView() } content: {
             LazyVStack(alignment: .leading, spacing: Design.rowGap) {
                 if typeSize.isAccessibilitySize {
-                    Text("Suggestions").font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                    Text("Suggestions").font(heading).accessibilityAddTraits(.isHeader)
                 }
                 if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
                 if overdue.isEmpty && inbox.isEmpty && planned.isEmpty {

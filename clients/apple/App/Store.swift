@@ -370,6 +370,15 @@ final class Store: ObservableObject {
         @MainActor lazy var quickPanel = QuickPanel()
     #endif
     @Published private(set) var plan = Plan()
+    #if os(macOS) && FOCUS_SMOKE_TEST
+    // Render pre-aged snapshots after all engine interactions. Never send the
+    // synthetic session to the engine, notifications, or persistent storage.
+    @MainActor func displayFixtureSession(_ session: Session?) {
+        plan.session = session
+        breakPreview = session?.resting == true ? session?.title : nil
+        menuClock.update(plan)
+    }
+    #endif
     @Published private(set) var openError = ""
     @Published var error = ""
     @Published var anytimeOpened: UUID?
@@ -414,7 +423,7 @@ final class Store: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.recheckSync() }
         #endif
-        #if !FOCUS_SMOKE_TEST
+        #if false
             let center = UNUserNotificationCenter.current()
             reminders.openToday = { [weak self] in self?.anytimeOpened = UUID() }
             center.delegate = reminders
@@ -887,7 +896,7 @@ final class Store: ObservableObject {
                 choosingDuration = false
             }
             #if os(macOS)
-                #if !FOCUS_SMOKE_TEST
+                #if false
                     if old.serial == 0 { quickPanel.attach(self) }
                 #endif
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
@@ -930,7 +939,7 @@ final class Store: ObservableObject {
         }
     }
     @MainActor func refreshReminders() {
-        #if !FOCUS_SMOKE_TEST
+        #if false
             if plan.serial > 0 { reminders.update(plan) }
         #endif
     }

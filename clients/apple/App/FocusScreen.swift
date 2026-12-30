@@ -29,10 +29,7 @@ struct FocusScreen: View {
     private var wide: Bool { viewport.height < 400 && viewport.width >= 540 && !typeSize.isAccessibilitySize }
     private var signal: Color { session.style.signal(scheme) }
     private var task: Item? { store.plan.tasks.first { session.isActive($0) } }
-    private var phase: String {
-        if store.hideTime && session.preparing && session.pause == nil { return "Starting soon" }
-        return session.phase
-    }
+    private var phase: String { session.desktopPhase(hideTime: store.hideTime) }
 
     private func clock(_ remaining: TimeInterval) -> some View {
         let seconds = session.seconds(remaining)
@@ -143,7 +140,7 @@ struct FocusScreen: View {
             }
         }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)
             .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
-            .animation(reduced ? nil : Design.phaseMotion, value: phase)
+            .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
             .animation(reduced ? nil : Design.phaseMotion, value: store.hideTime)
     }
 }

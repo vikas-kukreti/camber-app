@@ -2,22 +2,23 @@ import SwiftUI
 
 #if os(macOS)
     #if FOCUS_SMOKE_TEST
-        private enum OpaquePlan: EnvironmentKey {
-            static let defaultValue = false
+        enum PlanTransparency: String, EnvironmentKey {
+            case system, transparent, opaque
+            static let defaultValue = PlanTransparency.system
         }
     #endif
 
     extension EnvironmentValues {
         #if FOCUS_SMOKE_TEST
-            var forceOpaquePlan: Bool {
-                get { self[OpaquePlan.self] }
-                set { self[OpaquePlan.self] = newValue }
+            var planTransparency: PlanTransparency {
+                get { self[PlanTransparency.self] }
+                set { self[PlanTransparency.self] = newValue }
             }
         #endif
 
         var opaquePlan: Bool {
             #if FOCUS_SMOKE_TEST
-            if forceOpaquePlan { return true }
+            if planTransparency != .system { return planTransparency == .opaque }
             #endif
             return accessibilityReduceTransparency || colorSchemeContrast == .increased
         }
@@ -39,7 +40,7 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque || contrast == .increased {
+                if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -138,7 +139,7 @@ struct FloatingPlanSurface: View {
         }
 
         @ViewBuilder private var backdrop: some View {
-            if opaque || contrast == .increased {
+            if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                 Design.canvas(scheme)
             } else {
                 // SwiftUI's live material shifts the canvas to ~32/255 or

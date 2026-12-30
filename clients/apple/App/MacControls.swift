@@ -13,7 +13,27 @@
 
         final class Backdrop: NSView {
             let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 18])
+            var fill: CGColor?
             override var mouseDownCanMoveWindow: Bool { true }
+            override var wantsUpdateLayer: Bool { true }
+
+            // updateNSView can precede attachment of AppKit's backing layer.
+            // Install through NSView once it exists (AppKit handles in-process
+            // CI rendering), and confine filtering to the bar's own bounds.
+            override func updateLayer() {
+                guard let layer else { return }
+                layer.masksToBounds = true
+                layer.backgroundColor = fill
+                if fill == nil, let blur {
+                    if backgroundFilters.isEmpty { backgroundFilters = [blur] }
+                } else if !backgroundFilters.isEmpty {
+                    backgroundFilters = []
+                }
+            }
+
+            #if FOCUS_SMOKE_TEST
+            var diagnostics = ""
+            #endif
         }
 
         func makeNSView(context: Context) -> Backdrop {
@@ -24,15 +44,31 @@
         }
 
         func updateNSView(_ view: Backdrop, context: Context) {
-            if let blur = view.blur, !opaque {
-                view.layer?.backgroundColor = nil
-                if view.backgroundFilters.isEmpty { view.backgroundFilters = [blur] }
-            } else {
-                view.backgroundFilters = []
-                view.layer?.backgroundColor = NSColor(Design.canvas(scheme)).cgColor
-            }
+            view.fill = opaque || view.blur == nil ? NSColor(Design.canvas(scheme)).cgColor : nil
+            view.needsDisplay = true
+            #if FOCUS_SMOKE_TEST
+            let env = context.environment
+            view.diagnostics = "mode=\(env.planTransparency.rawValue) accessibilityReduceTransparency=\(env.accessibilityReduceTransparency) colorSchemeContrast=\(env.colorSchemeContrast) opaquePlan=\(opaque)"
+            #endif
         }
     }
+
+    #if FOCUS_SMOKE_TEST
+    extension ClockRenderProbe {
+        static func inspectBackdrops(in window: NSWindow, name: String) {
+            print("Backdrop \(name): NSWorkspace.accessibilityDisplayShouldReduceTransparency=\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)")
+            func inspect(_ view: NSView) {
+                if let bar = view as? MacBackdrop.Backdrop, !bar.bounds.isEmpty {
+                    print("  \(bar.diagnostics) frame=\(bar.convert(bar.bounds, to: nil))",
+                          "filters=\(bar.backgroundFilters.map(\.name)) layerFilters=\(bar.layer?.backgroundFilters?.count ?? 0)",
+                          "clipped=\(bar.layer?.masksToBounds == true) fillAlpha=\(bar.layer?.backgroundColor?.alpha ?? 0)")
+                }
+                for child in view.subviews { inspect(child) }
+            }
+            if let root = window.contentView { inspect(root) }
+        }
+    }
+    #endif
 
     // Reserve only the measured occlusion in the list. In particular a notice
     // or a draft above a live timer changes the last row's clearance, without
@@ -44,7 +80,7 @@
         @State private var top: CGFloat = 0
         @State private var bottom: CGFloat = 0
         #if FOCUS_SMOKE_TEST
-        @State private var forceOpaque = false
+        @State private var transparency = PlanTransparency.system
         #endif
 
         var body: some View {
@@ -73,8 +109,8 @@
             }
             .modifier(MacScrollEdges())
             #if FOCUS_SMOKE_TEST
-            .environment(\.forceOpaquePlan, forceOpaque)
-            .onReceive(ClockRenderProbe.transparency) { forceOpaque = $0 }
+            .environment(\.planTransparency, transparency)
+            .onReceive(ClockRenderProbe.transparency) { transparency = $0 }
             #endif
         }
     }
