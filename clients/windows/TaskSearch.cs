@@ -15,11 +15,11 @@ sealed partial class Agenda
     string? foundId;
     Button? foundRow;
 
-    void RevealTask(string? id, DateTime? destination)
+    void RevealTask(string? id, DateTime? destination, bool reminder = false)
     {
         foundId = id;
-        if (destination is { } date) SelectDay(date);
-        else ShowInbox(true);
+        if (reminder) Navigate(Page.Today);
+        else OpenDestination(destination);
         foundId = null;
         var row = foundRow;
         foundRow = null;

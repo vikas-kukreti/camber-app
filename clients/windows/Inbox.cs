@@ -11,16 +11,10 @@ namespace Planner;
 
 sealed partial class Agenda
 {
-    void ShowInbox(bool open)
-    {
-        if (open) Navigate(Page.Inbox);
-        else SelectDay(selected);
-    }
-
     void DrawInbox(List<JsonNode> tasks)
     {
         int count = tasks.Count(t => !(bool)t["done"]!);
-        rows.Children.Add(Text($"Unscheduled · {count} open", Design.Metadata, Muted));
+        rows.Children.Add(SectionLabel($"Unscheduled · {count} open"));
         if (tasks.Count == 0)
         {
             var hint = new StackPanel { Margin = new Thickness(14) };
@@ -30,7 +24,7 @@ sealed partial class Agenda
             hint.Children.Add(subtitle);
             rows.Children.Add(hint);
         }
-        foreach (var task in tasks.Where(t => !(bool)t["done"]!)) InboxRow(task);
+        foreach (var (index, task) in tasks.Where(t => !(bool)t["done"]!).Index()) InboxRow(task, index, count);
         if (count == tasks.Count) return;
         var heading = new DockPanel();
         var arrow = Chevron(!inboxFolded);
@@ -43,10 +37,10 @@ sealed partial class Agenda
         System.Windows.Automation.AutomationProperties.SetName(toggle, $"Completed · {tasks.Count - count}");
         rows.Children.Add(toggle);
         if (!inboxFolded)
-            foreach (var task in tasks.Where(t => (bool)t["done"]!)) InboxRow(task);
+            foreach (var (index, task) in tasks.Where(t => (bool)t["done"]!).Index()) InboxRow(task, index, tasks.Count - count);
     }
 
-    void InboxRow(JsonNode task)
+    void InboxRow(JsonNode task, int index, int count)
     {
         var title = task["title"]!.ToString();
         bool done = (bool)task["done"]!;
@@ -79,26 +73,22 @@ sealed partial class Agenda
         AutomationProperties.SetHelpText(edit, details);
         if (!done)
         {
-            string target = selected == DateTime.Today ? "Today" : selected.ToString("MMM d");
-            var schedule = Btn(IconLabel(Symbol.Schedule, target, Accent), () => Schedule(task, target), Brushes.Transparent);
+            var schedule = Btn(IconLabel(Symbol.Schedule, "Today", Accent), () => Schedule(task), Brushes.Transparent);
             schedule.Padding = new Thickness(10, 4, 10, 4);
-            schedule.ToolTip = "Add to " + target;
-            AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
+            schedule.ToolTip = "Add to Today";
+            AutomationProperties.SetName(schedule, $"Schedule {title} for Today");
             Docked(line, schedule, Dock.Right);
             Docked(line, TaskStart(task), Dock.Right);
         }
         line.Children.Add(edit);
-        rows.Children.Add(new Border {
-            Child = line, CornerRadius = new CornerRadius(Design.FieldRadius), Margin = new Thickness(0, 6, 0, 0),
-            Padding = new Thickness(6, 6, 8, 6),
-            Background = done ? Paper : Surface
-        });
+        line.Margin = new Thickness(6, 6, 8, 6);
+        rows.Children.Add(TaskRow(line, index, count));
     }
 
-    async void Schedule(JsonNode source, string target)
+    async void Schedule(JsonNode source)
     {
         var task = source.DeepClone();
-        var destination = day;
+        var destination = Today;
         task["day"] = destination;
         if (!await Send(new { op = "save", task })) return;
         var updated = state!["tasks"]!.AsArray().OfType<JsonNode>()
@@ -107,10 +97,10 @@ sealed partial class Agenda
             || updated["minute"] != null || updated["repeat"]!.ToString() != "none") return;
         var original = updated.DeepClone();
         original["day"] = "";
-        ShowInbox(false);
-        ShowNotice($"Added to {target}", "Undo", async () =>
+        Navigate(Page.Today);
+        ShowNotice("Added to Today", "Undo", async () =>
         {
-            if (await Send(new { op = "save", task = original })) ShowInbox(true);
+            if (await Send(new { op = "save", task = original })) Navigate(Page.Inbox);
         });
     }
 }

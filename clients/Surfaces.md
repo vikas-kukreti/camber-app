@@ -19,11 +19,11 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
 | Plan | Empty day | all | Pip looks across the book as the lamp lights up. Verify light and dark themes, still pose with reduced motion, hint and working entry action |
-| Plan | Today with open tasks | all | Date, play controls, counts and planned time for multiple tasks, progress bar after first completion. Mobile uses a blue play outline for the first actionable task and keeps Add task primary |
-| Plan | Agenda alignment | Android | Date and Settings have matching outer margins. Idle rows share the same background and outline play icon. Repeat previews have a bare repeat icon with space before the title |
-| Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Only the dates follow an Android swipe; the list shifts slightly on selection unless motion is reduced. |
+| Plan | Today with open tasks | all | Static date, one Up next dial when idle, Add task and quiet secondary start actions. No date picker on the heading |
+| Plan | Agenda alignment | all | Align featured and ordinary task titles. Check 2-unit canvas gaps, outer and inner radii and neutral fills in both themes. Repeat previews have a bare repeat icon with space before the title |
+| Plan | Selected day and return to Today | all | Browse a week without changing capture. Select an empty day, then a repeat preview, then a past date. Check date-specific capture and past-date review. All upcoming restores the overview and Today always shows today's work. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
-| Plan | Date heading | all | Start with the calendar hidden. Reveal seven dates, switch to the month and back, then hide the calendar. Check the selected date and accessible action each time. |
+| Plan | Date heading | all | Open Upcoming on tomorrow’s week. Expand the month from its heading. Select a day, page, then return. Check selection and accessible actions. Test a month boundary and the local start of the week. |
 | Plan | Task hierarchy | all | Up next caption above the title. Remove the active and featured rows before testing whether Schedule and Anytime both need headings. Keep overdue dates readable with and without other details. |
 | Plan | Move to today | all | Undo restores the original date, monthly anchor, notes and checks. Confirm the second device sees both changes. Edit remotely before Undo and verify the edit survives. |
 | Plan | Capture destination | all | Switch between Today, another date, Inbox and populated Upcoming with drafts. Check the hint and saved date from both the idle plan and active timer. |

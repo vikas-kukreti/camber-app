@@ -87,7 +87,7 @@ sealed partial class Agenda
         return label;
     }
 
-    bool ShowGoal => selected == DateTime.Today && (int?)state?["goal"] > 0;
+    bool ShowGoal => page == Page.Today && (int?)state?["goal"] > 0;
 
     FrameworkElement GoalProgress(JsonNode log)
     {
@@ -247,16 +247,6 @@ sealed partial class Agenda
         return actions;
     }
 
-    void SelectDay(DateTime value)
-    {
-        DismissNotice();
-        page = Page.Today;
-        if (selected != value.Date) folded = true;
-        date = value.Date == DateTime.Today ? null : value.Date;
-        Draw();
-        viewport.ScrollToTop();
-    }
-
     bool shortPlan;
     bool compactPlan => shortPlan || viewport.ActualWidth < 520;
     Action? arrangePlan;
@@ -267,69 +257,41 @@ sealed partial class Agenda
         arrange();
     }
 
-    Action? toggleCalendar, toggleMonth;
-    bool calendarOpen, monthOpen;
-    readonly StackPanel calendarPanel = new();
-    void AddCalendar(string planned, IEnumerable<JsonNode> tasks, JsonArray? repeats, JsonNode log)
+    void DayHeader(string planned, JsonNode log)
     {
-        var today = selected == DateTime.Today;
-        var title = today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy");
-        var label = new StackPanel { Orientation = Orientation.Horizontal };
-        label.Children.Add(Text(title, today ? Design.PageTitle + 2 : Design.EmptyTitle));
-        var arrow = Chevron(true);
-        label.Children.Add(arrow);
-        var caption = new StackPanel { Children = { label } };
-        var dateLine = Text(selected.ToString("dddd, MMMM d"), Design.Metadata, Muted);
-        if (today) caption.Children.Add(dateLine);
-        var heading = Btn(caption, () => toggleCalendar?.Invoke(), Brushes.Transparent);
-        HighlightArrow(heading, arrow);
-        heading.Padding = new Thickness(0, 2, 6, 2);
-        heading.HorizontalAlignment = HorizontalAlignment.Left;
-        AutomationProperties.SetName(heading, today ? $"Today, {selected:D}" : title);
-        var bar = ReadingRow(heading, heading, ShowGoal ? GoalProgress(log) : null, Tools(planned));
-        OnArrangePlan(() => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
-        header.Children.Add(bar);
-        var calendar = new Border();
-        calendarPanel.Children.Add(calendar);
-        void Reveal(bool visible)
+        var today = page == Page.Today;
+        var title = Text(today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year
+            ? "ddd, MMM d" : "ddd, MMM d, yyyy"), today ? Design.PageTitle + 2 : Design.EmptyTitle);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
+        var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
+        Button? back = null;
+        if (today) caption.Children.Add(Text(selected.ToString("dddd, MMMM d"), Design.Metadata, Muted));
+        else
         {
-            calendarOpen = visible;
-            arrow.Data = Geometry.Parse(visible ? Symbol.Up : Symbol.Down);
-            var hint = visible ? "Hide calendar" : "Show calendar";
-            heading.ToolTip = hint;
-            AutomationProperties.SetHelpText(heading, hint);
-            if (visible)
-            {
-                var mode = Btn("", () => toggleMonth?.Invoke(), Paper, Accent);
-                mode.ToolTip = "Ctrl+Shift+M";
-                var hide = Btn("Hide calendar", () => Reveal(false), Paper, Muted);
-                var goToday = today ? null : Btn("Today", () => SelectDay(DateTime.Today), Paper, Accent);
-                var space = new Border();
-                var controls = ReadingRow(space, mode, goToday, space, hide);
-                var week = Week(selected, tasks, repeats, name => mode.Content = name);
-                calendar.Child = new StackPanel { Children = { controls, week } };
-            }
-            else
-            {
-                if (calendar.IsKeyboardFocusWithin) heading.Focus();
-                calendar.Child = null;
-                toggleMonth = null;
-                monthOpen = false;
-            }
-            CenterScene();
+            back = Btn(IconLabel(Symbol.Left, "All upcoming", Accent), AllUpcoming, Paper, Accent);
+            back.Padding = new Thickness(4);
+            AutomationProperties.SetName(back, "All upcoming");
+            TrackFocus(back, "All upcoming");
         }
-        toggleCalendar = () => Reveal(!calendarOpen);
-        Reveal(calendarOpen);
+        var bar = ReadingRow(caption, caption, back, ShowGoal ? GoalProgress(log) : null, Tools(planned));
+        if (today) OnArrangePlan(() => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
+        header.Children.Add(bar);
     }
 
-    FrameworkElement Week(DateTime date, IEnumerable<JsonNode> tasks, JsonArray? repeats, Action<string> describeHeading)
+    Action? toggleMonth;
+    bool monthOpen => location.Month;
+    readonly Border calendarPanel = new();
+    void DrawCalendar(IEnumerable<JsonNode> tasks, JsonNode[] series, JsonNode? selectedRepeats = null)
     {
+        var date = location.CalendarDate(DateTime.Today);
+        var repeats = series.Length == 0 ? null : date == location.Agenda ? selectedRepeats :
+            Call(new { op = "occurrences", day = DayKey(date), tasks = series });
         var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
         var month = date.AddDays(1 - date.Day);
         var start = month.AddDays(-((7 + (int)month.DayOfWeek - (int)first) % 7));
         int anchor = (date - start).Days / 7;
         var busy = tasks.Where(t => !(bool)t["done"]!).Select(t => t["day"]!.ToString()).ToHashSet();
-        if (repeats != null) busy.UnionWith(repeats.Select(d => d!.ToString()));
+        if (repeats?["busy"] is JsonArray projected) busy.UnionWith(projected.Select(d => d!.ToString()));
         var strip = new StackPanel { Background = Brushes.Transparent };
         var labels = new UniformGrid { Rows = 1, Columns = 7, Height = Design.WeekdayHeight };
         for (int i = 0; i < 7; i++)
@@ -346,19 +308,27 @@ sealed partial class Agenda
         clip.SizeChanged += (_, e) => { if (e.WidthChanged) grid.Width = e.NewSize.Width; };
         clip.Children.Add(grid);
         strip.Children.Add(clip);
-        var previous = Btn(Glyph(Symbol.Left, Muted), () => Page(-1), Paper);
-        var next = Btn(Glyph(Symbol.Right, Muted), () => Page(1), Paper);
+        var monthName = date.ToString("Y");
+        var arrow = Chevron(true);
+        var heading = Btn(new StackPanel { Orientation = Orientation.Horizontal,
+            Children = { Text(monthName, Design.SectionTitle), arrow } }, () => toggleMonth?.Invoke(), Paper);
+        heading.HorizontalAlignment = HorizontalAlignment.Left;
+        heading.Padding = new Thickness(1, 0, 6, 0);
+        AutomationProperties.SetAcceleratorKey(heading, "Ctrl+Shift+M");
+        var previous = Btn(Glyph(Symbol.Left, Muted), () => Browse(-1), Paper);
+        var next = Btn(Glyph(Symbol.Right, Muted), () => Browse(1), Paper);
+        TrackFocus(heading, "Calendar month");
+        TrackFocus(previous, "Calendar previous");
+        TrackFocus(next, "Calendar next");
         previous.Padding = next.Padding = new Thickness(0);
-        var panel = ReadingRow(strip, previous, strip, next);
-        panel.Margin = new Thickness(0, 0, 0, 12);
-        void Page(int step)
+        var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8),
+            Children = { ReadingRow(heading, heading, previous, next), strip } };
+        void Browse(int step)
         {
-            if (monthOpen) { SelectDay(date.AddMonths(step)); return; }
-            var week = start.AddDays(7 * (anchor + step));
-            SelectDay((DateTime.Today - week).Days is >= 0 and < 7 ? DateTime.Today : week);
+            navigation.Browse(step, DateTime.Today);
+            DrawCalendar(tasks, series, selectedRepeats);
         }
 
-        Button? selectedButton = null;
         void Navigation()
         {
             void Describe(Button button, string name)
@@ -369,13 +339,12 @@ sealed partial class Agenda
             Describe(previous, monthOpen ? "Previous month" : "Previous week");
             Describe(next, monthOpen ? "Next month" : "Next week");
             var hint = monthOpen ? Design.ShowWeek : Design.ShowMonth;
-            describeHeading(hint);
-            selectedButton!.ToolTip = hint;
-            // Narrator reads the button's help, but skips ItemStatus.
-            AutomationProperties.SetHelpText(selectedButton, AutomationProperties.GetItemStatus(selectedButton) + ". " + hint);
+            arrow.Data = Geometry.Parse(monthOpen ? Symbol.Up : Symbol.Down);
+            heading.ToolTip = $"{hint} (Ctrl+Shift+M)";
+            AutomationProperties.SetName(heading, $"{monthName}, {hint}");
         }
 
-        // Create only the selected week until the first expansion.
+        // Create only the visible week until the first expansion.
         void Populate(bool all)
         {
             for (int w = 0; w < 6; w++)
@@ -386,41 +355,29 @@ sealed partial class Agenda
                 for (int i = 0; i < 7; ++i)
                 {
                     var d = start.AddDays(w * 7 + i);
-                    bool active = d == date, today = d == DateTime.Today;
+                    bool active = d == location.Agenda, today = d == DateTime.Today;
                     bool marked = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
                     var face = new Grid { Width = Design.DayCircle, Height = Design.DayCircle };
                     if (active || today)
                         face.Children.Add(new System.Windows.Shapes.Ellipse {
-                            Fill = active ? ActionFill : Accent, Stroke = active ? null : Accent
+                            Fill = active ? ActionFill : null, Stroke = active ? null : Accent
                         });
                     var number = Text(d.Day.ToString(), Design.DayNumber,
-                        active ? White : today ? Paper : d.Month == date.Month ? Ink : CalendarMuted);
+                        active ? White : today ? Accent : d.Month == date.Month ? Ink : CalendarMuted);
                     number.TextAlignment = TextAlignment.Center;
                     face.Children.Add(number);
                     if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
                     {
-                        Width = Design.DayDot, Height = Design.DayDot, Fill = today ? Paper : d.Month == date.Month ? Accent : CalendarMuted,
+                        Width = Design.DayDot, Height = Design.DayDot, Fill = today || d.Month == date.Month ? Accent : CalendarMuted,
                         RenderTransform = new TranslateTransform(0, 13)
                     });
-                    var button = Btn(face, () => { if (active) Settle(!monthOpen); else SelectDay(d); }, Paper);
-                    if (active) selectedButton = button;
-                    button.Tag = d;
-                    if (Keyboard.FocusedElement is Button { Tag: DateTime focusedDay } previousDay && focusedDay == d)
-                    {
-                        // A keyboard selection rebuilds the strip. Keep focus on
-                        // the same date without displacing a newer selection.
-                        Dispatcher.InvokeAsync(() =>
-                        {
-                            var current = Keyboard.FocusedElement;
-                            if (IsActive && button.IsVisible && (current == null || current == this || current == previousDay))
-                                button.Focus();
-                        }, System.Windows.Threading.DispatcherPriority.Background);
-                    }
-                    AutomationProperties.SetName(button, d.ToLongDateString());
+                    var button = Btn(face, () => SelectDay(d), Paper);
+                    TrackFocus(button, d);
+                    AutomationProperties.SetName(button, (today ? "Today, " : "") + d.ToLongDateString());
                     AutomationProperties.SetItemStatus(button, active
                         ? (marked ? "Selected. Has open tasks" : "Selected")
                         : (marked ? "Has open tasks" : ""));
-                    if (marked && !active) AutomationProperties.SetHelpText(button, "Has open tasks");
+                    AutomationProperties.SetHelpText(button, AutomationProperties.GetItemStatus(button));
                     button.Padding = new Thickness(0);
                     days.Children.Add(button);
                 }
@@ -436,8 +393,8 @@ sealed partial class Agenda
         void Settle(bool open)
         {
             if (open) Populate(true);
-            else if (grid.IsKeyboardFocusWithin) selectedButton!.Focus();
-            monthOpen = open;
+            else if (grid.IsKeyboardFocusWithin) heading.Focus();
+            navigation.Expand(open);
             Navigation();
             CenterScene();
             double height = clip.Height, offset = slide.Y;
@@ -499,7 +456,7 @@ sealed partial class Agenda
             origin = null;
             Settle(monthOpen);
         };
-        return panel;
+        calendarPanel.Child = panel;
     }
 
     string promptHeading = Design.BreakComplete;
@@ -594,7 +551,7 @@ sealed partial class Agenda
         var add = Btn(Design.AddTask, async () =>
         {
             if (!await Send(new { op = "dismissBreak", target })) return;
-            SelectDay(DateTime.Today);
+            Navigate(Page.Today);
             Editor(null);
         }, Brushes.Transparent, Accent);
         add.Margin = new Thickness(0, 8, 0, 0);
@@ -822,7 +779,7 @@ sealed partial class Agenda
     {
         var date = DateTime.ParseExact(target, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         ShowNotice((recurring ? "Next: " : "Saved to ") + date.ToString("ddd, MMM d"), "View",
-            () => SelectDay(date), undo);
+            () => OpenDestination(date), undo);
     }
 
     JsonNode? Series(JsonNode task) => state!["tasks"]!.AsArray().OfType<JsonNode>()

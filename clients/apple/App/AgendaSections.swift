@@ -84,7 +84,6 @@ struct PlanSidebar: View {
     let width: CGFloat
     let short: Bool
     let destination: Destination
-    let today: Bool
     let inboxCount: Int
     let open: (Destination) -> Void
     @Environment(\.colorScheme) private var scheme
@@ -132,7 +131,6 @@ struct PlanSidebar: View {
                     }
                     .accessibilityLabel("Open \(name)")
                     .accessibilityAddTraits(active ? .isSelected : [])
-                    .accessibilityHint(active && item == .day && !today ? "Return to Today" : "")
             }
         }.padding(.horizontal, 8).padding(.top, short ? 12 : 22)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
@@ -146,7 +144,6 @@ struct PlanSidebar: View {
 #else
 struct PlanDock: View {
     let destination: Destination
-    let today: Bool
     let inboxCount: Int
     let desktop: Bool
     let open: (Destination) -> Void
@@ -162,14 +159,13 @@ struct PlanDock: View {
     }
 
     private func label(_ item: Destination, highlighted: Bool) -> some View {
-        let name = item == .day && highlighted && !today ? "Day" : item.rawValue
         let index = CGFloat(Destination.allCases.firstIndex(of: item)!)
         let emphasis = max(0, 1 - abs(position - index))
         return HStack(spacing: 5) {
             Image(systemName: item.symbol)
                 .font(.system(size: Design.mobileIcon)).controlSymbol()
             if desktop || highlighted {
-                Text(name).font(Design.actionLabel).lineLimit(1)
+                Text(item.rawValue).font(Design.actionLabel).lineLimit(1)
                     .minimumScaleFactor(0.4).allowsTightening(true)
                     .transition(.opacity)
             }
@@ -185,9 +181,7 @@ struct PlanDock: View {
         HStack(spacing: 0) {
             ForEach(Destination.allCases, id: \.self) { item in
                 let active = destination == item
-                let restoresDay = UIDevice.current.userInterfaceIdiom == .phone && item == .day && !today
-                let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" :
-                    restoresDay ? "Day" : item.rawValue
+                let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
                 Button { open(item) } label: {
                     label(item, highlighted: active)
                         .opacity(preview == destination ? 1 : 0)
@@ -195,8 +189,7 @@ struct PlanDock: View {
                 }.buttonStyle(Press(scale: 0.95))
                     .layoutPriority(active && !desktop ? 1 : 0)
                     .accessibilityLabel("Open \(name)").help(name)
-                    .accessibilityHint(active && restoresDay ? "Return to Today" : "")
-                    .accessibilityAddTraits(active && (item != .day || today || restoresDay) ? .isSelected : [])
+                    .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
             // Preview the destination without changing any hit bounds. A
@@ -211,7 +204,7 @@ struct PlanDock: View {
                     }.allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
-            .padding(4).background(Design.surface(scheme), in: Capsule())
+            .padding(4).planMaterial(Design.surface(scheme), in: Capsule())
             .animation(reduced ? nil : .smooth(duration: 0.2), value: destination)
     }
 }
@@ -249,8 +242,8 @@ struct AgendaSections {
     private(set) var upcoming = [UpcomingDay]()
 
     init(_ plan: Plan, destination: Destination, day: String, today: String,
-         previews: Set<String> = [], history: [Item] = [], suggested: String? = nil,
-         futureRepeats: [String: Set<String>] = [:]) {
+          previews: Set<String> = [], history: [Item] = [], suggested: String? = nil,
+          futureRepeats: [String: Set<String>] = [:], planning: Bool = false) {
         self.previews = destination == .day && day != today ? previews : []
         var future = [String: [AgendaChoice]]()
         for item in plan.tasks {
@@ -274,7 +267,7 @@ struct AgendaSections {
             case .inbox:
                 guard item.day.isEmpty else { continue }
             case .day:
-                if day == today && !item.day.isEmpty && item.day < today && !item.done {
+                if !planning && day == today && !item.day.isEmpty && item.day < today && !item.done {
                     overdue.append(item)
                     continue
                 }
@@ -295,8 +288,8 @@ struct AgendaSections {
         }
         // Promote one real task in the shared reading and keyboard order.
         // Keep every other row in its original order, including projections.
-        if destination == .day, plan.session == nil {
-            let preferred = day == today ? suggested.flatMap { id in open.firstIndex { $0.id == id } } : nil
+        if destination == .day, !planning, day == today, plan.session == nil {
+            let preferred = suggested.flatMap { id in open.firstIndex { $0.id == id } }
             if let index = preferred ?? open.firstIndex(where: { !self.previews.contains($0.id) }) {
                 if index > 0 {
                     let next = open.remove(at: index)
@@ -361,10 +354,10 @@ struct WeekReport {
 
 struct WeekProgress: View {
     @ObservedObject var store: Store
+    @Binding var weeksBack: Int
+    @Binding var selectedDay: Date?
     let open: (Date) -> Void
     @Environment(\.colorScheme) private var scheme
-    @State private var weeksBack = 0
-    @State private var selectedDay: Date?
     private var muted: Color { Design.muted(scheme) }
     private var accent: Color { Design.focusSignal(scheme) }
     private var detail: Font { Design.detailLabel }

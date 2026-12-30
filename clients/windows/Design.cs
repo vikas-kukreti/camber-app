@@ -12,7 +12,9 @@ static class Design
     public static string Divider(bool dark) => dark ? "#303034" : "#DADCE0";
     public static string Edge(bool dark) => dark ? "#353537" : "#E3E4E7";
     public static string Selection(bool dark) => dark ? "#28282A" : "#EEEEF0";
-    public static string TaskField(bool dark) => dark ? "#161A21" : "#F3F6FB";
+    public static string TaskField(bool dark) => dark ? "#141414" : "#F6F6F7";
+    public static string TaskPlay(bool dark) => dark ? "#202733" : "#E5EBF5";
+    public static string TaskPlayInk(bool dark) => dark ? "#A8BDE0" : "#1956AF";
     public static string ActionFill(bool dark) => dark ? "#2368D7" : "#2368D7";
     public static string FocusField(bool dark) => dark ? "#101F3C" : "#ECF2FF";
     public static string FocusSignal(bool dark) => dark ? "#8AB4FF" : "#1956AF";
@@ -38,6 +40,9 @@ static class Design
     public const int DayNumber = 15;
     public const int DayDot = 4;
     public const int CardRadius = 18;
+    public const int RowOuter = 16;
+    public const int RowInner = 3;
+    public const int RowGap = 2;
     public const int BannerRadius = 22;
     public const int MobileGutter = 18;
     public const int DesktopGutter = 32;

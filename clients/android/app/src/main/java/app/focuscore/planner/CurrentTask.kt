@@ -231,7 +231,7 @@ internal fun Agenda.compactPlayer(
             isBaselineAligned = false
             gravity = Gravity.CENTER_VERTICAL
             pad(6, if (compactHeight) 3 else 8)
-            val surface = shape(phaseField(session), Design.cardRadius)
+            val surface = floatingSurface(phaseField(session), Design.cardRadius, 222)
             background = if (compactHeight) surface else
                 LayerDrawable(arrayOf(surface, shape(tint, 2).apply { alpha = 78 })).apply {
                     setLayerSize(1, dp(26), dp(3))

@@ -2,7 +2,7 @@
   <Import Project="Brand.props"/>
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>0.10.37</Version>
+    <Version>0.10.38</Version>
     <TargetFramework>net11.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -12,6 +12,7 @@
     <ApplicationIcon>App.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="tests/**/*.cs"/>
     <Resource Include="../shared/drawable-nodpi/companion_*.png" Link="%(Filename)%(Extension)"/>
     <Resource Include="../shared/font/*.ttf" Link="font/%(Filename)%(Extension)"/>
     <Resource Include="../shared/raw/google_sans_ofl.txt" Link="font/google_sans_ofl.txt"/>

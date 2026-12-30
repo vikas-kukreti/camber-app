@@ -1,5 +1,40 @@
 import SwiftUI
 
+// Keep local calendar dates stable across time-zone changes. An untouched
+// overview tracks tomorrow even if the app stays open across midnight.
+struct UpcomingCalendar: Equatable {
+    private(set) var selected: String?
+    private var overviewPage: String?
+    private var detailPage: String?
+
+    static func tomorrow(from now: Date = .now) -> Date {
+        Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+    }
+
+    var captureDay: String { selected ?? Self.tomorrow().day }
+
+    func anchor(detail: Bool) -> Date {
+        let key = detail ? detailPage ?? selected : overviewPage
+        return key.flatMap { Date.localDay.date(from: $0) } ?? Self.tomorrow()
+    }
+
+    mutating func browse(_ step: Int, expanded: Bool) {
+        let date = anchor(detail: selected != nil)
+        let unit: Calendar.Component = expanded ? .month : .weekOfYear
+        guard let next = Calendar.current.date(byAdding: unit, value: step, to: date) else { return }
+        // Month arithmetic can clamp the 31st to the 28th. Returning to the
+        // original range should collapse onto the same week as before paging.
+        let home = selected.flatMap { Date.localDay.date(from: $0) } ?? Self.tomorrow()
+        let page = Calendar.current.isDate(next, equalTo: home, toGranularity: unit) ? nil : next.day
+        if selected == nil { overviewPage = page } else { detailPage = page }
+    }
+
+    mutating func select(_ date: Date?) {
+        selected = date?.day
+        detailPage = nil
+    }
+}
+
 extension Item {
     func recurrenceLabel(preview: Bool) -> String {
         self.repeat.capitalized + (preview ? " " + Design.preview : "")
@@ -20,19 +55,12 @@ struct UpcomingList: View {
 
     var body: some View {
         if days.isEmpty {
-            VStack(spacing: 14) {
-                Text("No upcoming tasks")
-                    .font(height < 350 ? Design.summaryHeading : Design.emptyHeading)
-                    .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-                planTomorrow
-            }
-            .frame(maxWidth: .infinity, minHeight: max(0, height - 120))
+            Text("No upcoming tasks")
+                .font(Design.summaryHeading).foregroundStyle(muted)
+                .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, minHeight: max(80, height - 240))
         } else {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                // When tomorrow already has work, its header is the shortcut.
-                if days.first?.id != tomorrow.day {
-                    planTomorrow
-                }
+            LazyVStack(alignment: .leading, spacing: Design.rowGap) {
                 ForEach(days) { day in
                     if let date = Date.localDay.date(from: day.id) {
                         header(date, count: day.rows.count, minutes: day.minutes)
@@ -50,24 +78,10 @@ struct UpcomingList: View {
         }
     }
 
-    private var tomorrow: Date { Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now }
-
     private func dateText(_ date: Date) -> String {
         Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
             ? date.formatted(.dateTime.month(.abbreviated).day())
             : date.formatted(.dateTime.month(.abbreviated).day().year())
-    }
-
-    private var planTomorrow: some View {
-        Button { open(tomorrow) } label: {
-            Label("Plan tomorrow  ·  \(dateText(tomorrow))", systemImage: "calendar")
-                .font(Design.actionLabel).foregroundStyle(accent)
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .background(Design.focusField(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
-                .frame(minHeight: Design.controlTarget)
-        }.buttonStyle(Press()).accessibilityLabel("Plan tomorrow")
-            .accessibilityValue(tomorrow.formatted(date: .complete, time: .omitted))
-            .accessibilityHint("Open tomorrow’s agenda")
     }
 
     private func header(_ date: Date, count: Int, minutes: Int) -> some View {
@@ -100,7 +114,7 @@ struct UpcomingList: View {
         .buttonStyle(Press()).accessibilityAddTraits(.isHeader)
         .accessibilityLabel("\(name), \(stamp)")
         .accessibilityValue(tasks + estimate)
-        .accessibilityHint("Open day").help(tomorrow ? "Plan tomorrow" : "Open day")
+        .accessibilityHint("Open day").help("Open day")
     }
 
     private func taskRow(_ row: AgendaChoice, day: UpcomingDay, date: Date) -> some View {
@@ -123,13 +137,7 @@ struct UpcomingList: View {
             .padding(.horizontal, 16).padding(.vertical, height < 350 ? 6 : 10)
             .frame(maxWidth: .infinity, minHeight: Design.controlTarget + (height < 350 ? 0 : 8), alignment: .leading)
             .modifier(AgendaRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
-                                       inset: 16, hovered: selected))
-            .overlay {
-                if selected {
-                    RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(accent, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
-            }
+                                       selected: selected))
         }.buttonStyle(Press()).accessibilityHint(action).help(action)
     }
 

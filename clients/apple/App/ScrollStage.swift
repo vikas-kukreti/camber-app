@@ -1,10 +1,41 @@
 import SwiftUI
 
+private struct PlanMaterial<S: InsettableShape>: ViewModifier {
+    let color: Color
+    let shape: S
+    let tint: Double
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+            content.background {
+                if opaque {
+                    shape.fill(color)
+                } else {
+                    shape.fill(.thinMaterial)
+                        .overlay { shape.fill(color.opacity(tint)) }
+                        .overlay { shape.strokeBorder(Design.edge(scheme).opacity(0.48), lineWidth: 0.75) }
+                }
+            }
+        #else
+            content.background(color, in: shape)
+        #endif
+    }
+}
+
+extension View {
+    func planMaterial<S: InsettableShape>(_ color: Color, in shape: S, tint: Double = 0.32) -> some View {
+        modifier(PlanMaterial(color: color, shape: shape, tint: tint))
+    }
+}
+
 #if os(iOS)
     // Keep the controls in the keyboard-safe region. Only the scrolling layer
     // extends to the screen/sheet edges. Its margins include the system insets
     // exactly once (the keyboard replaces the home indicator).
     struct ScrollStage<Header: View, Footer: View, Pages: View>: View {
+        var floatingFooter = false
         @ViewBuilder let header: () -> Header
         @ViewBuilder let footer: () -> Footer
         @ViewBuilder let pages: (CGSize) -> Pages
@@ -41,8 +72,19 @@ import SwiftUI
         private func bar(_ controls: some View, edge: Edge.Set) -> some View {
             VStack(spacing: 0) { controls }
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                .background(Design.canvas(scheme).opacity(opaque ? 1 : 0.8), ignoresSafeAreaEdges: edge)
-                .background(.regularMaterial, ignoresSafeAreaEdges: edge)
+                .background {
+                    let canvas = Design.canvas(scheme)
+                    if opaque {
+                        canvas.ignoresSafeArea(.container, edges: edge)
+                    } else if floatingFooter && edge == .bottom {
+                        // The individual controls sample the scrolling rows directly.
+                        LinearGradient(colors: [.clear, canvas.opacity(0.42)], startPoint: .top, endPoint: .bottom)
+                            .ignoresSafeArea(.container, edges: edge)
+                    } else {
+                        Rectangle().fill(.regularMaterial).overlay(canvas.opacity(0.24))
+                            .ignoresSafeArea(.container, edges: edge)
+                    }
+                }
         }
     }
 

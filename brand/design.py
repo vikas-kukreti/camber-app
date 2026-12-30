@@ -43,6 +43,7 @@ def validate(colors, palette, focus):
                 check(palette[role][mode], palette[background][mode])
             check(accent, palette[background][mode])
         check(accent, palette["selection"][mode])
+        check(palette["taskPlayInk"][mode], palette["taskPlay"][mode])
         check(palette["ink"][mode], palette["selection"][mode])
         check(palette["muted"][mode], palette["selection"][mode])
         for phase in ("focus", "pause", "break"):

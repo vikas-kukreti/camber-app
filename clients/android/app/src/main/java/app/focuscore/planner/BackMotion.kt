@@ -13,6 +13,7 @@ internal class BackMotion(
     private val preview: () -> Unit = {},
     private val clearPreview: () -> Unit = {},
     private val openCalendar: () -> WeekStrip? = { null },
+    private val backTab: () -> PlanTab = { PlanTab.Day },
     private val commit: () -> Unit,
 ) : OnBackAnimationCallback {
     private val slide get() = activeSlide()
@@ -26,8 +27,7 @@ internal class BackMotion(
         folding = openCalendar()
         folding?.let {
             it.interrupt()
-            it.stopFold()
-            start = if (it.expanded) it.progress else it.alpha
+            start = it.progress
             return
         }
         val pane = slide ?: return
@@ -39,12 +39,11 @@ internal class BackMotion(
         if (!ValueAnimator.areAnimatorsEnabled()) return
         val progress = backEvent.progress.coerceIn(0f, 1f)
         folding?.let {
-            if (it.expanded) it.reveal(start * (1 - progress))
-            else it.fold(start * (1 - progress))
+            it.reveal(start * (1 - progress))
             return
         }
         tabs()?.let {
-            it.dragTo(PlanTab.Day, progress)
+            it.dragTo(backTab(), progress)
             return
         }
         slide?.let {
@@ -56,9 +55,7 @@ internal class BackMotion(
     override fun onBackCancelled() {
         folding?.let {
             folding = null
-            if (it === openCalendar()) {
-                if (it.expanded) it.settle(true) else it.settleFold(true)
-            }
+            if (it === openCalendar()) it.settle(true)
             return
         }
         tabs()?.cancelDrag()
@@ -73,7 +70,7 @@ internal class BackMotion(
     }
 
     fun reset() {
-        folding?.fold(1f)
+        folding?.reveal(1f)
         folding = null
         slide?.reset()
         clearPreview()

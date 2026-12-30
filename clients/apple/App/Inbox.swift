@@ -58,7 +58,7 @@ struct DaySuggestions: View {
 
     @ViewBuilder private func group(_ title: String, _ tasks: [Item], start: Bool = false) -> some View {
         if !tasks.isEmpty {
-            Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader).padding(.top, 12)
+            Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader).padding(.top, 12).padding(.bottom, 6)
             ForEach(tasks) { task in
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -77,15 +77,15 @@ struct DaySuggestions: View {
                         } label: {
                             Image(systemName: start ? "play.fill" : "plus")
                                 .font(start ? .system(size: 16) : .title3.weight(.light))
-                                .frame(width: 38, height: 38).foregroundStyle(Design.focusSignal(scheme))
-                                .background(Design.focusField(scheme), in: Circle())
-                                .frame(width: Design.controlTarget, height: Design.controlTarget)
+                                .frame(width: 36, height: 36).foregroundStyle(Design.taskPlayInk(scheme))
+                                .background(Design.taskPlay(scheme), in: Circle())
+                                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                         }.buttonStyle(Press())
                             .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
                             .help(start ? Design.startFocus : "Add to Today")
                     }
-                }.padding(.vertical, 4)
-                Divider()
+                }.padding(.vertical, 4).padding(.leading, 14).padding(.trailing, 8)
+                    .modifier(AgendaRowSurface(first: task.id == tasks.first?.id, last: task.id == tasks.last?.id))
             }
         }
     }
@@ -107,7 +107,7 @@ struct DaySuggestions: View {
                 Button("Done") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
             }
         } footer: { EmptyView() } content: {
-            LazyVStack(alignment: .leading, spacing: 8) {
+            LazyVStack(alignment: .leading, spacing: Design.rowGap) {
                 if typeSize.isAccessibilitySize {
                     Text("Suggestions").font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
                 }
@@ -122,6 +122,7 @@ struct DaySuggestions: View {
                     group(Design.overdue, overdue)
                     if !inbox.isEmpty {
                         Text("Use + to add an Inbox task to Today.").font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                            .padding(.top, 8)
                     }
                     group(Design.inbox, inbox)
                 }
@@ -172,7 +173,7 @@ struct TaskSearch: View {
                         spacing: compact ? 6 : 12) {
                 searchHeader(results: results, summary: summary)
             } footer: { EmptyView() } content: {
-                LazyVStack(spacing: 0) {
+                LazyVStack(spacing: Design.rowGap) {
                     // Leave space for the first match above a landscape keyboard
                     // or at accessibility sizes. Keep the count in scroll reach.
                     if compact && results.isEmpty { summary }
@@ -188,10 +189,9 @@ struct TaskSearch: View {
                                 Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
                             }.multilineTextAlignment(.leading).padding(12).frame(minHeight: Design.controlTarget).contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
-                            .background(selection == task.id ? Design.selection(scheme) : .clear,
-                                        in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                            .modifier(AgendaRowSurface(first: task.id == results.first?.id, last: task.id == results.last?.id,
+                                                       selected: selection == task.id))
                             .id(task.id)
-                        Divider()
                     }
                     if compact && !results.isEmpty { summary.padding(.top, 6) }
                 }

@@ -24,6 +24,7 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 ## P2
 
 - Check date changes, week/month expansion, list rearrangement, entry bar and keyboard timing, pause/resume, hiding time and interruption during settling.
-- Reverse a dock tap before it finishes. Then swipe between adjacent pages and use Back from Progress. Confirm the original Day date, draft and scroll position survive. Drag a week halfway closed with Back and cancel; the week and its list should return together.
+- Reverse a dock tap before it finishes. Then swipe between adjacent pages and use Back from Progress. Confirm Today shows the current local date. In Upcoming, drag the month halfway closed with Back and cancel. Check the selected day, scroll position and draft. Paging the calendar alone must leave the capture destination unchanged.
+- Check adjacent single- and two-line rows in both themes. The gap spans the full row. Check the shape of a single task after completing or moving its neighbor. Scroll Completed above the dock and check the last action with the keyboard, Undo and compact timer visible.
 - Start a task on the desktop while typing on the phone. Complete the draft, open the timer partway and pause remotely. Replace the session before lifting the finger. Confirm the original task stays open and the replacement has one working set of controls.
 - With motion disabled, confirm equivalent actions, readable final states, retained focus and no invisible view intercepting a tap. Check screen readers, keyboard navigation and RTL.

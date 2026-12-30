@@ -4,6 +4,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from datetime import date, timedelta
 from pathlib import Path
 from PIL import Image
 import uiautomator2 as u2
@@ -236,8 +237,6 @@ def cancel_back(label, axis, name, direction=1, *, stationary=()):
 def check_tab(title):
     assert device(packageName=package, description="Open " + title, selected=True).exists(timeout=5), title
     assert not device(packageName=package, description="Back").exists, f"Redundant Back on {title}"
-    if title == "Today":
-        return find("Today.*, Show calendar", ("content-desc",))
     return find(title, ("text",), role="android.widget.TextView")
 
 
@@ -880,6 +879,11 @@ def locked_timer():
     find("What’s next\\?")
 
 
+def date_label(offset):
+    day = date.fromisoformat(shell("date", "+%F")) + timedelta(days=offset)
+    return day.strftime("%A, %B %-d, %Y")
+
+
 def calendar_pull(predictive=False):
     def check(name, count):
         if predictive:
@@ -888,7 +892,7 @@ def calendar_pull(predictive=False):
         tree = ET.fromstring(device.dump_hierarchy())
         assert not any(node.get("text") in ("Show week", "Show month") for node in tree.iter("node"))
         hint = "Show month" if count == 7 else "Show week"
-        assert any(node.get("content-desc", "") == hint for node in tree.iter("node")), name
+        assert any(node.get("content-desc", "").endswith(", " + hint) for node in tree.iter("node")), name
         days = [node for node in tree.iter("node")
                 if re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
         assert len(days) == count, (name, len(days))
@@ -900,11 +904,15 @@ def calendar_pull(predictive=False):
         assert any(color == (35, 104, 215) and n > 500 for n, color in colors), name
         return chosen.get("content-desc"), bounds
 
-    tap(".*, Show calendar")
+    tap("Open Upcoming")
+    check_tab("Upcoming")
+    find("Add to tomorrow")
+    tap(date_label(1))
+    find("All upcoming")
     chosen, bounds = check("date-week", 7)
-    tap("Show month")
+    tap(".*, Show month")
     assert check("date-header-month", 42)[0] == chosen
-    tap("Show week")
+    tap(".*, Show week")
     assert check("date-header-week", 7) == (chosen, bounds)
     x, y = (bounds[0] + bounds[2]) // 2, (bounds[1] + bounds[3]) // 2
     travel = (bounds[3] - bounds[1]) * 5
@@ -912,33 +920,38 @@ def calendar_pull(predictive=False):
     month = check("date-month", 42)
     assert month[0] == chosen
     if predictive:
-        cancel_back("Write project brief", 1, "back-month", direction=-1)
+        cancel_back("All upcoming", 1, "back-month", direction=-1, stationary=("Search open tasks",))
         assert check("date-restored", 42) == month
         edge_back()
     else:
         shell("input", "swipe", x, y + travel, x, y, 350)
     assert check("date-collapsed", 7) == (chosen, bounds)
     if predictive:
-        # Next week is empty on every test day, including the last day of the week.
+        # Paging changes only the range. Capture follows an explicit selection.
         width = int(shell("wm", "size").split()[-1].split("x")[0])
         shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
+        find(date_label(8))
+        assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}", selected=True).exists
+        tap(date_label(8))
         future = check("date-future", 7)
         assert future[0] != chosen and future[1][1::2] == bounds[1::2]
-        find("Your day is open")
+        find("Nothing planned for .*")
         edge_back()
-        find(".*, Show calendar")
-        # Back at the root belongs to Android. Reopening must keep the selected date.
+        find("Add to tomorrow")
+        check_tab("Upcoming")
+        edge_back()
+        check_tab("Today")
+        # Back at the root belongs to Android.
         edge_back()
         assert device(packageName=package).wait_gone(timeout=15), "Back did not leave the plan"
         shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
-        find("Your day is open")
-        tap(".*, Show calendar")
-        assert check("date-retained", 7) == future
-        tap("Today")
-        find("Start Write project brief")
-        assert check("date-today", 7) == (chosen, bounds)
-    tap(".*, Hide calendar")
-    find(".*, Show calendar")
+    else:
+        tap("All upcoming")
+        find("Add to tomorrow")
+        tap("Open Today")
+    check_tab("Today")
+    find("Start Write project brief")
+    assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}").exists
 
 
 def check_bars(image, night):
@@ -1066,7 +1079,7 @@ def inbox_details():
 
 
 def check_agenda(name):
-    title = find("Today.*, Show calendar", ("content-desc",))
+    title = check_tab("Today")
     settings = find("More options", ("content-desc",), role="android.widget.ImageButton")
     with Image.open(out / f"{name}.png") as image:
         canvas = image.getpixel((0, image.height // 2))
@@ -1077,7 +1090,7 @@ def check_agenda(name):
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)
         night = name == "10-night"
-        surface = (29, 29, 30) if night else (246, 246, 247)
+        surface = (20, 20, 20) if night else (246, 246, 247)
         controls = [find("Open " + label, ("content-desc",)) for label in ("Today", "Inbox.*", "Upcoming", "Progress")]
         inset = (controls[0][3] - controls[0][1]) * 5 / 48
         assert abs(controls[0][0] - title[0] - inset) <= 2, (controls, title)
@@ -1097,13 +1110,13 @@ def check_agenda(name):
                 blue = sum(n for (r, g, b), n in colors.items() if b > r + 75)
                 assert blue > play.width * play.height * .2, (name, task, blue)
             else:
-                # The featured task has its own surface. Other tasks form one list.
+                # Check both the larger gap after Up next and the 2dp row seams.
                 gap = [y for y in range(previous[3], bounds[1])
                        if image.getpixel((image.width // 2, y)) == canvas]
                 if index == 1:
                     assert abs(len(gap) - play.height / 4) <= 2, (name, gap)
                 else:
-                    assert not gap, (name, gap)
+                    assert abs(len(gap) - play.height / 24) <= 1, (name, gap)
                 assert .35 < colors.get(surface, 0) / (play.width * play.height) < .65
             previous = bounds
 
@@ -1150,7 +1163,7 @@ def timer_tabs():
     assert find("Your inbox is clear") == inbox
     swipe_tab("Upcoming")
     find("No upcoming tasks")
-    find("Plan tomorrow", ("content-desc",))
+    find(".*, Show month", ("content-desc",))
     check_player()
     tap("Timer options")
     tap("Add to tomorrow")
@@ -1174,10 +1187,11 @@ def timer_tabs():
     assert not device(text="Open day", packageName=package).exists
     tap(bar)
     tap("Open day")
-    find(".*, Show calendar", ("content-desc",))
+    find("All upcoming")
+    check_tab("Upcoming")
     check_player()
-    tap("Today")
-    tap("Open Progress")
+    shell("input", "keyevent", "BACK")
+    check_tab("Progress")
     find("Last week")
     tap("Show week")
     swipe_tab("Upcoming", reverse=True)
@@ -1207,7 +1221,7 @@ def scenario():
     # Let the launcher settle after the emulator's initial display resize.
     time.sleep(3)
     find("Add task", role="android.widget.ImageButton")
-    date_bounds = find("Today.*, Show calendar", ("content-desc",))
+    date_bounds = check_tab("Today")
     assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}").exists
     find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
     find("Start 25 min", role="android.widget.Button")
@@ -1403,26 +1417,24 @@ def scenario():
     find("Task completed")
     tap("Undo")
     find("Start Write project brief")
-    # Date changes and Inbox both operate on this agenda, without a Plan tab.
-    tap(".*, Show calendar")
+    # Browsing weeks leaves the grouped agenda and its capture date intact.
+    tap("Open Upcoming")
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
     shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
-    find("Your day is open")
+    find(date_label(8))
+    find("Add to tomorrow")
     capture("08-week")
-    # Showing Today must not push the weekday strip down by a row.
-    top = find("Show month", ("content-desc",))[1]
-    for tool in ("Today", "Search open tasks", "More options"):
-        find(tool, top=top)
+    check_tab("Upcoming")
     # Swipe back a week using real day-cell bounds, so the test also works at other densities.
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
     assert (day[1] + day[3]) // 2 == y
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
-    find("Start Write project brief")
-    tap(".*, Hide calendar")
+    find(date_label(1))
+    find("Add to tomorrow")
     tap("Open Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
@@ -1496,16 +1508,11 @@ def scenario():
     tap("View")
     find("Complete Plan summer trip")
     find("Start Write project brief")
-    # Paging selects the first day of next week. Pick the repeat's weekday
-    # explicitly, unless it is already selected (a second tap opens the month).
-    tap(".*, Show calendar")
-    weekday = shell("date", "+%A") + ", .*"
-    day = find(weekday, ("content-desc",))
-    y = (day[1] + day[3]) // 2
-    shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
-    find("Today")
-    if not device(descriptionMatches=weekday, selected=True).exists:
-        tap(weekday)
+    tap("Open Upcoming")
+    find(".*, Show month")
+    if not device(description=date_label(7)).exists:
+        tap("Next week")
+    tap(date_label(7))
     repeat = find("View next open Plan summer trip")
     find(".*Weekly preview.*")
     find("Add to .*", role="android.widget.ImageButton")
@@ -1537,18 +1544,18 @@ def scenario():
     find("Next: .*")
     tap("View")
     find("Complete Plan summer trip")
-    tap("Today")
+    tap("All upcoming")
+    tap("Open Today")
     find("Start Write project brief")
-    tap(".*, Hide calendar")
     tap("Open Upcoming")
     check_tab("Upcoming")
-    find("Plan tomorrow", ("content-desc",))
+    assert not device(description="Plan tomorrow").exists
     find("Open .*: Plan summer trip")
     find("Add to tomorrow", role="android.widget.ImageButton")
     capture("upcoming-filled")
     tap("Open .*: Plan summer trip")
     find("Complete Plan summer trip")
-    tap("Today")
+    tap("Open Today")
     find("Start Write project brief")
     break_picker()
     shell("cmd", "uimode", "night", "yes")
@@ -1574,7 +1581,7 @@ def scenario():
     shell("wm", "density", "420")
     shell("settings", "put", "system", "font_scale", "1.2")
     # Wait for the narrow layout, not the old window behind the density transition.
-    find("Today.*, Show calendar", ("content-desc",), role="android.widget.Button")
+    check_tab("Today")
     find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
     # The API 34 emulator can apply the 48dp navigation inset a frame later.
     find("Add task", role="android.widget.ImageButton", max_bottom=1728 - round(48 * 420 / 160))

@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
 import android.view.*
-import android.view.accessibility.AccessibilityNodeInfo
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -30,6 +29,8 @@ internal class WeekStrip(
     private val busy: Set<String>,
     open: Boolean,
     private val onExpand: (Boolean) -> Unit,
+    private val selected: LocalDate?,
+    private val browse: (LocalDate) -> Unit,
     private val choose: (LocalDate) -> Unit,
 ) : LinearLayout(host) {
     private val weekday = WeekFields.of(Locale.getDefault()).dayOfWeek()
@@ -47,8 +48,6 @@ internal class WeekStrip(
     private var returnDate: LocalDate? = null
     private var paging: ValueAnimator? = null
     private var pageFraction = 0f
-    private var visibleFraction = 1f
-    private var folding: ValueAnimator? = null
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
     private lateinit var selection: Day
     private var animation: ValueAnimator? = null
@@ -87,7 +86,7 @@ internal class WeekStrip(
     private inner class Day(day: LocalDate, page: LocalDate) : TextView(host) {
         private val current = day == today
         private val marked = day.toString() in busy
-        private val selectedDay = day == page
+        private val selectedDay = day == selected
         private val inMonth = day.month == page.month
 
         init {
@@ -107,7 +106,7 @@ internal class WeekStrip(
             })
             isSelected = selectedDay && page == date
             isSoundEffectsEnabled = false
-            if (isSelected) selection = this
+            if (day == date && page == date) selection = this
             isFocusable = true
             defaultFocusHighlightEnabled = false
             setOnFocusChangeListener { view, focused ->
@@ -116,14 +115,7 @@ internal class WeekStrip(
             contentDescription = day.format(full)
             if (Build.VERSION.SDK_INT >= 30 && marked) stateDescription = "Has open tasks"
             accessibilityDelegate = host.buttonRole
-            setOnClickListener { if (selectedDay) settle(!expanded) else choose(day) }
-        }
-
-        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(info)
-            if (selectedDay) info.addAction(AccessibilityNodeInfo.AccessibilityAction(
-                AccessibilityNodeInfo.ACTION_CLICK, if (expanded) Design.showWeek else Design.showMonth
-            ))
+            setOnClickListener { choose(day) }
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -150,51 +142,6 @@ internal class WeekStrip(
     }
 
     fun focusSelection() = selection.requestFocus()
-
-    fun stopFold() {
-        folding?.cancel()
-        folding = null
-    }
-
-    fun settleFold(open: Boolean, done: () -> Unit = {}) {
-        stopFold()
-        val end = if (open) 1f else 0f
-        if (!ValueAnimator.areAnimatorsEnabled() || visibleFraction == end) {
-            fold(end)
-            return done()
-        }
-        val glide = ValueAnimator.ofFloat(visibleFraction, end)
-        folding = glide
-        glide.duration = (Design.arrivalMs * abs(end - visibleFraction)).toLong().coerceAtLeast(80)
-        glide.interpolator = DecelerateInterpolator()
-        glide.addUpdateListener {
-            fold(it.animatedValue as Float)
-            if (it.animatedFraction == 1f) {
-                folding = null
-                done()
-            }
-        }
-        glide.start()
-    }
-
-    /** Closed-to-week visibility is independent of week-to-month expansion. */
-    fun fold(fraction: Float) {
-        val value = fraction.coerceIn(0f, 1f)
-        alpha = value
-        if (visibleFraction == value) return
-        visibleFraction = value
-        importantForAccessibility = if (value == 0f) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            else IMPORTANT_FOR_ACCESSIBILITY_AUTO
-        descendantFocusability = if (value == 0f) FOCUS_BLOCK_DESCENDANTS else FOCUS_BEFORE_DESCENDANTS
-        requestLayout()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (visibleFraction < 1f) {
-            setMeasuredDimension(measuredWidthAndState, (measuredHeight * visibleFraction).roundToInt())
-        }
-    }
 
     fun reveal(value: Float) {
         progress = value.coerceIn(0f, 1f)
@@ -326,7 +273,7 @@ internal class WeekStrip(
     fun page(forward: Boolean) {
         // Reversing an in-flight month change must also restore dates like Jan 31.
         val original = returnDate?.takeIf { neighbour?.tag == forward }
-        choose(original ?: destination(forward))
+        browse(original ?: destination(forward))
     }
 
     override fun onDetachedFromWindow() {
@@ -393,7 +340,7 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
                 scrollY != 0 -> false
                 dy > 0 -> calendar.progress < 1f
                 // If the month doesn't fit, let the list scroll to its last row.
-                // The selected date and Back still collapse the month.
+                // The heading and Back still collapse the month.
                 else -> calendar.progress > 0f && bounds.bottom <= height - getChildAt(0).paddingBottom
             }
             if (!canStart) {

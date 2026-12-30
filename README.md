@@ -21,8 +21,8 @@ you finish. The illustration stays still with Reduce Motion enabled.
 Open **Today**, **Inbox**, **Upcoming** or **Progress** from the left sidebar
 on Mac and Windows or the bottom bar on iPhone and Android. In a narrow desktop
 window, hover over an icon to see its name. On phones, swipe left or right across the page
-to switch tabs. The timer stays in place. Android Back returns directly to
-the day you were viewing. In short phone windows you can find these
+to switch tabs. The timer stays in place. **Today** always shows the current
+local day. In short phone windows you can find these
 shortcuts in **…**. On Today, **Up next** and **Suggestions** use your
 schedule, recent work and resume notes to pick the same task. The dial shows
 the duration that play will start, up to a full hour. **Count up** leaves
@@ -35,11 +35,11 @@ the dial open. On an empty day, use the start button to focus without a task.
   On Android use the capture widget, long-press the launcher icon or share
   plain text. On Mac, enable **⌥⌘N** in Settings to capture from any app.
 - **Plan ahead.** **Upcoming** groups future tasks by date, with timed tasks first.
-  Use **Add to tomorrow** or open a day heading to plan another date.
+  Use **Add to tomorrow** or select a date from the week above the list.
+  Tap the month heading to expand or collapse the calendar. Browsing weeks
+  or months leaves the destination for new tasks unchanged. Select a date
+  or open a day heading to plan that day. Choose **All upcoming** to return.
   A repeat marked **preview** links to its next open occurrence.
-  On the day page, tap **Today** or the selected date to reveal the week.
-  Choose **Month** to see more dates. Tap the heading again to hide the
-  calendar. Pick a day to add a task to that date.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
 - **Suggestions.** On Today, open **… → Suggestions** to pick a task to focus on,

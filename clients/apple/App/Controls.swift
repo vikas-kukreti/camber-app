@@ -56,9 +56,9 @@ extension Design {
         static var emptyHeading: Font { .custom("GoogleSans-Regular", size: emptyTitle, relativeTo: .title2) }
     #endif
     static var detailLabel: Font { .custom("GoogleSans-Regular", size: metadata, relativeTo: .subheadline) }
-    static func captureLabel(day: String, upcoming: Bool = false) -> String {
+    static func captureLabel(day: String, upcoming: Bool = false, selected: Bool = false) -> String {
         if day.isEmpty { return addToInbox }
-        guard let date = Date.localDay.date(from: day), !Calendar.current.isDateInToday(date) else { return addTask }
+        guard let date = Date.localDay.date(from: day), selected || !Calendar.current.isDateInToday(date) else { return addTask }
         if upcoming && Calendar.current.isDateInTomorrow(date) { return addToTomorrow }
         let stamp = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
             ? date.formatted(.dateTime.month().day()) : date.formatted(.dateTime.month().day().year())
@@ -163,27 +163,16 @@ private struct FormAction: ButtonStyle {
 #if os(macOS)
 @Observable
 final class CalendarPull {
-    private(set) var visible = false
     private(set) var expanded = false
     private(set) var progress: CGFloat = 0
     private let travel = Design.controlTarget * 5
 
-    func toggleVisibility() {
-        visible.toggle()
-        expanded = false
-        progress = 0
-    }
-
     func drag(_ distance: CGFloat, reduced: Bool) {
-        guard visible, !reduced else { return }
+        guard !reduced else { return }
         progress = min(1, max(0, (expanded ? 1 : 0) + distance / travel))
     }
 
     func finish(_ distance: CGFloat, reduced: Bool) {
-        if !visible {
-            if distance > travel / 4 { toggleVisibility() }
-            return
-        }
         let open = expanded ? distance > -travel / 4 : distance > travel / 4
         expanded = open
         withAnimation(reduced ? nil : .easeOut(duration: Double(Design.arrivalMs) / 1000)) {
@@ -192,7 +181,6 @@ final class CalendarPull {
     }
 
     func toggle(reduced: Bool) {
-        if !visible { toggleVisibility() }
         finish(expanded ? -travel : travel, reduced: reduced)
     }
 }
@@ -230,7 +218,7 @@ final class CalendarPull {
 
             override func didMoveToWindow() {
                 super.didMoveToWindow()
-                if tracking { pull?.cancel(reduced: true); tracking = false }
+                if tracking || horizontal && !pagingTabs { pull?.cancel(reduced: true); tracking = false }
                 pan.view?.removeGestureRecognizer(pan)
                 guard window != nil else { return }
                 var parent = superview
@@ -248,7 +236,7 @@ final class CalendarPull {
                 horizontal = abs(velocity.x) > abs(velocity.y)
                 let point = pan.location(in: self)
                 let delta = pan.translation(in: self)
-                let onCalendar = pull?.visible == true && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
+                let onCalendar = pull != nil && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
                 if horizontal {
                     pagingTabs = !onCalendar
                     return onCalendar || (tabPan != nil && abs(velocity.x) > 1.35 * abs(velocity.y))
@@ -260,15 +248,20 @@ final class CalendarPull {
                     return false
                 }
                 if pull.moving { return true }
-                return velocity.y > 0 ? !pull.expanded : pull.expanded || onCalendar
+                return velocity.y > 0 ? !pull.expanded : pull.expanded
             }
 
             @objc private func handleCalendarPan(_ gesture: UIPanGestureRecognizer) {
                 let translation = gesture.translation(in: window)
                 if horizontal {
                     if pagingTabs { tabPan?(gesture); return }
-                    if gesture.state == .ended, let pull, pull.visible,
-                       CalendarTravel.commitsDay(translation.x, velocity: gesture.velocity(in: window).x) {
+                    if gesture.state == .began || gesture.state == .changed {
+                        pull?.pageDrag(translation.x, reduced: reduced)
+                        return
+                    }
+                    pull?.endPage(reduced: reduced)
+                    if gesture.state == .ended, pull != nil,
+                       CalendarTravel.commitsPage(translation.x, velocity: gesture.velocity(in: window).x) {
                         page?(translation.x)
                     }
                     return
@@ -310,6 +303,10 @@ private struct WeekWindow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .fixedSize(horizontal: false, vertical: true)
+            #if os(iOS)
+                .offset(x: pull.shift)
+                .disabled(pull.moving)
+            #endif
             .offset(y: CGFloat(anchor) * Design.controlTarget * (pull.progress - 1))
             .frame(height: Design.controlTarget * (1 + 5 * pull.progress), alignment: .top)
             .clipped()
@@ -319,47 +316,35 @@ private struct WeekWindow: ViewModifier {
 
 struct WeekStrip: View {
     let date: Date
+    let selection: String?
     let tasks: [Item]
     let repeats: Set<String>
     let pull: CalendarPull
+    let browse: (Int) -> Void
     let choose: (Date) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var direction
+    #if os(macOS)
+        @GestureState private var dragging = false
+    #endif
     private let calendar = Calendar.current
-    static func shifted(_ date: Date, step: Int, expanded: Bool) -> Date? {
-        let calendar = Calendar.current
-        let unit: Calendar.Component = expanded ? .month : .weekOfYear
-        guard let next = calendar.date(byAdding: unit, value: step, to: date) else { return nil }
-        if !expanded, let week = calendar.dateInterval(of: .weekOfYear, for: next) {
-            return week.contains(.now) ? .now : week.start
-        }
-        return next
-    }
-
-    private func shift(_ step: Int) {
-        if let next = Self.shifted(date, step: step, expanded: pull.expanded) { choose(next) }
-    }
-
     private func cell(_ value: Date, busy: Bool, visible: Bool) -> some View {
-        let active = calendar.isDate(date, inSameDayAs: value)
+        let active = selection == value.day
         let today = calendar.isDateInToday(value)
         let local = calendar.isDate(value, equalTo: date, toGranularity: .month)
         let accent = Design.focusSignal(scheme)
         let ink = local ? Design.ink(scheme) : Design.calendarMuted(scheme)
-        return Button {
-            if active { pull.toggle(reduced: reduced) } else { choose(value) }
-        } label: {
+        return Button { choose(value) } label: {
             Text(value, format: .dateTime.day())
                 .font(.system(size: Design.dayNumber).monospacedDigit())
                 .lineLimit(1).minimumScaleFactor(0.75)
-                .foregroundStyle(active ? Color.white : today ? Design.canvas(scheme) : ink)
+                .foregroundStyle(active ? Color.white : today ? accent : ink)
                 .frame(width: Design.dayCircle, height: Design.dayCircle)
-                .background(active ? actionFill : today ? accent : .clear, in: Circle())
+                .background(active ? actionFill : .clear, in: Circle())
                 .overlay {
-                    if today && !active { Circle().strokeBorder(accent) }
                     if busy && !active {
-                        Circle().fill(today ? Design.canvas(scheme) : local ? accent : Design.calendarMuted(scheme))
+                        Circle().fill(local || today ? accent : Design.calendarMuted(scheme))
                             .frame(width: Design.dayDot, height: Design.dayDot).offset(y: 13)
                     }
                 }
@@ -371,8 +356,8 @@ struct WeekStrip: View {
             .accessibilityHidden(!visible)
             .disabled(!visible)
             .accessibilityAddTraits(active ? .isSelected : [])
-            .accessibilityValue(busy ? "Has open tasks" : "")
-            .accessibilityHint(active ? (pull.expanded ? Design.showWeek : Design.showMonth) : "Show tasks")
+            .accessibilityValue([today ? "Today" : "", busy ? "Has open tasks" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityHint("Open day")
     }
 
     var body: some View {
@@ -382,52 +367,35 @@ struct WeekStrip: View {
         let busy = repeats.union(tasks.lazy.filter { !$0.done }.map(\.day))
         let previous = pull.expanded ? "Previous month" : "Previous week"
         let next = pull.expanded ? "Next month" : "Next week"
-        HStack(spacing: 0) {
-            #if os(macOS)
-                Button {
-                    shift(-1)
-                } label: {
-                    Image(systemName: "chevron.backward").controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                        .contentShape(Rectangle())
-                }.buttonStyle(Press()).accessibilityLabel(previous).help(previous)
-            #endif
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(0..<7) { column in
+                    Text(calendar.shortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + column) % 7])
+                        .font(.system(size: Design.weekday)).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(Design.calendarMuted(scheme)).frame(maxWidth: .infinity)
+                }
+            }.frame(height: Design.weekdayHeight).accessibilityHidden(true)
             VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    ForEach(0..<7) { column in
-                        Text(calendar.shortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + column) % 7])
-                            .font(.system(size: Design.weekday)).lineLimit(1).minimumScaleFactor(0.7)
-                            .foregroundStyle(Design.calendarMuted(scheme)).frame(maxWidth: .infinity)
-                    }
-                }.frame(height: Design.weekdayHeight).accessibilityHidden(true)
-                VStack(spacing: 0) {
-                    ForEach(0..<6) { row in
-                        let visible = pull.expanded || row == anchor
-                        HStack(spacing: 0) {
-                            ForEach(0..<7) { column in
-                                if let day = calendar.date(byAdding: .day, value: row * 7 + column, to: start) {
-                                    cell(day, busy: busy.contains(day.day), visible: visible)
-                                }
+                ForEach(0..<6) { row in
+                    let visible = pull.expanded || row == anchor
+                    HStack(spacing: 0) {
+                        ForEach(0..<7) { column in
+                            if let day = calendar.date(byAdding: .day, value: row * 7 + column, to: start) {
+                                cell(day, busy: busy.contains(day.day), visible: visible)
                             }
                         }
-                        // Recreate newly revealed controls so accessibility uses
-                        // their visible hit areas. Keep the anchor row stable.
-                        .id(visible ? row : row + 6).transition(.identity)
                     }
+                    // Recreate newly revealed controls so accessibility uses
+                    // their visible hit areas. Keep the anchor row stable.
+                    .id(visible ? row : row + 6).transition(.identity)
                 }
-                .modifier(WeekWindow(pull: pull, anchor: anchor))
             }
-            #if os(macOS)
-                Button {
-                    shift(1)
-                } label: {
-                    Image(systemName: "chevron.forward").controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                        .contentShape(Rectangle())
-                }.buttonStyle(Press()).accessibilityLabel(next).help(next)
-            #endif
+            .modifier(WeekWindow(pull: pull, anchor: anchor))
         }.contentShape(Rectangle())
             #if os(macOS)
-                .simultaneousGesture(
+                .highPriorityGesture(
                     DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                    .updating($dragging) { _, value, _ in value = true }
                     .onChanged { drag in
                         if abs(drag.translation.height) > abs(drag.translation.width) {
                             pull.drag(drag.translation.height, reduced: reduced)
@@ -435,14 +403,19 @@ struct WeekStrip: View {
                     }.onEnded { drag in
                         pull.finish(abs(drag.translation.height) > abs(drag.translation.width) ? drag.translation.height : 0, reduced: reduced)
                         if abs(drag.translation.width) > abs(drag.translation.height) {
-                            guard abs(drag.translation.width) > 26 else { return }
-                            shift((drag.translation.width < 0) != (direction == .rightToLeft) ? 1 : -1)
+                            let dx = drag.translation.width
+                            guard abs(dx) > 26, dx * drag.predictedEndTranslation.width > 0 else { return }
+                            browse((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
                         }
                     }
                 )
+                .onChange(of: dragging) { _, active in
+                    if !active { pull.finish(0, reduced: reduced) }
+                }
+                .onDisappear { pull.finish(0, reduced: true) }
             #endif
-            .accessibilityAction(named: Text(next)) { shift(1) }
-            .accessibilityAction(named: Text(previous)) { shift(-1) }
+            .accessibilityAction(named: Text(next)) { browse(1) }
+            .accessibilityAction(named: Text(previous)) { browse(-1) }
             .accessibilityAction(named: Text(pull.expanded ? Design.showWeek : Design.showMonth)) {
                 pull.toggle(reduced: reduced)
             }
@@ -517,20 +490,21 @@ struct OpenDay: View {
     let start: () -> Void
     @Environment(\.colorScheme) private var scheme
     private var startLabel: String {
-        let label = timerLabel == "Count up" ? "Count up" : "Start \(timerLabel)"
-        return today ? label : "\(label) now"
+        timerLabel == "Count up" ? "Count up" : "Start \(timerLabel)"
     }
     var body: some View {
         VStack(spacing: 8) {
-            Companions(finished: completed > 0).id(completed > 0).padding(.bottom, 8)
-            Text(completed > 0 ? Design.allDone : Design.emptyDay)
-                .font(Design.emptyHeading)
+            if today {
+                Companions(finished: completed > 0).id(completed > 0).padding(.bottom, 8)
+            }
+            Text(completed > 0 ? Design.allDone : today ? Design.emptyDay : "No tasks scheduled")
+                .font(today ? Design.emptyHeading : Design.summaryHeading)
             if focused > 0 {
                 let amount = focused < 60_000 ? "<1 min" : Design.durationText(Int(focused / 60_000))
                 Text("\(amount) focused" + (today ? " today" : ""))
                     .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
             }
-            if completed == 0 {
+            if today && completed == 0 {
                 Button(action: start) {
                     Label(startLabel, systemImage: "play.fill")
                         .font(Design.actionLabel).foregroundStyle(Design.focusSignal(scheme))
@@ -912,23 +886,20 @@ struct FocusGoal: View {
 struct AgendaRowSurface: ViewModifier {
     let first: Bool
     let last: Bool
-    let inset: CGFloat
     var hovered = false
+    var selected = false
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var scale
 
     func body(content: Content) -> some View {
-        let top = first ? Design.cardRadius : 0
-        let bottom = last ? Design.cardRadius : 0
+        let top = first ? Design.rowOuter : Design.rowInner
+        let bottom = last ? Design.rowOuter : Design.rowInner
         let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                            bottomTrailingRadius: bottom, topTrailingRadius: top)
         content
-            .background(hovered ? Design.selection(scheme) : Design.surface(scheme), in: shape)
-            .overlay(alignment: .bottom) {
-                if !last {
-                    Rectangle().fill(Design.divider(scheme).opacity(0.85)).frame(height: 1 / scale)
-                        .padding(.leading, inset).padding(.trailing, 16)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+            .background(hovered ? Design.selection(scheme) : Design.taskField(scheme), in: shape)
+            .overlay {
+                if selected {
+                    shape.strokeBorder(Design.focusSignal(scheme), lineWidth: 2).allowsHitTesting(false)
                 }
             }
     }
@@ -1003,6 +974,7 @@ struct TaskRow: View {
     let compact: Bool
     let first: Bool
     let last: Bool
+    let selected: Bool
     let breakMinutes: Int
     let worked: WorkedTime?
     let edit: () -> Void
@@ -1094,10 +1066,10 @@ struct TaskRow: View {
             StartDial(minutes: focusMinutes, compact: small)
         } else {
             Image(systemName: "play.fill").font(.system(size: 13))
-                .foregroundStyle(switching ? Design.muted(scheme) : Design.ink(scheme))
-                .frame(width: 34, height: 34)
-                .background(Design.selection(scheme), in: Circle())
-                .frame(width: Design.controlTarget, height: Design.controlTarget)
+                .foregroundStyle(Design.taskPlayInk(scheme))
+                .frame(width: 36, height: 36)
+                .background(Design.taskPlay(scheme), in: Circle())
+                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
         }
     }
 
@@ -1110,9 +1082,14 @@ struct TaskRow: View {
                     RoundedRectangle(cornerRadius: Design.bannerRadius).fill(Design.focusField(scheme))
                         .overlay { RoundedRectangle(cornerRadius: Design.bannerRadius).fill(gradient) }
                 }
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: Design.bannerRadius).strokeBorder(.tint, lineWidth: 2)
+                            .allowsHitTesting(false)
+                    }
+                }
         } else {
-            content.modifier(AgendaRowSurface(first: first, last: last,
-                                             inset: 4 + Design.controlTarget + Design.taskGap, hovered: hovered))
+            content.modifier(AgendaRowSurface(first: first, last: last, hovered: hovered, selected: selected))
         }
     }
 

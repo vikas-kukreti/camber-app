@@ -600,6 +600,10 @@ private struct QuickCapture<Trailing: View>: View {
         guard !blank, !drafts.saving else { return }
         let raw = title
         let task = Store.parseCapture(raw, day: destination)
+        if task.needsDateReview {
+            details(task)
+            return
+        }
         drafts.saving = true
         store.save(task, failure: { message in
             drafts.saving = false
@@ -620,6 +624,8 @@ private struct QuickCapture<Trailing: View>: View {
             #if os(iOS)
                 if !blank && focused.wrappedValue && heightClass != .compact && !typeSize.isAccessibilitySize {
                     preview(task).padding(.horizontal, 14)
+                        .planMaterial(Design.surface(scheme), in: Capsule())
+                        .padding(.bottom, 6)
                         .transition(reduced ? .identity : .offset(y: 8).combined(with: .opacity))
                 }
             #endif
@@ -690,7 +696,7 @@ private struct QuickCapture<Trailing: View>: View {
             #endif
             trailing()
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: target)
-            .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: radius))
+            .planMaterial(Design.surface(scheme), in: RoundedRectangle(cornerRadius: radius))
             .overlay {
                 RoundedRectangle(cornerRadius: radius)
                     .strokeBorder(focused.wrappedValue ? Design.focusSignal(scheme) : Color.clear)
@@ -704,29 +710,34 @@ struct Agenda: View {
         @Environment(\.openWindow) private var openWindow
     #endif
     @ObservedObject var store: Store
+    @FocusState private var focusedPage: Destination?
+    private var navigating: Bool {
+        get { focusedPage == destination }
+        nonmutating set { focusedPage = newValue ? destination : nil }
+    }
     #if os(iOS)
         @State private var dayShift: CGFloat = 0
         @State private var tabDrag = TabDrag()
         @State private var inboxFolded = true
         @State private var collapsedFinishedDay: String?
-        @FocusState private var focusedPage: Destination?
-        private var navigating: Bool {
-            get { focusedPage == destination }
-            nonmutating set { focusedPage = newValue ? destination : nil }
-        }
         private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
     #else
-        @FocusState private var navigating: Bool
         private let phone = false
     #endif
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var chosenDay: DateComponents?
-    @State private var calendarPull = CalendarPull()
+    @State private var upcoming = UpcomingCalendar()
+    @State private var overviewPull = CalendarPull()
+    @State private var detailPull = CalendarPull()
+    private var calendarPull: CalendarPull { upcoming.selected == nil ? overviewPull : detailPull }
+    @State private var calendarRequest = 0
+    @State private var weeksBack = 0
+    @State private var reportDay: Date?
+    @State private var returnLocation: (page: Destination, calendar: UpcomingCalendar)?
     @State private var destination = Destination.day
-    @State private var captureSource: (day: String, text: String, upcoming: Bool)?
+    @State private var captureSource: (day: String, text: String, overview: Bool, selected: Bool)?
     @State private var searching = false
     @State private var suggestions = false
     @State private var drafts = CaptureDrafts()
@@ -766,25 +777,20 @@ struct Agenda: View {
         @Environment(\.verticalSizeClass) private var heightClass
         private var desktop: Bool { size == .regular }
     #endif
-    private var selected: Date { chosenDay.flatMap { Calendar.current.date(from: $0) } ?? .now }
-    private var day: String { selected.day }
-    private var today: Bool { Calendar.current.isDateInToday(selected) }
     private var inbox: [Item] { store.plan.tasks.filter { $0.day.isEmpty } }
+    private var overview: Bool { destination == .upcoming && upcoming.selected == nil }
+    private var planningDay: Bool { destination == .upcoming && upcoming.selected != nil }
     private var captureDay: String {
         switch destination {
-        case .day: return day
-        case .upcoming: return Calendar.current.date(byAdding: .day, value: 1, to: .now)?.day ?? Date.now.day
+        case .day: return Date.now.day
+        case .upcoming: return upcoming.captureDay
         case .inbox: return ""
         case .progress: return Date.now.day
         }
     }
-    private var captureLabel: String { Design.captureLabel(day: captureDay, upcoming: destination == .upcoming) }
-    private var title: String {
-        if today { return "Today" }
-        if Calendar.current.isDate(selected, equalTo: .now, toGranularity: .year) {
-            return selected.formatted(.dateTime.month().day())
-        }
-        return selected.formatted(.dateTime.month().day().year())
+    private var captureLabel: String {
+        if destination == .progress { return "Add task for today" }
+        return Design.captureLabel(day: captureDay, upcoming: overview, selected: planningDay)
     }
     private var accent: Color { Design.focusSignal(scheme) }
     private var surface: Color { Design.surface(scheme) }
@@ -792,23 +798,70 @@ struct Agenda: View {
     private var motion: Animation? { reduceMotion ? nil : Design.arrivalMotion }
 
     private func choose(_ value: Date) {
-        destination = .day
+        closeCapture()
         highlighted = nil
         suggestedAnytime = nil
-        if !Calendar.current.isDate(value, inSameDayAs: selected) {
+        found = nil
+        if upcoming.selected != value.day {
             #if os(iOS)
-                dayShift = (value > selected) == (direction == .leftToRight) ? 12 : -12
-                collapsedFinishedDay = nil
+                dayShift = (value.day > (upcoming.selected ?? Date.now.day)) == (direction == .leftToRight) ? 12 : -12
             #endif
             folded = true
         }
-        // A selected day stays on that calendar date across a time-zone change.
-        let calendar = Calendar.current
-        var selection = Transaction()
-        selection.disablesAnimations = true
-        withTransaction(selection) {
-            chosenDay = calendar.isDateInToday(value) ? nil : calendar.dateComponents([.era, .year, .month, .day], from: value)
+        if upcoming.selected == nil && detailPull.expanded != overviewPull.expanded {
+            detailPull.toggle(reduced: true)
         }
+        upcoming.select(value)
+        destination = .upcoming
+    }
+
+    private func browse(_ step: Int) {
+        upcoming.browse(step, expanded: calendarPull.expanded)
+    }
+
+    private func toggleMonth() {
+        guard !settings, !searching, !suggestions, !store.choosingDuration, editing == nil,
+              !expanded, store.timerSheet == nil, store.plan.breakPrompt == nil else { return }
+        if destination != .upcoming { openDestination(.upcoming) }
+        calendarRequest += 1
+        calendarPull.toggle(reduced: reduceMotion)
+    }
+
+    private func allUpcoming() {
+        closeCapture()
+        highlighted = nil
+        found = nil
+        returnLocation = nil
+        upcoming.select(nil)
+    }
+
+    // Progress and search are temporary jumps. Keep the report filter, the
+    // previous calendar page and the overview's scroll position on return.
+    private func reveal(_ date: Date?) {
+        let prior = (page: destination, calendar: upcoming)
+        if let date {
+            if Calendar.current.isDateInToday(date) { openDestination(.day) }
+            else { choose(date) }
+        } else { openDestination(.inbox) }
+        if destination != prior.page || upcoming.selected != prior.calendar.selected {
+            returnLocation = prior
+        }
+    }
+
+    private func goBack() {
+        if capturing || capturePresented { closeCapture(); return }
+        if destination == .upcoming && calendarPull.expanded {
+            calendarRequest += 1
+            calendarPull.toggle(reduced: reduceMotion)
+        } else if let prior = returnLocation {
+            returnLocation = nil
+            found = nil
+            highlighted = nil
+            upcoming = prior.calendar
+            destination = prior.page
+        } else if planningDay {
+            allUpcoming()
+        } else { openDestination(.day) }
     }
 
     private func switchHint(_ session: Session) -> String {
@@ -830,8 +883,7 @@ struct Agenda: View {
         searching = false
         suggestions = false
         store.choosingDuration = false
-        choose(.now)
-        if calendarPull.visible { calendarPull.toggleVisibility() }
+        openDestination(.day)
         if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]) }
         found = store.plan.anytimeSuggestion(today: Date.now.day)
         suggestedAnytime = found?.id
@@ -892,13 +944,14 @@ struct Agenda: View {
         guard !drafts.saving else { return }
         let key = source ?? captureDay
         let raw = drafts.titles[key] ?? ""
-        captureSource = (key, raw, destination == .upcoming)
+        captureSource = (key, raw, overview, planningDay)
         capturing = false
         returnToAdd = true
         editing = parsed ?? Store.parseCapture(raw, day: key)
     }
 
     private func showCapture() {
+        if destination == .progress { editCapture(); return }
         if store.plan.session != nil && !capturePresented {
             capturePresented = true
         } else {
@@ -927,8 +980,8 @@ struct Agenda: View {
     }
 
     private func schedule(_ task: Item) {
-        store.scheduleFromInbox(task, on: day) {
-            destination = .day
+        store.scheduleFromInbox(task, on: Date.now.day) {
+            openDestination(.day)
         }
     }
 
@@ -946,7 +999,8 @@ struct Agenda: View {
             workspace
                 #if FOCUS_SMOKE_TEST
                     .task {
-                        await checkFocusRestart(store, expanded: $expanded, settings: $settings, calendar: calendarPull,
+                        await checkFocusRestart(store, expanded: $expanded, settings: $settings, calendar: overviewPull,
+                                                upcoming: $upcoming, choose: choose, reveal: reveal, back: goBack,
                                                 destination: $destination,
                                                 openPlan: { openWindow(id: "plan") }) {
                             startFocus($0)
@@ -973,9 +1027,7 @@ struct Agenda: View {
         let actions = HStack(spacing: 12) {
             if let destination = notice.destination {
                 Button {
-                    if let d = Date.localDay.date(from: destination) {
-                        choose(d)
-                    } else { self.destination = .inbox }
+                    reveal(Date.localDay.date(from: destination))
                     store.notice = nil
                 } label: {
                     Text("View").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
@@ -983,7 +1035,7 @@ struct Agenda: View {
             }
             if notice.undo != nil {
                 Button {
-                    store.undoNotice(notice) { destination = .inbox }
+                    store.undoNotice(notice) { openDestination(.inbox) }
                 } label: {
                     Text("Undo").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.keyboardShortcut(capturing || editing != nil || searching || settings || suggestions ||
@@ -1003,15 +1055,14 @@ struct Agenda: View {
             }.padding(.vertical, 8)
         }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
             .padding(.horizontal, 16).frame(maxWidth: paneWidth ?? 680, minHeight: 48, alignment: .leading)
-            .background(Design.selection(scheme).opacity(0.94), in: RoundedRectangle(cornerRadius: Design.cardRadius))
-            .overlay { RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
+            .planMaterial(Design.selection(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius), tint: 0.55)
             .padding(.horizontal, paneWidth != nil ? 0 : desktop ? 16 : Design.mobileGutter)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var refreshIdleToday: Bool {
         guard phase != .background, store.plan.session == nil, !settings,
-              (destination == .day && today) || suggestions || store.plan.breakPrompt != nil else { return false }
+              destination == .day || suggestions || store.plan.breakPrompt != nil else { return false }
         let currentDay = Date.now.day
         return store.plan.tasks.contains { !$0.done && $0.day == currentDay }
     }
@@ -1063,7 +1114,7 @@ struct Agenda: View {
             }
             .sheet(isPresented: $suggestions) {
                 DaySuggestions(store: store, added: { task in
-                    choose(.now)
+                    openDestination(.day)
                     found = task
                 }, focus: { startFocus($0, minutes: $1) })
                     .tint(accent)
@@ -1189,6 +1240,13 @@ struct Agenda: View {
 
     private var plan: some View {
         planLayers
+        .onChange(of: destination) { _, page in
+            closeCapture()
+            highlighted = nil
+            if suggestedAnytime != found?.id { suggestedAnytime = nil }
+            if focusedPage != nil || desktop { focusedPage = page }
+            if !phone { folded = true }
+        }
         .onChange(of: expanded) { _, open in
             if open {
                 #if os(macOS)
@@ -1230,9 +1288,7 @@ struct Agenda: View {
                 settings = true
             }
             .onReceive(NotificationCenter.default.publisher(for: .monthRequest)) { _ in
-                guard !settings, !searching, !suggestions, !store.choosingDuration, editing == nil,
-                      destination == .day, !expanded, store.plan.breakPrompt == nil else { return }
-                calendarPull.toggle(reduced: reduceMotion)
+                toggleMonth()
             }
             .onReceive(NotificationCenter.default.publisher(for: .newTaskRequest)) { _ in
                 guard !settings, !searching, !suggestions, !store.choosingDuration, editing == nil, store.timerSheet == nil else { return }
@@ -1245,9 +1301,7 @@ struct Agenda: View {
                 if capturing || capturePresented { closeCapture(); return }
                 if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]); return }
                 if expanded { expanded = false }
-                else if destination != .day { destination = .day }
-                else if calendarPull.expanded { calendarPull.toggle(reduced: reduceMotion) }
-                else if calendarPull.visible { calendarPull.toggleVisibility() }
+                else { goBack() }
             }
         #endif
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
@@ -1268,7 +1322,7 @@ struct Agenda: View {
             }
         }) { task in
             Editor(store: store, item: task, sourceDay: captureSource?.day ?? captureDay, details: captureSource != nil,
-                   upcoming: captureSource?.upcoming == true) {
+                   upcoming: captureSource?.overview == true, selected: captureSource?.selected == true) {
                 if task.id.isEmpty, let source = captureSource {
                     drafts.clear(source.text, at: source.day)
                     capturePresented = false
@@ -1281,8 +1335,7 @@ struct Agenda: View {
         }) {
             TaskSearch(store: store) { task in
                 searching = false
-                if let value = Date.localDay.date(from: task.day) { choose(value) }
-                else { destination = .inbox }
+                reveal(Date.localDay.date(from: task.day))
                 found = task
             }.tint(accent)
                 #if os(iOS)
@@ -1483,7 +1536,7 @@ struct Agenda: View {
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
-                        choose(.now)
+                        openDestination(.day)
                         editing = Item(day: today)
                     }
                 } label: {
@@ -1509,10 +1562,9 @@ struct Agenda: View {
 
     private func openDestination(_ item: Destination) {
         closeCapture()
-        #if os(iOS)
-            if phone && item != destination { destination = item; return }
-        #endif
-        if item == .day { choose(.now) } else { destination = item }
+        returnLocation = nil
+        if item == .upcoming && planningDay { allUpcoming() }
+        destination = item
     }
 
     private var addInTimerMenu: Bool {
@@ -1558,13 +1610,13 @@ struct Agenda: View {
                     #endif
                 }.transition(swap)
                 if solo { Spacer(minLength: 0) }
-            } else {
+            } else if destination != .progress {
                 captureActions.transition(swap)
             }
             #if os(iOS)
             if showsDock {
                 HStack(spacing: 8) {
-                    PlanDock(destination: destination, today: today, inboxCount: inbox.filter { !$0.done }.count,
+                    PlanDock(destination: destination, inboxCount: inbox.filter { !$0.done }.count,
                              desktop: desktop, open: openDestination)
                     if showingTimer && !addInTimerMenu { addShortcut }
                 }
@@ -1587,7 +1639,7 @@ struct Agenda: View {
                     .background(surface, in: RoundedRectangle(cornerRadius: 9))
                 #else
                     .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                    .background(surface, in: Circle())
+                    .planMaterial(surface, in: Circle())
                 #endif
         }.buttonStyle(Press(scale: 0.91))
             .accessibilityLabel(label).accessibilityFocused($addFocused).help("\(label) (⌘N)")
@@ -1610,8 +1662,7 @@ struct Agenda: View {
                     #if os(iOS)
                         .keyboardShortcut(.cancelAction)
                     #endif
-            } else if desktop || !capturing {
-                Divider().frame(height: 18)
+            } else if (desktop || !capturing) && !planningDay {
                 durationButton
             }
         }.id(key).frame(minWidth: 146)
@@ -1665,94 +1716,45 @@ struct Agenda: View {
             .accessibilityLabel(Design.focusDuration).help("Start a timer · \(store.timerLabel)")
     }
 
-    private var searchButton: some View {
+    private func searchButton(active: Bool) -> some View {
         Button { closeCapture(); found = nil; searching = true } label: {
             Image(systemName: "magnifyingglass").font(.title3).controlSymbol()
                 .frame(width: actionSize, height: actionSize)
                 .foregroundStyle(Design.ink(scheme))
         }.buttonStyle(Press()).accessibilityLabel(Design.searchTasks)
-            .help(Design.searchTasks).keyboardShortcut("f")
+            .help(Design.searchTasks).keyboardShortcut(active ? KeyboardShortcut("f") : nil)
     }
 
-    private var returnToday: some View {
-        Button { choose(.now) } label: {
-            if typeSize.isAccessibilitySize {
-                Image(systemName: "sun.max").controlSymbol().foregroundStyle(accent)
-                    .frame(width: Design.controlTarget, height: Design.controlTarget)
-            } else {
-                Text("Today").font(Design.actionLabel).foregroundStyle(accent)
-                    .padding(.horizontal, 12).frame(minHeight: desktop ? 32 : Design.mobileTarget)
-                    .controlCapsule(Design.selection(scheme), scheme: scheme)
-                    .frame(minHeight: Design.controlTarget)
-            }
-        }.buttonStyle(Press()).accessibilityLabel("Today")
+    private var todayHeading: some View {
+        let date = Date.now
+        return VStack(alignment: .leading, spacing: 3) {
+            Text("Today").font(Design.agendaHeading).tracking(-0.7)
+                .lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+            ViewThatFits(in: .horizontal) {
+                Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                Text(date.formatted(.dateTime.weekday().month().day()))
+            }.font(Design.detailLabel).foregroundStyle(muted)
+        }.frame(minHeight: Design.controlTarget)
     }
 
-    private func shiftDay(_ step: Int) {
-        if let date = Calendar.current.date(byAdding: .day, value: step, to: selected) { choose(date) }
-    }
-
-    private func swipeDate(_ dx: CGFloat) {
-        shiftDay((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
-    }
-
-    private func toggleCalendar() {
+    private var backLabel: String? {
+        if let prior = returnLocation, prior.page != destination || prior.calendar.selected != nil {
+            return "Back to \(prior.page.rawValue)"
+        }
         #if os(iOS)
-            calendarPull.toggleVisibility(reduced: reduceMotion)
-        #else
-            calendarPull.toggleVisibility()
+            if !showsDock && destination != .day { return "Back" }
         #endif
+        return nil
     }
 
-    private var dateButton: some View {
-        let hint = calendarPull.visible ? "Hide calendar" : Design.showWeek
-        return Button {
-            closeCapture()
-            toggleCalendar()
-        } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(today ? "Today" : selected.formatted(.dateTime.month().day()))
-                        .font(Design.agendaHeading).tracking(-0.7)
-                        .lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
-                    Image(systemName: "chevron.down").font(.subheadline.weight(.medium)).controlSymbol()
-                        .foregroundStyle(muted)
-                        #if os(iOS)
-                            .modifier(CalendarChevron(pull: calendarPull))
-                        #else
-                            .rotationEffect(.degrees(calendarPull.visible ? 180 : 0))
-                            .animation(motion, value: calendarPull.visible).accessibilityHidden(true)
-                        #endif
-                }
-                if today {
-                    ViewThatFits(in: .horizontal) {
-                        Text(selected.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                        Text(selected.formatted(.dateTime.weekday().month().day()))
-                    }.font(Design.detailLabel).foregroundStyle(muted)
-                } else {
-                    let currentYear = Calendar.current.isDate(selected, equalTo: .now, toGranularity: .year)
-                    Text(currentYear ? selected.formatted(.dateTime.weekday(.wide))
-                                     : selected.formatted(.dateTime.weekday(.wide).year()))
-                        .font(Design.detailLabel).foregroundStyle(muted)
-                }
-            }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
-        }.buttonStyle(Press()).accessibilityHint(hint).help(hint)
-            .accessibilityValue(calendarPull.visible ? "Calendar visible" : "Calendar hidden")
-            .accessibilityAction(named: Text("Previous day")) { shiftDay(-1) }
-            .accessibilityAction(named: Text("Next day")) { shiftDay(1) }
-            #if os(iOS)
-                .modifier(DateDrag(pull: calendarPull, swipe: swipeDate))
-                .keyboardShortcut(calendarPull.visible ? nil : KeyboardShortcut("m", modifiers: [.command, .shift]))
-            #else
-                .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { drag in
-                    let delta = drag.translation
-                    if abs(delta.width) > max(26, abs(delta.height)) {
-                        swipeDate(delta.width)
-                    } else if !calendarPull.visible {
-                        calendarPull.finish(delta.height, reduced: reduceMotion)
-                    }
-                })
-            #endif
+    @ViewBuilder private var backButton: some View {
+        if let backLabel {
+            let label = destination == .upcoming && calendarPull.expanded ? Design.showWeek : backLabel
+            Button(action: goBack) {
+                Image(systemName: "arrow.backward").controlSymbol().foregroundStyle(accent)
+                    .frame(width: actionSize, height: actionSize)
+            }.buttonStyle(Press()).accessibilityLabel(label).help(label)
+        }
     }
 
     #if os(iOS)
@@ -1761,15 +1763,16 @@ struct Agenda: View {
         let current = pages.firstIndex(of: destination)!
         let sign = direction == .leftToRight ? 1 : -1
         let gutter = desktop ? Design.desktopGutter : Design.mobileGutter
-        let available = min(Design.desktopWidth, width - 2 * gutter) - (showSyncRecovery ? 3 : 2) * actionSize
+        let controls = (showSyncRecovery ? 3 : 2) + (backLabel == nil ? 0 : 1)
+        let available = min(Design.desktopWidth, width - 2 * gutter) - CGFloat(controls) * actionSize
         return HStack(spacing: 0) {
+            backButton
             if typeSize.isAccessibilitySize {
                 // Let larger page titles and dates scroll. Only the action
                 // buttons stay pinned above the list and keyboard.
-                if destination == .day && today && store.plan.goal > 0 {
-                    FocusGoal(goal: store.plan.goal, log: store.dayLog(selected), offset: store.plan.offset)
+                if destination == .day && store.plan.goal > 0 {
+                    FocusGoal(goal: store.plan.goal, log: store.dayLog(.now), offset: store.plan.offset)
                 }
-                if destination == .day && !today { returnToday }
                 Spacer(minLength: 0)
             } else {
                 ZStack {
@@ -1786,7 +1789,7 @@ struct Agenda: View {
                     }
                 }
             }
-            headingActions.fixedSize()
+            headingActions(active: true).fixedSize()
         }
         .frame(maxWidth: Design.desktopWidth)
         .padding(.horizontal, gutter)
@@ -1801,7 +1804,7 @@ struct Agenda: View {
                              : AnyLayout(HStackLayout(spacing: 4))
         return layout {
             if page == .day {
-                dateButton
+                todayHeading
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(page.rawValue)
@@ -1815,21 +1818,21 @@ struct Agenda: View {
                 }
             }
             if !stacked { Spacer(minLength: 0) }
-            if !typeSize.isAccessibilitySize && page == .day && today && store.plan.goal > 0 {
-                FocusGoal(goal: store.plan.goal, log: store.dayLog(selected), offset: store.plan.offset)
+            if !typeSize.isAccessibilitySize && page == .day && store.plan.goal > 0 {
+                FocusGoal(goal: store.plan.goal, log: store.dayLog(.now), offset: store.plan.offset)
             }
-            if !typeSize.isAccessibilitySize && ((page == .day && !today) || (page != .day && !showsDock)) { returnToday }
         }
     }
     #else
-    private func heading(_ destination: Destination, narrow: Bool, log: DayLog) -> some View {
+    private func heading(_ destination: Destination, narrow: Bool, log: DayLog, active: Bool) -> some View {
         let isDay = destination == .day
-        let crowded = !today || !isDay || (showSyncRecovery && store.plan.goal > 0)
+        let crowded = !isDay || returnLocation != nil || (showSyncRecovery && store.plan.goal > 0)
         let stacked = typeSize.isAccessibilitySize || (crowded && narrow && showSyncRecovery)
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                              : AnyLayout(HStackLayout(spacing: desktop ? 12 : 5))
         return layout {
-            if isDay { dateButton }
+            backButton
+            if isDay { todayHeading }
             else {
                 Text(destination.rawValue)
                     .font(Design.agendaHeading).tracking(-0.7)
@@ -1837,11 +1840,10 @@ struct Agenda: View {
             }
             if !stacked { Spacer(minLength: 0) }
             HStack(spacing: 0) {
-                if isDay && today && store.plan.goal > 0 {
+                if isDay && store.plan.goal > 0 {
                     FocusGoal(goal: store.plan.goal, log: log, offset: store.plan.offset)
                 }
-                if isDay && !today { returnToday }
-                headingActions
+                headingActions(active: active)
             }
         }
     }
@@ -1851,12 +1853,12 @@ struct Agenda: View {
         store.plan.syncNeedsAttention || (store.plan.status == "Sending" && prolongedSending)
     }
 
-    private var headingActions: some View {
+    private func headingActions(active: Bool) -> some View {
         HStack(spacing: 0) {
             #if os(iOS)
                 if showSyncRecovery { syncRecovery(compact: false) }
             #endif
-            searchButton
+            searchButton(active: active)
             #if os(macOS)
                 if showSyncRecovery { syncRecovery(compact: false) }
             #endif
@@ -1864,10 +1866,9 @@ struct Agenda: View {
                 #if os(iOS)
                 if !showsDock {
                     ForEach(Destination.allCases, id: \.self) { item in
-                        if destination != item || (item == .day && !today) {
+                        if destination != item {
                             Button(item.rawValue, systemImage: item.symbol) {
-                                closeCapture()
-                                if item == .day { choose(.now) } else { destination = item }
+                                openDestination(item)
                             }
                         }
                     }
@@ -1921,66 +1922,118 @@ struct Agenda: View {
             .help("Sync: \(status). Open sync settings")
     }
 
-    private func calendar(_ repeats: Set<String>) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                                                 : AnyLayout(HStackLayout())
+    private func calendar(detail: Date?, active: Bool) -> some View {
+        let anchor = upcoming.anchor(detail: detail != nil)
+        let pull = detail == nil ? overviewPull : detailPull
+        let repeats = store.occurrences(on: anchor.day).busy
+        let hint = pull.expanded ? Design.showWeek : Design.showMonth
+        let previous = pull.expanded ? "Previous month" : "Previous week"
+        let next = pull.expanded ? "Next month" : "Next week"
         return VStack(spacing: 0) {
-            layout {
-                Text(selected.formatted(.dateTime.month(.wide).year())).font(Design.sectionHeading)
-                if !typeSize.isAccessibilitySize { Spacer() }
-                Button { calendarPull.toggle(reduced: reduceMotion) } label: {
-                    Text(calendarPull.expanded ? Design.showWeek : Design.showMonth).font(Design.actionLabel)
-                        .frame(minHeight: Design.controlTarget)
-                }.foregroundStyle(accent)
-                    #if os(iOS)
-                        .keyboardShortcut("m", modifiers: [.command, .shift])
-                    #endif
-                Button(action: toggleCalendar) {
-                    Image(systemName: "xmark").controlSymbol().foregroundStyle(muted)
+            HStack(spacing: 0) {
+                Button { pull.toggle(reduced: reduceMotion) } label: {
+                    HStack(spacing: 8) {
+                        Text(anchor.formatted(.dateTime.month(.wide).year())).font(Design.sectionHeading.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "chevron.down").font(.footnote.weight(.medium)).foregroundStyle(muted)
+                            .rotationEffect(.degrees(pull.expanded ? 180 : 0)).animation(motion, value: pull.expanded)
+                    }.frame(minHeight: Design.controlTarget)
+                }.accessibilityHint(hint).help(hint)
+                    .accessibilityValue(pull.expanded ? "Month" : "Week")
+                Spacer(minLength: 4)
+                Button { browse(-1) } label: {
+                    Image(systemName: "chevron.backward").controlSymbol().foregroundStyle(muted)
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.accessibilityLabel("Hide calendar").help("Hide calendar")
+                }.accessibilityLabel(previous).help(previous)
+                Button { browse(1) } label: {
+                    Image(systemName: "chevron.forward").controlSymbol().foregroundStyle(muted)
+                        .frame(width: Design.controlTarget, height: Design.controlTarget)
+                }.accessibilityLabel(next).help(next)
             }.buttonStyle(Press())
-                #if os(iOS)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { calendarPull.heading = $0 }
-                #endif
-            WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats, pull: calendarPull, choose: choose)
+            WeekStrip(date: anchor, selection: detail?.day, tasks: store.plan.tasks, repeats: repeats,
+                      pull: pull, browse: browse, choose: choose)
                 #if FOCUS_SMOKE_TEST
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ClockRenderProbe.calendarHeight = $0 }
-                    .onDisappear { ClockRenderProbe.calendarHeight = nil }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                        if detail == nil { ClockRenderProbe.calendarHeight = $0 }
+                    }
+                    .onDisappear { if detail == nil { ClockRenderProbe.calendarHeight = nil } }
                 #endif
+        }
+        #if os(iOS)
+            .background {
+                CalendarPan(pull: active && !capturing ? pull : nil, reduced: reduceMotion) { dx in
+                    browse((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
+                }
+            }
+            .onChange(of: capturing || expanded || settings || phase != .active || !active || reduceMotion) { _, inactive in
+                if inactive { pull.cancel(reduced: true) }
+            }
+            .onDisappear { pull.cancel(reduced: true) }
+        #endif
+    }
+
+    private func dayHeading(_ date: Date) -> some View {
+        let title = Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+            ? date.formatted(.dateTime.weekday().month().day())
+            : date.formatted(.dateTime.weekday().month().day().year())
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                 : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button(action: allUpcoming) {
+                Label("All upcoming", systemImage: "chevron.backward").font(Design.actionLabel)
+                    .foregroundStyle(accent).frame(minHeight: Design.controlTarget)
+            }.buttonStyle(Press()).help("All upcoming")
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Text(title).font(Design.sectionHeading.weight(.medium)).accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
         }
     }
 
-    private func pageData(_ destination: Destination) -> (AgendaSections, Set<String>, DayLog) {
-        if destination == .upcoming { return (store.upcoming(), [], DayLog()) }
-        let key = day
-        let repeats = destination == .day ? store.occurrences(on: key) : Store.Occurrences()
-        let log = destination == .day ? store.dayLog(selected) : DayLog()
-        let suggested = destination == .day && today && store.plan.session == nil ? store.suggestFocus()?.task : nil
-        let sections = AgendaSections(store.plan, destination: destination, day: key, today: Date.now.day,
-                                      previews: repeats.ids, history: log.completed, suggested: suggested)
-        return (sections, repeats.busy, log)
+    private func pageData(_ page: Destination, detail: Date? = nil) -> (AgendaSections, DayLog) {
+        if page == .upcoming && detail == nil { return (store.upcoming(), DayLog()) }
+        let date = detail ?? .now
+        let scope: Destination = detail == nil ? page : .day
+        let repeats = detail == nil ? Store.Occurrences() : store.occurrences(on: date.day)
+        let log = scope == .day ? store.dayLog(date) : DayLog()
+        let suggested = page == .day && store.plan.session == nil ? store.suggestFocus()?.task : nil
+        let sections = AgendaSections(store.plan, destination: scope, day: date.day, today: Date.now.day,
+                                      previews: repeats.ids, history: log.completed, suggested: suggested,
+                                      planning: detail != nil)
+        return (sections, log)
+    }
+
+    // Phones already keep all tabs mounted. In a single-pane layout retain
+    // just the source of a temporary jump, including its native scroll view.
+    private func pane(width: CGFloat?, height: CGFloat, narrow: Bool,
+                      gutter: CGFloat = Design.desktopGutter, short: Bool = false) -> some View {
+        let pages = Destination.allCases.filter { $0 == destination || $0 == returnLocation?.page }
+        return ZStack {
+            ForEach(pages, id: \.self) { page in
+                let active = page == destination
+                let (sections, log) = pageData(page)
+                agendaPage(page, sections, log: log, width: width, height: height,
+                           narrow: narrow, gutter: gutter, short: short)
+                    .opacity(active ? 1 : 0)
+                    .disabled(!active).allowsHitTesting(active).accessibilityHidden(!active)
+            }
+        }
     }
 
     @ViewBuilder private var planContent: some View {
         #if os(macOS)
-            let (sections, busy, log) = pageData(destination)
             // On a clear Today, split the available space above and below
             // the same timer strip. Keep it pinned when there are rows to browse.
-            let solo = destination == .day && today && store.plan.session != nil && !capturePresented
-                && !calendarPull.visible && sections.open.isEmpty && sections.overdue.isEmpty
-                && sections.completed.isEmpty && !typeSize.isAccessibilitySize
+            let solo = soloTimer
             GeometryReader { window in
                 let layout = DesktopLayout(width: window.size.width)
                 let short = window.size.height < 600
                 HStack(spacing: 0) {
                     PlanSidebar(width: layout.sidebar, short: short, destination: destination,
-                                today: today, inboxCount: inbox.filter { !$0.done }.count, open: openDestination)
+                                inboxCount: inbox.filter { !$0.done }.count, open: openDestination)
                     VStack(spacing: 0) {
                         GeometryReader { available in
-                            agendaContent(destination, sections, busy: busy, log: log,
-                                          width: available.size.width, height: available.size.height,
-                                          narrow: layout.content < 520, gutter: layout.gutter, short: short)
+                            pane(width: available.size.width, height: available.size.height,
+                                 narrow: layout.content < 520, gutter: layout.gutter, short: short)
                         }.frame(minHeight: solo ? 102 : nil)
                         UpdateNotice().frame(maxWidth: layout.content)
                         if let notice = store.notice { feedback(notice, paneWidth: layout.content) }
@@ -1992,7 +2045,7 @@ struct Agenda: View {
                 .animation(reduceMotion ? nil : timerMotion, value: solo)
         #else
             GeometryReader { available in
-                ScrollStage {
+                ScrollStage(floatingFooter: true) {
                     mobileHeading(width: available.size.width)
                 } footer: {
                     VStack(spacing: 0) {
@@ -2006,40 +2059,44 @@ struct Agenda: View {
                     if phone {
                         tabPages(size: visible)
                     } else {
-                        mobilePage(destination, size: visible)
+                        pane(width: nil, height: visible.height, narrow: visible.width < 375)
                     }
                 }
             }.tint(accent).foregroundStyle(Design.ink(scheme))
+                .background { mobileShortcuts }
+                .accessibilityAction(.escape) { goBack() }
         #endif
     }
 
-    #if os(iOS)
-        private func mobileCalendar(_ busy: Set<String>) -> some View {
-            // Keep the scroll recognizer installed while a pull mounts or
-            // unmounts the grid. Only the clip and week window track motion.
-            VStack(spacing: 0) {
-                if calendarPull.mounted {
-                    calendar(busy).modifier(CalendarWindow(pull: calendarPull))
+    #if os(macOS)
+        private var soloTimer: Bool {
+            guard destination == .day, store.plan.session != nil, !capturePresented, !typeSize.isAccessibilitySize else {
+                return false
+            }
+            let sections = pageData(.day).0
+            return sections.open.isEmpty && sections.overdue.isEmpty && sections.completed.isEmpty
+        }
+    #else
+        // Register once above the mounted pages. A hidden calendar or a
+        // duplicate shortcut on the previous page must never win a key press.
+        private var mobileShortcuts: some View {
+            VStack {
+                Button("Toggle Month View", action: toggleMonth).keyboardShortcut("m", modifiers: [.command, .shift])
+                if destination == .progress && store.plan.session == nil {
+                    Button(Design.addTask, action: showCapture).keyboardShortcut("n")
                 }
-            }.frame(maxWidth: .infinity)
-                .background {
-                    CalendarPan(pull: capturing ? nil : calendarPull, reduced: reduceMotion) { dx in
-                        let step = (dx < 0) != (direction == .rightToLeft) ? 1 : -1
-                        if let next = WeekStrip.shifted(selected, step: step, expanded: calendarPull.expanded) {
-                            choose(next)
-                        }
-                    }
+                if store.plan.session == nil && (planningDay || destination == .progress) {
+                    Button(Design.startFocus, action: startPomodoro).keyboardShortcut("p", modifiers: [.command, .shift])
                 }
-                .onChange(of: capturing || expanded || settings || phase != .active || destination != .day) { _, inactive in
-                    if inactive { calendarPull.cancel(reduced: true) }
+                if !capturePresented && (capturing || destination != .day || returnLocation != nil) {
+                    Button("Back", action: goBack).keyboardShortcut(.cancelAction)
                 }
-                .onChange(of: reduceMotion) { _, reduced in if reduced { calendarPull.cancel(reduced: true) } }
-                .onDisappear { calendarPull.cancel(reduced: true) }
+            }.frame(width: 0, height: 0).clipped().allowsHitTesting(false).accessibilityHidden(true)
         }
 
         private func mobilePage(_ page: Destination, size: CGSize) -> some View {
-            let (sections, busy, log) = pageData(page)
-            return agendaContent(page, sections, busy: busy, log: log,
+            let (sections, log) = pageData(page)
+            return agendaPage(page, sections, log: log,
                                  width: nil, height: size.height, narrow: size.width < 375)
         }
 
@@ -2087,7 +2144,7 @@ struct Agenda: View {
                 let projected = dx + gesture.velocity(in: view.window).x * 0.16
                 if pages.indices.contains(next), abs(dx) > 20, dx * projected > 0, abs(projected) > width * 0.3 {
                     tabDrag.distance = 0
-                    destination = pages[next]
+                    openDestination(pages[next])
                     return
                 }
                 fallthrough
@@ -2101,7 +2158,7 @@ struct Agenda: View {
         #if os(iOS)
             if phone && page == .inbox { return $inboxFolded }
             if phone && page == .day && sections.finished && store.plan.session == nil {
-                let date = day
+                let date = Date.now.day
                 return Binding(get: { collapsedFinishedDay == date },
                                set: { collapsedFinishedDay = $0 ? date : nil })
             }
@@ -2109,15 +2166,56 @@ struct Agenda: View {
         return $folded
     }
 
-    private func agendaContent(_ page: Destination, _ sections: AgendaSections, busy: Set<String>, log: DayLog,
+    private func agendaPage(_ page: Destination, _ sections: AgendaSections, log: DayLog,
+                            width: CGFloat?, height: CGFloat, narrow: Bool,
+                            gutter: CGFloat = Design.desktopGutter, short: Bool = false) -> some View {
+        let date = page == .upcoming ? upcoming.selected.flatMap { Date.localDay.date(from: $0) } : nil
+        let detail = date.map { pageData(page, detail: $0) }
+        let active = page == destination
+        // Keep the overview's scroll view alive, including the exact offset
+        // within a partially visible row. Only one layer handles focus or keys.
+        return ZStack {
+            agendaContent(page, sections, log: log, detail: nil, active: active && detail == nil,
+                          width: width, height: height, narrow: narrow, gutter: gutter, short: short)
+                .opacity(detail == nil ? 1 : 0)
+                .disabled(detail != nil).allowsHitTesting(detail == nil).accessibilityHidden(detail != nil)
+            if let detail, let date {
+                agendaContent(page, detail.0, log: detail.1, detail: date, active: active,
+                              width: width, height: height, narrow: narrow, gutter: gutter, short: short)
+            }
+        }
+        .focusable(active)
+        .focused($focusedPage, equals: page)
+        .focusEffectDisabled()
+        .onAppear { if active && desktop && !expanded { navigating = true } }
+        .onChange(of: expanded) { _, open in
+            if active && desktop && !open { navigating = true }
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
+            guard active else { return .ignored }
+            let current = detail?.0 ?? sections
+            let visible = current.visible(completedExpanded: !completedFolded(page, current).wrappedValue)
+            return navigate(key, choices: visible, previews: current.previews)
+        }
+        .onKeyPress(keys: ["z"], phases: .down) { key in
+            guard active, key.modifiers == .control || key.modifiers == .command,
+                  !capturing, !settings, editing == nil, !searching, !suggestions,
+                  !store.choosingDuration, store.timerSheet == nil,
+                  let notice = store.notice, notice.undo != nil else { return .ignored }
+            store.undoNotice(notice) { openDestination(.inbox) }
+            return .handled
+        }
+    }
+
+    private func agendaContent(_ page: Destination, _ sections: AgendaSections, log: DayLog, detail: Date?, active: Bool,
                                width: CGFloat?, height: CGFloat, narrow: Bool = false,
                                gutter: CGFloat = Design.desktopGutter, short: Bool = false) -> some View {
-        let key = day
+        let key = detail?.day ?? (page == .day ? Date.now.day : "")
         #if os(macOS)
-            let spacing: CGFloat = short ? 10 : 18
+            let spacing: CGFloat = page == .upcoming ? 4 : short ? 10 : 18
             let maxWidth = Design.workspaceWidth
             let pin = height > 310 && !typeSize.isAccessibilitySize
-            let header = heading(page, narrow: narrow, log: log).padding(.top, short ? 12 : 22)
+            let header = heading(page, narrow: narrow, log: log, active: active).padding(.top, short ? 12 : 22)
         #else
             let spacing: CGFloat = 0
             let maxWidth = Design.desktopWidth
@@ -2133,22 +2231,28 @@ struct Agenda: View {
                     VStack(alignment: .leading, spacing: spacing) {
                         #if os(macOS)
                             if !pin { header }
-                            if page == .day && calendarPull.visible {
-                                calendar(busy)
-                                    .transition(reduceMotion ? .identity : .offset(y: -8).combined(with: .opacity))
-                            }
                         #else
                             if typeSize.isAccessibilitySize {
                                 mobileTitle(page, available: maxWidth).padding(.bottom, 8)
                             }
-                            if page == .day { mobileCalendar(busy) }
                         #endif
+                        if page == .upcoming {
+                            calendar(detail: detail, active: active)
+                            if let detail {
+                                dayHeading(detail)
+                                    #if FOCUS_SMOKE_TEST
+                                        .onAppear { ClockRenderProbe.detailDay = detail.day }
+                                        .onDisappear { ClockRenderProbe.detailDay = nil }
+                                    #endif
+                            }
+                        }
                         if page == .progress {
-                            WeekProgress(store: store, open: choose)
+                            WeekProgress(store: store, weeksBack: $weeksBack, selectedDay: $reportDay) { reveal($0) }
                         } else {
-                            taskList(page, sections, log: log, height: height, compact: short || narrow || height < 350)
+                            taskList(page, sections, detail: detail, log: log, height: height,
+                                     compact: short || narrow || height < 350)
                                 #if os(iOS)
-                                .keyframeAnimator(initialValue: CGFloat.zero, trigger: page == .day ? key : "") { content, offset in
+                                .keyframeAnimator(initialValue: CGFloat.zero, trigger: detail?.day) { content, offset in
                                     content.offset(x: reduceMotion ? 0 : offset)
                                 } keyframes: { _ in
                                     MoveKeyframe(dayShift)
@@ -2167,11 +2271,9 @@ struct Agenda: View {
                         .frame(width: width)
                         .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
                         .id("top")
-                        #if os(macOS)
-                            .animation(motion, value: calendarPull.visible)
-                        #else
+                        #if os(iOS)
                             .background {
-                                if phone && page != .day {
+                                if phone && page != .upcoming {
                                     CalendarPan(reduced: reduceMotion)
                                 }
                             }
@@ -2183,63 +2285,26 @@ struct Agenda: View {
                             CubicKeyframe(CGFloat.zero, duration: Double(Design.arrivalMs) / 1000)
                         }
                 }
-                .focusable(page == destination)
                 #if os(iOS)
-                    .focused($focusedPage, equals: page)
                     .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: calendarPull.mounted) { _, mounted in
-                        if mounted && page == .day { proxy.scrollTo("top", anchor: .top) }
-                    }
                     .onChange(of: sections.finished && store.plan.session == nil) { _, finished in
                         if phone && page == .day {
                             if finished { proxy.scrollTo("top", anchor: .top) }
                             else { collapsedFinishedDay = nil }
                         }
                     }
-                #else
-                    .focused($navigating)
                 #endif
-                .focusEffectDisabled()
-                .onAppear { if desktop && !expanded { navigating = true } }
-                .onChange(of: expanded) { _, open in
-                    if desktop && !open { navigating = true }
-                }
-                .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
-                    guard page == destination else { return .ignored }
-                    let visible = sections.visible(completedExpanded: !completedFolded(page, sections).wrappedValue)
-                    return navigate(key, choices: visible, previews: sections.previews)
-                }
-                .onKeyPress(keys: ["z"], phases: .down) { key in
-                    guard page == destination, key.modifiers == .control || key.modifiers == .command,
-                          !capturing, !settings, editing == nil, !searching, !suggestions,
-                          !store.choosingDuration, store.timerSheet == nil,
-                          let notice = store.notice, notice.undo != nil else { return .ignored }
-                    store.undoNotice(notice) { destination = .inbox }
-                    return .handled
-                }
                 .onChange(of: highlighted) { _, id in
-                    if page == destination, let id { proxy.scrollTo(id, anchor: .center) }
+                    if active, let id { proxy.scrollTo(id, anchor: .center) }
                 }
-                .onChange(of: day) { _, _ in
-                    #if os(iOS)
-                        if phone && page != .day { return }
-                    #endif
-                    proxy.scrollTo("top", anchor: .top)
-                }
-                .onChange(of: destination) { _, _ in
-                    guard page == destination else { return }
-                    closeCapture()
-                    highlighted = nil
-                    suggestedAnytime = nil
-                    #if os(iOS)
-                        if focusedPage != nil { focusedPage = page }
-                        if phone { return }
-                    #endif
-                    folded = true
+                .onChange(of: key) { _, _ in
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
                 }
+                .onChange(of: calendarRequest) { _, _ in
+                    if active && page == .upcoming { proxy.scrollTo("top", anchor: .top) }
+                }
                 .onChange(of: found, initial: true) { _, task in
-                    guard page == destination, let task else { return }
+                    guard active, let task else { return }
                     proxy.scrollTo(task.id, anchor: .center)
                 }
             }
@@ -2263,8 +2328,8 @@ struct Agenda: View {
         #endif
         return card
         .background {
-            RoundedRectangle(cornerRadius: Design.cardRadius)
-                .fill(session.style.field(scheme))
+            Color.clear
+                .planMaterial(session.style.field(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius), tint: 0.62)
                 .animation(reduceMotion ? nil : Design.phaseMotion, value: session.style.phase)
         }
         .overlay {
@@ -2277,8 +2342,9 @@ struct Agenda: View {
 
     private func navigate(_ key: KeyPress, choices: [AgendaChoice], previews: Set<String>) -> KeyPress.Result {
         guard !capturing, !settings, editing == nil, !searching, !suggestions, !store.choosingDuration else { return .ignored }
-        if destination == .day && (key.key == .leftArrow || key.key == .rightArrow) {
-            shiftDay(key.key == .leftArrow ? -1 : 1)
+        if destination == .upcoming && (key.key == .leftArrow || key.key == .rightArrow) {
+            calendarRequest += 1
+            browse((key.key == .rightArrow) == (direction == .leftToRight) ? 1 : -1)
             return .handled
         }
         if key.key == .space && highlighted == nil, let session = store.plan.session {
@@ -2321,21 +2387,24 @@ struct Agenda: View {
         }.buttonStyle(Press()).accessibilityLabel(label).accessibilityValue("\(count), \(expanded ? "Expanded" : "Collapsed")")
     }
 
-    private func taskList(_ destination: Destination, _ sections: AgendaSections,
+    private func taskList(_ destination: Destination, _ sections: AgendaSections, detail: Date?,
                           log: DayLog, height: CGFloat, compact: Bool) -> some View {
         let folded = completedFolded(destination, sections)
         let times = Dictionary(uniqueKeysWithValues: log.entries.map { ($0.task, $0) })
-        let noSession = store.plan.session == nil
-        let empty = sections.open.isEmpty && sections.overdue.isEmpty && noSession
+        let timerHere = store.plan.session.map { session in
+            guard let detail else { return true }
+            return store.plan.tasks.contains { $0.day == detail.day && session.isActive($0) }
+        } ?? false
+        let empty = sections.open.isEmpty && sections.overdue.isEmpty && !timerHere
         return VStack(alignment: .leading, spacing: 4) {
-            if destination == .upcoming {
+            if destination == .upcoming && detail == nil {
                 UpcomingList(days: sections.upcoming, height: height, highlighted: navigating ? highlighted : nil,
                              open: choose, edit: editTask)
             } else {
-                if empty && destination == .day && (phone || folded.wrappedValue || sections.completed.isEmpty) {
-                    let sceneHeight = calendarPull.visible || (phone && sections.finished) ? 0 : max(0, height - 200)
+                if empty && destination != .inbox && (phone || folded.wrappedValue || sections.completed.isEmpty) {
+                    let sceneHeight = detail != nil || (phone && sections.finished) ? 0 : max(0, height - 200)
                     OpenDay(completed: sections.completed.count, focused: log.total, timerLabel: store.timerLabel,
-                            today: today, start: startPomodoro)
+                            today: destination == .day, start: startPomodoro)
                         .frame(minHeight: sceneHeight)
                 }
                 if empty && destination == .inbox && sections.completed.isEmpty {
@@ -2352,7 +2421,7 @@ struct Agenda: View {
                         .padding(.top, sections.featured == nil ? 4 : 12).padding(.bottom, 4)
                     rows(destination, sections.overdue, compact: compact, overdue: true, times: times, log: log)
                 }
-                if destination == .day, let groups = sections.splitRemaining {
+                if destination != .inbox, let groups = sections.splitRemaining {
                     dayGroup("Schedule", groups.scheduled, compact: compact, previews: sections.previews, times: times, log: log)
                     dayGroup("Anytime", groups.anytime, compact: compact, previews: sections.previews, times: times, log: log)
                 } else if !sections.remaining.isEmpty {
@@ -2384,15 +2453,16 @@ struct Agenda: View {
     private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, featured: Bool = false,
                       overdue: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog) -> some View {
-        LazyVStack(spacing: 0) {
+        LazyVStack(spacing: Design.rowGap) {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 let minutes = featured ? store.startLength(task) : nil
                 TaskRow(
                     task: task, preview: preview, overdue: overdue,
-                    schedule: destination == .inbox ? (today ? "Today" : title) : nil,
+                    schedule: destination == .inbox ? "Today" : nil,
                     switching: store.plan.session != nil, suggested: task.id == suggestedAnytime,
                     focusMinutes: minutes, compact: compact, first: task.id == tasks.first?.id, last: task.id == tasks.last?.id,
+                    selected: (navigating && highlighted == task.agendaRowID) || (found?.id == task.id && !preview),
                     breakMinutes: intervalBreak(task, minutes: minutes),
                     worked: times[task.id].map { WorkedTime(entry: $0, log: log, offset: store.plan.offset) },
                     edit: {
@@ -2410,14 +2480,8 @@ struct Agenda: View {
                     }
                 )
                 #if os(iOS)
-                .modifier(RowMove(id: preview ? "preview:\(day):\(task.id)" : task.id))
+                .modifier(RowMove(id: preview ? "preview:\(upcoming.selected ?? ""):\(task.id)" : task.id))
                 #endif
-                .overlay {
-                    if (navigating && highlighted == task.agendaRowID) || (found?.id == task.id && !preview) {
-                        RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(.tint, lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .id(task.agendaRowID)
             }
         }

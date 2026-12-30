@@ -1,4 +1,4 @@
-# Camber 0.10.36 · cross-platform design checklist
+# Camber 0.10.38 · cross-platform design checklist
 
 ## P0 · Safe actions and accessibility
 
@@ -13,13 +13,16 @@
 - [x] On phones, show completed rows after the last task and retain Pip and All done when history is toggled.
 - [x] Identify projected repeat previews in Upcoming.
 - [x] Make capture destinations explicit, including tomorrow on populated Upcoming. Preserve per-destination drafts.
+- [x] Keep Today on the local date. Open the week and month in Upcoming. Paging must preserve the selection, capture destination and draft. Review new past-dated tasks before saving.
+- [x] Keep active timers available in Progress and remove idle capture there. Test return from Open day and search results.
 
 ## P2 · Polish
 
 - [x] Align heading, task and metadata hierarchy and accommodate enlarged text.
 - [x] Keep tab selections legible through reversible swipes, direct jumps and reduced motion.
-- [x] Reconcile the design guide with the collapsed calendar, week and month controls, and shared interaction rules.
+- [x] Separate neutral task rows with canvas gaps and quiet play controls. Retain the featured dial on Today.
+- [x] Keep moving content legible under the fixed phone controls with backdrop filtering, tint and opaque fallbacks.
 
 ## Release gate
 
-Before publishing build 71, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).
+Before publishing build 73, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).

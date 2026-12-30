@@ -20,6 +20,18 @@ sealed partial class Agenda
 
     static string DayKey(DateTime date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+    static Border TaskRow(UIElement child, int index, int count)
+    {
+        var top = index == 0 ? Design.RowOuter : Design.RowInner;
+        var bottom = index == count - 1 ? Design.RowOuter : Design.RowInner;
+        return new Border
+        {
+            Child = child, Background = TaskField,
+            CornerRadius = new CornerRadius(top, top, bottom, bottom),
+            Margin = new Thickness(0, index == 0 ? 0 : Design.RowGap, 0, 0)
+        };
+    }
+
     // Ask for consecutive local midnights so DST and sessions crossing
     // midnight are accounted for by the same ledger used on the day page.
     static JsonNode DayLog(DateTime date) => Call(new
@@ -29,11 +41,9 @@ sealed partial class Agenda
         to = new DateTimeOffset(date.Date.AddDays(1)).ToUnixTimeMilliseconds()
     });
 
-    void DrawUpcoming(StackPanel list, DateTime today, List<JsonNode> tasks, JsonNode? pinned)
+    void DrawUpcoming(StackPanel list, DateTime today, IEnumerable<JsonNode> tasks, JsonNode[] repeats, JsonNode? pinned)
     {
         var tomorrow = today.AddDays(1);
-        bool hasTomorrow = false;
-        var repeats = tasks.Where(t => t["repeat"]!.ToString() != "none").ToArray();
         var upcoming = tasks.Where(t => t != pinned && string.CompareOrdinal(t["day"]!.ToString(), DayKey(today)) > 0)
             .ToLookup(t => t["day"]!.ToString());
         var week = Enumerable.Range(1, 7).Select(n => DayKey(today.AddDays(n)));
@@ -48,7 +58,6 @@ sealed partial class Agenda
             }
             if (scheduled.Count == 0) continue;
             var date = DateTime.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (date == tomorrow) hasTomorrow = true;
             var label = date == tomorrow ? "Tomorrow" : date.ToString("dddd");
             var stamp = date.ToString(date.Year == today.Year ? "MMM d" : "MMM d, yyyy");
             var minutes = scheduled.Sum(t => (int)t["minutes"]!);
@@ -59,49 +68,34 @@ sealed partial class Agenda
             var head = Btn(ReadingRow(calendar, name, calendar, Text(total, Design.Metadata, Muted), Chevron(false)),
                 () => SelectDay(date), Paper);
             TrackFocus(head, key);
-            head.Margin = new Thickness(0, 14, 0, 4);
+            head.Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 10, 0, 4);
             head.Padding = new Thickness(4, 6, 4, 6);
             head.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             var count = scheduled.Count == 1 ? "1 task" : $"{scheduled.Count} tasks";
             var estimate = minutes == 0 ? "" : $", {PlannedDuration(minutes)} planned";
             AutomationProperties.SetName(head, $"Open {label}, {stamp}, {count}{estimate}");
             list.Children.Add(head);
-            var group = new StackPanel();
-            list.Children.Add(new Border { Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius), Child = group });
-            foreach (var task in scheduled.OrderBy(t => (int?)t["minute"] ?? 1440))
+            foreach (var (index, task) in scheduled.OrderBy(t => (int?)t["minute"] ?? 1440).Index())
             {
-                if (group.Children.Count > 0) group.Children.Add(new Border
-                    { Height = 1, Background = Divider, Margin = new Thickness(16, 0, 16, 0) });
                 var info = new StackPanel();
                 info.Children.Add(Text(task["title"]!.ToString(), Design.TaskTitle));
                 var details = TaskDetails(task, false, compact: true, preview: task["day"]!.ToString() != key);
-                if (details.Length > 0) info.Children.Add(Text(details, Design.Metadata, Muted));
+                if (details.Length > 0) info.Children.Add(Text(details, Design.Metadata, TaskDetail));
                 var id = task["id"]!.ToString();
                 var row = Btn(info, () => RevealTask(id, date), System.Windows.Media.Brushes.Transparent);
                 TrackFocus(row, (key, id));
                 row.Padding = new Thickness(16, 10, 16, 10);
                 AutomationProperties.SetName(row, $"{label}, {stamp}, {task["title"]} {details}".TrimEnd());
                 row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                group.Children.Add(row);
+                list.Children.Add(TaskRow(row, index, scheduled.Count));
             }
         }
-        if (!hasTomorrow)
+        if (list.Children.Count == 0)
         {
-            var tomorrowKey = DayKey(tomorrow);
-            var empty = list.Children.Count == 0;
-            var stamp = tomorrow.ToString(tomorrow.Year == today.Year ? "MMM d" : "MMM d, yyyy");
-            var plan = Btn($"Plan tomorrow  ·  {stamp}", () => SelectDay(tomorrow), FocusField, Accent);
-            TrackFocus(plan, tomorrowKey);
-            plan.HorizontalAlignment = empty ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            plan.Margin = new Thickness(0, 16, 0, 0);
-            list.Children.Insert(0, plan);
-            if (empty)
-            {
-                var title = Text("No upcoming tasks", Design.SectionTitle);
-                title.HorizontalAlignment = HorizontalAlignment.Center;
-                title.Margin = new Thickness(0, 32, 0, 0);
-                list.Children.Insert(0, title);
-            }
+            var title = Text("No upcoming tasks", Design.SectionTitle, Muted);
+            title.HorizontalAlignment = HorizontalAlignment.Center;
+            title.Margin = new Thickness(0, 28, 0, 0);
+            list.Children.Add(title);
         }
     }
 
@@ -168,7 +162,7 @@ sealed partial class Agenda
             var showWeek = Btn(Design.ShowWeek, null, Paper, Accent);
             var openDay = Btn(Design.OpenDay, () =>
             {
-                if (progressDay is int day) SelectDay(start.AddDays(day));
+                if (progressDay is int day) OpenDestination(start.AddDays(day));
             }, Surface);
             TrackFocus(showWeek, Design.ShowWeek);
             TrackFocus(openDay, Design.OpenDay);
@@ -229,7 +223,9 @@ sealed partial class Agenda
                     label.Margin = new Thickness(0, 6, 12, 6);
                     var worked = Text(Duration(ms), 15, running == key ? Accent : Muted);
                     if (running == key) adjustRow = delta => worked.Text = Duration(ms + delta);
-                    list.Children.Add(ReadingRow(label, label, worked));
+                    var row = ReadingRow(label, label, worked);
+                    row.Margin = new Thickness(16, 6, 16, 6);
+                    list.Children.Add(TaskRow(row, list.Children.Count, entries.Count));
                 }
                 foreach (var (n, item) in chart.Children.OfType<ToggleButton>().Index())
                 {

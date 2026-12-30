@@ -390,6 +390,8 @@ fun Agenda.taskEditor(
     val schedule = if (enlarged) column() else row()
     val lengths = column()
     val preview = label("", Design.metadata, muted)
+    val pastHint = label("This date is in the past. Saving will also show this task as overdue on Today.",
+        Design.metadata, muted)
     val repetition = row()
     val details = column().apply {
         add(schedule)
@@ -429,6 +431,7 @@ fun Agenda.taskEditor(
         lengths.removeAllViews()
         repetition.removeAllViews()
         val today = LocalDate.now()
+        pastHint.visibility = if (task == null && day.isNotEmpty() && day < today.toString()) View.VISIBLE else View.GONE
         val dayLabel =
             when (day) {
                 "" -> "Inbox"
@@ -632,6 +635,7 @@ fun Agenda.taskEditor(
             add(validation, gap = 6)
             add(review)
             add(summary, gap = Design.controlGap)
+            add(pastHint, gap = 4)
             if (resume != null) {
                 add(row().apply {
                     add(label(Design.resumeNote, Design.sectionTitle), 1f)

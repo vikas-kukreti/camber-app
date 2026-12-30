@@ -63,7 +63,7 @@ internal class CaptureBar(
     }
     private val timer = with(host) {
         row().apply {
-            background = shape(card, 24)
+            background = floatingSurface(card, 24)
             square(clock, Design.mobileTarget)
             square(iconButton(R.drawable.chevron, Design.focusDuration, Color.TRANSPARENT, muted) {
                 quickDuration()
@@ -72,7 +72,7 @@ internal class CaptureBar(
     }
     private val entry = with(host) {
         row().apply {
-            background = shape(card, 24)
+            background = floatingSurface(card, 24)
             square(plus, Design.mobileTarget)
             add(field, 1f)
             square(send, Design.mobileTarget)
@@ -192,6 +192,11 @@ internal class CaptureBar(
         val day = destination ?: return
         val raw = field.text.toString()
         val task = host.quickParse(raw, day)
+        val scheduled = task.getString("day")
+        if (scheduled.isNotEmpty() && scheduled < LocalDate.now().toString()) {
+            openEditor(day)
+            return
+        }
         saving = true
         host.app.send(command("save").put("task", task), failure = {
             saving = false

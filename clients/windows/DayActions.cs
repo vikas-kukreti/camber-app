@@ -20,6 +20,7 @@ sealed partial class Agenda
     string? captureDay;
     bool adding;
     StackPanel? actionsBar;
+    readonly StackPanel capturePanel = new();
     readonly Border timerRow = new();
     Button? quickFocus;
     Border? focusActions;
@@ -58,15 +59,22 @@ sealed partial class Agenda
         if (task["error"] is { } error) { ShowProblem(error.ToString(), Design.AddTask); return; }
         if (TaskContent.NameTooLong(task["title"]!.ToString())) { ShowProblem(Design.ShortenTitle, Design.AddTask); return; }
         var destination = task["day"]!.ToString();
+        if (IsPast(target) || IsPast(destination))
+        {
+            Editor(null, capture: inboxOpen);
+            return;
+        }
         adding = captureTitle.IsReadOnly = true;
         bool saved = await Send(new { op = "save", task });
         adding = captureTitle.IsReadOnly = false;
         if (!saved) return;
         ClearDraft(target, original);
-        if (captureDay != target || !plannerVisible) return;
+        if (captureDay != target || !plannerVisible || page == Page.Progress) return;
         if (destination != target) Destination(destination);
         else ShowNotice(target == "" ? "Added to Inbox" : "Task added");
     }
+
+    static bool IsPast(string date) => date != "" && string.CompareOrdinal(date, Today) < 0;
 
     Button TimerOptions() => MenuButton(Symbol.Down, "Timer options",
         ("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
@@ -125,7 +133,7 @@ sealed partial class Agenda
             placeholder.Visibility = captureTitle.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             bool ready = !string.IsNullOrWhiteSpace(captureTitle.Text);
             details.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
-            plus.ToolTip = ready ? "Add task (Enter)" : details.ToolTip;
+            plus.ToolTip = ready ? IsPast(captureDay) ? "Review task (Enter)" : "Add task (Enter)" : details.ToolTip;
             preview.Text = ready ? CaptureSummary(ParseCapture(captureTitle.Text, captureDay)) : "";
             preview.ToolTip = preview.Text;
             preview.Visibility = preview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -147,29 +155,35 @@ sealed partial class Agenda
         };
         var bar = ReadingRow(frame, frame, focusActions);
         bar.Margin = new Thickness(0, 10, 0, 18);
-        return new StackPanel { Children = { timerRow, preview, bar } };
+        capturePanel.Children.Add(preview);
+        capturePanel.Children.Add(bar);
+        return new StackPanel { Children = { timerRow, capturePanel } };
     }
 
     void SetActions(bool emptyDay = false)
     {
         actionsBar ??= CaptureBar();
         timerRow.Child = session == null ? null : TimerCard(session, false);
+        if (player.Child != actionsBar) player.Child = actionsBar;
+        capturePanel.Visibility = page == Page.Progress ? Visibility.Collapsed : Visibility.Visible;
+        timerRow.Margin = new Thickness(0, 0, 0, page == Page.Progress && session != null ? 16 : 0);
+        if (page == Page.Progress) return;
         string target = inboxOpen ? "" : DayKey(captureDate);
         if (captureDay != target)
         {
             captureDay = target;
             SetDraft(drafts.GetValueOrDefault(target, ""));
         }
-        var name = inboxOpen ? Design.AddToInbox : page == Page.Upcoming ? Design.AddToTomorrow :
-            captureDate == DateTime.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
+        var name = inboxOpen ? Design.AddToInbox : location.Overview ? Design.AddToTomorrow :
+            page == Page.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
                 ? $"Add to {captureDate:MMM d}" : $"Add to {captureDate:MMM d, yyyy}";
         placeholder!.Text = session == null ? name + "  ·  Ctrl+K" : name;
         AutomationProperties.SetName(captureTitle, name);
-        captureTitle.ToolTip = "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
+        captureTitle.ToolTip = IsPast(target) ? "Enter to review the past date before saving." :
+            "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
         AutomationProperties.SetHelpText(captureTitle, captureTitle.ToolTip.ToString());
-        focusActions!.Visibility = emptyDay || inboxOpen || session != null ? Visibility.Collapsed : Visibility.Visible;
+        focusActions!.Visibility = emptyDay || page != Page.Today || session != null ? Visibility.Collapsed : Visibility.Visible;
         DescribeFreeTimer(quickFocus!);
-        if (player.Child != actionsBar) player.Child = actionsBar;
     }
 
     static JsonNode SuggestFocus(DateTime now) => Call(new
@@ -238,7 +252,7 @@ sealed partial class Agenda
         {
             // An idle plan can stay open past the next scheduled start.
             // Reuse this answer so Today and the sheet agree without polling.
-            if (!inboxOpen && session == null && selected == now.Date) Draw(suggestion);
+            if (page == Page.Today && session == null) Draw(suggestion);
             body.Children.Add(SectionLabel("Suggested for today"));
             body.Children.Add(Text(recommended["title"]!.ToString(), Design.SummaryTitle));
             var reason = Text(suggestion["reason"]?.ToString() ?? "", Design.Metadata, Muted);

@@ -211,12 +211,20 @@ class AgendaTest {
         assertTrue(root.tree().filterIsInstance<TextView>().any { it.isShown && it.text == "This week" })
         tab("Upcoming").performClick()
         assertEquals("Shared tomorrow", input.text.toString())
-        root.tree().single { it.contentDescription == "Plan tomorrow" }.performClick()
+        val tomorrow = LocalDate.now().plusDays(1)
+        assertTrue(root.tree().none { it.contentDescription == "Plan tomorrow" })
+        root.tree().filterIsInstance<WeekStrip>().single().page(true)
+        assertEquals(Design.addToTomorrow, input.hint)
+        root.tree().filterIsInstance<WeekStrip>().single().page(false)
+        root.tree().single { it.contentDescription == tomorrow.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")) }.performClick()
         assertEquals("Shared tomorrow", input.text.toString())
         input.setText("")
         val dated = addOn(LocalDate.now().plusDays(1))
         assertTrue(root.tree().any { it.contentDescription == dated })
         assertEquals(dated, input.hint)
+        assertTrue(tab("Upcoming").isSelected)
+        root.tree().filterIsInstance<TextView>().single { it.text == "All upcoming" }.performClick()
+        assertEquals(Design.addToTomorrow, input.hint)
         tab("Today").performClick()
         assertEquals("Only today", input.text.toString())
         controller.pause().stop().destroy()
@@ -236,12 +244,13 @@ class AgendaTest {
         val later = task("Book tickets", tomorrow.plusDays(14))
         schedule.bind(listOf(later))
         val list = schedule.body
-        list.findViewWithTag<View>("tomorrow").performClick()
-        assertEquals(tomorrow to null, opened)
+        assertEquals(null, list.findViewWithTag<View>("tomorrow"))
         val tasks = listOf(later, task("Unscheduled", tomorrow), task("Studio", tomorrow, 720, 45),
             task("Warm up", tomorrow, 540, 15, "daily"), task("Done", tomorrow).put("done", true))
         schedule.bind(tasks)
         val heading = list.findViewWithTag<View>("tomorrow")
+        heading.performClick()
+        assertEquals(tomorrow to null, opened)
         assertTrue(heading.isAccessibilityHeading)
         assertTrue(heading.contentDescription.endsWith("3 tasks, 1 hr planned"))
         val tags = list.tree().mapNotNull { it.tag as? Pair<*, *> }.toList()
@@ -528,7 +537,7 @@ class AgendaTest {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
         val date = LocalDate.now().plusYears(2).withMonth(1).withDayOfMonth(15)
-        val strip = WeekStrip(activity, date, emptySet(), true, {}) {}
+        val strip = WeekStrip(activity, date, emptySet(), true, {}, date, {}) {}
         val labels = strip.tree().filterIsInstance<TextView>().toList()
         val muted = Design.calendarMuted(activity.dark)
         assertEquals(49, labels.size)
@@ -1318,14 +1327,17 @@ class AgendaTest {
 
     @Test
     @Config(qualifiers = "w390dp-h774dp-mdpi")
-    fun weekCollapseFollowsBackAndCanBeReversed() {
+    fun monthCollapseFollowsBackAndCanBeReversed() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val root = controller.get().window.decorView
         val main = shadowOf(Looper.getMainLooper())
-        until { root.tree().any { it.contentDescription?.endsWith("Show calendar") == true } }
-        root.tree().first { it.contentDescription?.endsWith("Show calendar") == true }.performClick()
+        until { root.tree().any { it.contentDescription == "Open Upcoming" } }
+        root.menu("Upcoming")
         main.idleFor(Duration.ofMillis(400))
         val strip = root.tree().filterIsInstance<WeekStrip>().single()
+        val week = strip.height
+        strip.settle(true)
+        main.idleFor(Duration.ofMillis(400))
         val height = strip.height
         val search = root.tree().single { it.contentDescription == Design.searchTasks }
         val location = IntArray(2).also { search.getLocationOnScreen(it) }
@@ -1336,8 +1348,8 @@ class AgendaTest {
             motion.onBackStarted(drag(0f))
             motion.onBackProgressed(drag(.5f))
             main.idleFor(Duration.ofMillis(32))
-            assertEquals(height / 2f, strip.height.toFloat(), 1f)
-            assertEquals(.5f, strip.alpha, .01f)
+            assertEquals((height + week) / 2f, strip.height.toFloat(), 1f)
+            assertEquals(.5f, strip.progress, .01f)
             assertTrue(location.contentEquals(IntArray(2).also { search.getLocationOnScreen(it) }))
             motion.onBackCancelled()
             main.idleFor(Duration.ofMillis(400))
@@ -1440,7 +1452,7 @@ class AgendaTest {
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
         until { activity.currentPage == null && action(addOn(LocalDate.now().plusDays(8))) != null }
         // The recurring draft scenario ends on the next occurrence, eight days away.
-        root.tree().filterIsInstance<TextView>().first { it.text == "Today" && it.isClickable }.performClick()
+        action("Open Today")!!.selectTab()
         until { action("Start Review") != null }
         for (name in listOf("Outline", "Draft", "Research")) {
             action("Add task")!!.performClick()
@@ -1461,7 +1473,7 @@ class AgendaTest {
         val suggested = tasks.getValue(suggestedFocus().getString("task"))
         assertEquals(suggested.getString("id"), (plays.first().parent as View).tag)
         assertEquals(activity.paper, plays.first().imageTintList!!.defaultColor)
-        assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == activity.ink })
+        assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == Design.taskPlayInk(activity.dark) })
         for (play in plays) {
             val row = play.parent as ViewGroup
             if (play === plays.first()) {
@@ -1470,7 +1482,7 @@ class AgendaTest {
                 assertTrue(row.tree().filterIsInstance<TextView>().any { it.text == "Up next  ·  $time" })
                 assertTrue(play.layoutParams.width >= activity.dp(60))
             } else {
-                assertEquals(activity.card, (row.background as TaskSurface).color!!.defaultColor)
+                assertEquals(Design.taskField(activity.dark), (row.background as TaskSurface).color!!.defaultColor)
                 assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
             }
         }
@@ -1491,7 +1503,7 @@ class AgendaTest {
         assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, params.width)
         assertEquals(0, params.marginStart)
         assertEquals(0, params.marginEnd)
-        assertEquals(0, params.topMargin)
+        assertEquals(activity.dp(Design.rowGap), params.topMargin)
         assertTrue(root.tree().filterIsInstance<TextView>().none { it.text.endsWith(" planned") })
         assertTrue(action("Finish task") == null && action("Complete Outline") != null)
         assertEquals(activity.muted, (switch as ImageButton).imageTintList!!.defaultColor)
@@ -1621,33 +1633,33 @@ class AgendaTest {
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
         control("Open Today")!!.selectTab()
         val tomorrow = LocalDate.now().plusDays(1)
-        val fmt = java.time.format.DateTimeFormatter.ofPattern("MMM d")
-        val target = tomorrow.format(fmt)
-        val heading = "Today · ${LocalDate.now().format(fmt)}"
+        val target = "Today"
         assertTrue(root.tree().none { it is WeekStrip })
-        control("$heading, Show calendar")!!.performClick()
+        root.menu("Upcoming")
+        fun toggleCalendar(action: String) = root.tree().single { it.contentDescription?.endsWith(", $action") == true }.performClick()
         val strip = root.tree().filterIsInstance<WeekStrip>().first()
         assertTrue(strip.isShown && !strip.expanded)
         assertTrue(text(Design.showMonth) == null && text(Design.showWeek) == null)
-        control("Show month")!!.performClick()
+        toggleCalendar("Show month")
         assertTrue(strip.expanded && text(Design.showWeek) == null)
-        control("Show week")!!.performClick()
+        toggleCalendar("Show week")
         assertTrue(strip.isShown && !strip.expanded)
-        control("Show month")!!.performClick()
+        toggleCalendar("Show month")
         strip.reveal(1f)
         val longDate = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
         if (control(tomorrow.format(longDate)) == null) strip.page(true)
         control(tomorrow.format(longDate))!!.performClick()
+        assertTrue(control(addOn(tomorrow)) != null)
+        assertTrue(text("All upcoming") != null)
         root.menu("Inbox")
         until { control("Schedule Inbox idea for $target") != null }
         control("Schedule Inbox idea for $target")!!.performClick()
         until { text("Added to $target") != null }
-        assertTrue(text("Inbox idea") != null && text("Review") == null)
+        assertTrue(text("Inbox idea") != null && text("Review") != null)
         text("Undo")!!.performClick()
         until { control("Schedule Inbox idea for $target") != null }
         root.tree().filterIsInstance<PlanDock>().single().getChildAt(0).selectTab()
-        assertTrue(text("Your day is open") != null)
-        text("Today")!!.performClick()
+        assertTrue(root.tree().none { it is WeekStrip })
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
@@ -1842,6 +1854,9 @@ class AgendaTest {
         root().menu("Upcoming")
         assertEquals(null, controller.get().currentPage)
         val capture = root().tree().filterIsInstance<EditText>().single()
+        // A detour through Inbox and Today preserves the chosen day.
+        assertEquals(addOn(today.plusDays(1)), capture.hint)
+        root().button("All upcoming").performClick()
         assertTrue(capture.isShown && capture.hint == Design.addToTomorrow)
         capture.setText("Tickets")
         root().button("Save task").performClick()
@@ -1858,7 +1873,7 @@ class AgendaTest {
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
         // The selected day stays put while consulting the Inbox during a session.
-        root().button("Today").performClick()
+        root().button("Open Today").selectTab()
         root().button("Start Review").performClick()
         until { root().tree().any { it.contentDescription == Design.backToPlan } }
         root().button("Back to plan").navigateBack()
@@ -1866,8 +1881,7 @@ class AgendaTest {
         root().menu("Inbox")
         root().button("Schedule Inbox idea for Today")
         root().button("Open Today").selectTab()
-        val todayLabel = today.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
-        assertTrue(root().button(todayLabel).isSelected)
+        assertTrue(root().button("Open Today").isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
         root().button("Expand timer").performClick()
         root().button("Timer options").performClick()

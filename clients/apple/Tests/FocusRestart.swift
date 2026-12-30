@@ -8,6 +8,7 @@
     @MainActor
     enum ClockRenderProbe {
         static var calendarHeight: CGFloat?
+        static var detailDay: String?
         static private(set) var windowLabels = [String: Int]()
         static private(set) var expanded = false
         static private(set) var menuLabels = Set<String>()
@@ -59,6 +60,34 @@
         precondition(choices.compactMap(\.projectedDay) == [saturday] && choices[4].task.day == tomorrow)
         precondition(choices[0].task.recurrenceLabel(preview: false) == "Daily")
         precondition(choices[4].task.recurrenceLabel(preview: true) == "Daily preview")
+        plan.session = nil
+        let selected = AgendaSections(plan, destination: .day, day: saturday, today: today,
+                                      previews: ["series"], suggested: "midnight", planning: true)
+        precondition(selected.featured == nil && selected.overdue.isEmpty)
+        precondition(selected.visible(completedExpanded: false).map(\.id) == ["midnight", "series"])
+        let past = AgendaSections(plan, destination: .day, day: "2026-12-30", today: today)
+        precondition(past.featured == nil && past.remaining.map(\.id) == ["past"])
+        let sameDay = AgendaSections(plan, destination: .day, day: today, today: today, planning: true)
+        precondition(sameDay.featured == nil && sameDay.overdue.isEmpty && sameDay.remaining.map(\.id) == ["today"])
+        var calendar = UpcomingCalendar()
+        let tomorrowDate = Date.localDay.date(from: tomorrow)!
+        precondition(UpcomingCalendar.tomorrow(from: Date.localDay.date(from: today)!).day == tomorrow)
+        precondition(calendar.selected == nil && calendar.captureDay == calendar.anchor(detail: false).day)
+        calendar.browse(1, expanded: false)
+        let overview = calendar.anchor(detail: false).day
+        precondition(calendar.selected == nil && overview != calendar.captureDay)
+        calendar.select(tomorrowDate)
+        calendar.browse(1, expanded: true)
+        precondition(calendar.anchor(detail: true).day == "2027-02-01" && calendar.captureDay == tomorrow)
+        calendar.browse(-1, expanded: true)
+        precondition(calendar.anchor(detail: true).day == tomorrow && calendar.selected == tomorrow)
+        let monthEnd = Date.localDay.date(from: "2027-01-31")!
+        calendar.select(monthEnd)
+        calendar.browse(1, expanded: true)
+        calendar.browse(-1, expanded: true)
+        precondition(calendar.anchor(detail: true).day == monthEnd.day)
+        calendar.select(nil)
+        precondition(calendar.selected == nil && calendar.anchor(detail: false).day == overview)
     }
 
     private func checkWeekReport() {
@@ -129,7 +158,12 @@
         precondition(Design.captureLabel(day: upcomingDay, upcoming: true) == "Add to tomorrow")
         precondition(Design.captureLabel(day: upcomingDay).hasPrefix("Add to "))
         precondition(Design.captureLabel(day: Date.now.day) == Design.addTask)
+        precondition(Design.captureLabel(day: Date.now.day, selected: true).hasPrefix("Add to "))
         precondition(Design.captureLabel(day: "") == Design.addToInbox)
+        let pastDay = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
+        precondition(Store.parseCapture("Review", day: pastDay).needsDateReview)
+        precondition(!Store.parseCapture("Review", day: upcomingDay).needsDateReview)
+        precondition(!Store.parseCapture("Review", day: "").needsDateReview)
         plan.continueTask = "open"
         precondition(plan.nextChoices(today: today).map(\.id) == ["open", "timed", "late"])
         plan.continueTask = "inbox"
@@ -202,6 +236,7 @@
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
     func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, settings: Binding<Bool>, calendar: CalendarPull,
+                           upcoming: Binding<UpcomingCalendar>, choose: (Date) -> Void, reveal: (Date?) -> Void, back: () -> Void,
                            destination: Binding<Destination>,
                            openPlan: () -> Void, prompt: (Item) -> Void) async {
         // Release assertions trap without a message. Keep the last native
@@ -337,7 +372,7 @@
             let recommended = store.suggestFocus()
             precondition(recommended?.task == store.plan.tasks[0].id && recommended?.minutes == 25)
             precondition(recommended?.reason.isEmpty == false)
-            precondition(!calendar.visible && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
+            precondition(destination.wrappedValue == .day && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
             await capturePlan("today", .aqua)
             if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
                 let initial = window.frame
@@ -347,10 +382,10 @@
                 await capturePlan("sidebar-wide", .aqua)
                 window.setFrame(initial, display: true)
             }
-            calendar.toggleVisibility()
+            destination.wrappedValue = .upcoming
             let weekHeight = Design.weekdayHeight + Design.controlTarget
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
-            precondition(calendar.visible && !calendar.expanded && calendar.progress == 0)
+            precondition(upcoming.wrappedValue.selected == nil && !calendar.expanded && calendar.progress == 0)
             await capturePlan("week", .darkAqua)
             NotificationCenter.default.post(name: .monthRequest, object: nil)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
@@ -358,14 +393,30 @@
             precondition(calendar.expanded && calendar.progress == 1)
             calendar.finish(-100, reduced: true)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
-            calendar.toggleVisibility()
-            await waitFor { ClockRenderProbe.calendarHeight == nil }
-            precondition(!calendar.expanded && calendar.progress == 0)
+            calendar.finish(-100, reduced: true)
+            precondition(!calendar.expanded && calendar.progress == 0 && ClockRenderProbe.calendarHeight == weekHeight)
             calendar.finish(100, reduced: true)
+            await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
+            back()
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
-            precondition(calendar.visible && !calendar.expanded)
-            calendar.toggleVisibility()
+            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!
+            choose(yesterday)
+            await waitFor { ClockRenderProbe.detailDay == yesterday.day }
+            precondition(destination.wrappedValue == .upcoming && upcoming.wrappedValue.captureDay == yesterday.day)
+            back()
+            await waitFor { ClockRenderProbe.detailDay == nil && ClockRenderProbe.calendarHeight == weekHeight }
+            precondition(upcoming.wrappedValue.selected == nil)
+            precondition(destination.wrappedValue == .upcoming)
+            back()
             await waitFor { ClockRenderProbe.calendarHeight == nil }
+            precondition(destination.wrappedValue == .day)
+            destination.wrappedValue = .progress
+            reveal(yesterday)
+            await waitFor { ClockRenderProbe.detailDay == yesterday.day }
+            back()
+            await waitFor { destination.wrappedValue == .progress && ClockRenderProbe.detailDay == nil }
+            precondition(upcoming.wrappedValue.selected == nil)
+            destination.wrappedValue = .day
             window.appearance = nil
             store.start(store.plan.tasks[0])
         }

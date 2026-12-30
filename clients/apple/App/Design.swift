@@ -30,7 +30,13 @@ enum Design {
         scheme == .dark ? Color(red: 40/255, green: 40/255, blue: 42/255) : Color(red: 238/255, green: 238/255, blue: 240/255)
     }
     static func taskField(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 22/255, green: 26/255, blue: 33/255) : Color(red: 243/255, green: 246/255, blue: 251/255)
+        scheme == .dark ? Color(red: 20/255, green: 20/255, blue: 20/255) : Color(red: 246/255, green: 246/255, blue: 247/255)
+    }
+    static func taskPlay(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 32/255, green: 39/255, blue: 51/255) : Color(red: 229/255, green: 235/255, blue: 245/255)
+    }
+    static func taskPlayInk(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 168/255, green: 189/255, blue: 224/255) : Color(red: 25/255, green: 86/255, blue: 175/255)
     }
     static func actionFill(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 35/255, green: 104/255, blue: 215/255) : Color(red: 35/255, green: 104/255, blue: 215/255)
@@ -73,6 +79,9 @@ enum Design {
     static let dayNumber: CGFloat = 15
     static let dayDot: CGFloat = 4
     static let cardRadius: CGFloat = 18
+    static let rowOuter: CGFloat = 16
+    static let rowInner: CGFloat = 3
+    static let rowGap: CGFloat = 2
     static let bannerRadius: CGFloat = 22
     static let mobileGutter: CGFloat = 18
     static let desktopGutter: CGFloat = 32

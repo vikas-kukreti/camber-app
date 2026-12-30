@@ -67,22 +67,6 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 gravity = Gravity.CENTER
             })
         }
-        // When tomorrow already has work, its date heading opens the same plan.
-        if (tomorrow !in byDay) {
-            body.add(row().apply {
-                if (empty) gravity = Gravity.CENTER
-                add(button("Plan tomorrow  ·  ${dateText(tomorrow)}", Design.focusField(dark), accent) {
-                    open(tomorrow, null)
-                }.apply {
-                    tag = "tomorrow"
-                    leading(R.drawable.calendar, accent)
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        contentDescription = "Plan tomorrow"
-                        stateDescription = "${tomorrow.format(weekday)}, ${dateText(tomorrow)}"
-                    }
-                })
-            }, gap = if (compactHeight) 4 else 14)
-        }
         for ((date, list) in byDay) {
             val name = if (date == tomorrow) "Tomorrow" else date.format(weekday)
             val calendarDate = dateText(date)
@@ -120,11 +104,10 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 }, Design.mobileIcon, 4)
             }, gap = if (compactHeight) 0 else if (body.childCount == 0) 4 else 12)
             body.add(column().apply {
-                background = shape(card, Design.cardRadius)
-                for (task in list.sortedBy { it.optInt("minute", 1440) }) {
-                    if (childCount > 0) addView(View(host).apply { setBackgroundColor(stroke) },
-                        LinearLayout.LayoutParams(-1, 1).apply { setMargins(dp(16), 0, dp(16), 0) })
-                    add(taskRow(date, key, task))
+                for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
+                    add(taskRow(date, key, task).apply {
+                        background = TaskSurface(host, index == 0, index == list.lastIndex)
+                    }, gap = if (index == 0) 0 else Design.rowGap)
                 }
             })
         }
@@ -149,10 +132,10 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 if (Build.VERSION.SDK_INT >= 30) stateDescription = extra
                 else contentDescription = "$action, $extra"
             }
-            minimumHeight = dp(if (compactHeight) Design.mobileTarget else 56)
+            minimumHeight = taskRowHeight(details.isNotEmpty())
             gravity = Gravity.CENTER_VERTICAL
             pad(16, if (compactHeight) 6 else 10)
-            buttonFocus(accent, Design.cardRadius)
+            buttonFocus(accent, Design.rowOuter)
             add(label(title, Design.mobileTaskTitle).apply {
                 maxLines = 3
                 ellipsize = TextUtils.TruncateAt.END

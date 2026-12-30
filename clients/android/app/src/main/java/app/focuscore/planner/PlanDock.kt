@@ -8,8 +8,6 @@ import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -79,24 +77,17 @@ internal class PlanDock(
     init {
         isBaselineAligned = false
         clipChildren = false
-        background = host.shape(host.card, 32)
+        background = host.floatingSurface(host.card, 32)
         setWillNotDraw(false)
         val inset = host.dp(5)
         setPadding(inset, inset, inset, inset)
     }
 
-    fun bind(destination: PlanTab, count: Int, date: LocalDate) {
-        val today = date == LocalDate.now()
-        val day = if (today) "Today" else "Day"
-        (tabs[0].getChildAt(1) as TextView).apply { if (text != day) text = day }
+    fun bind(destination: PlanTab, count: Int) {
         for ((i, tab) in tabs.withIndex()) {
             val item = PlanTab.entries[i]
             val name = when {
                 item == PlanTab.Inbox && count > 0 -> "Inbox, $count open"
-                item == PlanTab.Day && !today -> {
-                    val value = date.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
-                    if (item == destination) "Today, viewing $value" else value
-                }
                 else -> item.title
             }
             tab.contentDescription = "Open $name"

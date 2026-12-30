@@ -9,31 +9,19 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 
-/** One surface per run of ordinary tasks, with dividers aligned to the title. */
+/** The gap between rows exposes the canvas, including along the inside corners. */
 internal class TaskSurface(host: Agenda, first: Boolean, last: Boolean) : GradientDrawable() {
-    private val divider = Paint().apply { color = host.stroke }
-    private val inset = host.dp(Design.mobileTarget + 8)
-    private val trailing = host.dp(14)
-    private val rtl = host.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-    private val divided = !first
-
     init {
-        val radius = host.dp(Design.bannerRadius).toFloat()
-        val top = if (first) radius else 0f
-        val bottom = if (last) radius else 0f
+        val outer = host.dp(Design.rowOuter).toFloat()
+        val inner = host.dp(Design.rowInner).toFloat()
+        val top = if (first) outer else inner
+        val bottom = if (last) outer else inner
         cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
-        setColor(host.card)
-    }
-
-    override fun draw(canvas: Canvas) {
-        super.draw(canvas)
-        if (divided) {
-            val start = if (rtl) trailing else inset
-            val end = if (rtl) inset else trailing
-            canvas.drawRect(start.toFloat(), 0f, (bounds.width() - end).toFloat(), 1f, divider)
-        }
+        setColor(Design.taskField(host.dark))
     }
 }
+
+internal fun Agenda.taskRowHeight(details: Boolean) = dp(if (details) 66 else 58)
 
 /** A small analogue preview of the actual start action. No moving clock before focus begins. */
 internal class StartDial(private val tint: Int, private val minutes: Int) : Drawable() {

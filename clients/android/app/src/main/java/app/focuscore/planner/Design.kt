@@ -11,7 +11,9 @@ object Design {
     fun divider(dark: Boolean) = if (dark) 0xff303034.toInt() else 0xffDADCE0.toInt()
     fun edge(dark: Boolean) = if (dark) 0xff353537.toInt() else 0xffE3E4E7.toInt()
     fun selection(dark: Boolean) = if (dark) 0xff28282A.toInt() else 0xffEEEEF0.toInt()
-    fun taskField(dark: Boolean) = if (dark) 0xff161A21.toInt() else 0xffF3F6FB.toInt()
+    fun taskField(dark: Boolean) = if (dark) 0xff141414.toInt() else 0xffF6F6F7.toInt()
+    fun taskPlay(dark: Boolean) = if (dark) 0xff202733.toInt() else 0xffE5EBF5.toInt()
+    fun taskPlayInk(dark: Boolean) = if (dark) 0xffA8BDE0.toInt() else 0xff1956AF.toInt()
     fun actionFill(dark: Boolean) = if (dark) 0xff2368D7.toInt() else 0xff2368D7.toInt()
     fun focusField(dark: Boolean) = if (dark) 0xff101F3C.toInt() else 0xffECF2FF.toInt()
     fun focusSignal(dark: Boolean) = if (dark) 0xff8AB4FF.toInt() else 0xff1956AF.toInt()
@@ -37,6 +39,9 @@ object Design {
     const val dayNumber = 15
     const val dayDot = 4
     const val cardRadius = 18
+    const val rowOuter = 16
+    const val rowInner = 3
+    const val rowGap = 2
     const val bannerRadius = 22
     const val mobileGutter = 18
     const val desktopGutter = 32

@@ -63,6 +63,10 @@ private struct ChoiceSegments<Value: Hashable>: View {
     }
 }
 
+extension Item {
+    var needsDateReview: Bool { !day.isEmpty && day < Date.now.day }
+}
+
 struct Editor: View {
     @ObservedObject var store: Store
     private let original: Item
@@ -76,6 +80,7 @@ struct Editor: View {
     private var expanded: Bool { showDetails || contentVisible }
     let sourceDay: String
     let upcoming: Bool
+    let selected: Bool
     private enum Input: Hashable { case title, minutes, notes, resumeNote, subtask(UUID) }
     @FocusState private var input: Input?
     @Environment(\.colorScheme) private var scheme
@@ -88,7 +93,7 @@ struct Editor: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dismiss) private var dismiss
 
-    init(store: Store, item: Item, sourceDay: String, details: Bool = false, upcoming: Bool = false,
+    init(store: Store, item: Item, sourceDay: String, details: Bool = false, upcoming: Bool = false, selected: Bool = false,
          didSave: (() -> Void)? = nil) {
         self.store = store
         self.didSave = didSave
@@ -99,6 +104,7 @@ struct Editor: View {
         _duration = State(initialValue: item.minutes == 0 ? "" : String(item.minutes))
         self.sourceDay = sourceDay
         self.upcoming = upcoming
+        self.selected = selected
     }
 
     private var dirty: Bool { item.cleaned != original.cleaned || minutes != original.minutes }
@@ -137,7 +143,8 @@ struct Editor: View {
     }
     private var title: String {
         guard item.id.isEmpty else { return Design.editTask }
-        let label = Design.captureLabel(day: item.day, upcoming: upcoming && item.day == sourceDay)
+        let label = Design.captureLabel(day: item.day, upcoming: upcoming && item.day == sourceDay,
+                                        selected: selected && item.day == sourceDay)
         return label == Design.addTask ? Design.newTask : label
     }
     private var canSave: Bool {
@@ -185,6 +192,9 @@ struct Editor: View {
         } footer: {
             if item.day.isEmpty {
                 Text("Choose a time or repeat to set a start day. Otherwise, this task stays in Inbox.")
+                    .foregroundStyle(Design.muted(scheme))
+            } else if item.id.isEmpty && item.needsDateReview {
+                Text("This date is in the past. Saving will also show this task as overdue on Today.")
                     .foregroundStyle(Design.muted(scheme))
             }
         }.listRowBackground(Design.surface(scheme))

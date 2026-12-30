@@ -175,6 +175,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
+      - name: Check calendar navigation and capture destinations
+        run: dotnet run --file clients/windows/tests/Navigation.cs
       - run: cargo build --release --locked --manifest-path engine/Cargo.toml
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"

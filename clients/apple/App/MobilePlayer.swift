@@ -313,8 +313,10 @@ struct MobilePlayer: View {
         if let surface = flight.rect(.surface) {
             let shape = RoundedRectangle(cornerRadius: Design.cardRadius * (1 - p))
             ZStack {
-                Design.canvas(scheme)
-                session.style.field(scheme).opacity(Double(1 - p))
+                Color.clear.planMaterial(session.style.field(scheme), in: shape, tint: 0.62)
+                    .frame(width: surface.width, height: surface.height)
+                    .position(x: surface.midX, y: surface.midY)
+                Design.canvas(scheme).opacity(Double(p))
                 if let rect = flight.rect(.title) {
                     place(title(p).lineLimit(3), in: rect, flight)
                 }

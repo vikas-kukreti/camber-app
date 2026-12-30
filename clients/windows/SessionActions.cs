@@ -39,10 +39,10 @@ sealed partial class Agenda
     FrameworkElement TaskStart(JsonNode task, int? featuredMinutes = null)
     {
         bool primary = featuredMinutes.HasValue;
-        var triangle = Glyph(Symbol.Play, primary ? Paper : session == null ? Ink : Muted, primary ? 22 : 17);
+        var triangle = Glyph(Symbol.Play, primary ? Paper : TaskPlayInk, primary ? 22 : 17);
         int size = primary ? 50 : 36;
         FrameworkElement face = new Border { Width = size, Height = size,
-            CornerRadius = new CornerRadius(size / 2), Background = primary ? Accent : Secondary, Child = triangle };
+            CornerRadius = new CornerRadius(size / 2), Background = primary ? Accent : TaskPlay, Child = triangle };
         if (featuredMinutes is int minutes)
         {
             var dial = new Dial(76, 2, Accent)
@@ -55,7 +55,7 @@ sealed partial class Agenda
         }
         var play = Btn(face, () => Act("start", task), Brushes.Transparent);
         TrackFocus(play, (task["id"]!.ToString(), "play"));
-        play.Padding = new Thickness(2);
+        play.Padding = new Thickness(primary ? 2 : 1);
         var name = (session == null ? "Start " : "Switch focus to ") + task["title"];
         DescribeStart(play, featuredMinutes ?? StartMinutes(task), name);
         AutomationProperties.SetName(play, name);

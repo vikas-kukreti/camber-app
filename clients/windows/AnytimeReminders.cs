@@ -49,10 +49,9 @@ sealed partial class Agenda
         }
         if (state?["breakPrompt"] is { } target && !await Send(new { op = "dismissBreak", target })) return;
         if (state == null) return;
-        calendarOpen = monthOpen = false;
         var task = FocusPlan.MorningTask(state, Today);
         morningId = task?["id"]?.ToString();
-        RevealTask(morningId, DateTime.Today);
+        RevealTask(morningId, DateTime.Today, reminder: true);
     }
 
     void PowerChanged(object sender, PowerModeChangedEventArgs args)

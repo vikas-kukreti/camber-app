@@ -2,37 +2,67 @@ using System;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Planner;
 
 sealed partial class Agenda
 {
-    enum Page { Today, Inbox, Upcoming, Progress }
-    Page page;
+    readonly PlanNavigation navigation = new();
+    PlanLocation location => navigation.Current;
+    Page page => location.Page;
     bool inboxOpen => page == Page.Inbox;
-    DateTime captureDate => page switch
-    {
-        Page.Upcoming => DateTime.Today.AddDays(1),
-        Page.Progress => DateTime.Today,
-        _ => selected
-    };
+    DateTime selected => location.Agenda ?? DateTime.Today;
+    DateTime captureDate => location.CaptureDate(DateTime.Today);
     readonly Border sidebar = new() { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 1, 0) };
     Action<int>? updateSidebar;
 
+    ReturnPoint Origin() => new(location, viewport.VerticalOffset, folded, (Keyboard.FocusedElement as Control)?.Tag);
+    object? restoreFocus;
+    void ShowLocation(ReturnPoint? point = null)
+    {
+        DismissNotice();
+        folded = point?.Folded ?? true;
+        restoreFocus = point?.Focus;
+        Draw();
+        restoreFocus = null;
+        viewport.ScrollToVerticalOffset(point?.Scroll ?? 0);
+    }
+
+    void AllUpcoming() => ShowLocation(navigation.Back(overview: true));
+
+    void Back()
+    {
+        if (location.Month) toggleMonth?.Invoke();
+        else if (navigation.CanGoBack) ShowLocation(navigation.Back());
+    }
+
+    void SelectDay(DateTime value)
+    {
+        if (location.Agenda == value.Date) return;
+        navigation.Select(value, Origin());
+        ShowLocation();
+    }
+
+    void OpenDestination(DateTime? value)
+    {
+        navigation.Reveal(value, DateTime.Today, Origin());
+        ShowLocation();
+    }
+
     void Navigate(Page destination)
     {
-        if (destination == Page.Today) { SelectDay(DateTime.Today); return; }
-        if (page == destination && foundId == null) { viewport.ScrollToTop(); return; }
-        DismissNotice();
+        if (destination == Page.Upcoming && location.Agenda != null) { AllUpcoming(); return; }
+        if (page == destination && destination != Page.Today) { viewport.ScrollToTop(); return; }
         if (destination == Page.Progress)
         {
+            if (navigation.PreviousPage == Page.Progress) { ShowLocation(navigation.Back()); return; }
             progressDate = inboxOpen || selected > DateTime.Today ? DateTime.Today : selected;
             progressDay = null;
         }
-        page = destination;
-        Draw();
-        viewport.ScrollToTop();
+        navigation.Navigate(destination, Origin());
+        ShowLocation();
     }
 
     Grid Workspace(Grid pane)
@@ -41,8 +71,6 @@ sealed partial class Agenda
         pane.MaxWidth = Design.WorkspaceWidth;
         var items = new StackPanel();
         sidebar.Child = items;
-        var selection = Swatch(Design.FocusSignal);
-        selection.Opacity = .13;
         foreach (var (target, path) in new[] {
             (Page.Today, Symbol.Sun), (Page.Inbox, Symbol.Inbox), (Page.Upcoming, Symbol.Calendar),
             (Page.Progress, "M3,20H21 M6,16V11 M12,16V4 M18,16V8")
@@ -81,8 +109,7 @@ sealed partial class Agenda
                 else count.Text = "";
                 button.ToolTip = title;
                 AutomationProperties.SetName(button, $"Open {title}" + (active ? ", selected" : ""));
-                if (active && button.Background != selection) Appear(button);
-                button.Background = active ? selection : Brushes.Transparent;
+                button.Background = active ? FocusField : Brushes.Transparent;
                 marker.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
                 icon.Stroke = name.Foreground = count.Foreground = button.Foreground = active ? Accent : Muted;
             };
