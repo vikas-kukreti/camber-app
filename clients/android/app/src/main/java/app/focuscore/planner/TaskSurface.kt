@@ -82,7 +82,7 @@ internal fun Surfaces.inboxActions(title: String, target: String, play: ImageBut
         square(play, Design.mobileTarget)
     }
 
-internal fun Surfaces.taskPlayButton(start: () -> Unit, duration: () -> Unit) =
+internal fun Surfaces.taskPlayButton(start: () -> Unit, duration: (View) -> Unit) =
     iconButton(R.drawable.play_solid, "", action = start).apply {
         focusPress(.96f)
         accessibilityDelegate = object : View.AccessibilityDelegate() {
@@ -92,7 +92,7 @@ internal fun Surfaces.taskPlayButton(start: () -> Unit, duration: () -> Unit) =
                     AccessibilityNodeInfo.ACTION_LONG_CLICK, Design.focusDuration))
             }
         }
-        setOnLongClickListener { duration(); true }
+        setOnLongClickListener { duration(it); true }
     }
 
 /** The caption carries duration. Keep the solid play circle independent of the touch target. */

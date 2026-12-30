@@ -101,15 +101,22 @@ private fun Agenda.customDuration(duration: Int, saved: Bundle? = null, change: 
     return page
 }
 
-internal fun focusPreview(minutes: Int, rest: Int, intervals: Boolean): String {
-    if (rest == 0) return "$minutes min focus · No breaks"
+internal fun PairedCaption.bindFocusPreview(minutes: Int, rest: Int, intervals: Boolean) {
     val count = if (intervals) (minutes - 1) / 30 else 0
-    if (count == 0) return "$minutes min focus · $rest min break after"
-    val breaks = if (count == 1) "1 break" else "$count breaks"
-    return "$minutes min focus · $breaks of $rest min along the way\nFocus resumes automatically. Final break: $rest min."
+    val detail = when {
+        rest == 0 -> "No breaks"
+        count == 0 -> "$rest min break after"
+        else -> {
+            val breaks = if (count == 1) "1 break" else "$count breaks"
+            "$breaks of $rest min along the way\nFocus resumes automatically. Final break: $rest min."
+        }
+    }
+    bind("$minutes min focus", " · ", detail)
 }
 
-internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved?.getString("id")) {
+internal fun Agenda.quickDuration(
+    saved: Bundle? = null, taskId: String? = saved?.getString("id"), opener: View? = null,
+) {
     val state = app.view ?: return
     val tasks = if (inbox) state.tasks().filter {
         !it.getBoolean("done") && it.getString("day").isEmpty()
@@ -141,8 +148,9 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         text = Design.durationRange
         gravity = Gravity.CENTER
     }
-    val preview = label("", Design.metadata, muted).apply {
+    val preview = PairedCaption(this, muted).apply {
         gravity = Gravity.CENTER
+        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val skip = CheckBox(this).apply {
@@ -193,7 +201,11 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         putBoolean("skip", skip.isChecked)
         putBoolean("countUp", countUp)
     } }
-    picker.onClosed = { request?.let { startTimer(it, it.optString("target")) } }
+    picker.onClosed = {
+        // The user can open by touch and switch to a keyboard inside the sheet.
+        if (request == null && opener?.isShown == true && !opener.isInTouchMode) opener.requestFocus()
+        request?.let { startTimer(it, it.optString("target")) }
+    }
     val modes = row().apply {
         background = shape(secondary, 26)
         pad(4, 0)
@@ -233,6 +245,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     }
     scroll.addView(body)
     val content = column().apply {
+        if (Build.VERSION.SDK_INT >= 28) accessibilityPaneTitle = Design.focusDuration
         pad(Design.mobileGutter, if (compactHeight) 4 else 12)
         add(sheetHeader(Design.focusDuration, sheetAction("Cancel", picker::dismiss)))
         add(scroll)
@@ -259,9 +272,8 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         task.contentDescription = "Focus on: ${task.text}"
         presets.select(minutes)
         val rest = if (skip.isChecked) 0 else state.getInt("rest")
-        if (valid) preview.text = if (countUp)
-            "No time limit or automatic breaks. End the session to save your focus time."
-        else focusPreview(minutes, rest, state.optBoolean("intervals"))
+        if (countUp) preview.bind("No time limit or automatic breaks. End the session to save your focus time.")
+        else if (valid) preview.bindFocusPreview(minutes, rest, state.optBoolean("intervals"))
     }
     for (up in listOf(false, true)) {
         modes.add(button(if (up) "Count up" else "Countdown", paper, ink) {
@@ -322,7 +334,7 @@ fun Agenda.taskEditor(
     val review = (if (enlarged) column() else row()).apply { add(result, 1f) }
     val schedule = if (enlarged) column() else row()
     lateinit var lengths: PresetGroup<Int>
-    val preview = label("", Design.metadata, muted)
+    val preview = PairedCaption(this, muted)
     val pastHint = label("This date is in the past. Saving will also show this task as overdue on Today.",
         Design.metadata, muted)
     val repetition = row()
@@ -375,7 +387,7 @@ fun Agenda.taskEditor(
         preview.visibility = if (duration > 30 && rest > 0 && app.view?.optBoolean("intervals") == true &&
             focusDefault == FocusDefault.Estimate)
             View.VISIBLE else View.GONE
-        if (preview.visibility == View.VISIBLE) preview.text = focusPreview(duration, rest, true)
+        if (preview.visibility == View.VISIBLE) preview.bindFocusPreview(duration, rest, true)
         schedule.add(
             choiceField(R.drawable.calendar) {
                     val dates = listOf("Today", "Tomorrow", "Choose date…", "Inbox")
