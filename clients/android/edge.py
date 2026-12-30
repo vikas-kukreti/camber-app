@@ -196,7 +196,16 @@ try:
         assert len(labels)==1 and any(labels[0]),labels
         assert nodes[0].get("enabled")=="true"
         (forward if i<16 else reverse).append(labels[0][1] or labels[0][0])
-        if i in (1,10,11,12,19,20):capture("focus-order-%02d"%i)
+        if i <= 12 or i in (19,20):capture("focus-order-%02d"%i)
+        if i==10:
+            for checked in [True,False]:
+                shell("input","keyevent","SPACE")
+                time.sleep(.45)
+                check=u.device(text="Skip breaks this session",packageName=package)
+                assert check.info["checked"]==checked and check.info["focused"]
+                name="keyboard-skip-"+("checked" if checked else "unchecked")
+                capture(name)
+                (out/(name+".xml")).write_text(u.device.dump_hierarchy(root_in_active=True))
     assert forward==order+order[:4],forward
     assert reverse[:15]==forward[-2::-1],(forward,reverse)
     assert reverse[-1]=="Start focus",reverse
@@ -219,7 +228,7 @@ try:
         n=focused[0]
         assert n.get("content-desc") not in order[1:] and n.get("text") not in order[1:]
         print("Picker",j,n.get("class"),n.get("text"),n.get("bounds"),flush=True)
-        if j in (0,1,4,5):capture("picker-keyboard-%02d"%j)
+        if j in range(8):capture("picker-keyboard-%02d"%j)
     shell("input","keyevent","BACK")
     find(order[1],focused=True)
     capture("nested-closed")

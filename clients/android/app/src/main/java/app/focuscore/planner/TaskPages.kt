@@ -160,6 +160,7 @@ internal fun Agenda.quickDuration(
         minHeight = dp(Design.mobileTarget)
         setTextColor(ink)
         isChecked = saved?.getBoolean("skip") == true
+        checkFocus()
     }
     fun adjust(by: Int) {
         val old = input.text.toString().toIntOrNull() ?: Design.defaultMinutes

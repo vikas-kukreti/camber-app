@@ -37,6 +37,12 @@ jobs:
             script: edge
             size: 810x1800
             dpi: 315
+          - api: 36
+            image: "36.1"
+            target: google_apis
+            script: edge_dark
+            size: 810x1800
+            dpi: 315
     runs-on: ubuntu-latest
     timeout-minutes: 26
     steps:

@@ -3,7 +3,11 @@ package app.focuscore.planner
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Insets
+import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
@@ -844,6 +848,131 @@ class AgendaTest {
         }
     }
 
+    private fun openDurationWithTask(host: Agenda): View {
+        val root = host.window.decorView
+        until { host.app.view != null && root.tree().any { it.isShown && it.contentDescription == Design.focusDuration } }
+        val opener = root.tree().first { it.isShown && it.contentDescription == Design.focusDuration }
+        assertTrue(opener.requestFocusFromTouch())
+        val live = checkNotNull(host.app.view)
+        val task = JSONObject().put("id", "trip").put("title", "Plan summer trip").put("done", false)
+            .put("day", LocalDate.now().toString()).put("minutes", 25).put("repeat", "none")
+        try {
+            host.app.view = JSONObject(live.toString()).put("tasks", JSONArray().put(task)).put("rest", 5)
+            opener.performClick()
+        } finally {
+            host.app.view = live
+        }
+        return opener
+    }
+
+    @Test @Config(qualifiers = "w320dp-h780dp-notnight-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun lightDurationFocusOutlinesClearLargeType() = checkDurationOutlines(false)
+
+    @Test @Config(qualifiers = "w320dp-h780dp-night-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun darkDurationFocusOutlinesClearLargeType() = checkDurationOutlines(true)
+
+    private fun checkDurationOutlines(night: Boolean) {
+        val scale = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            assertEquals(night, host.dark)
+            openDurationWithTask(host)
+            val page = checkNotNull(host.currentPage)
+            page.tree().single { it is TextView && it.text.toString() == "Countdown" }.performClick()
+            main.idleFor(Duration.ofMillis(400))
+            val cancel = page.tree().single { it is TextView && it.text.toString() == "Cancel" }
+            val start = checkNotNull(page.fieldAction)
+            val skip = page.tree().filterIsInstance<android.widget.CheckBox>().single()
+            for (view in listOf(cancel, start, skip)) {
+                assertTrue(view.width >= host.dp(48) && view.height >= host.dp(48))
+            }
+            for (surface in listOf(host.card, host.secondary, host.paper)) {
+                val a = Color.luminance(host.accent) + .05f
+                val b = Color.luminance(surface) + .05f
+                assertTrue(maxOf(a, b) / minOf(a, b) >= 3f)
+            }
+            fun View.render(foregroundOnly: Boolean = false): Bitmap {
+                val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                if (foregroundOnly) onDrawForeground(Canvas(image)) else {
+                    image.eraseColor(host.card)
+                    draw(Canvas(image))
+                }
+                return image
+            }
+            assertTrue(skip.requestFocusFromTouch())
+            for (checked in listOf(false, true)) {
+                if (skip.isChecked != checked) skip.performClick()
+                val image = skip.render()
+                val square = checkNotNull(skip.buttonDrawable).bounds
+                assertEquals(square, checkNotNull(skip.foreground).bounds)
+                assertEquals(host.accent, image.getPixel(square.left + host.dp(3), square.centerY()))
+                assertEquals(checked, skip.createAccessibilityNodeInfo().isChecked)
+            }
+            for ((button, glyph) in listOf(cancel to host.muted, start to host.paper)) {
+                // Find the actual ink before focus, including the last letter and play icon.
+                val before = button.render()
+                val ink = Rect()
+                for (y in 0 until before.height) for (x in 0 until before.width) {
+                    if (before.getPixel(x, y) == glyph) ink.union(x, y, x + 1, y + 1)
+                }
+                assertFalse(ink.isEmpty)
+                assertTrue(button.requestFocusFromTouch())
+                val ring = button.render(foregroundOnly = true)
+                ink.inset(-host.dp(2), -host.dp(2))
+                val inside = IntArray(ink.width() * ink.height())
+                ring.getPixels(inside, 0, ink.width(), ink.left, ink.top, ink.width(), ink.height())
+                assertTrue("Ring touches $ink", inside.all { Color.alpha(it) == 0 })
+                val center = button.height / 2
+                val inset = host.dp(if (button === start) 4 else 1)
+                val color = if (button === start) host.paper else host.accent
+                assertEquals(color, ring.getPixel(inset, center))
+                assertEquals(color, ring.getPixel(button.width - 1 - inset, center))
+            }
+            val square = checkNotNull(skip.buttonDrawable).bounds
+            assertEquals(0, Color.alpha(skip.render(foregroundOnly = true)
+                .getPixel(square.left + host.dp(3), square.centerY())))
+            val primary = start.render()
+            for (x in host.dp(24) until primary.width - host.dp(24)) {
+                for (y in listOf(host.dp(7), primary.height - 1 - host.dp(7))) {
+                    assertEquals(host.paper, primary.getPixel(x, y))
+                    assertEquals(host.accent, primary.getPixel(x, y - host.dp(2)))
+                    assertEquals(host.accent, primary.getPixel(x, y + host.dp(2)))
+                }
+            }
+            val task = page.tree().single { it.contentDescription == "Focus on: Without a task" }
+            assertTrue(task.requestFocusFromTouch())
+            task.performClick()
+            main.idleFor(Duration.ofMillis(400))
+            val dialog = ShadowAlertDialog.getLatestAlertDialog()
+            val list = checkNotNull(dialog.listView)
+            assertTrue(list.requestFocusFromTouch())
+            list.setSelection(1)
+            main.idleFor(Duration.ofMillis(100))
+            assertEquals(0, list.checkedItemPosition)
+            assertEquals(1, list.selectedItemPosition)
+            val selector = checkNotNull(list.selector).constantState!!.newDrawable().mutate()
+            val row = Bitmap.createBitmap(host.dp(240), host.dp(48), Bitmap.Config.ARGB_8888)
+            selector.setBounds(0, 0, row.width, row.height)
+            selector.state = list.drawableState
+            selector.draw(Canvas(row))
+            assertEquals(host.accent, row.getPixel(host.dp(1), row.height / 2))
+            assertEquals(host.secondary, row.getPixel(row.width / 2, row.height / 2))
+            selector.state = intArrayOf(android.R.attr.state_enabled)
+            row.eraseColor(Color.TRANSPARENT)
+            selector.draw(Canvas(row))
+            assertFalse(host.accent == row.getPixel(host.dp(1), row.height / 2))
+            dialog.cancel()
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(scale)
+        }
+    }
+
     @Test
     fun durationTabsReturnToTaskChoiceAfterNestedCancelAndSelection() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
@@ -851,18 +980,7 @@ class AgendaTest {
         val root = host.window.decorView
         val main = shadowOf(Looper.getMainLooper())
         try {
-            until { host.app.view != null && root.tree().any { it.isShown && it.contentDescription == Design.focusDuration } }
-            val opener = root.tree().first { it.isShown && it.contentDescription == Design.focusDuration }
-            assertTrue(opener.requestFocusFromTouch())
-            val live = checkNotNull(host.app.view)
-            val task = JSONObject().put("id", "trip").put("title", "Plan summer trip").put("done", false)
-                .put("day", LocalDate.now().toString()).put("minutes", 25).put("repeat", "none")
-            try {
-                host.app.view = JSONObject(live.toString()).put("tasks", JSONArray().put(task)).put("rest", 5)
-                opener.performClick()
-            } finally {
-                host.app.view = live
-            }
+            val opener = openDurationWithTask(host)
             val page = checkNotNull(host.currentPage)
             fun mode(name: String) {
                 page.tree().single { it is TextView && it.text.toString() == name }.performClick()
