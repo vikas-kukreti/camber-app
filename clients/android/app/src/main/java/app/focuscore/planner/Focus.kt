@@ -186,16 +186,59 @@ internal fun Surfaces.pauseButton(s: JSONObject): View {
     }.apply { tag = TimerAction.Toggle; focusPress() }
 }
 
-internal fun Agenda.controls(state: JSONObject, s: JSONObject) =
-    row().apply {
-        fun finish() = finishSession(state, s)
-        val pause = pauseButton(s)
-        val end = barButton(s.finishLabel(), s.finishIcon(), secondary, ink, ::finish)
-        add(pause, 1f)
-        add(end.apply { tag = TimerAction.Finish; focusPress() }, 1f, 10)
-        pause.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
-        end.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
+    val pause = pauseButton(s)
+    val end = barButton(s.finishLabel(), s.finishIcon(), secondary, ink) { finishSession(state, s) }.apply {
+        tag = TimerAction.Finish
+        focusPress()
     }
+    val id = s.getString("task")
+    val more = if (id.isEmpty() || s.getBoolean("resting")) null else
+        timerMenu(state.tasks().firstOrNull { it.getString("id") == id }, s)
+    return object : LinearLayout(this@controls) {
+        private val gap = dp(Design.controlGap)
+        private val target = dp(Design.mobileTarget)
+        // Reserve the longer toggle label in both states. Reflow before either button wraps.
+        private val labelWidth = (end.getChildAt(1) as TextView).paint.run {
+            kotlin.math.ceil(maxOf(measureText("Resume"), measureText(s.finishLabel()))).toInt() + dp(14)
+        }
+
+        init {
+            clipChildren = false
+            isBaselineAligned = false
+            gravity = Gravity.CENTER
+            addView(pause, LayoutParams(-2, -2))
+            addView(end, LayoutParams(-2, -2))
+            if (more != null) addView(more, LayoutParams(target, target))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val trailing = if (more == null) 0 else target + gap
+            val slot = (MeasureSpec.getSize(widthMeasureSpec) - gap - trailing) / 2
+            val stacked = slot < labelWidth
+            val showIcons = (if (stacked) MeasureSpec.getSize(widthMeasureSpec) else slot) >=
+                labelWidth + dp(Design.mobileIcon + 5)
+            orientation = if (stacked) VERTICAL else HORIZONTAL
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                val params = child.layoutParams as LayoutParams
+                params.marginStart = if (i > 0 && !stacked) gap else 0
+                params.resolveLayoutDirection(layoutDirection)
+                params.topMargin = if (i > 0 && stacked) gap else 0
+                if (child === more) continue
+                params.width = if (stacked) LayoutParams.MATCH_PARENT else 0
+                params.weight = if (stacked) 0f else 1f
+                val button = child as LinearLayout
+                button.getChildAt(0).visibility = if (showIcons) VISIBLE else GONE
+                (button.getChildAt(1).layoutParams as LayoutParams).apply {
+                    marginStart = if (showIcons) dp(5) else 0
+                    resolveLayoutDirection(button.layoutDirection)
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+}
 
 /** One tick drives the timer and daily totals, even when the player hides the digits. */
 internal class SessionClock(
@@ -221,6 +264,7 @@ internal class SessionClock(
 
     init {
         if (hideDigits) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        tag = "session-clock"
         fontFeatureSettings = "tnum"
         includeFontPadding = false
         typeface = activity.regular

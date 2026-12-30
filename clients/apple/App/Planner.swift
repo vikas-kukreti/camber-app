@@ -296,6 +296,7 @@ struct PlannerApp: App {
     }
 #endif
 
+#if os(macOS)
 private let timerMotion = Animation.smooth(duration: 0.32)
 
 // A pull mounts the second clock only for the preview. Only the offset
@@ -360,6 +361,8 @@ private struct LiftTimer: ViewModifier {
         .onDisappear { lift.reset() }
     }
 }
+
+#endif
 
 // Settings keeps the agenda in place behind its form so returning preserves
 // the scroll position. A timer pull brings it back just for the gesture.
@@ -708,8 +711,12 @@ struct Agenda: View {
     @State private var showSyncFirst = false
     @State private var prolongedSending = false
     @State private var expanded = false
-    @State private var lift = TimerLift()
-    @State private var previewPlan = false
+    #if os(macOS)
+        @State private var lift = TimerLift()
+        @State private var previewPlan = false
+    #else
+        @State private var player = PlayerMotion()
+    #endif
     @State private var choicePrompt: String?
     @State private var timerAtTop = true
     @State private var folded = true
@@ -833,7 +840,14 @@ struct Agenda: View {
             #endif
             return
         }
-        store.start(task, minutes: minutes, replacing: previous)
+        #if os(iOS)
+            store.start(task, minutes: minutes, replacing: previous) {
+                guard phase == .active, store.plan.session?.isActive(task) == true else { return }
+                expanded = true
+            }
+        #else
+            store.start(task, minutes: minutes, replacing: previous)
+        #endif
     }
 
     private func editTask(_ task: Item) {
@@ -1035,6 +1049,15 @@ struct Agenda: View {
             }
     }
 
+    private var keepPlan: Bool {
+        #if os(macOS)
+            !expanded || previewPlan || store.plan.session == nil
+        #else
+            // Retain the selected tab's scroll, draft and the exact landing frame.
+            true
+        #endif
+    }
+
     private var planLayers: some View {
         ZStack {
             if store.plan.serial == 0 {
@@ -1054,20 +1077,19 @@ struct Agenda: View {
                 }.multilineTextAlignment(.center).padding()
             } else if let prompt = store.plan.breakPrompt {
                 nextTask(prompt)
-            } else if !expanded || previewPlan || store.plan.session == nil {
+            } else if keepPlan {
                 planContent
-                    .disabled(expanded).accessibilityHidden(expanded)
+                    .disabled(expanded).allowsHitTesting(!expanded).accessibilityHidden(expanded)
                     .transition(reduceMotion ? .identity : .opacity)
             }
+            #if os(macOS)
             if expanded || lift.preview, let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
-                    #if os(macOS)
                     .overlay(alignment: .bottom) {
                         if let notice = store.notice, !notice.completed {
                             feedback(notice).padding(.bottom, 8).allowsHitTesting(false)
                         }
                     }
-                    #endif
                     .modifier(PagePull(expanded: $expanded, preview: $previewPlan, atTop: timerAtTop))
                     .modifier(LiftOffset(lift: lift, expanded: expanded))
                     .disabled(!expanded)
@@ -1077,34 +1099,64 @@ struct Agenda: View {
                     .transition(timerTransition)
                     .zIndex(1)
             }
+            #else
+            if let session = store.plan.session, store.plan.breakPrompt == nil {
+                expandedTimer(session)
+                    .id(session.id)
+                    .environment(\.liveTimerFace, expanded && !player.moving)
+                    .opacity(expanded && (!player.moving || reduceMotion) ? 1 : 0)
+                    .disabled(!expanded || player.moving)
+                    .allowsHitTesting(expanded && !player.moving)
+                    .accessibilityHidden(!expanded)
+                    .accessibilityAction(.escape) { expanded = false }
+            }
+            if player.moving {
+                Color.clear.contentShape(Rectangle()).accessibilityHidden(true)
+            }
+            #endif
         }
         // Keep narrow timer content centered on a window-sized canvas.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Design.canvas(scheme).ignoresSafeArea() }
-        .animation(reduceMotion ? nil : timerMotion, value: expanded && store.plan.session != nil)
+        #if os(macOS)
+            .animation(reduceMotion ? nil : timerMotion, value: expanded && store.plan.session != nil)
+        #else
+            .overlayPreferenceValue(PlayerBounds.self) { anchors in
+                if player.moving, !reduceMotion, let session = store.plan.session, store.plan.breakPrompt == nil {
+                    PlayerOverlay(store: store, session: session, motion: player, anchors: anchors)
+                }
+            }
+            .modifier(PlayerGesture(motion: player, session: store.plan.session?.id, open: $expanded,
+                                    atTop: timerAtTop, enabled: store.plan.breakPrompt == nil && !capturePresented
+                                        && !settings && !searching && editing == nil && store.timerSheet == nil))
+        #endif
         .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
     }
 
+    #if os(macOS)
     private var timerTransition: AnyTransition {
         if reduceMotion { return .identity }
-        #if os(macOS)
-            return .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)
-        #else
-            return .move(edge: .bottom)
-        #endif
+        return .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)
     }
+    #endif
 
     private var plan: some View {
         planLayers
         .onChange(of: expanded) { _, open in
             if open {
-                lift.reset()
+                #if os(macOS)
+                    lift.reset()
+                #endif
                 capturePresented = false
             }
         }
         .onChange(of: store.plan.session?.id) { previous, id in
-            lift.reset()
+            #if os(macOS)
+                lift.reset()
+            #else
+                timerAtTop = true
+            #endif
             if id != nil { suggestedAnytime = nil; highlighted = nil }
             if previous == nil || id == nil { closeCapture() }
             if id == nil { expanded = false }
@@ -1214,62 +1266,75 @@ struct Agenda: View {
         }
     }
 
-    private var timerHeader: some View {
+    private func timerHeader(_ session: Session) -> some View {
         HStack(spacing: 0) {
                 #if os(macOS)
                     BackToPlan { expanded = false }.keyboardShortcut(.cancelAction)
                 #else
-                    Button { expanded = false } label: {
+                    Button {
+                        player.settle(open: false, reduced: reduceMotion)
+                        expanded = false
+                    } label: {
                         Image(systemName: "chevron.down").controlSymbol()
                             .frame(width: Design.mobileTarget, height: Design.mobileTarget)
                     }.accessibilityLabel(Design.backToPlan).keyboardShortcut(.cancelAction)
+                        .playerPart(.chevron, full: true)
                 #endif
                 Spacer()
                 if store.plan.syncNeedsAttention { syncRecovery(compact: true) }
-                Button { store.timerSheet = .capture } label: {
-                    #if os(macOS)
+                #if os(macOS)
+                    Button { store.timerSheet = .capture } label: {
                         Label("Capture", systemImage: "tray.and.arrow.down").font(Design.actionLabel)
                             .frame(minHeight: Design.controlTarget)
-                    #else
-                        Image(systemName: "tray.and.arrow.down").controlSymbol()
-                            .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-                    #endif
-                }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
-                    #if os(iOS)
-                        .keyboardShortcut("n")
-                    #endif
+                    }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
+                #endif
                 Button { store.hideTime.toggle() } label: {
                     Image(systemName: store.hideTime ? "eye" : "eye.slash").controlSymbol()
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel(store.hideTime ? "Show time" : "Hide time")
                     .help(store.hideTime ? "Show time" : "Hide time")
+                    #if os(iOS)
+                        .playerPart(.eye, full: true)
+                    #endif
+                #if os(iOS)
+                    let active = store.plan.tasks.first { session.isActive($0) }
+                    TimerTools(store: store, session: session, edit: {
+                        if let active { editTask(active) }
+                    }, fullscreen: true).playerPart(.more, full: true)
+                #endif
         }.buttonStyle(Press()).foregroundStyle(muted).padding(.horizontal, desktop ? 16 : 8)
     }
 
     private func timerScroll(_ session: Session, viewport: CGSize) -> some View {
         ScrollView {
-            TimerCard(store: store, session: session, viewport: viewport)
-                .frame(maxWidth: .infinity)
-                #if os(macOS)
+            #if os(macOS)
+                TimerCard(store: store, session: session, viewport: viewport)
+                    .frame(maxWidth: .infinity)
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.frame(in: .scrollView).minY >= -1
                     } action: { timerAtTop = $0 }
-                #else
+            #else
+                MobilePlayer(store: store, session: session, viewport: viewport)
+                    .frame(maxWidth: .infinity)
+                    .onChange(of: viewport, initial: true) { _, size in player.viewport = size }
                     .background(ScrollTop(atTop: $timerAtTop))
-                #endif
+            #endif
         }.scrollBounceBehavior(.basedOnSize)
+            #if os(iOS)
+                .scrollDisabled(player.moving)
+            #endif
     }
 
     private func expandedTimer(_ session: Session) -> some View {
         Group {
             #if os(macOS)
                 VStack(spacing: 0) {
-                    timerHeader
+                    timerHeader(session)
                     GeometryReader { viewport in timerScroll(session, viewport: viewport.size) }
                 }
             #else
                 ScrollStage {
-                    timerHeader
+                    timerHeader(session)
                 } footer: {
                     if let notice = store.notice, !notice.completed {
                         feedback(notice).padding(.bottom, 8).allowsHitTesting(false)
@@ -1367,7 +1432,16 @@ struct Agenda: View {
             if let session = store.plan.session, showingTimer {
                 HStack(spacing: 6) {
                     activeTimer(session, solo: solo)
+                        #if os(macOS)
                         .modifier(LiftTimer(lift: lift, expanded: $expanded, current: { session.id == store.plan.session?.id }))
+                        #else
+                        .id(session.id)
+                        .playerPart(.surface, full: false)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { player.compact = $0 }
+                        .environment(\.liveTimerFace, !expanded && !player.moving)
+                        .opacity(player.moving && !reduceMotion ? 0 : 1)
+                        .disabled(player.moving)
+                        #endif
                     if !showsDock { addShortcut }
                 }.transition(.opacity)
                 if solo { Spacer(minLength: 0) }
@@ -1977,9 +2051,17 @@ struct Agenda: View {
 
     private func activeTimer(_ session: Session, solo: Bool) -> some View {
         let active = store.plan.tasks.first { session.isActive($0) }
-        return TimerCard(store: store, session: session, solo: solo, expand: { expanded = true }, edit: {
-            if let active { editTask(active) }
-        })
+        let edit = { if let active { editTask(active) } }
+        #if os(iOS)
+            let card = MobilePlayer(store: store, session: session, expand: {
+                guard store.plan.session?.id == session.id, !player.moving else { return }
+                player.settle(open: true, reduced: reduceMotion)
+                expanded = true
+            }, edit: edit)
+        #else
+            let card = TimerCard(store: store, session: session, solo: solo, expand: { expanded = true }, edit: edit)
+        #endif
+        return card
         .background {
             RoundedRectangle(cornerRadius: Design.cardRadius)
                 .fill(session.style.field(scheme))

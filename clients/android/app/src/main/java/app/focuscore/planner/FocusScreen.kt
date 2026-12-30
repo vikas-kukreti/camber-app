@@ -1,6 +1,5 @@
 package app.focuscore.planner
 
-import android.animation.ValueAnimator
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.animation.StateListAnimator
@@ -14,6 +13,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import org.json.JSONObject
 
 internal val Context.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
@@ -37,10 +37,10 @@ internal fun Agenda.focusScreen(
     state: JSONObject, session: JSONObject, title: String, phaseChanged: Boolean = false, back: () -> Unit,
 ): ScrollView {
     val rest = session.getBoolean("resting")
+    val task = if (rest || session.getString("task").isEmpty()) null else
+        state.tasks().firstOrNull { it.getString("id") == session.getString("task") }
     val step = if (rest) upNext(state, session, focusPrefs.getBoolean(hideFocusDigits, false))?.let { "${Design.nextUp} · $it" }
-        else nextStep(state, session)?.let { "${Design.nextStep} · $it" }
-    val hasTask = !rest && session.getString("task").isNotEmpty()
-    val task = if (!hasTask) null else state.tasks().find { it.getString("id") == session.getString("task") }
+        else task?.nextStepTitle()?.let { "${Design.nextStep} · $it" }
     val note = task?.optString("resumeNote")?.takeIf { it.isNotBlank() }
     val check = task?.takeIf { step != null }?.let {
         { taskAction("step", it, session.getString("id")) { window.decorView.phaseHaptic("complete") } }
@@ -51,30 +51,6 @@ internal fun Agenda.focusScreen(
             app.view?.let { app.listener?.invoke(it) }
         }) {
         add(controls(state, session))
-        if (hasTask) add(row().apply {
-            if (task != null) {
-                val hint = resumeNoteLabel(note != null)
-                add(barButton(if (note == null) "Add note" else "Edit note", R.drawable.note,
-                    Color.TRANSPARENT, muted) { resumeNote(session) }.apply {
-                    tag = TimerAction.Note
-                    contentDescription = hint
-                    tooltipText = hint
-                }, 1f)
-            }
-            add(column().apply {
-                minimumHeight = dp(Design.mobileTarget)
-                gravity = Gravity.CENTER
-                accessibilityDelegate = buttonRole
-                isFocusable = true
-                buttonFocus(ink)
-                tag = TimerAction.Stop
-                contentDescription = endKeepingTask
-                tooltipText = endKeepingTask
-                setOnClickListener { stopSession(session) }
-                add(label(Design.endSession, 15, muted).apply { gravity = Gravity.CENTER })
-                add(label("Keep task open", 13, muted).apply { gravity = Gravity.CENTER })
-            }, 1f, 10)
-        }, gap = 4)
     }
 }
 
@@ -91,6 +67,7 @@ internal fun Surfaces.focusLayout(
     val tint = signal(session)
     val phaseText = session.phaseLabel(hideTime)
     val header = row().apply {
+        tag = "session-header"
         pad(8, if (wide) 0 else 4)
         square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, ink, back)
             .apply { tag = TimerAction.Back }, Design.mobileTarget)
@@ -110,38 +87,89 @@ internal fun Surfaces.focusLayout(
                 if (hideTime) "Show time" else "Hide time", Color.TRANSPARENT, ink) { toggleTime(!hideTime) }
                 .apply { tag = TimerAction.Visibility }, Design.mobileTarget)
     }
-    val info = column().apply {
-        gravity = Gravity.CENTER
-        pad(Design.mobileGutter, if (tight) 4 else 20)
-        add(row().apply {
+    val clock = if (hideTime) null else SessionClock(this, state, session).apply {
+        textDirection = View.TEXT_DIRECTION_LTR
+        letterSpacing = -.035f
+        val size = if (wide) 52 else if (tight) 92 else 108
+        setAutoSizeTextTypeUniformWithConfiguration(dp(16), dp(size), 1, TypedValue.COMPLEX_UNIT_PX)
+    }
+    val contextGap = if (wide) 6 else if (hideTime) 12 else if (tight) 16 else 24
+    val contextLines = if (wide) 1 else 2
+    val hasTask = title != null && !session.getBoolean("resting") && session.optString("task").isNotEmpty()
+    val info = object : LinearLayout(this@focusLayout) {
+        var timing: TextView? = null
+
+        init {
+            orientation = VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+
+        // Keep the clock anchored as the note and checklist change. Wrapped titles
+        // can use the space above it; the whole surface scrolls when necessary.
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            val last = getChildAt(childCount - 1).bottom
+            // Allow for both context rows even before a note or a first step is added.
+            val reserved = timing?.takeIf { hasTask }?.let {
+                val lines = it.lineHeight * contextLines
+                it.bottom + dp(contextGap) + maxOf(lines, dp(24)) + maxOf(lines, dp(Design.mobileTarget))
+            } ?: 0
+            val spare = (height - paddingBottom - maxOf(last, reserved)).coerceAtLeast(0)
+            val anchor = (height * (if (wide) .39f else .43f)).toInt()
+            val shift = if (clock == null) spare / 2 else
+                (anchor - (clock.top + clock.bottom) / 2).coerceIn(0, spare)
+            if (shift > 0) for (i in 0 until childCount) getChildAt(i).offsetTopAndBottom(shift)
+        }
+    }.apply {
+        pad(Design.mobileGutter, if (wide) 2 else if (tight) 12 else 20)
+        val phase = label(phaseText, Design.metadata, tint).apply {
+            tag = "session-phase"
             gravity = Gravity.CENTER
-            add(label(phaseText, Design.metadata, tint).apply {
+            if (phaseChanged) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val caption = title?.let {
+            label(it, if (wide) 21 else Design.timerTitle).apply {
+                tag = "session-caption"
                 gravity = Gravity.CENTER
-                pad(14, 6)
-                background = shape(phaseField(session), 24)
-                if (phaseChanged && ValueAnimator.areAnimatorsEnabled()) {
-                    alpha = .5f
-                    translationY = dp(4).toFloat()
-                    animate().alpha(1f).translationY(0f).setDuration(Design.phaseMs.toLong())
-                        .setInterpolator(PathInterpolator(.32f, .72f, 0f, 1f)).start()
-                }
+                if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                maxLines = if (wide && !hideTime) 2 else 3
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        }
+        if (clock == null) {
+            if (caption != null) add(caption)
+            add(phase, gap = if (caption == null) 0 else 8)
+        } else {
+            add(phase)
+            if (caption != null) add(caption, gap = if (wide) 4 else 10)
+            addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 64 else if (tight) 112 else 132)).apply {
+                topMargin = dp(if (wide) 2 else if (tight) 10 else 16)
             })
-        })
-        if (title != null) add(label(title, if (wide) 21 else Design.timerTitle).apply {
-            gravity = Gravity.CENTER
-            maxLines = if (wide) 1 else 3
-            ellipsize = TextUtils.TruncateAt.END
-        }, gap = if (wide) 4 else if (tight) 12 else 18)
+            if (!session.countUp && !session.optBoolean("preparing")) {
+                addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(3)).apply {
+                    setMargins(dp(28), dp(if (wide) 2 else 10), dp(28), 0)
+                })
+            }
+            val staysOpen = hasTask && !session.countUp && session.optBoolean("keepOpen") && session.optInt("remainingFocus") == 0
+            val detail = phaseDetail(state, session) + if (staysOpen) " · Task stays open" else ""
+            add(label(detail, Design.metadata, muted).apply {
+                tag = "session-detail"
+                gravity = Gravity.CENTER
+            }.also { timing = it }, gap = if (wide) 4 else 12)
+        }
         if (note != null) add(row().apply {
+            tag = "session-detail"
             gravity = Gravity.CENTER
             add(label(note, Design.metadata, muted).apply {
                 leading(R.drawable.note, muted)
-                maxLines = if (wide) 1 else 2
+                maxLines = contextLines
                 ellipsize = TextUtils.TruncateAt.END
                 contentDescription = "Resume note: $note"
             })
-        }, gap = if (wide) 2 else 8)
+        }, gap = contextGap)
         if (step != null) add(row().apply {
+            tag = "session-detail"
             gravity = Gravity.CENTER
             if (check != null) {
                 minimumHeight = dp(Design.mobileTarget)
@@ -154,50 +182,34 @@ internal fun Surfaces.focusLayout(
             }
             add(label(step, Design.metadata, muted).apply {
                 gravity = Gravity.CENTER
-                maxLines = if (wide) 1 else 2
+                if (check != null) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                maxLines = contextLines
                 ellipsize = TextUtils.TruncateAt.END
             }, gap = if (check != null) 8 else 0)
-        }, gap = if (wide || check != null) 0 else 6)
-        if (!hideTime) {
-            val clock = SessionClock(this@focusLayout, state, session).apply {
-                letterSpacing = -.035f
-                setAutoSizeTextTypeUniformWithConfiguration(dp(16), dp(if (wide) 54 else 100), 1, TypedValue.COMPLEX_UNIT_PX)
-            }
-            addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 54 else if (tight) 100 else 116)).apply {
-                topMargin = dp(if (wide) 0 else if (step != null) 6 else 20)
-            })
-            if (!session.countUp && !session.optBoolean("preparing")) {
-                addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(3)).apply {
-                    setMargins(dp(30), dp(if (wide) 2 else 12), dp(30), 0)
-                })
-            }
-        }
-        val staysOpen = title != null && !session.countUp && !session.getBoolean("resting") &&
-            session.optString("task").isNotEmpty() && session.optBoolean("keepOpen") && session.optInt("remainingFocus") == 0
-        if (!hideTime || staysOpen) {
-            val detail = when {
-                hideTime -> "Task stays open"
-                staysOpen -> "${phaseDetail(state, session)} · Task stays open"
-                else -> phaseDetail(state, session)
-            }
-            add(label(detail, Design.metadata, muted).apply {
-                gravity = Gravity.CENTER
-            }, gap = if (wide) 4 else 14)
-        }
+        }, gap = if (note == null) contextGap else if (check != null) 0 else 6)
     }
     val footer = column().apply {
+        clipChildren = false
+        clipToPadding = false
+        gravity = Gravity.CENTER_VERTICAL
         pad(Design.mobileGutter, if (tight) 4 else 16)
         actions()
     }
     return ScrollView(this).apply {
         isFillViewport = true
+        clipChildren = false
+        clipToPadding = false
         setBackgroundColor(paper)
         addView(column().apply {
+            clipChildren = false
             add(header)
             if (wide) {
                 addView(row().apply {
+                    clipChildren = false
                     add(info, 1f)
                     add(footer, 1f)
+                    info.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
+                    footer.layoutParams.height = LinearLayout.LayoutParams.MATCH_PARENT
                 }, LinearLayout.LayoutParams(-1, -2, 1f))
             } else {
                 addView(info, LinearLayout.LayoutParams(-1, -2, 1f))
@@ -208,11 +220,16 @@ internal fun Surfaces.focusLayout(
 }
 
 internal fun Surfaces.timerProgress(clock: SessionClock, tint: Int) = FrameLayout(this).apply {
+    tag = "session-rail"
+    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     background = shape(secondary, 2)
     val fill = View(context).apply {
         background = shape(tint, 2)
         pivotX = 0f
         scaleX = clock.progress
+        addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
+            view.pivotX = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) (right - left).toFloat() else 0f
+        }
     }
     addView(fill)
     clock.onProgress = { fill.scaleX = it }

@@ -46,7 +46,10 @@ internal class BackMotion(
             it.dragTo(PlanTab.Day, progress)
             return
         }
-        slide?.drag(start + (1f - start) * progress * .5f, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
+        slide?.let {
+            val range = if (it.timerMotion) 1f else .5f
+            it.drag(start + (1f - start) * progress * range, backEvent.swipeEdge == BackEvent.EDGE_RIGHT)
+        }
     }
 
     override fun onBackCancelled() {

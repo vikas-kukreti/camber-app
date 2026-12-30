@@ -73,10 +73,14 @@ class FocusScreenTest {
         fun locked() = host.focusLayout(state, session, "Hide timer", {}) {}
         val timer = focus()
         assertEquals("Hide time", timer.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
-        assertEquals("Edit resume note", timer.findViewWithTag<View>(TimerAction.Note).contentDescription)
+        assertEquals("Timer options", timer.findViewWithTag<View>(TimerAction.Options).contentDescription)
+        assertNull(timer.findViewWithTag<View>("session-rail"))
         assertTrue(timer.nodes().any { it.contentDescription == "Resume note: Private note" })
         timer.findViewWithTag<View>(TimerAction.Visibility).performClick()
-        assertTrue(focus().nodes().none { it is SessionClock || it is TextView && it.text == "No time limit" })
+        val hidden = focus()
+        assertTrue(hidden.nodes().none { it is SessionClock || it is TextView && it.text == "No time limit" })
+        assertEquals(listOf("Private task", "Counting up", "Private note"),
+            hidden.nodes().filterIsInstance<TextView>().take(3).map { it.text.toString() }.toList())
         val compactClock = SessionClock(host, state, session)
         val bar = host.currentTask(task.put("title", "Private task"), session, compactClock, {}, {}, {})
         assertNull(bar.findViewWithTag<View>(TimerAction.Add))
@@ -87,10 +91,17 @@ class FocusScreenTest {
         val rest = JSONObject(session.toString()).put("resting", true).put("remainingFocus", 15)
         assertEquals("Private task", upNext(state, rest, hideTime = true))
         assertEquals("Private task · 15 min", upNext(state, rest))
+        val timed = JSONObject(session.toString()).put("countUp", false).put("end", start + 60000)
+            .put("keepOpen", true).put("preparing", true)
+        val quiet = host.focusScreen(state, timed, "Private task") {}
+        assertEquals("Starting soon", quiet.findViewWithTag<TextView>("session-phase").text.toString())
+        assertTrue(quiet.nodes().none { it is SessionClock || it.tag == "session-rail" ||
+            it.tag == "session-detail" && it is TextView })
         assertTrue(locked().nodes().none { it is SessionClock })
         session.put("pause", start + 12600)
         val paused = focus()
-        assertEquals("Edit resume note", paused.findViewWithTag<View>(TimerAction.Note).contentDescription)
+        assertEquals("Resume", paused.findViewWithTag<View>(TimerAction.Toggle).contentDescription)
+        assertNotNull(paused.findViewWithTag<View>(TimerAction.Options))
         assertEquals("Capture thought", paused.findViewWithTag<View>(TimerAction.Capture).contentDescription)
         assertTrue(paused.nodes().none { it is SessionClock })
         assertEquals("Show time", paused.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
@@ -101,10 +112,40 @@ class FocusScreenTest {
         assertTrue(locked.nodes().none {
             it.contentDescription?.contains("Private") == true || it is TextView && it.text.contains("Private")
         })
-        for (action in listOf(TimerAction.Note, TimerAction.Capture, TimerAction.Visibility))
+        for (action in listOf(TimerAction.Note, TimerAction.Capture, TimerAction.Visibility, TimerAction.Options,
+            TimerAction.Stop, TimerAction.Finish, "session-caption"))
             assertNull(locked.findViewWithTag<View>(action))
         minimal.findViewWithTag<View>(TimerAction.Capture).performClick()
         assertTrue(host.currentPage!!.nodes().filterIsInstance<TextView>().any { it.text == "Capture a thought" })
+        controller.pause().stop().destroy()
+    }
+
+    @Test fun onlyTaskFocusHasOverflowAndFinishingIsSeparateFromStopping() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val task = JSONObject().put("id", "a").put("title", "Brief").put("resumeNote", "Continue here")
+        val state = JSONObject().put("tasks", JSONArray().put(task)).put("offset", 0)
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("id", "s").put("task", "a").put("title", "Brief")
+            .put("resting", false).put("start", now).put("end", now + 60000)
+        val free = JSONObject(session.toString()).put("task", "")
+        val rest = JSONObject(session.toString()).put("resting", true).put("remainingFocus", 5)
+        for ((s, action) in listOf(free to Design.endSession, rest to Design.skipBreak)) {
+            val timer = host.focusScreen(state, s, "Timer") {}
+            assertEquals(action, timer.findViewWithTag<View>(TimerAction.Finish).contentDescription)
+            assertNull(timer.findViewWithTag<View>(TimerAction.Options))
+            assertTrue(timer.nodes().none { it.contentDescription == "Resume note: Continue here" })
+        }
+        val timer = host.focusScreen(state, session, "Brief") {}
+        assertEquals(Design.finishTask, timer.findViewWithTag<View>(TimerAction.Finish).contentDescription)
+        assertNull(timer.findViewWithTag<View>(TimerAction.Note))
+        assertNull(timer.findViewWithTag<View>(TimerAction.Stop))
+        timer.findViewWithTag<View>(TimerAction.Options).performClick()
+        val menu = host.currentPage!!
+        assertEquals(listOf(TimerAction.Add, TimerAction.Note, TimerAction.Edit, TimerAction.Stop),
+            menu.nodes().mapNotNull { it.tag as? TimerAction }.toList())
+        assertEquals("Edit resume note", menu.findViewWithTag<View>(TimerAction.Note).contentDescription)
+        assertEquals(endKeepingTask, menu.findViewWithTag<View>(TimerAction.Stop).contentDescription)
         controller.pause().stop().destroy()
     }
 
@@ -127,19 +168,41 @@ class FocusScreenTest {
         assertEquals("Paused · Write project brief", lines.first().contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
         assertEquals(Design.pauseSignal(host.dark), lines.last().currentTextColor)
+        assertNotNull(timer.findViewWithTag<View>("session-rail"))
         run {
-            val view = host.focusScreen(state, session, "Write project brief") {}
-            view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-            view.layout(0, 0, width, height)
+            fun fullscreen() = host.focusScreen(state, session, "Write project brief") {}.also {
+                it.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                it.layout(0, 0, width, height)
+            }
+            val before = fullscreen()
+            task.put("resumeNote", "Start here")
+            val view = fullscreen()
+            for (key in listOf("session-phase", "session-caption", "session-clock", "session-rail")) {
+                assertEquals(key, before.findViewWithTag<View>(key).top, view.findViewWithTag<View>(key).top)
+            }
             assertEquals(host.paper, (view.background as android.graphics.drawable.ColorDrawable).color)
             val clock = view.nodes().filterIsInstance<SessionClock>().single()
             assertEquals("1:00:00", clock.text.toString())
             assertEquals(.5f, clock.progress, 0f)
+            assertEquals("tnum", clock.fontFeatureSettings)
             assertTrue(clock.layout.getLineWidth(0) < clock.width + 1)
+            assertNotNull(view.findViewWithTag<View>("session-header"))
+            val phase = view.findViewWithTag<TextView>("session-phase")
+            val rail = view.findViewWithTag<View>("session-rail")
+            val caption = view.findViewWithTag<TextView>("session-caption")
+            val details = view.nodes().filter { it.tag == "session-detail" }.toList()
+            assertNull(phase.background)
+            assertEquals(Design.pauseSignal(host.dark), phase.currentTextColor)
+            assertEquals(3, details.size)
+            assertEquals("120 min focus", (details.first() as TextView).text.toString())
+            assertTrue(listOf(phase, caption, clock, rail, details[0], details[1], details[2])
+                .zipWithNext().all { (a, b) -> a.bottom <= b.top })
+            assertEquals("Complete step: Outline", details.last().contentDescription)
+            assertTrue(details.last().isClickable && details.last().height >= Design.mobileTarget)
             assertTrue(view.nodes().filterIsInstance<TextView>().any { it.text == "Next step · Outline" })
-            for (action in listOf(TimerAction.Back, TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop,
-                TimerAction.Capture, TimerAction.Visibility, TimerAction.Note)) {
+            for (action in listOf(TimerAction.Back, TimerAction.Toggle, TimerAction.Finish, TimerAction.Options,
+                TimerAction.Capture, TimerAction.Visibility)) {
                 val button = view.findViewWithTag<View>(action)
                 assertTrue(button.height >= Design.mobileTarget && button.width >= Design.mobileTarget)
             }

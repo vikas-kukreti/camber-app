@@ -722,6 +722,7 @@ def break_picker():
         "A duplicate notification can cover Back to plan while What's next is visible"
     tap(suggested)
     find("Focusing")
+    tap("Timer options")
     tap("End session, keep task open")
     find("Start Review design notes")
 
@@ -856,6 +857,7 @@ def locked_timer():
     capture("unlocked-checklist")
     tap("Complete step: Private step")
     assert device(description="Complete step: Private step").wait_gone(timeout=6)
+    tap("Timer options")
     tap("End session, keep task open")
     find("Start Private task")
     find(".*1/1 subtask.*")
@@ -1234,6 +1236,7 @@ def scenario():
         find("Expand timer")
         timer_notification("back-preserved")
         tap("Expand timer")
+        tap("Timer options")
         tap("End session, keep task open")
         find("Start Write project brief")
         live_update()
@@ -1318,7 +1321,19 @@ def scenario():
     standard_notification("05-shade")
     left, top, right, bottom = find("Expand timer")
     x = (left + right) // 2
-    shell("input", "swipe", x, (top + bottom) // 2, x, top - (bottom - top) * 2, 300)
+    y = (top + bottom) // 2
+    try:
+        shell(f"""cmd input motionevent DOWN {x} {y}
+            for dy in {y // 18} {y // 9} {y // 4} {y // 2}; do
+                cmd input motionevent MOVE {x} $(({y} - dy))
+            done""")
+        time.sleep(.25)
+        (out / "timer-lift.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        held = find("Back to plan")
+        assert y // 4 < held[1] < y * 3 // 4, held
+    finally:
+        shell("cmd", "input", "motionevent", "UP", x, y // 2)
+    time.sleep(.45)
     find("Back to plan")
     tap("Pause")
     find("Resume")
@@ -1350,6 +1365,7 @@ def scenario():
     tap("Switch focus")
     find("Back to plan")
     find("Water the plants")
+    tap("Timer options")
     tap("End session, keep task open")
     find(r"Session ended\. Task left open\.")
     find("Start Water the plants")
@@ -1558,6 +1574,7 @@ def scenario():
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
     tap("Expand timer")
+    tap("Timer options")
     tap("End session, keep task open")
     find("Add task")
     menu("Settings.*")

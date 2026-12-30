@@ -1,5 +1,6 @@
 import SwiftUI
 
+#if os(macOS)
 private struct FocusPress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -151,3 +152,4 @@ struct FocusScreen: View {
             .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
     }
 }
+#endif

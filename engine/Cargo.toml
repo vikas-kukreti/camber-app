@@ -1,6 +1,6 @@
 [package]
 name = "planner_engine"
-version = "0.10.32"
+version = "0.10.33"
 edition = "2021"
 
 [lib]

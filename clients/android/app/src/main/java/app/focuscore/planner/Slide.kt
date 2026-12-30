@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.VelocityTracker
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import kotlin.math.abs
@@ -39,6 +40,10 @@ internal class Slide(
 ) {
     private var position = 0f
     private var animation: ValueAnimator? = null
+    var timerMotion = false
+    var releaseVelocity = 0f
+    val travel get() = (anchor?.invoke() ?: view.height).coerceAtLeast(1)
+    val inFlight get() = animation != null
     var closing = false
         private set
 
@@ -58,6 +63,8 @@ internal class Slide(
 
     fun interrupt(): Float {
         animation?.cancel()
+        animation = null
+        closing = false
         return abs(position)
     }
 
@@ -79,13 +86,18 @@ internal class Slide(
 
     private fun animate(target: Float, end: () -> Unit) {
         animation?.cancel()
+        val speed = releaseVelocity
+        releaseVelocity = 0f
         if ((view.height == 0 && anchor == null) || position == target || !ValueAnimator.areAnimatorsEnabled()) {
             place(target)
             return end()
         }
         animation = ValueAnimator.ofFloat(position, target).apply {
-            duration = (Design.arrivalMs * abs(position - target)).toLong().coerceAtLeast(90)
-            interpolator = DecelerateInterpolator()
+            val distance = abs(position - target)
+            duration = if (timerMotion) ((175 + 165 * distance) / (1 + .1f * abs(speed).coerceAtMost(5f))).toLong()
+                else (Design.arrivalMs * distance).toLong().coerceAtLeast(90)
+            interpolator = if (timerMotion) android.view.animation.PathInterpolator(.19f, .76f, .27f, 1f)
+                else DecelerateInterpolator()
             addUpdateListener {
                 place(it.animatedValue as Float)
                 if (it.animatedFraction == 1f) {
@@ -101,6 +113,7 @@ internal class Slide(
         animation?.cancel()
         animation = null
         closing = false
+        releaseVelocity = 0f
         place(0f)
     }
 }
@@ -108,6 +121,7 @@ internal class Slide(
 /** Intercept only a downward pull that started at the top of the scrollable content. */
 internal open class PullFrame(context: Context) : FrameLayout(context) {
     var pull: (() -> Slide?)? = null
+    var catchSlide: (() -> Slide?)? = null
     var released: (Boolean) -> Unit = {}
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var x = 0f
@@ -115,14 +129,32 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
     private var tracking = false
     private var slide: Slide? = null
     private var start = 0f
+    private var velocity: VelocityTracker? = null
+    private val fling = resources.displayMetrics.density * 540
+
+    fun cancelPull() {
+        velocity?.recycle()
+        velocity = null
+        tracking = false
+        slide = null
+    }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                cancelPull()
                 tracking = pull != null
                 // Measure in screen coordinates throughout the gesture.
                 x = event.rawX
                 y = event.rawY
+                // A returning timer can be caught and dragged either way.
+                catchSlide?.invoke()?.let {
+                    tracking = false
+                    slide = it
+                    start = it.interrupt()
+                    velocity = VelocityTracker.obtain()
+                    return true
+                }
             }
             MotionEvent.ACTION_MOVE -> if (tracking) {
                 val dx = abs(event.rawX - x)
@@ -134,6 +166,11 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
                 slide = motion
                 start = motion.interrupt()
                 y += slop
+                if (motion.timerMotion) {
+                    velocity = VelocityTracker.obtain().apply { addMovement(event) }
+                    if (ValueAnimator.areAnimatorsEnabled())
+                        motion.drag((start + (event.rawY - y) / motion.travel).coerceIn(0f, 1f), false)
+                }
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> tracking = false
@@ -148,12 +185,21 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
         if (tracking && slide == null) return true
         val motion = slide ?: return super.onTouchEvent(event)
         val distance = event.rawY - y
+        val travel = if (motion.timerMotion) motion.travel else height.coerceAtLeast(1)
+        val progress = (start + distance / travel).coerceIn(0f, 1f)
+        velocity?.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> if (ValueAnimator.areAnimatorsEnabled())
-                motion.drag((start + distance / height).coerceIn(0f, 1f), false)
+                motion.drag(progress, false)
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                slide = null
-                released(event.actionMasked == MotionEvent.ACTION_UP && distance > minOf(height / 5f, slop * 12f))
+                val commit = if (motion.timerMotion) {
+                    velocity?.computeCurrentVelocity(1000)
+                    val speed = velocity?.yVelocity ?: 0f
+                    motion.releaseVelocity = speed / travel
+                    speed > -fling && (progress > .23f || distance > slop && speed > fling)
+                } else distance > minOf(height / 5f, slop * 12f)
+                cancelPull()
+                released(event.actionMasked == MotionEvent.ACTION_UP && commit)
             }
         }
         return true

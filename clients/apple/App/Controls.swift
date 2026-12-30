@@ -550,6 +550,8 @@ struct SessionTime<Content: View>: View {
     @ViewBuilder let content: (TimeInterval) -> Content
     #if os(macOS)
         @EnvironmentObject private var clock: MenuClock.WindowFace
+    #else
+        @Environment(\.liveTimerFace) private var live
     #endif
 
     var body: some View {
@@ -558,6 +560,9 @@ struct SessionTime<Content: View>: View {
         #else
             if let pause = session.pause {
                 content(session.clockValue(Double(session.clockEnd - pause) / 1000))
+            } else if !live {
+                // An inactive layout supplies anchors, never a second timeline.
+                content(session.clockValue(end.timeIntervalSinceNow))
             } else {
                 // Anchor both views to the deadline, even after returning to the
                 // plan partway through a second or resuming a remote session.
@@ -606,6 +611,7 @@ struct NextStep: View {
     }
 }
 
+#if os(macOS)
 struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
@@ -833,6 +839,8 @@ struct TimerCard: View {
         }
     }
 }
+
+#endif
 
 // Only these small labels subscribe to clock ticks, and only while their
 // ledger entry is running. On Mac they share the visible window's clock.

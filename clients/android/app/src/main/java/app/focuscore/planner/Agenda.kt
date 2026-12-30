@@ -172,7 +172,7 @@ class Agenda : Surfaces() {
     }
 
     private inner class Plan {
-        val player = TimerHandle(this@Agenda) { expandTimer() }
+        val player = TimerHandle(this@Agenda, ::liftTimer, ::releaseTimer)
         var playerSession: JSONObject? = null
         val dock = PlanDock(this@Agenda, ::showTab)
         val headings = TabHeadings(this@Agenda)
@@ -258,7 +258,8 @@ class Agenda : Surfaces() {
         if (incoming != null) navigation.post { deliverCapture() }
     }
 
-    private val focusPanel by lazy { column() }
+    private val focusPanel by lazy { TimerPanel(this, plan.player) }
+    private var lifting = false
     private var showingTimer = false
     private var focusScroll: ScrollView? = null
     private var focusTop = 0
@@ -287,6 +288,7 @@ class Agenda : Surfaces() {
             }
             isClickable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            catchSlide = { focusSlide.takeIf { showingTimer && it.closing } }
             pull = {
                 if (!immersive || focusScroll?.canScrollVertically(-1) == true) null
                 else {
@@ -311,16 +313,21 @@ class Agenda : Surfaces() {
                 outline.setRoundRect(left, 0, right, height, dp(Design.cardRadius) * fraction)
             }
         }
-        fun anchored() = showingTimer && plan.player.isShown && plan.player.height > 0
+        fun anchored() = showingTimer && plan.player.isShown && plan.player.childCount > 0 && plan.player.height > 0
         focusLayer.sheetMotion(this, focusPanel, anchor = {
             (startBounds?.top ?: if (anchored()) plan.player.top else pages.height) - focusPanel.top
         }) { visible ->
-            if (visible < 1f && (startBounds != null || anchored())) {
+            val shared = visible < 1f && startBounds == null && anchored()
+            if (shared) plan.player.animate().cancel()
+            plan.player.alpha = if (shared) 0f else 1f
+            plan.dock.alpha = if (shared) (1f - 3f * visible).coerceAtLeast(0f) else 1f
+            focusPanel.place(if (shared) visible else 1f)
+            if (visible < 1f && (startBounds != null || shared)) {
                 outline.collapsed = 1f - visible
                 origin.fraction = 1f - visible
                 focusPanel.outlineProvider = if (startBounds != null) origin else outline
                 focusPanel.invalidateOutline()
-                focusPanel.alpha = (visible * 3f).coerceIn(0f, 1f)
+                focusPanel.alpha = if (shared) 1f else (visible * 3f).coerceIn(0f, 1f)
             } else {
                 focusPanel.outlineProvider = ViewOutlineProvider.BACKGROUND
                 focusPanel.alpha = 1f
@@ -476,7 +483,7 @@ class Agenda : Surfaces() {
         out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
         out.putBoolean("calendarOpen", calendarOpen)
-        out.putBoolean("immersive", immersive && !focusSlide.closing)
+        out.putBoolean("immersive", immersive && !lifting && !focusSlide.closing)
         out.putBoolean("folded", folded)
         out.putBoolean("finishedFolded", finishedFolded)
         out.putBoolean("earlierOpen", earlierOpen)
@@ -496,12 +503,16 @@ class Agenda : Surfaces() {
         if (page != null) {
             if (page.closing || (event.actionMasked == MotionEvent.ACTION_DOWN &&
                     (event.x < page.x || event.x >= page.x + page.width))) return true
-        } else if (immersive && focusSlide.closing) return true
+        } else if (immersive && focusSlide.closing && !showingTimer) return true
         return super.dispatchTouchEvent(event)
     }
 
     private fun back() {
         currentPage?.let { it.back(); return }
+        if (lifting) {
+            plan.player.resetTouch()
+            lifting = false
+        }
         if (immersive) {
             leavePage()
         } else if (tab != PlanTab.Day) {
@@ -617,7 +628,7 @@ class Agenda : Surfaces() {
     private fun coverTimer() {
         val id = lastSession ?: return
         if (covering || leaving || isFinishing || isChangingConfigurations || isInMultiWindowMode ||
-            !showingTimer || currentPage != null || focusSlide.closing ||
+            !showingTimer || lifting || currentPage != null || focusSlide.closing ||
             (getSystemService(PowerManager::class.java).isInteractive &&
                 !getSystemService(KeyguardManager::class.java).isKeyguardLocked)) return
         covering = true
@@ -657,6 +668,12 @@ class Agenda : Surfaces() {
     }
 
     override fun onStop() {
+        if (lifting) {
+            plan.player.resetTouch()
+            lifting = false
+            immersive = false
+            draw()
+        }
         plan.pager.reset()
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayChanges)
         unregisterReceiver(dayChanged)
@@ -742,6 +759,8 @@ class Agenda : Surfaces() {
     private fun edit(task: JSONObject? = null, restore: Bundle? = null, initialName: String = "") {
         draft = taskEditor(task, selectedDay(), restore, initialName) { draft = null }
     }
+
+    internal fun editTimerTask(task: JSONObject?) = edit(task)
 
     private fun deliverCapture() {
         if (app.view == null || isDestroyed || currentPage != null) return
@@ -1028,6 +1047,14 @@ class Agenda : Surfaces() {
             immersive = true
         requestedTimer = null
         val changed = lastSession != s?.getString("id")
+        if (changed && focusLayer.parent != null) {
+            if (lifting) immersive = false
+            lifting = false
+            plan.player.resetTouch()
+            focusLayer.cancelPull()
+            focusSlide.reset()
+            clearPreview()
+        }
         val phaseChanged = lastPhase != s?.phase()
         if (
             changed &&
@@ -1048,6 +1075,7 @@ class Agenda : Surfaces() {
         }
         if (s == null) immersive = prompt != null
         showingTimer = immersive && prompt == null
+        focusSlide.timerMotion = showingTimer
         updateBack()
         val switching = immersive != (focusLayer.parent != null)
         if (switching && immersive) plan.capture.blur()
@@ -1110,11 +1138,17 @@ class Agenda : Surfaces() {
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
             if (switching) {
-                if (pages.isLaidOut) slide.enter(::clearPreview) else {
+                if (lifting) slide.drag(1f, false)
+                else if (pages.isLaidOut) slide.enter(::clearPreview) else {
                     slide.reset()
                     clearPreview()
                 }
             } else if (changed) content.arrive()
+            else if (showingTimer && plan.root.visibility == View.VISIBLE && startBounds == null) {
+                // Keep both measured endpoints on the same revision during a remote pause or edit.
+                renderPlan(plan, state, s, tab, selected)
+                focusPanel.place(focusPanel.opening)
+            }
             restorePreferences()
             deliverCapture()
             return
@@ -1344,6 +1378,26 @@ class Agenda : Surfaces() {
     private fun expandTimer() {
         immersive = true
         draw()
+    }
+
+    private fun liftTimer(progress: Float) {
+        if (currentPage != null || !ValueAnimator.areAnimatorsEnabled()) return
+        if (!lifting) {
+            if (immersive || lastSession == null) return
+            lifting = true
+            expandTimer()
+        }
+        focusSlide.drag(1f - progress, false)
+    }
+
+    private fun releaseTimer(open: Boolean, speed: Float) {
+        if (!lifting) {
+            if (open && !immersive && currentPage == null && lastSession != null) expandTimer()
+            return
+        }
+        lifting = false
+        focusSlide.releaseVelocity = -speed
+        if (open) focusSlide.restore(::clearPreview) else leavePage()
     }
 
     internal fun startTimer(request: JSONObject, id: String) {

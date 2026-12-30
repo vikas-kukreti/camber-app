@@ -1,7 +1,5 @@
 package app.focuscore.planner
 
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Outline
@@ -13,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewOutlineProvider
+import android.view.VelocityTracker
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -41,67 +40,78 @@ internal class TimerOutline(host: Agenda, private val player: TimerHandle) : Vie
 
 /** An upward drag belongs to the timer. A tap still reaches the original control. */
 @android.annotation.SuppressLint("ViewConstructor") // Only the agenda can supply the expand action.
-internal class TimerHandle(context: Context, private val expand: () -> Unit) : FrameLayout(context) {
+internal class TimerHandle(
+    context: Context,
+    private val drag: (Float) -> Unit,
+    private val release: (Boolean, Float) -> Unit,
+) : FrameLayout(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val fling = resources.displayMetrics.density * 540
     private var downX = 0f
     private var downY = 0f
     private var tracking = false
     private var dragging = false
-    private var settle: ObjectAnimator? = null
+    private var velocity: VelocityTracker? = null
+
+    fun resetTouch() {
+        velocity?.recycle()
+        velocity = null
+        tracking = false
+        dragging = false
+    }
 
     override fun onViewRemoved(child: View) {
         super.onViewRemoved(child)
         // A remote session change must not inherit a drag on the previous timer.
-        tracking = false
-        dragging = false
-        settle?.cancel()
-        translationY = 0f
+        if (!dragging) resetTouch()
     }
 
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                settle?.cancel()
-                translationY = 0f
+                resetTouch()
                 downX = event.rawX
                 downY = event.rawY
                 tracking = childCount > 0
-                dragging = false
+                if (tracking) velocity = VelocityTracker.obtain()
+                velocity?.addMovement(event)
+                return super.dispatchTouchEvent(event) || tracking
             }
-            MotionEvent.ACTION_MOVE -> if (tracking) {
+            MotionEvent.ACTION_MOVE -> if (tracking && !dragging) {
                 val dx = abs(event.rawX - downX)
                 val dy = downY - event.rawY
                 if (maxOf(dx, abs(dy)) > slop) {
-                    tracking = dy > dx
-                    dragging = tracking
-                    return dragging
+                    if (dy <= dx) resetTouch()
+                    else {
+                        dragging = true
+                        val cancel = MotionEvent.obtain(event)
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                    }
                 }
             }
-            MotionEvent.ACTION_POINTER_DOWN -> tracking = false
         }
-        return false
-    }
-
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        // A drag can start between buttons, where no child owns the touch.
-        if (!dragging && tracking && event.actionMasked == MotionEvent.ACTION_MOVE) onInterceptTouchEvent(event)
-        if (!tracking) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> if (dragging && ValueAnimator.areAnimatorsEnabled())
-                translationY = -((downY - event.rawY).coerceIn(0f, height.toFloat()) * .12f)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                tracking = false
-                val released = dragging && event.actionMasked == MotionEvent.ACTION_UP
-                // Settle the lifted card underneath the expanding sheet without snapping it back first.
-                if (released && translationY != 0f && ValueAnimator.areAnimatorsEnabled()) {
-                    settle = ObjectAnimator.ofFloat(this, View.TRANSLATION_Y, 0f).apply {
-                        duration = Design.pressMs.toLong()
-                        start()
-                    }
-                } else translationY = 0f
-                if (released && downY - event.rawY > slop * 4 && childCount > 0) expand()
-            }
+        val end = event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL ||
+            event.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        val tracker = velocity ?: return super.dispatchTouchEvent(event)
+        tracker.addMovement(event)
+        if (!dragging) {
+            if (end) resetTouch()
+            return super.dispatchTouchEvent(event)
+        }
+        val travel = top.coerceAtLeast(1)
+        val distance = downY - event.rawY - slop
+        val fraction = (distance / travel).coerceIn(0f, 1f)
+        if (end) {
+            tracker.computeCurrentVelocity(1000)
+            val speed = -tracker.yVelocity
+            val open = event.actionMasked == MotionEvent.ACTION_UP && speed > -fling &&
+                (fraction >= .23f || (distance > slop && speed > fling))
+            resetTouch()
+            release(open, speed / travel)
+        } else {
+            drag(fraction)
         }
         return true
     }
@@ -261,8 +271,14 @@ internal fun Agenda.compactPlayer(
     })
 }
 
+internal fun Agenda.timerMenu(task: JSONObject?, session: JSONObject): View =
+    iconButton(R.drawable.more, "Timer options", Color.TRANSPARENT, ink) {
+        timerOptions(session, task?.optString("resumeNote").orEmpty().isNotBlank(),
+            task?.let { { editTimerTask(it) } }, { editTimerTask(null) })
+    }.apply { tag = TimerAction.Options; focusPress() }
+
 private fun Agenda.timerOptions(
-    session: JSONObject, hasNote: Boolean, edit: () -> Unit, capture: () -> Unit,
+    session: JSONObject, hasNote: Boolean, edit: (() -> Unit)?, capture: () -> Unit,
 ) {
     if (currentPage != null) return
     val page = PlannerPage(this, Presentation.Sheet)
@@ -285,8 +301,10 @@ private fun Agenda.timerOptions(
         val options = column().apply {
             // The same player stays attached while the user switches tabs.
             add(option(timerAddLabel, TimerAction.Add, capture))
-            add(option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) })
-            add(option(Design.editTask, TimerAction.Edit, edit))
+            if (edit != null) {
+                add(option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) })
+                add(option(Design.editTask, TimerAction.Edit, edit))
+            }
             divider(.6f)
             add(option(endKeepingTask, TimerAction.Stop) { stopSession(session) })
         }
@@ -302,11 +320,13 @@ private fun Agenda.timerOptions(
 /** Reflow the two labels together instead of shrinking or clipping a long clock. */
 private fun Agenda.playerTiming(status: String, tint: Int, clock: SessionClock): LinearLayout {
     if (clock.hideDigits) return row().apply {
-        add(label(status, Design.metadata, tint))
+        add(label(status, Design.metadata, tint).apply { tag = "session-phase" })
         // Keep the clock attached and visible to Android so Progress and the goal still tick.
         addView(clock, LinearLayout.LayoutParams(0, 0))
     }
-    val phase = label(if (status == Design.onBreak) "Remaining" else status, Design.metadata, tint)
+    val phase = label(if (status == Design.onBreak) "Remaining" else status, Design.metadata, tint).apply {
+        tag = "session-phase"
+    }
     clock.apply {
         textSize = 15f
         paint.isFakeBoldText = true

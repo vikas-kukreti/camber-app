@@ -15,6 +15,8 @@ Measure the compact surface and the expanded layout. Drive the surface, title, l
 
 Keep the canvas quiet. Use a small colored phase label, task title, dominant clock, thin timed progress and one useful caption. Give the current step or resume note its own space. Make Pause/Resume primary, Finish task secondary, and put less common actions in More. End session keeps the task open. Retain separate free timer and break actions. When hidden, center task context and omit time, progress and time-derived captions throughout the transition.
 
+The gesture settles after 23% travel or a deliberate flick. On Android, `TimerHandle` claims vertical movement after touch slop, cancels the button press and hands the fraction to `Slide`. `TimerPanel` draws the shared parts using live view measurements; the same path runs backwards on a pull or predictive Back. On iPhone, `PlayerGesture` drives `PlayerMotion`, and `MobilePlayer` uses the two layouts’ anchors. Keep the title above the digits in both visible-time layouts so they never cross.
+
 ## P2 — Continuity and interruptions
 
 Polish calendar expansion, dock selection, keyboard and capture changes, pause/resume, row moves, hidden time and predictive Back. Interpolate changes with spatial meaning. Keep digits stable between ticks. Handle cancellation, re-entry, large text, RTL, reduced motion, keyboard focus and screen readers. Expose one active destination and one set of timer actions at a time.

@@ -16,9 +16,15 @@ struct TimerTools: View {
     @ObservedObject var store: Store
     let session: Session
     var edit: (() -> Void)?
+    #if os(iOS)
+        var fullscreen = false
+    #endif
     var body: some View {
         Menu {
             Button("Capture to Inbox", systemImage: "tray.and.arrow.down") { store.timerSheet = .capture }
+                #if os(iOS)
+                    .keyboardShortcut(fullscreen ? KeyboardShortcut("n") : nil)
+                #endif
             Button(store.hideTime ? "Show time" : "Hide time", systemImage: store.hideTime ? "eye" : "eye.slash") {
                 store.hideTime.toggle()
             }

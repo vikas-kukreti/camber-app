@@ -539,8 +539,10 @@ class AgendaTest {
         assertEquals("", task("Send mail tomorrow")!!.getString("day"))
         assertEquals(watch.getString("id"), session()!!.getString("id"))
         control("Pause")!!.performClick()
-        until { control("Resume") != null && control("Add resume note") != null }
-        control("Add resume note")!!.performClick()
+        until { control("Resume") != null && control("Timer options") != null }
+        assertEquals(null, control("Add resume note"))
+        control("Timer options")!!.performClick()
+        control("Add resume note")!!.navigateBack()
         input().setText("Start at AVL rotations")
         controller.recreate()
         until { controller.get().currentPage != null }
@@ -576,6 +578,8 @@ class AgendaTest {
             assertEquals(watch.getString("id"), session()!!.getString("id"))
             checkHidden()
         }
+        ShadowUiAutomation.setAnimationScaleCompat(1f)
+        val main = shadowOf(Looper.getMainLooper())
         fun drag(end: Int) {
             fun touch(action: Int, y: Float) {
                 val event = MotionEvent.obtain(0, 0, action, player.width * .4f, y, 0)
@@ -584,13 +588,25 @@ class AgendaTest {
             }
             touch(MotionEvent.ACTION_DOWN, player.height / 2f)
             touch(MotionEvent.ACTION_MOVE, -100f)
-            touch(MotionEvent.ACTION_MOVE, -130f)
-            touch(end, -160f)
+            main.idleFor(Duration.ofMillis(32))
+            val panel = view().tree().filterIsInstance<TimerPanel>().single()
+            val first = panel.opening
+            assertTrue(first in .01f.. .99f)
+            assertEquals(0f, player.alpha, 0f)
+            touch(MotionEvent.ACTION_MOVE, -290f)
+            assertTrue(panel.opening > first)
+            touch(MotionEvent.ACTION_MOVE, -100f)
+            assertEquals(first, panel.opening, .01f)
+            assertTrue(panel.tree().none { it is SessionClock })
+            touch(MotionEvent.ACTION_MOVE, -230f)
+            touch(end, -230f)
+            main.idleFor(Duration.ofMillis(500))
         }
         drag(MotionEvent.ACTION_CANCEL)
         assertEquals(0f, player.translationY, 0f)
         assertTrue(control(Design.expandTimer) != null)
         drag(MotionEvent.ACTION_UP)
+        ShadowUiAutomation.setAnimationScaleCompat(0f)
         until { control(Design.backToPlan) != null }
         assertTrue(control("Show time") != null)
         assertEquals(watch.getString("id"), session()!!.getString("id"))
@@ -693,6 +709,57 @@ class AgendaTest {
         notifications.setNotificationsEnabled(true)
         cold.update(state, due.plusDays(1).plusHours(1))
         assertTrue(notifications.getNotification(3) == null && alarms.scheduledAlarms.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun remotePauseAndReplacementDuringTimerLift() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { app.view != null && root.tree().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        val now = System.currentTimeMillis()
+        val player = root.tree().filterIsInstance<TimerHandle>().single()
+        fun update(id: String, paused: Boolean) {
+            val session = JSONObject().put("task", "").put("title", id).put("id", id)
+                .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
+            if (paused) session.put("pause", now)
+            val state = JSONObject(original.toString()).put("session", session)
+            app.view = state
+            app.listener!!(state)
+            main.idleFor(Duration.ofMillis(350))
+        }
+        fun touch(action: Int, progress: Float) {
+            val event = MotionEvent.obtain(0, 0, action, player.width * .35f, player.height * .5f - player.top * progress, 0)
+            player.dispatchTouchEvent(event)
+            event.recycle()
+            main.idleFor(Duration.ofMillis(35))
+        }
+        try {
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            update("First", false)
+            touch(MotionEvent.ACTION_DOWN, 0f)
+            touch(MotionEvent.ACTION_MOVE, .5f)
+            val panel = root.tree().filterIsInstance<TimerPanel>().single()
+            assertTrue(panel.opening in .4f.. .55f)
+            update("First", true)
+            assertTrue(panel.tree().any { it.contentDescription == "Resume" })
+            touch(MotionEvent.ACTION_MOVE, .7f)
+            assertTrue(panel.opening in .6f.. .75f)
+            update("Second", false)
+            touch(MotionEvent.ACTION_UP, .8f)
+            assertFalse(panel.isAttachedToWindow)
+            assertEquals(1f, player.alpha, 0f)
+            assertEquals("Second", player.findViewWithTag<TextView>("session-caption").text.toString())
+            assertEquals(1, root.tree().filterIsInstance<SessionClock>().count())
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            app.view = original
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test
@@ -894,7 +961,7 @@ class AgendaTest {
         }
         val clock = bounds(timer.tree().filterIsInstance<SessionClock>().single())
         assertTrue("Clock bounds: $clock", clock.width() > 0 && clock.top >= 0 && clock.bottom <= timer.height)
-        for (action in listOf(TimerAction.Toggle, TimerAction.Finish, TimerAction.Stop)) {
+        for (action in listOf(TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)) {
             val button = bounds(timer.findViewWithTag(action))
             assertTrue(button.left > clock.right && button.right <= timer.width)
             assertTrue(button.height() >= Design.mobileTarget && button.top >= 0 && button.bottom <= timer.height)
@@ -1284,6 +1351,7 @@ class AgendaTest {
         until { control("Pause") != null }
         verifyNotificationRestore()
         control("Expand timer")!!.performClick()
+        control("Timer options")!!.performClick()
         control(endKeepingTask)!!.performClick()
         until { control(Design.backToPlan) == null && control("Start Review") != null }
         assertTrue(text("Review") != null)
@@ -1540,6 +1608,7 @@ class AgendaTest {
         assertTrue(root().button(todayLabel).isSelected)
         assertEquals(session, app.view!!.getJSONObject("session").getString("id"))
         root().button("Expand timer").performClick()
+        root().button("Timer options").performClick()
         root().button(endKeepingTask).performClick()
         until { app.view!!.isNull("session") }
         val overdue =
