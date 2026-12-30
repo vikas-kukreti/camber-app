@@ -45,9 +45,92 @@
         }
     }
 
+    // Some SwiftUI renderers submit their display lists directly to the
+    // compositor. Keep the actual SwiftUI value for each mounted row as a
+    // second source when AppKit cannot read the document's backing store.
+    // The marker has no drawing, input, accessibility or layout of its own.
+    private final class ScrollFragment: NSView {
+        weak var source: MacScrollSource?
+        var render: ((CGSize, CGFloat) -> CGImage?)? { didSet { cached = nil } }
+        private var cached: (size: CGSize, scale: CGFloat, image: CGImage)?
+        #if FOCUS_SMOKE_TEST
+        var rowID: String?
+        #endif
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func image(scale: CGFloat) -> CGImage? {
+            if let cached, cached.size == bounds.size, cached.scale == scale { return cached.image }
+            guard let image = render?(bounds.size, scale) else { return nil }
+            cached = (bounds.size, scale, image)
+            return image
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                cached = nil
+                source?.fragments.remove(self)
+            } else {
+                source?.fragments.add(self)
+                source?.invalidate()
+            }
+        }
+    }
+
+    private struct FragmentMarker<Content: View>: NSViewRepresentable {
+        let content: Content
+        let rowID: String?
+        @Environment(\.scrollSource) private var source
+
+        func makeNSView(context: Context) -> ScrollFragment {
+            let view = ScrollFragment()
+            view.setAccessibilityElement(false)
+            return view
+        }
+
+        func updateNSView(_ view: ScrollFragment, context: Context) {
+            #if FOCUS_SMOKE_TEST
+            view.rowID = rowID
+            #endif
+            if source !== view.source {
+                view.source?.fragments.remove(view)
+                view.source = source
+                if view.window != nil { source?.fragments.add(view) }
+            }
+            let environment = context.environment
+            view.render = { [content] size, scale in
+                let tile = content.frame(width: size.width, height: size.height).clipped()
+                    .environment(\.self, environment)
+                let renderer = ImageRenderer(content: tile)
+                renderer.proposedSize = ProposedViewSize(size)
+                renderer.scale = scale
+                return renderer.cgImage
+            }
+            source?.invalidate()
+        }
+    }
+
+    extension View {
+        func macScrollFragment(rowID: String? = nil) -> some View {
+            background {
+                GeometryReader { proxy in
+                    // Lazy stacks may retain previously visited rows. Limit
+                    // both registration and tile storage to the viewport.
+                    let frame = CGRect(origin: .zero, size: proxy.size)
+                    if proxy.bounds(of: .scrollView)?.intersects(frame) != false {
+                        FragmentMarker(content: self, rowID: rowID)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor private final class MacScrollSource: NSObject {
         weak var header: MacBackdrop.Backdrop?
         weak var footer: MacBackdrop.Backdrop?
+        let fragments = NSHashTable<ScrollFragment>.weakObjects()
         private weak var marker: NSView?
         private weak var clip: NSClipView?
         private var scheduled = false
@@ -87,7 +170,7 @@
         }
 
         // Coalesce invalidations, including live resize, after the scroll
-        // transaction. No display link, timer, per-row work or polling.
+        // transaction. No display link, timer or polling.
         func invalidate() {
             guard !scheduled, header?.live == true || footer?.live == true else { return }
             scheduled = true
@@ -102,10 +185,9 @@
         }
     }
 
-    // NSView.backgroundFilters can leave the underlying SwiftUI pixels
-    // untouched on a software compositor. Render only the bar's intersection
-    // with the live scroll layer, then filter that small bitmap explicitly.
-    // Neither the controls nor this backdrop are descendants of that layer.
+    // Read the document directly, below the clip view and any window-level
+    // compositing masks. The stationary bars are siblings of the scroll view
+    // and can never be part of the input to their own blur.
     private struct MacBackdrop: NSViewRepresentable {
         let source: MacScrollSource
         let top: Bool
@@ -119,6 +201,7 @@
             private static let rgb = CGColorSpace(name: CGColorSpace.sRGB)!
             weak var source: MacScrollSource?
             var live = false
+            var dark = false
             var canvas = NSColor.black.cgColor
             private var image: CGImage?
             // Keep the native hit target across the whole band, including
@@ -143,14 +226,70 @@
             func clear() {
                 image = nil
                 needsDisplay = true
+                #if FOCUS_SMOKE_TEST
+                sampleInfo = "source=canvas"
+                #endif
+            }
+
+            private func draw(_ view: NSView, in bitmap: CGContext, area: CGRect) {
+                guard let layer = view.layer else { return }
+                bitmap.saveGState()
+                if view.isFlipped {
+                    bitmap.translateBy(x: 0, y: CGFloat(bitmap.height))
+                    bitmap.scaleBy(x: 1, y: -1)
+                }
+                bitmap.scaleBy(x: CGFloat(bitmap.width) / area.width, y: CGFloat(bitmap.height) / area.height)
+                bitmap.translateBy(x: -area.minX, y: -area.minY)
+                layer.render(in: bitmap)
+                bitmap.restoreGState()
+            }
+
+            // Some hosts return transparent pixels, others return just the
+            // canvas. Compare premultiplied green with the corresponding
+            // canvas value, excluding the overlay scrollers on either side.
+            private func hasContent(_ bitmap: CGContext) -> Bool {
+                guard let bytes = bitmap.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+                let margin = bitmap.width / 12
+                var needed = max(1, bitmap.width * bitmap.height / 100)
+                for y in 0..<bitmap.height {
+                    let row = bytes.advanced(by: y * bitmap.bytesPerRow)
+                    for x in margin..<(bitmap.width - margin) {
+                        let canvas = dark ? 0 : Int(row[4 * x + 3])
+                        if abs(Int(row[4 * x + 1]) - canvas) > 2 {
+                            needed -= 1
+                            if needed == 0 { return true }
+                        }
+                    }
+                }
+                return false
+            }
+
+            private func drawFragments(_ scroll: NSScrollView, in bitmap: CGContext, scale: CGFloat) -> Int {
+                guard let source else { return 0 }
+                var count = 0
+                bitmap.saveGState()
+                defer { bitmap.restoreGState() }
+                bitmap.scaleBy(x: CGFloat(bitmap.width) / bounds.width, y: CGFloat(bitmap.height) / bounds.height)
+                // Backdrop is an unflipped NSView, like the bitmap. Convert
+                // from each fragment's live position, including scroll insets.
+                for fragment in source.fragments.allObjects where fragment.enclosingScrollView === scroll {
+                    let frame = convert(fragment.bounds, from: fragment)
+                    guard frame.intersects(bounds), !frame.isEmpty else { continue }
+                    let resolution = min(scale, 768 / frame.width, 192 / frame.height)
+                    if let tile = fragment.image(scale: resolution) {
+                        bitmap.draw(tile, in: frame)
+                        count += 1
+                    }
+                }
+                return count
             }
 
             func sample(_ scroll: NSScrollView?) {
                 guard live, let window, !bounds.isEmpty, !isHiddenOrHasHiddenAncestor else { return }
-                guard let scroll, scroll.window === window, let layer = scroll.layer,
+                guard let scroll, scroll.window === window, let document = scroll.documentView,
                       !isDescendant(of: scroll) else { clear(); return }
-                let area = scroll.convert(bounds, from: self)
-                guard area.intersects(scroll.bounds) else { clear(); return }
+                let area = document.convert(bounds, from: self)
+                guard area.intersects(document.bounds) else { clear(); return }
 
                 // A Gaussian of 18 points needs no Retina-resolution input.
                 // Limit each strip even on a very wide external display.
@@ -158,17 +297,38 @@
                 let w = Int(ceil(area.width * scale)), h = Int(ceil(area.height * scale))
                 guard w > 0, h > 0, let bitmap = CGContext(
                     data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                    space: Self.rgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                    space: Self.rgb, bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
                 ) else { clear(); return }
-                bitmap.setFillColor(canvas)
-                bitmap.fill(CGRect(x: 0, y: 0, width: w, height: h))
-                if scroll.isFlipped {
-                    bitmap.translateBy(x: 0, y: CGFloat(h))
-                    bitmap.scaleBy(x: 1, y: -1)
+                let extent = CGRect(x: 0, y: 0, width: w, height: h)
+                bitmap.clear(extent)
+                draw(document, in: bitmap, area: area)
+                #if FOCUS_SMOKE_TEST
+                var method = "document"
+                #endif
+                if !hasContent(bitmap) {
+                    // Some AppKit hosts install content on the enclosing clip
+                    // tree instead. This is also the path used by native sheets.
+                    draw(scroll, in: bitmap, area: scroll.convert(bounds, from: self))
+                    #if FOCUS_SMOKE_TEST
+                    method = "scroll"
+                    #endif
+                    if !hasContent(bitmap) {
+                        let count = drawFragments(scroll, in: bitmap, scale: scale)
+                        #if FOCUS_SMOKE_TEST
+                        method = "SwiftUI(\(count)/\(source?.fragments.count ?? 0))"
+                        #endif
+                        guard count > 0 else {
+                            clear()
+                            #if FOCUS_SMOKE_TEST
+                            sampleInfo = "source=\(method) area=\(area) bounds=\(document.bounds) clip=\(scroll.contentView.bounds)"
+                            #endif
+                            return
+                        }
+                    }
                 }
-                bitmap.scaleBy(x: CGFloat(w) / area.width, y: CGFloat(h) / area.height)
-                bitmap.translateBy(x: -area.minX, y: -area.minY)
-                layer.render(in: bitmap)
+                bitmap.setBlendMode(.destinationOver)
+                bitmap.setFillColor(canvas)
+                bitmap.fill(extent)
                 guard let frame = bitmap.makeImage() else { clear(); return }
                 let input = CIImage(cgImage: frame)
                 let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: 18 * Double(scale))
@@ -176,7 +336,8 @@
                 needsDisplay = true
                 #if FOCUS_SMOKE_TEST
                 passes += 1
-                sampleInfo = "scroll=\(type(of: scroll)) flipped=\(scroll.isFlipped) area=\(area) raster=\(w)x\(h) output=\(image != nil)"
+                let children = document.layer?.sublayers?.count ?? 0
+                sampleInfo = "source=\(method) ink=\(hasContent(bitmap)) document=\(type(of: document)) layers=\(children) flipped=\(document.isFlipped) area=\(area) bounds=\(document.bounds) clip=\(scroll.contentView.bounds) raster=\(w)x\(h) output=\(image != nil)"
                 #endif
             }
 
@@ -197,6 +358,7 @@
         func updateNSView(_ view: Backdrop, context: Context) {
             if top { source.header = view } else { source.footer = view }
             view.source = source
+            view.dark = scheme == .dark
             let canvas = NSColor(Design.canvas(scheme)).cgColor
             if opaque || canvas != view.canvas {
                 view.canvas = canvas
@@ -213,6 +375,27 @@
 
     #if FOCUS_SMOKE_TEST
     extension ClockRenderProbe {
+        static func lastRowClear(in scroll: NSScrollView, id: String) -> Bool {
+            guard let document = scroll.documentView else { return false }
+            func find(_ view: NSView) -> ScrollFragment? {
+                if let row = view as? ScrollFragment, row.rowID == id { return row }
+                for child in view.subviews {
+                    if let row = find(child) { return row }
+                }
+                return nil
+            }
+            guard let row = find(document), let header = row.source?.header, let footer = row.source?.footer else {
+                print("Missing last row or fixed bars:", id)
+                return false
+            }
+            let frame = row.convert(row.bounds, to: nil)
+            let top = header.convert(header.bounds, to: nil)
+            let bottom = footer.convert(footer.bounds, to: nil)
+            print("Last row:", id, frame, "header:", top, "notice and player:", bottom, "gap:", frame.minY - bottom.maxY)
+            return frame.height >= Design.desktopTarget && frame.maxY <= top.minY &&
+                frame.minY > bottom.maxY && bottom.height >= player.height + Design.desktopTarget
+        }
+
         static func inspectBackdrops(in window: NSWindow, name: String) {
             print("Backdrop \(name): NSWorkspace.accessibilityDisplayShouldReduceTransparency=\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)")
             func inspect(_ view: NSView) {
@@ -256,13 +439,17 @@
             }
             .overlay(alignment: .top) {
                 header().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    .background { MacBackdrop(source: source, top: true).ignoresSafeArea(.container, edges: .top) }
+                    .background {
+                        MacBackdrop(source: source, top: true)
+                            .overlay { BarCanvas() }
+                            .ignoresSafeArea(.container, edges: .top)
+                    }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }
                     .accessibilitySortPriority(1)
             }
             .overlay(alignment: .bottom) {
                 footer().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    .background { MacBackdrop(source: source, top: false) }
+                    .background { MacBackdrop(source: source, top: false).overlay { BarCanvas() } }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
                     .accessibilitySortPriority(-1)
             }
@@ -306,9 +493,10 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 4) { fields() }
                 .font(Design.actionLabel).toggleStyle(MacFormSwitch())
-                .padding(.horizontal, 16).padding(.vertical, 10)
+                .padding(.horizontal, Design.groupInset).padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                .cardSurface(Design.surface(scheme))
+                .macScrollFragment()
         }
     }
 
@@ -317,53 +505,6 @@
         var body: some View {
             Rectangle().fill(Design.edge(scheme)).frame(height: 1)
                 .accessibilityHidden(true)
-        }
-    }
-
-    struct MacChoiceRow<Value: Hashable>: View {
-        let label: String
-        let options: [Value]
-        @Binding var selection: Value
-        let title: (Value) -> String
-        @Environment(\.colorScheme) private var scheme
-
-        var body: some View {
-            Menu {
-                Picker(label, selection: $selection) {
-                    ForEach(options, id: \.self) { value in Text(title(value)).tag(value) }
-                }.labelsHidden().pickerStyle(.inline)
-            } label: {
-                HStack(spacing: 8) {
-                    Text(label).foregroundStyle(Design.ink(scheme))
-                    Spacer(minLength: 4)
-                    Text(title(selection)).font(Design.detailLabel)
-                    Image(systemName: "chevron.down").font(.system(size: 12)).controlSymbol()
-                }.foregroundStyle(Design.muted(scheme))
-                    .frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
-            }.menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
-                .accessibilityLabel(label).accessibilityValue(title(selection))
-        }
-    }
-
-    struct MacPreset: View {
-        let label: String
-        let selected: Bool
-        let choose: () -> Void
-        @Environment(\.colorScheme) private var scheme
-        @Environment(\.dynamicTypeSize) private var typeSize
-
-        var body: some View {
-            Button(action: choose) {
-                Text(label).font(typeSize.formFont(Design.actionLabel, size: 15))
-                    .frame(maxWidth: .infinity, minHeight: 38)
-                    .foregroundStyle(selected ? Design.canvas(scheme) : Design.ink(scheme))
-                    .background(selected ? Design.focusSignal(scheme) : Design.canvas(scheme), in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(selected ? Color.clear : Design.edge(scheme))
-                            .allowsHitTesting(false)
-                    }
-                    .frame(minHeight: Design.desktopTarget)
-            }.buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
 
@@ -397,13 +538,14 @@
     }
 
     struct MacHover: ViewModifier {
+        var brighten = true
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduced
         @State private var hovering = false
 
         func body(content: Content) -> some View {
             let control = content.contentShape(Rectangle())
-                .brightness(hovering && enabled ? 0.09 : 0)
+                .brightness(brighten && hovering && enabled ? 0.09 : 0)
                 .onHover { hovering = $0 }
                 .animation(reduced ? nil : Design.pressMotion, value: hovering)
             if #available(macOS 15, *) {
@@ -502,13 +644,8 @@
                 }.menuStyle(.borderlessButton).menuOrder(.fixed).fixedSize()
                     .frame(minHeight: Design.desktopTarget).modifier(MacHover()).help("Change year")
                 Spacer()
-                ForEach([-1, 1], id: \.self) { direction in
-                    Button { move(.month, direction) } label: {
-                        Image(systemName: direction < 0 ? "chevron.backward" : "chevron.forward")
-                            .font(.body).controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                    }.buttonStyle(Press())
-                        .accessibilityLabel(direction < 0 ? "Previous month" : "Next month")
-                }
+                PageControls(previous: "Previous month", next: "Next month") { move(.month, $0) }
+                    .font(.body)
             }
         }
 

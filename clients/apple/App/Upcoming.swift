@@ -136,14 +136,17 @@ struct UpcomingList: View {
             }
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, Design.groupInset).padding(.vertical, Design.groupVerticalInset)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             #else
             .padding(.horizontal, 16).padding(.vertical, height < 350 ? 6 : 10)
             .frame(maxWidth: .infinity, minHeight: Design.controlTarget + (height < 350 ? 0 : 8), alignment: .leading)
             #endif
-            .modifier(AgendaRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
+            .modifier(GroupedRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
                                        selected: selected))
+            #if os(macOS)
+            .macScrollFragment()
+            #endif
         }.buttonStyle(Press()).accessibilityHint(action).help(action)
             #if os(macOS) && FOCUS_SMOKE_TEST
             .onChange(of: details, initial: true) { _, value in

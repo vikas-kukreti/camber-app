@@ -14,8 +14,6 @@ struct DaySuggestions: View {
     private var heading: Font { typeSize.formFont(Design.summaryHeading, size: Design.summaryTitle) }
 
     private func recommendation(_ task: Item, _ suggestion: Store.Suggestion) -> some View {
-        let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                                                 : AnyLayout(HStackLayout(spacing: 16))
         return VStack(alignment: .leading, spacing: 8) {
             Text(Design.suggested).font(detail).foregroundStyle(Design.focusSignal(scheme))
             Text(task.title).font(heading)
@@ -24,15 +22,11 @@ struct DaySuggestions: View {
                     .labelStyle(ControlLabelStyle())
             }
             Text(suggestion.reason).foregroundStyle(Design.muted(scheme))
-            buttons {
+            AdaptiveRow(spacing: Design.groupInset, verticalSpacing: 4) {
                 Button { dismiss(); focus(task, suggestion.minutes) } label: {
                     Label("Start \(suggestion.minutes) min", systemImage: "play.fill")
-                        .padding(.horizontal, 16).frame(minHeight: Design.controlTarget)
-                        #if os(macOS)
-                        .foregroundStyle(Design.canvas(scheme)).background(Design.focusSignal(scheme), in: Capsule())
-                        #else
-                        .foregroundStyle(.white).background(actionFill, in: Capsule())
-                        #endif
+                        .padding(.horizontal, Design.groupInset).frame(minHeight: Design.controlTarget)
+                        .primaryCapsule(scheme)
                 }
                 if suggestion.minutes != 5 {
                     Button { dismiss(); focus(task, 5) } label: {
@@ -40,11 +34,11 @@ struct DaySuggestions: View {
                     }
                 }
             }.buttonStyle(Press()).font(Design.actionLabel).padding(.top, 4)
-        }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(Design.groupInset).frame(maxWidth: .infinity, alignment: .leading)
             #if os(macOS)
-            .background(Design.featuredField(scheme), in: RoundedRectangle(cornerRadius: Design.bannerRadius))
+            .cardSurface(Design.featuredField(scheme), radius: Design.bannerRadius)
             #else
-            .background(Design.focusField(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+            .cardSurface(Design.focusField(scheme))
             #endif
     }
 
@@ -78,14 +72,7 @@ struct DaySuggestions: View {
                 .padding(.top, 12).padding(.bottom, 6)
                 #endif
             ForEach(tasks) { task in
-                #if os(macOS)
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-                                                         : AnyLayout(HStackLayout(spacing: 12))
-                #else
-                let layout = HStackLayout(spacing: 12)
-                #endif
-                layout {
-                    VStack(alignment: .leading, spacing: 4) {
+                DetailRow {
                         Text(task.title).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
                             #if os(macOS) && FOCUS_SMOKE_TEST
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -108,10 +95,7 @@ struct DaySuggestions: View {
                             Text(detail.joined(separator: " · ")).font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
                         }
                         #endif
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                        #if os(macOS)
-                        .fixedSize(horizontal: false, vertical: true)
-                        #endif
+                } trailing: {
                     #if os(macOS)
                     let move = !start
                     #else
@@ -124,27 +108,17 @@ struct DaySuggestions: View {
                             if start { dismiss(); focus(task, nil) }
                             else { add(task) }
                         } label: {
-                            Image(systemName: start ? "play.fill" : "plus")
-                                #if os(macOS)
-                                .font(.system(size: 13))
-                                #else
-                                .font(start ? .system(size: 16) : .title3.weight(.light))
-                                #endif
-                                .frame(width: 36, height: 36).foregroundStyle(Design.taskPlayInk(scheme))
-                                .background(Design.taskPlay(scheme), in: Circle())
-                                .frame(width: Design.controlTarget, height: Design.controlTarget)
+                            #if os(macOS)
+                            RoundActionIcon()
+                            #else
+                            RoundActionIcon(symbol: start ? "play.fill" : "plus",
+                                            font: start ? .system(size: 16) : .title3.weight(.light))
+                            #endif
                         }.buttonStyle(Press())
                             .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
                             .help(start ? Design.startFocus : "Add to Today")
                     }
-                }
-                    #if os(macOS)
-                    .frame(minHeight: Design.desktopTarget)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    #else
-                    .padding(.vertical, 4).padding(.leading, 14).padding(.trailing, 8)
-                    #endif
-                    .modifier(AgendaRowSurface(first: task.id == tasks.first?.id, last: task.id == tasks.last?.id))
+                }.modifier(GroupedRowSurface(first: task.id == tasks.first?.id, last: task.id == tasks.last?.id))
             }
         }
     }
@@ -241,21 +215,15 @@ struct TaskSearch: View {
                     if compact && results.isEmpty { summary }
                     ForEach(results) { task in
                         Button { open(task) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(task.title).font(Design.taskHeading)
-                                    Text(task.dateLabel + (task.details.isEmpty ? "" : "  ·  " + task.details))
-                                        .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
-                                }
-                                Spacer()
+                            DetailRow(disclosure: true) {
+                                Text(task.title).font(Design.taskHeading)
+                                Text(task.dateLabel + (task.details.isEmpty ? "" : "  ·  " + task.details))
+                                    .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                            } trailing: {
                                 Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
-                            }.multilineTextAlignment(.leading).padding(12)
-                                #if os(macOS)
-                                .padding(.horizontal, 4).frame(minHeight: 68)
-                                #endif
-                                .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+                            }.contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
-                            .modifier(AgendaRowSurface(first: task.id == results.first?.id, last: task.id == results.last?.id,
+                            .modifier(GroupedRowSurface(first: task.id == results.first?.id, last: task.id == results.last?.id,
                                                        selected: selection == task.id))
                             .id(task.id)
                     }
@@ -286,10 +254,8 @@ struct TaskSearch: View {
             // leaves room for one toolbar row above the results.
             HStack(spacing: 12) {
                 if largeText {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.backward").controlSymbol()
-                            .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    }.buttonStyle(Press()).accessibilityLabel("Cancel").keyboardShortcut(.cancelAction)
+                    IconButton(label: "Cancel", symbol: "chevron.backward") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
                 HStack {
                     Image(systemName: "magnifyingglass").controlSymbol().accessibilityHidden(true)
@@ -309,18 +275,10 @@ struct TaskSearch: View {
                             if let task = results.first(where: { $0.id == selection }) ?? results.first { open(task) }
                         }
                     if !query.isEmpty {
-                        Button { query = ""; focused = true } label: {
-                            Image(systemName: "xmark.circle").controlSymbol()
-                                .frame(width: Design.controlTarget, height: Design.controlTarget)
-                        }.buttonStyle(Press()).accessibilityLabel(Design.clearSearch).help(Design.clearSearch)
+                        IconButton(label: Design.clearSearch, symbol: "xmark.circle") { query = ""; focused = true }
                     }
                 }.padding(.leading, 12).frame(minHeight: Design.mobileTarget)
-                    .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Design.fieldRadius)
-                            .strokeBorder(focused ? Design.focusSignal(scheme) : Design.edge(scheme))
-                            .allowsHitTesting(false)
-                    }
+                    .fieldSurface(scheme, focused: focused)
                 if compact && !largeText { cancel.fixedSize() }
             }
             if !compact { summary }

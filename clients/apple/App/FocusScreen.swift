@@ -1,20 +1,6 @@
 import SwiftUI
 
 #if os(macOS)
-private struct FocusPress: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !reduced ? 0.98 : 1)
-            .opacity(configuration.isPressed ? 0.84 : 1)
-            .animation(reduced ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.13), value: configuration.isPressed)
-            #if os(macOS)
-                .modifier(MacHover())
-            #endif
-    }
-}
-
 struct FocusScreen: View {
     @ObservedObject var store: Store
     let session: Session
@@ -59,11 +45,7 @@ struct FocusScreen: View {
                 .contentTransition(.identity)
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", size: wide ? 21 : Design.timerTitle, relativeTo: .title))
-                #if os(iOS)
-                    .timerTitleLines(wide ? 1 : 3, for: session)
-                #else
-                    .lineLimit(5).minimumScaleFactor(0.88)
-                #endif
+                .lineLimit(5).minimumScaleFactor(0.88)
             if session.resting {
                 if let next = store.breakPreview {
                     Text("\(Design.nextUp) · \(next)").font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -88,20 +70,11 @@ struct FocusScreen: View {
     }
 
     private var actions: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return VStack(spacing: 4) {
-            layout {
-                Button {
-                    store.togglePause(session)
-                } label: {
-                    TimerActionLabel(session: session, primary: true, expanded: true)
-                }
-                Button(action: finish) {
-                    TimerActionLabel(session: session, primary: false, expanded: true)
-                }.help(session.resting || session.task.isEmpty ? session.finishLabel : "Complete the task and end focus")
-            }
+            TimerActions(session: session, size: .stacked, fullscreen: true,
+                         toggle: { store.togglePause(session) }, finish: finish)
             if !session.resting && !session.task.isEmpty {
-                layout {
+                AdaptiveRow(spacing: 10, alignment: .center) {
                     if let task {
                         Button { store.timerSheet = .note(task, session) } label: {
                             Label(task.resumeNoteAction, systemImage: "note.text")
@@ -117,7 +90,7 @@ struct FocusScreen: View {
                     }.accessibilityLabel(session.stopLabel).help(session.stopLabel)
                 }.foregroundStyle(Design.muted(scheme))
             }
-        }.font(Design.actionLabel).buttonStyle(FocusPress()).frame(maxWidth: 400)
+        }.font(Design.actionLabel).buttonStyle(Press()).frame(maxWidth: 400)
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 16)
     }
 
@@ -129,13 +102,8 @@ struct FocusScreen: View {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
                     info
-                    #if os(iOS)
-                        Spacer(minLength: 0)
-                    #endif
                     actions
-                    #if os(macOS)
-                        Spacer(minLength: 0)
-                    #endif
+                    Spacer(minLength: 0)
                 }
             }
         }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)

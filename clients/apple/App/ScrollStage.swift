@@ -3,7 +3,7 @@ import SwiftUI
 #if os(macOS)
     #if FOCUS_SMOKE_TEST
         enum PlanTransparency: String, EnvironmentKey {
-            case system, transparent, opaque
+            case system, transparent, opaque, unshaded
             static let defaultValue = PlanTransparency.system
         }
     #endif
@@ -152,6 +152,7 @@ struct FloatingPlanSurface: View {
                     .saturation(0.55)
                     .brightness(scheme == .dark ? shift - 0.125 : 0.04 - shift)
                     .contrast(gain)
+                    .overlay { BarCanvas() }
             }
         }
 

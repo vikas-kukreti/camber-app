@@ -16,70 +16,7 @@ extension Item {
         minute = nil
         self.repeat = "none"
     }
-}
 
-private struct DurationPreset: View {
-    let minutes: Int
-    let selected: Bool
-    let choose: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        #if os(macOS)
-        MacPreset(label: "\(minutes)m", selected: selected, choose: choose)
-            .accessibilityLabel("\(minutes) minutes")
-        #else
-        Button(action: choose) {
-            Text("\(minutes)m").font(Design.actionLabel)
-                .frame(maxWidth: .infinity, minHeight: 38)
-                .foregroundStyle(selected ? Color.white : Design.ink(scheme))
-                .controlCapsule(selected ? actionFill : Design.canvas(scheme), scheme: scheme, primary: selected)
-                .frame(minHeight: Design.controlTarget)
-        }.buttonStyle(Press()).accessibilityLabel("\(minutes) minutes")
-            .accessibilityAddTraits(selected ? .isSelected : [])
-        #endif
-    }
-}
-
-// Keep the selection's foreground and fill together even when the parent
-// tints menus and toggles with the lighter dark-mode accent.
-private struct ChoiceSegments<Value: Hashable>: View {
-    let label: String
-    let options: [Value]
-    @Binding var selection: Value
-    let title: (Value) -> String
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        #if os(macOS)
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            ForEach(options, id: \.self) { option in
-                MacPreset(label: title(option), selected: option == selection) {
-                    if selection != option { selection = option }
-                }
-            }
-        }.accessibilityElement(children: .contain).accessibilityLabel(label)
-        #else
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
-        layout {
-            ForEach(options, id: \.self) { option in
-                let selected = option == selection
-                Button { if !selected { selection = option } } label: {
-                    Text(title(option)).font(Design.actionLabel)
-                        .foregroundStyle(selected ? Color.white : Design.ink(scheme))
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                        .background(selected ? Design.actionFill(scheme) : Color.clear, in: RoundedRectangle(cornerRadius: 9))
-                }.buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }.padding(3).background(Design.selection(scheme), in: RoundedRectangle(cornerRadius: 12))
-            .accessibilityElement(children: .contain).accessibilityLabel(label)
-        #endif
-    }
-}
-
-extension Item {
     var needsDateReview: Bool { !day.isEmpty && day < Date.now.day }
 }
 
@@ -196,9 +133,7 @@ struct Editor: View {
                     .frame(minHeight: Design.desktopTarget)
             }
             MacFormDivider()
-            MacChoiceRow(label: "Repeat", options: Item.repeatOptions, selection: Binding(
-                get: { item.repeat }, set: { item.setRepeat($0, defaultDay: defaultDay) }
-            ), title: Item.repeatLabel)
+            repeatPicker
             scheduleHint.font(Design.detailLabel)
         }
         #else
@@ -227,33 +162,14 @@ struct Editor: View {
                 .foregroundStyle(Design.muted(scheme))
         }
     }
-    #if os(iOS)
-    @ViewBuilder private var repeatPicker: some View {
-        let choices = Picker("Repeat", selection: Binding(
-            get: { item.repeat },
-            set: { item.setRepeat($0, defaultDay: defaultDay) })
-        ) {
-            ForEach(Item.repeatOptions, id: \.self) { option in
-                Text(Item.repeatLabel(option)).tag(option)
-            }
-        }
-        // A menu-style Picker only accepts taps on its short inner button.
-        let value = Item.repeatLabel(item.repeat)
-        Menu {
-            choices.pickerStyle(.inline).labelsHidden()
-        } label: {
-            LabeledContent("Repeat") {
-                HStack(spacing: 5) {
-                    Text(value)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
-                }.foregroundStyle(Design.muted(scheme))
-            }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).menuOrder(.fixed)
-            .accessibilityLabel("Repeat").accessibilityValue(value)
-            .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
+    private var repeatPicker: some View {
+        ChoiceRow(label: "Repeat", options: Item.repeatOptions, selection: Binding(
+            get: { item.repeat }, set: { item.setRepeat($0, defaultDay: defaultDay) }
+        ), title: Item.repeatLabel)
+            #if os(iOS)
+            .listRowInsets(EdgeInsets(top: 2, leading: Design.groupInset, bottom: 2, trailing: Design.groupInset))
+            #endif
     }
-    #endif
     private func save() {
         guard canSave else { return }
         if !item.id.isEmpty && store.plan.tasks.first(where: { $0.id == item.id })?.version != item.version {
@@ -323,19 +239,10 @@ struct Editor: View {
     }
     private var titleInForm: Bool { typeSize >= .xxLarge || (item.id.isEmpty && title != Design.newTask) }
     private var scheduleSummary: some View {
-        Button {
+        DetailDisclosure(title: item.dateLabel + (item.details.isEmpty ? "" : " · " + item.details), symbol: "calendar") {
             input = nil
             detailsVisible = true
-        } label: {
-            HStack(spacing: Design.controlGap) {
-                Image(systemName: "calendar").controlSymbol()
-                Text(item.dateLabel + (item.details.isEmpty ? "" : " · " + item.details))
-                    .multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: "chevron.down").controlSymbol()
-            }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
-            .accessibilityHint(Design.taskOptions).help(Design.taskOptions)
+        }.accessibilityHint(Design.taskOptions).help(Design.taskOptions)
     }
     var body: some View {
         #if os(iOS)
@@ -364,6 +271,7 @@ struct Editor: View {
                     TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
                         .labelsHidden().textFieldStyle(.plain).font(Design.taskHeading)
                         .focused($input, equals: .title).accessibilityLabel("Task name")
+                        .accessibilityHint(item.nameTooLong ? Design.shortenTitle : "")
                         .frame(minHeight: Design.controlTarget).onSubmit(save)
                     if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
                     MacFormDivider()
@@ -388,6 +296,7 @@ struct Editor: View {
                     .labelsHidden().focused($input, equals: .title)
                     .font(Design.summaryHeading)
                     .accessibilityLabel("Task name")
+                    .accessibilityHint(item.nameTooLong ? Design.shortenTitle : "")
                     .textInputAutocapitalization(.sentences)
                     .frame(minHeight: Design.controlTarget).submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
@@ -431,18 +340,10 @@ struct Editor: View {
     }
 
     @ViewBuilder private var taskContent: some View {
-        Button {
+        DetailDisclosure(title: "Notes and subtasks", symbol: "checklist", expanded: contentVisible) {
             input = nil
             contentVisible.toggle()
-        } label: {
-            HStack {
-                Image(systemName: "checklist").controlSymbol()
-                Text("Notes and subtasks").multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: contentVisible ? "chevron.up" : "chevron.down").controlSymbol()
-            }.frame(minHeight: Design.controlTarget).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
-            .accessibilityValue(contentVisible ? "Expanded" : "Collapsed")
+        }.accessibilityValue(contentVisible ? "Expanded" : "Collapsed")
 
         if contentVisible {
             TextEditor(text: $item.notes)
@@ -504,15 +405,12 @@ struct Editor: View {
         let name = subtask.trimmedTitle.isEmpty ? "subtask" : subtask.title
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Button { row.wrappedValue.done.toggle() } label: {
-                    Image(systemName: subtask.done ? "checkmark.circle" : "circle")
-                        .font(.title3).controlSymbol()
-                        .foregroundStyle(subtask.done ? Design.focusSignal(scheme) : Design.muted(scheme))
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.buttonStyle(Press()).accessibilityLabel((subtask.done ? "Reopen " : "Complete ") + name)
+                CompletionButton(name: name, done: subtask.done, font: .title3) { row.wrappedValue.done.toggle() }
+                    .foregroundStyle(subtask.done ? Design.focusSignal(scheme) : Design.muted(scheme))
                     .accessibilityValue(subtask.done ? "Completed" : "Open")
                 TextField("Subtask", text: row.title, prompt: Text("Subtask"))
                     .textFieldStyle(.plain).labelsHidden().accessibilityLabel("Subtask")
+                    .accessibilityHint(subtask.nameTooLong ? Item.shortenSubtask : "")
                     .focused($input, equals: .subtask(subtask.id))
                     .foregroundStyle(subtask.done ? Design.muted(scheme) : Design.ink(scheme))
                     .frame(maxWidth: .infinity, minHeight: Design.controlTarget).help(name)
@@ -523,27 +421,19 @@ struct Editor: View {
                         else if item.subtasks[index].trimmedTitle.isEmpty { input = nil }
                         else { addSubtask() }
                     }
-                Button {
+                IconButton(label: "Remove " + name, symbol: "minus.circle", hint: "Remove subtask") {
                     if input == .subtask(subtask.id) { input = nil }
                     item.subtasks.removeAll { $0.id == subtask.id }
-                } label: {
-                    Image(systemName: "minus.circle").controlSymbol().foregroundStyle(Design.muted(scheme))
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.buttonStyle(Press()).accessibilityLabel("Remove " + name).help("Remove subtask")
+                }.foregroundStyle(Design.muted(scheme))
             }
             if subtask.nameTooLong { Text(Item.shortenSubtask).foregroundStyle(Design.danger(scheme)) }
         }
     }
 
     @ViewBuilder private var durationFields: some View {
-        let columns = typeSize.isAccessibilitySize ? 2 : 4
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: columns)) {
-            ForEach(Design.presets, id: \.self) { length in
-                DurationPreset(minutes: length, selected: minutes == length) {
-                    duration = String(length)
-                    input = nil
-                }
-            }
+        DurationPresets(label: "Estimate", options: Design.presets, minutes: minutes) { length in
+            duration = String(length)
+            input = nil
         }
         LabeledContent("Estimate") {
             HStack(spacing: 4) {
@@ -551,16 +441,14 @@ struct Editor: View {
                     .focused($input, equals: .minutes)
                     .labelsHidden()
                     .multilineTextAlignment(.trailing).frame(maxWidth: 90)
+                    .accessibilityLabel("Minutes")
+                    .accessibilityHint(invalidMinutes ? Design.durationRange : "")
                     #if os(iOS)
-                        .accessibilityLabel("Minutes")
                         .keyboardType(.numberPad)
                     #endif
                 Text("min").foregroundStyle(Design.muted(scheme))
                 if !duration.isEmpty {
-                    Button { duration = ""; input = nil } label: {
-                        Image(systemName: "xmark.circle").controlSymbol()
-                            .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    }.buttonStyle(Press()).accessibilityLabel("Clear estimate").help("Clear estimate")
+                    IconButton(label: "Clear estimate", symbol: "xmark.circle") { duration = ""; input = nil }
                 }
             }.frame(minHeight: Design.controlTarget)
         }
@@ -592,7 +480,7 @@ struct FocusDuration: View {
     private var skip: Bool { store.plan.rest > 0 && skipBreaks }
     private var accent: Color { Design.focusSignal(scheme) }
     private var detailFont: Font { typeSize.formFont(Design.detailLabel, size: Design.metadata) }
-    private var actionFont: Font { typeSize.formFont(Design.actionLabel, size: 15) }
+    private var actionFont: Font { typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize) }
     private var titleFont: Font { typeSize.formFont(Design.summaryHeading, size: Design.summaryTitle) }
     private var minutes: Int? {
         if countUp { return 0 }
@@ -636,7 +524,7 @@ struct FocusDuration: View {
                 Image(systemName: "chevron.up.chevron.down").controlSymbol().foregroundStyle(Design.muted(scheme))
             }.font(actionFont).padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
-                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                .fieldSurface(scheme)
                 .contentShape(Rectangle())
         }
             #if os(macOS)
@@ -668,6 +556,7 @@ struct FocusDuration: View {
                     .font(.custom("GoogleSans-Regular", fixedSize: 54)).monospacedDigit()
                     .textFieldStyle(.plain).multilineTextAlignment(.center).focused($typing)
                     .accessibilityLabel("Focus minutes").onSubmit(start)
+                    .accessibilityHint(minutes == nil ? Design.durationRange : "")
                     #if os(iOS)
                         .keyboardType(.numberPad)
                     #endif
@@ -699,13 +588,8 @@ struct FocusDuration: View {
             Button(action: start) {
                 Label(Design.startFocus, systemImage: "play.fill")
                     .font(typeSize.formFont(Design.sectionHeading, size: Design.sectionTitle))
-                    #if os(macOS)
-                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(Design.canvas(scheme))
-                    .background(Design.focusSignal(scheme), in: Capsule())
-                    #else
-                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(.white)
-                    .background(actionFill, in: Capsule())
-                    #endif
+                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
+                    .primaryCapsule(scheme)
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
                 #if os(macOS) && FOCUS_SMOKE_TEST
@@ -724,13 +608,9 @@ struct FocusDuration: View {
                     }
                     if !countUp {
                         dial
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 2 : 4)) {
-                            ForEach([5, 15, 25, 45], id: \.self) { value in
-                                DurationPreset(minutes: value, selected: minutes == value) {
-                                    typing = false
-                                    duration = String(value)
-                                }
-                            }
+                        DurationPresets(label: Design.focusDuration, options: Design.focusPresets, minutes: minutes) { value in
+                            typing = false
+                            duration = String(value)
                         }
                     }
                     if store.plan.rest > 0 && !countUp {
@@ -886,10 +766,17 @@ struct Preferences: View {
         }
     }
 
+    private var breakOptions: some View {
+        ChoiceSegments(label: Design.breakAfter, options: Design.breakPresets, selection: Binding(
+            get: { store.plan.rest },
+            set: { store.send("rest", ["minutes": $0]) })
+        ) { $0 == 0 ? "Off" : "\($0) min" }
+    }
+
     #if os(macOS)
     private var focusSettings: some View {
         MacFormGroup {
-            MacChoiceRow(label: "Default timer", options: [5, 10, 15, 20, 25, 30, 45, 60, 90, 0],
+            ChoiceRow(label: "Default timer", options: [5, 10, 15, 20, 25, 30, 45, 60, 90, 0],
                          selection: $store.preferredMinutes) {
                 $0 == 0 ? "Count up" : Design.durationText($0)
             }
@@ -898,10 +785,7 @@ struct Preferences: View {
                 .font(Design.detailLabel).foregroundStyle(Design.muted(scheme)).padding(.bottom, 8)
             MacFormDivider()
             Text(Design.breakAfter).padding(.top, 8)
-            ChoiceSegments(label: Design.breakAfter, options: [0, 5, 10], selection: Binding(
-                get: { store.plan.rest },
-                set: { store.send("rest", ["minutes": $0]) })
-            ) { $0 == 0 ? "Off" : "\($0) min" }
+            breakOptions
             Toggle("Break every 30 min", isOn: Binding(
                 get: { store.plan.rest > 0 && store.plan.intervals },
                 set: { store.send("intervals", ["value": $0]) }))
@@ -933,7 +817,7 @@ struct Preferences: View {
             }
             MacFormGroup {
                 let goals = Set([0, 25, 30, 60, 90, 120, 180, 240, store.plan.goal])
-                MacChoiceRow(label: "Daily focus goal", options: goals.sorted(), selection: Binding(
+                ChoiceRow(label: "Daily focus goal", options: goals.sorted(), selection: Binding(
                     get: { store.plan.goal }, set: { store.send("goal", ["minutes": $0]) })
                 ) { $0 == 0 ? "Off" : Design.durationText($0) }
                 MacFormDivider()
@@ -959,10 +843,7 @@ struct Preferences: View {
         Form {
             if syncFirst { syncSection }
             Section(Design.breakAfter) {
-                ChoiceSegments(label: Design.breakAfter, options: [0, 5, 10], selection: Binding(
-                    get: { store.plan.rest },
-                    set: { store.send("rest", ["minutes": $0]) })
-                ) { $0 == 0 ? "Off" : "\($0) min" }
+                breakOptions
                     .background { if !syncFirst { ScrollTop(atTop: $atTop) } }
                 Toggle("Break every 30 min", isOn: Binding(
                     get: { store.plan.rest > 0 && store.plan.intervals },
