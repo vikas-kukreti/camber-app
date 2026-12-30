@@ -26,6 +26,7 @@ The shared [specification](design.json) generates `Design` for SwiftUI, Android 
 | Task and search result | `TaskRow`, `GroupedRowSurface`, `DetailRow` | `TaskSurface`, `CompletionButton`, `DetailRow`, `ActionRow` | `TaskRow`, `GroupRow`, `ReadingRow` |
 | Capture and focus shortcut | `QuickCapture`, `floatingCapsule` | `CaptureBar`, `floatingControls` | `InlineInput`, `FloatingField` |
 | Timer | `MobilePlayer`, `TimerActions`, `PlayerRow`, `TimerProgress` | `TimerHandle`, `TimerPanel`, `TimerChange` | `PlayerStrip`, `TransportButtons`, `ClockLine`, `ElapsedBar` |
+| Immersive timer | `ImmersiveMode`, `ImmersiveTimer`, `ImmersivePlacement` | `ImmersiveTimer`, `SessionClock` | `ImmersiveWindow`, `ImmersiveLayout` |
 | Editor and settings | `fieldSurface`, `DurationPresets`, `ChoiceSegments`, `PageControls` | `field`, `PresetGroup`, `switchRow`, `validationFor` | `Field`, `MinutePresets`, `SettingSwitch`, `Sheet` |
 | Scrolling backdrop | `ScrollStage`, `MacBackdrop`, `BarCanvas` | `BarFrame`, `PlanFrost` | `ScrollBackdrop` in `PlanBackdrop.cs` |
 
@@ -43,6 +44,7 @@ Measure the widest applicable phase, clock and action verbs before placing the t
 | Task | Give completion, edit, scheduling and start separate controls named for the task. Read in visual order. Keep the same title column when actions change. An active task can expand its player. A preview opens its real occurrence. A completed task offers reopening. Recompute corners after a move. |
 | Focus | Give Start focus and Focus duration separate names, stops and targets. Disclosure only opens choices. Offer a visible or accessible equivalent to hold, drag or swipe for duration, timer, calendar and dismissal. Cancelling a gesture sends no command. |
 | Timer | Expose phase changes once and read remaining time on request. A tick must not interrupt speech. Remove private time, progress and timing hints from both rendering and accessibility immediately when hidden. |
+| Immersive timer | Name the eye **Immersive mode** and the fullscreen exit **Exit immersive mode**. Measure the topic and clock together before mapping `immersivePositions` to the safe area. Preserve the session and restore the opener when the user exits. |
 | Preset | Announce one selected option in a named group. A custom value deselects any conflicting preset. Keyboard and pointer use the same selection handler. |
 | Edit | Associate the error with the affected field. Keep the draft, explanation and recovery visible above the keyboard. Reject repeated submissions while saving. Return focus to the opener or the next surviving task on dismissal. |
 | Notice | Offer Undo separately from View. Keep typing focus in place. Invalidate Undo when its target changes and leave any newer edit intact. |
