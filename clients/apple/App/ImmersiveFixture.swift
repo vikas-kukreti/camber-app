@@ -24,7 +24,28 @@ func runImmersiveFixture(_ store: Store, expanded: Binding<Bool>) async {
     if mode == "timer" {
         try? await Task.sleep(for: .milliseconds(550))
         guard !Task.isCancelled else { return }
+        let previousIdle = UIApplication.shared.isIdleTimerDisabled
         store.immersive.present(store, session: session)
+        if kind == "chain" {
+            let origin = ContinuousClock.now
+            func change(_ id: String, resting: Bool) {
+                let start = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
+                var next = Session(id: id, title: "Write the project brief", task: "fixture-task",
+                                   start: start, end: start + (resting ? 300_000 : 900_000), pause: nil,
+                                   resting: resting, preparing: false, countdown: true, rest: 5)
+                next.remainingFocus = resting ? 15 : 0
+                store.displayFixtureSession(next)
+            }
+            try? await Task.sleep(until: origin.advanced(by: .seconds(13)), clock: .continuous)
+            change("fixture-rest", resting: true)
+            precondition(store.immersive.isPresented && UIApplication.shared.isIdleTimerDisabled)
+            try? await Task.sleep(until: origin.advanced(by: .seconds(32)), clock: .continuous)
+            change("fixture:15", resting: false)
+            precondition(store.immersive.isPresented && UIApplication.shared.isIdleTimerDisabled)
+            try? await Task.sleep(until: origin.advanced(by: .seconds(70)), clock: .continuous)
+            change("replacement", resting: false)
+            precondition(!store.immersive.isPresented && UIApplication.shared.isIdleTimerDisabled == previousIdle)
+        }
     }
 }
 #endif

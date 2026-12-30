@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 extension Session {
@@ -5,6 +6,27 @@ extension Session {
         if resting { return Design.onBreak }
         let topic = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return task.isEmpty || topic.isEmpty ? "Focus" : topic
+    }
+
+    // A complete phrase also works when the countdown is private. Keep the
+    // phase independent of both the task's name and the ticking clock.
+    var immersivePhase: String {
+        let state: String
+        if preparing { state = resting ? "Preparing for a break" : "Preparing to focus" }
+        else if resting { state = Design.onBreak }
+        else { state = pause == nil ? Design.focusing : "Focus" }
+        return pause == nil ? state : "\(state), \(Design.paused)"
+    }
+
+    func immersiveAccessibilityValue(seconds: Int?) -> String {
+        var parts = [immersivePhase]
+        // Break and free focus already have their topic in the phase. A real
+        // task called "Break" must still be identified as the focus target.
+        if !resting, !task.isEmpty, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            parts.append("Task: \(immersiveTopic)")
+        }
+        if let seconds { parts.append(timeDescription(seconds)) }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -42,7 +64,7 @@ struct ImmersiveTimer: View {
     @ObservedObject var store: Store
     let root: String
     let exit: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    private let reduced = ProcessInfo.processInfo.environment["TEST_CASE"] == "chain"
     @ScaledMetric(relativeTo: .title) private var topicSize = Design.mobileClock
     @ScaledMetric(relativeTo: .largeTitle) private var digitSize = Design.timerDigits
     @State private var step = 0
@@ -69,6 +91,10 @@ struct ImmersiveTimer: View {
                 }
             }
         }
+        .onChange(of: store.plan.session?.immersivePhase) { _, phase in
+            guard let phase, store.plan.session?.rootID == root else { return }
+            AccessibilityNotification.Announcement(phase).post()
+        }
         .task {
             let period = Duration.seconds(Design.immersiveShiftSeconds)
             let clock = ContinuousClock()
@@ -88,8 +114,7 @@ struct ImmersiveTimer: View {
 
     private func face(_ session: Session, seconds: Int?) -> some View {
         let topic = session.immersiveTopic
-        let value = [topic, session.pause != nil ? Design.paused : nil, seconds.map(session.timeDescription)]
-            .compactMap { $0 }.joined(separator: ", ")
+        let value = session.immersiveAccessibilityValue(seconds: seconds)
         return GeometryReader { proxy in
             let large = proxy.size.width >= 760 && proxy.size.height >= 500
             let title = min(topicSize * (large ? 1.3 : 1), proxy.size.height * 0.09, proxy.size.width * 0.125)

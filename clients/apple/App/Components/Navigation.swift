@@ -25,6 +25,8 @@ extension View {
 }
 
 #if os(macOS)
+import AppKit
+
 struct DesktopLayout {
     let sidebar: CGFloat
     let gutter: CGFloat
@@ -46,11 +48,39 @@ struct DesktopLayout {
     var narrow: Bool { content < Design.playerCompactWidth }
 }
 
+// Choose one treatment for the entire column. Measuring the longest name
+// keeps short destinations aligned with both utilities when type grows.
+enum SidebarPresentation {
+    case rail, inline, stacked
+
+    static let suggestions = "Suggestions"
+    static let tracking: CGFloat = -0.5
+    static let iconWidth: CGFloat = 22
+
+    init(width: CGFloat, typeSize: DynamicTypeSize) {
+        if width == Design.railWidth { self = .rail; return }
+        guard typeSize.isAccessibilitySize else { self = .inline; return }
+        let size = typeSize.desktopPointSize(Design.sidebarLabelSize)
+        let font = NSFont(name: "GoogleSans-Regular", size: size) ?? .systemFont(ofSize: size)
+        let name = (Self.suggestions as NSString).size(withAttributes: [.font: font, .kern: Self.tracking])
+        let available = width - 4 * Design.sidebarInset - Self.iconWidth - Design.sidebarIconGap
+        self = ceil(name.width) > available ? .stacked : .inline
+    }
+
+    var inset: CGFloat {
+        switch self {
+        case .rail: return Design.railInset
+        case .inline: return Design.sidebarInset
+        case .stacked: return 6
+        }
+    }
+}
+
 // Utilities share the same columns and keyboard ring as destinations, but
 // never take selection. Keep the entire rail row clickable around the tile.
 struct SidebarButton: View {
     let item: NavigationItem
-    let rail: Bool
+    let presentation: SidebarPresentation
     let selected: Bool?
     let selection: Namespace.ID
     let focus: FocusState<String?>.Binding
@@ -62,15 +92,14 @@ struct SidebarButton: View {
     private var focused: Bool { focus.wrappedValue == item.title }
 
     private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous) }
-    private var tileWidth: CGFloat? { rail ? 52 : nil }
+    private var tileWidth: CGFloat? { presentation == .rail ? 52 : nil }
 
     private var title: some View {
         Text(item.title)
             .font(typeSize.formFont(.custom("GoogleSans-Regular", size: Design.sidebarLabelSize),
                                     size: Design.sidebarLabelSize))
-            .tracking(typeSize.isAccessibilitySize ? -0.5 : 0)
-            .multilineTextAlignment(.leading)
-            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            .tracking(typeSize.isAccessibilitySize ? SidebarPresentation.tracking : 0)
+            .lineLimit(1).fixedSize()
             #if FOCUS_SMOKE_TEST
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 ClockRenderProbe.sidebarLabels[item.title] = $0
@@ -88,35 +117,42 @@ struct SidebarButton: View {
             #endif
     }
 
+    private var icon: some View {
+        Image(systemName: item.symbol).font(.system(size: Design.sidebarIconSize)).controlSymbol()
+            .frame(width: SidebarPresentation.iconWidth)
+    }
+
     @ViewBuilder private var label: some View {
-        if let value = item.badge {
-            // Let the count move below the label before either loses size.
-            ViewThatFits(in: .horizontal) {
+        switch presentation {
+        case .rail:
+            icon
+        case .inline:
+            HStack(spacing: Design.sidebarIconGap) {
+                icon
                 HStack(spacing: 0) {
-                    title.fixedSize()
-                    Spacer(minLength: Design.controlGap)
-                    badge(value)
-                }
-                VStack(alignment: .trailing, spacing: 0) {
-                    title.frame(maxWidth: .infinity, alignment: .leading)
-                    badge(value)
+                    title
+                    Spacer(minLength: item.badge == nil ? 0 : Design.controlGap)
+                    if let value = item.badge { badge(value) }
                 }
             }
-        } else {
-            title.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Design.sidebarInset)
+        case .stacked:
+            VStack(spacing: 2) {
+                icon
+                HStack(alignment: .firstTextBaseline, spacing: Design.controlGap) {
+                    title
+                    if let value = item.badge { badge(value) }
+                }
+            }
+            .padding(.vertical, 2)
         }
     }
 
     var body: some View {
         let accent = Design.focusSignal(scheme)
         Button(action: action) {
-            HStack(spacing: Design.sidebarIconGap) {
-                Image(systemName: item.symbol).font(.system(size: Design.sidebarIconSize)).controlSymbol()
-                    .frame(width: 22)
-                if !rail { label }
-            }
+            label
             .foregroundStyle(selected == true ? accent : Design.muted(scheme))
-            .padding(.horizontal, rail ? 0 : Design.sidebarInset)
             .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
             .background {
                 if selected == true {

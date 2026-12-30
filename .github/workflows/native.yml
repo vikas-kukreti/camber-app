@@ -92,6 +92,8 @@ jobs:
           capture upcoming large-compact
           capture lift large-lift
           capture full large-focus
+          capture resume resume-large
+          capture full running-large
           capture stop stopped
           capture today large-today
           xcrun simctl ui "$device" content_size large
@@ -123,6 +125,21 @@ jobs:
           immersive long 6
           immersive hidden 7
           immersive running 8
+          xcrun simctl ui "$device" content_size large
+          immersive chain 0
+          sleep 14
+          xcrun simctl io "$device" screenshot screens/chain-break.png
+          sleep 20
+          xcrun simctl io "$device" screenshot screens/chain-continued.png
+          sleep 16
+          xcrun simctl io "$device" recordVideo --codec=h264 screens/reduced.mp4 &
+          rec=$!
+          sleep 9
+          kill -INT "$rec"
+          wait "$rec" || true
+          xcrun simctl io "$device" screenshot screens/chain-shift.png
+          sleep 10
+          xcrun simctl io "$device" screenshot screens/chain-replaced.png
       - uses: actions/upload-artifact@v7
         if: always()
         with:
