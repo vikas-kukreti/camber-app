@@ -45,17 +45,22 @@ class ComponentsTest {
             val range = PairedCaption(host, host.muted).apply {
                 bind("Dec 27, 2026", " – ", "Jan 2, 2027", "\n– ")
             }
+            // TextView needs layout params when it changes text after its first
+            // layout. Measure each caption in the same kind of column as the app.
+            fun slot(caption: TextView) = with(host) { column().apply { add(caption) } }
+            val taskSlot = slot(upNext)
+            val rangeSlot = slot(range)
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
-                upNext.layoutDirection = direction
-                range.layoutDirection = direction
-                upNext.place(host.dp(140))
+                taskSlot.layoutDirection = direction
+                rangeSlot.layoutDirection = direction
+                taskSlot.place(host.dp(140))
                 assertEquals("Up next\n25m", upNext.text.toString())
                 assertEquals(2, upNext.lineCount)
-                range.place(host.dp(240))
+                rangeSlot.place(host.dp(240))
                 assertEquals("Dec 27, 2026\n– Jan 2, 2027", range.text.toString())
                 assertEquals(2, range.lineCount)
-                upNext.place(host.dp(360))
-                range.place(host.dp(600))
+                taskSlot.place(host.dp(360))
+                rangeSlot.place(host.dp(600))
                 assertEquals("Up next · 25m", upNext.text.toString())
                 assertEquals("Dec 27, 2026 – Jan 2, 2027", range.text.toString())
                 assertEquals(1, range.lineCount)
