@@ -50,6 +50,46 @@
         }
     }
 
+    // Sample the 735 × 628 pt window composite at native resolution. Use
+    // solid glyph interiors and the least favorable adjacent background.
+    private func textContrast(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int,
+                              dark: Bool, back: Bool, inbox: Bool) -> Double {
+        // Isolate "Back" above the moving switch, or the prompt without
+        // the plus, caret or shortcut. Check the word "Inbox" separately.
+        let xs = back ? 590...624 : (inbox ? 268...305 : 224...279)
+        let ys = back ? 57...76 : 585...605
+        let left = xs.lowerBound * width / 735, right = xs.upperBound * width / 735
+        let top = ys.lowerBound * height / 628, bottom = ys.upperBound * height / 628
+        let linear = (0...255).map { channel -> Double in
+            let s = Double(channel) / 255
+            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+        }
+        var glyphs = [Double]()
+        var background = dark ? 0.0 : 1.0
+        for y in top...bottom {
+            var gap = dark ? 1.0 : 0.0
+            for x in left...right {
+                let i = 4 * (y * width + x)
+                let luma = 0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i + 1])]
+                    + 0.0722 * linear[Int(pixels[i + 2])]
+                if y == top || y == bottom {
+                    background = dark ? max(background, luma) : min(background, luma)
+                } else {
+                    glyphs.append(luma)
+                }
+                // Find clear space after "Back" even with fractional glyph placement.
+                if back && x >= 620 * width / 735 {
+                    gap = dark ? min(gap, luma) : max(gap, luma)
+                }
+            }
+            if back { background = dark ? max(background, gap) : min(background, gap) }
+        }
+        glyphs.sort()
+        // Require multiple solid pixels so a single outlier cannot pass.
+        let ink = glyphs[dark ? glyphs.count - 4 : 3]
+        return dark ? (ink + 0.05) / (background + 0.05) : (background + 0.05) / (ink + 0.05)
+    }
+
     // Measure the window-server composite, including the strip *outside*
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
@@ -383,6 +423,7 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
+        var contrastVerified = true
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
@@ -428,6 +469,15 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
+            let back = name.hasPrefix("settings-scroll-")
+            let inbox = name.hasPrefix("inbox-opaque-") || name == "inbox-finished-task"
+            if back || inbox || name.hasPrefix("idle-") {
+                let ratio = withExtendedLifetime(context) {
+                    textContrast(pixels, width: width, height: height, dark: dark, back: back, inbox: inbox)
+                }
+                print("Text contrast \(name):", ratio)
+                if ratio < 4.5 { contrastVerified = false }
+            }
             if sheet && (name.contains("scroll") || name == "focus-controls-enlarged-end") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
             }
@@ -658,6 +708,10 @@
             precondition(scrollBy(245), "Settings must scroll below its header")
             await capturePlan("settings-scroll-dark", .darkAqua)
             await capturePlan("settings-scroll-light", .aqua)
+            // Center the blurred switch under the text as it passes through.
+            precondition(scrollBy(-22))
+            await capturePlan("settings-scroll-switch-dark", .darkAqua)
+            await capturePlan("settings-scroll-switch-light", .aqua)
             settings.wrappedValue = false
             destination.wrappedValue = .day
             let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
@@ -790,10 +844,13 @@
                 print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
                 if !(clearCanvas && diffuse && underlap && legible) { edgesVerified = false }
             }
-            ClockRenderProbe.transparency.send(.system)
+            ClockRenderProbe.transparency.send(.opaque)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
             destination.wrappedValue = .inbox
             await waitFor { ClockRenderProbe.page == .inbox }
+            await capturePlan("inbox-opaque-light", .aqua)
+            await capturePlan("inbox-opaque-dark", .darkAqua)
+            ClockRenderProbe.transparency.send(.system)
             store.start(inboxTask, minutes: 0)
             await waitFor { store.plan.session?.task == inboxTask.id }
             await capturePlan("inbox-running-task", .aqua)
@@ -877,6 +934,7 @@
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
             // Keep all diagnostic captures if the host cannot render the strips.
+            precondition(contrastVerified, "Back to plan or quick capture fell below 4.5:1")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if !restarting {
