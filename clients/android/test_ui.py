@@ -1021,10 +1021,24 @@ def long_agenda():
                                                  ink.crop((1, 0, ink.width, ink.height)))
                     assert edge.getextrema()[1] > 55, (name, bounds)
             if not high:
-                shell("input", "swipe", width // 2, height * 7 // 10, width // 2, height // 5, 480)
-                settled_row_top()
+                # A swipe can leave the last task visible before the list reaches
+                # its limit. Confirm that another swipe leaves both rows in place.
+                previous = None
+                confirmed = False
+                for _ in range(5):
+                    shell("input", "swipe", width // 2, height * 7 // 10, width // 2, height // 5, 480)
+                    top = settled_row_top()
+                    if not device(packageName=package, description="Start Write project brief").exists:
+                        continue
+                    last = find("Start Write project brief")
+                    if (top, last) == previous and last[3] + 16 * dp <= add[1]:
+                        confirmed = True
+                        break
+                    previous = top, last
                 capture(f"agenda-{theme}-end")
+                assert confirmed, (theme, "Agenda did not reach a stable end", previous)
                 last = find("Start Write project brief")
+                assert last == previous[1], (theme, previous, last)
                 assert last[3] + 16 * dp <= add[1] and find("Open Progress") == dock
     finally:
         for key, value in saved.items():
