@@ -42,6 +42,8 @@ class PlanDockTest {
         draw(object : Canvas() {
             override fun drawRoundRect(left: Float, top: Float, right: Float, bottom: Float,
                 rx: Float, ry: Float, paint: Paint) {
+                // Native GradientDrawable draws the dock-wide fill and border first.
+                if (left < paddingLeft && right > this@pill.width - paddingRight && top < paddingTop) return
                 assertEquals(34, paint.alpha)
                 bounds.add(RectF(left, top, right, bottom))
             }
@@ -188,7 +190,7 @@ class PlanDockTest {
             val dock = PlanDock(host) {}
             val pager = TabPager(host, dock, { _, _ -> false }, { column() }, {})
             val plan = PlanFrame(host, pager, column(), column().apply { visibility = View.GONE },
-                column(), TimerHandle(host, {}, { _, _ -> }), dock)
+                column().apply { minimumHeight = 68 }, TimerHandle(host, {}, { _, _ -> }), dock)
             fun render(frame: BarFrame): Bitmap {
                 frame.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
@@ -218,11 +220,18 @@ class PlanDockTest {
             for (surface in listOf(host.paper, host.card)) {
                 val rows = android.widget.FrameLayout(host).apply { setBackgroundColor(Color.MAGENTA) }
                 val header = host.column().apply { setPadding(0, 12, 0, 12); addView(rows) }
-                val panel = PagePanel(host, header, rows, null, surface)
+                val footer = host.row().apply { minimumHeight = 48 }
+                val panel = PagePanel(host, header, rows, footer, surface)
                 panel.insets(32, 24)
                 val image = render(panel)
-                for (y in listOf(0, 31, 616, 639)) image.checkLine(y, surface)
+                val lines = listOf(0, 31, 43, panel.footerTop, 615, 616, 639)
+                for (y in lines) image.checkLine(y, surface)
                 assertEquals(Color.MAGENTA, image.getPixel(0, 320))
+                // Sheets and Settings must preserve the same untinted pixels
+                // through their controls and safe areas when filtering returns.
+                image.eraseColor(Color.MAGENTA)
+                panel.drawBarOverlays(Canvas(image), blurred = true)
+                for (y in lines) image.checkLine(y, Color.MAGENTA)
             }
         }
     }
