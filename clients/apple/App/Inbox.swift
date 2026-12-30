@@ -75,8 +75,8 @@ struct DaySuggestions: View {
                 DetailRow {
                         Text(task.title).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
                             #if os(macOS) && FOCUS_SMOKE_TEST
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                if task.title == "Meditate" { ClockRenderProbe.suggestionLine = height }
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                                if task.title == "Meditate" { ClockRenderProbe.suggestionTitle = frame }
                             }
                             #endif
                         #if os(macOS)
@@ -103,6 +103,11 @@ struct DaySuggestions: View {
                     #endif
                     if move {
                         MoveToToday(task: task) { add(task) }
+                            #if os(macOS) && FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                                if task.title == "Meditate" { ClockRenderProbe.suggestionMove = frame }
+                            }
+                            #endif
                     } else {
                         Button {
                             if start { dismiss(); focus(task, nil) }

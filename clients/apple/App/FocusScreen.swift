@@ -40,12 +40,18 @@ struct FocusScreen: View {
 
     private var info: some View {
         VStack(spacing: wide ? 4 : 12) {
-            Text(phase).font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
+            Text(phase).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
                 .foregroundStyle(signal)
                 .contentTransition(.identity)
             Text(session.displayTitle)
-                .font(.custom("GoogleSans-Regular", size: wide ? 21 : Design.timerTitle, relativeTo: .title))
-                .lineLimit(5).minimumScaleFactor(0.88)
+                .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(wide ? 21 : Design.timerTitle)))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 5).fixedSize(horizontal: false, vertical: true)
+                .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.88)
+                #if FOCUS_SMOKE_TEST
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    ClockRenderProbe.fullTitle = $0
+                }
+                #endif
             if session.resting {
                 if let next = store.breakPreview {
                     Text("\(Design.nextUp) · \(next)").font(.subheadline).foregroundStyle(Design.muted(scheme))
@@ -62,7 +68,8 @@ struct FocusScreen: View {
             if !store.hideTime {
                 SessionTime(session: session, end: store.plan.clockEnd(session)) { clock($0) }
                     .transition(.identity)
-                Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme)).transition(.identity)
+                Text(detail).font(typeSize.formFont(.subheadline, size: Design.metadata))
+                    .foregroundStyle(Design.muted(scheme)).transition(.identity)
             }
         }.multilineTextAlignment(.center)
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 20)
@@ -85,12 +92,18 @@ struct FocusScreen: View {
                     Button { store.stop(session) } label: {
                         VStack(spacing: 2) {
                             Text(Design.endSession)
-                            Text("Keep task open").font(.caption)
+                            Text("Keep task open").font(typeSize.formFont(.caption, size: 12))
                         }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                     }.accessibilityLabel(session.stopLabel).help(session.stopLabel)
                 }.foregroundStyle(Design.muted(scheme))
             }
-        }.font(Design.actionLabel).buttonStyle(Press()).frame(maxWidth: 400)
+        }.font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+            .buttonStyle(Press()).frame(maxWidth: 400)
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.fullActions = $0
+            }
+            #endif
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 16)
     }
 

@@ -423,7 +423,9 @@ final class Store: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.recheckSync() }
         #endif
-        #if !FOCUS_SMOKE_TEST
+        #if FOCUS_SHORTCUT_TEST
+            preferredMinutes = ProcessInfo.processInfo.arguments.contains("-countUp") ? 0 : 45
+        #elseif !FOCUS_SMOKE_TEST
             let center = UNUserNotificationCenter.current()
             reminders.openToday = { [weak self] in self?.anytimeOpened = UUID() }
             center.delegate = reminders
@@ -479,6 +481,8 @@ final class Store: ObservableObject {
         do {
             #if FOCUS_SMOKE_TEST
                 let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TEST_PLAN"]!)
+            #elseif FOCUS_SHORTCUT_TEST
+                let directory = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             #else
                 let directory = try fm.url(
                     for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
@@ -880,7 +884,7 @@ final class Store: ObservableObject {
                 notice = nil
             }
             if old.url.isEmpty != update.url.isEmpty { watchConnection(!update.url.isEmpty) }
-            #if os(iOS)
+            #if os(iOS) && !FOCUS_SHORTCUT_TEST
                 let oldPreview = breakPreview
             #endif
             // Rank for the minute focus can resume, even if a scheduled
@@ -931,7 +935,7 @@ final class Store: ObservableObject {
             if timerChanged || update.sounds != old.sounds || update.anytime != old.anytime || update.reminder != old.reminder {
                 refreshReminders()
             }
-            #if os(iOS)
+            #if os(iOS) && !FOCUS_SHORTCUT_TEST
                 if timerChanged || breakPreview != oldPreview {
                     updateActivity()
                 }
@@ -939,7 +943,7 @@ final class Store: ObservableObject {
         }
     }
     @MainActor func refreshReminders() {
-        #if !FOCUS_SMOKE_TEST
+        #if !FOCUS_SMOKE_TEST && !FOCUS_SHORTCUT_TEST
             if plan.serial > 0 { reminders.update(plan) }
         #endif
     }
