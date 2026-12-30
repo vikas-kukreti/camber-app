@@ -102,6 +102,9 @@ struct FloatingPlanSurface: View {
     struct ScrollStage<Header: View, Footer: View, Pages: View>: View {
         var tabDrag: TabDrag?
         var captureSpace: CGFloat = 0
+        // Reserve a known control height before the first measurement so
+        // newly mounted timer anchors start at their actual positions.
+        var minimumHeaderHeight: CGFloat = 0
         @ViewBuilder let header: () -> Header
         @ViewBuilder let footer: () -> Footer
         @ViewBuilder let pages: (CGSize) -> Pages
@@ -113,6 +116,7 @@ struct FloatingPlanSurface: View {
 
         var body: some View {
             GeometryReader { safe in
+                let top = max(minimumHeaderHeight, self.top)
                 let above = safe.safeAreaInsets.top + top
                 let below = safe.safeAreaInsets.bottom + bottom
                 let visible = CGSize(width: safe.size.width, height: max(0, safe.size.height - top - bottom))
