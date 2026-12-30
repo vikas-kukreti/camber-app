@@ -5,10 +5,13 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Dialog
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.view.*
 import android.widget.*
@@ -270,20 +273,45 @@ abstract class Surfaces : Activity() {
         }
     }
 
-    // Keep the stroke inside the rounded parent without changing layout.
-    fun focusOutline(color: Int, radius: Int): InsetDrawable {
-        val inset = 3
+    // Compact buttons inset the painted face within the full hit target.
+    // Leave a band of that face on both sides of the contrasting stroke.
+    fun focusOutline(color: Int, radius: Int, inset: Int = 3, face: InsetDrawable? = null): InsetDrawable {
+        val edges = Rect()
+        face?.getPadding(edges)
         val outline = shape(Color.TRANSPARENT, radius - inset).apply { setStroke(dp(2), color) }
-        return InsetDrawable(outline, dp(inset))
+        val gap = dp(inset)
+        return InsetDrawable(outline, edges.left + gap, edges.top + gap, edges.right + gap, edges.bottom + gap)
     }
 
-    fun View.buttonFocus(color: Int, radius: Int = 24) {
+    fun View.buttonFocus(color: Int, radius: Int = 24, inset: Int = 3) {
         isSoundEffectsEnabled = false
         defaultFocusHighlightEnabled = false
-        if (isFocused) foreground = focusOutline(color, radius)
+        fun outline() = focusOutline(color, radius, inset, background as? InsetDrawable)
+        if (isFocused) foreground = outline()
         setOnFocusChangeListener { view, focused ->
-            view.foreground = if (focused) focusOutline(color, radius) else null
+            view.foreground = if (focused) outline() else null
         }
+    }
+
+    private val keyboardStroke by lazy {
+        ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(accent, Color.TRANSPARENT))
+    }
+
+    internal fun CheckBox.checkFocus() {
+        // Keep the native check and its animation. Frame its leading square,
+        // independent of label wrapping, layout direction and checked state.
+        defaultFocusHighlightEnabled = false
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), shape(secondary, Design.fieldRadius))
+        }
+        val side = buttonDrawable?.intrinsicWidth?.takeIf { it > 0 } ?: dp(32)
+        val gap = dp(2)
+        foregroundGravity = Gravity.START or Gravity.CENTER_VERTICAL
+        foreground = InsetDrawable(shape(Color.TRANSPARENT, 7).apply {
+            setSize(side - 2 * gap, side - 2 * gap)
+            setStroke(dp(2), keyboardStroke)
+        }, gap)
     }
 
     /** Give a composite control one keyboard stop and one accessible button role. */
@@ -346,7 +374,9 @@ abstract class Surfaces : Activity() {
         dialog.show()
         dialog.listView?.apply {
             isSoundEffectsEnabled = false
-            selector = shape(secondary, 12)
+            // ListView moves its selector with the keyboard cursor, separately
+            // from the radio button for the committed choice.
+            selector = shape(secondary, 12).apply { setStroke(dp(2), keyboardStroke) }
             dialogEdges()
         }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
@@ -374,7 +404,10 @@ abstract class Surfaces : Activity() {
     fun pageBack(back: () -> Unit) = navigationButton("Back", forward = false, action = back)
 
     fun sheetAction(action: String, close: () -> Unit) =
-        textButton(action, muted, close).apply { pad(6, 4) }
+        textButton(action, muted, close).apply {
+            pad(6, 4)
+            buttonFocus(accent, Design.fieldRadius, inset = 0)
+        }
 
     fun sheetHeader(title: String, action: View) = row().apply {
         add(label(title, Design.summaryTitle).apply {
