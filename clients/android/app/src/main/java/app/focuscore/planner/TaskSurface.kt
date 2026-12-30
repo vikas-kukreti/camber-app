@@ -57,8 +57,29 @@ internal fun Surfaces.taskBody(title: String, preview: Boolean, dense: Boolean, 
             }
         }
         val inset = dp(if (dense) 3 else 6)
-        setPadding(0, inset, dp(4), inset)
+        setPaddingRelative(0, inset, dp(4), inset)
         gravity = Gravity.CENTER_VERTICAL
+    }
+
+/** Keep scheduling separate from play. At large type, give the title the width
+ * of the second target by placing the two actions in one trailing column. */
+internal fun Surfaces.inboxActions(title: String, target: String, play: ImageButton, schedule: () -> Unit) =
+    row().apply {
+        val name = "Schedule $title for $target"
+        val config = resources.configuration
+        val stack = config.screenWidthDp < 400 && config.fontScale > 1.3f
+        if (stack) orientation = android.widget.LinearLayout.VERTICAL
+        if (config.screenWidthDp >= 390 && config.fontScale <= 1.15f) {
+            add(textButton(target, action = schedule).apply {
+                textSize = Design.metadata.toFloat()
+                describe(name)
+                leading(R.drawable.schedule, accent, 5)
+                pad(5, 6)
+            })
+        } else {
+            square(iconButton(R.drawable.schedule, name, fg = accent, action = schedule), Design.mobileTarget)
+        }
+        square(play, Design.mobileTarget)
     }
 
 internal fun Surfaces.taskPlayButton(start: () -> Unit, duration: () -> Unit) =

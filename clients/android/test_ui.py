@@ -163,6 +163,7 @@ def expect_field(focused):
 def set_minutes(value, screenshot=None):
     tap("Custom duration, .*")
     find("Set")
+    find("Time estimate", ("text",))
     # set_text clicks the old field bounds as the number pad rises. Type
     # into the selected minutes instead, exercising select-all on entry.
     find("25", focused=True)
@@ -187,6 +188,7 @@ def check_editor_choices():
     tap("Cancel")
     find("Time: Anytime")
     tap("Custom duration, 45 minutes")
+    find("Time estimate", ("text",))
     find("45", focused=True)
     shell("input", "keyevent", "KEYCODE_0")
     find("0", focused=True)
@@ -1260,10 +1262,10 @@ def check_add_alignment(name, inbox=False):
     bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.ImageButton")
     entry = find(".*", role="android.widget.EditText")
     assert entry[0] >= bounds[2] and entry[2] - entry[0] > bounds[2] - bounds[0]
-    if not inbox:
-        focus = find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
-        assert focus[1::2] == bounds[1::2], (focus, bounds)
-        assert entry[2] <= focus[0]
+    focus = find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
+    choose = find("Focus duration", role="android.widget.ImageButton")
+    assert focus[1::2] == bounds[1::2] == choose[1::2], (focus, bounds, choose)
+    assert entry[2] <= focus[0] and focus[2] <= choose[0]
     with Image.open(out / f"{name}.png") as image:
         button = image.crop(bounds).convert("RGB")
         # The plus should be centered inside its touch target.
@@ -1274,6 +1276,50 @@ def check_add_alignment(name, inbox=False):
         assert xs, name
         left, right = xs[0], w - 1 - xs[-1]
         assert min(left, right) >= w * .06 and abs(left - right) < w * .04, (name, left, right, w)
+
+
+def inbox_focus():
+    title = "Plan summer trip"
+    schedule = f"Schedule {title} for Today"
+    tap("Focus duration")
+    find("Focus duration", ("text",))
+    tap("Focus on: Without a task")
+    tap(f"{title} · Inbox")
+    find(f"Focus on: {title}")
+    tap("Focus minutes")
+    type_title("1441")
+    shell("input", "keyevent", "BACK")
+    warning = "Enter 1 to 1,440 whole minutes."
+    find(re.escape(warning), ("text",))
+    assert device(description="Start focus", enabled=False, packageName=package).exists(timeout=3)
+    capture("inbox-invalid-focus")
+    tap("15 min")
+    find("15 min focus · 5 min break after")
+    assert not device(text=warning, packageName=package).exists
+    assert device(description="Start focus", enabled=True, packageName=package).exists(timeout=3)
+    tap("Cancel")
+    find(schedule)
+    tap("Start a 25-minute Pomodoro")
+    find("Pomodoro", ("text",))
+    tap("End session")
+    find(schedule)
+    tap("Start " + title)
+    find("Finish task")
+    tap("Back to plan")
+    find("Expand timer")
+    assert device(description="Open Inbox, 1 open", selected=True, packageName=package).exists(timeout=5)
+    assert not device(text="Your inbox is clear", packageName=package).exists
+    assert not device(description="Start a 25-minute Pomodoro", packageName=package).exists
+    capture("inbox-active")
+    tap("Timer options")
+    tap("End session, keep task open")
+    find(schedule)
+    find("Start " + title)
+    tap(title)
+    find("Date: Inbox")
+    assert device(description="No estimate", selected=True, packageName=package).exists(timeout=3)
+    tap("Cancel")
+    find(schedule)
 
 
 def inbox_details():
@@ -1297,8 +1343,9 @@ def inbox_details():
     for title in ("Pack a bag", "Plan summer trip"):
         toggle = find("Complete " + title)
         schedule = find("Schedule " + title + " for Today")
+        play = find("Start " + title, role="android.widget.ImageButton")
         assert abs(sum(toggle[1::2]) - sum(schedule[1::2])) <= 2, (toggle, schedule)
-        assert toggle[2] < find(title)[0] < schedule[0]
+        assert toggle[2] < find(title)[0] < schedule[0] and schedule[2] <= play[0]
     tap("Search open tasks")
     type_title("headphones")
     find("All dates and Inbox · 1")
@@ -1713,6 +1760,7 @@ def scenario():
     tap("Save")
     find("Complete Plan summer trip")
     capture("09-inbox-task")
+    inbox_focus()
     inbox_details()
     tap("Open Today")
     check_tab("Today")

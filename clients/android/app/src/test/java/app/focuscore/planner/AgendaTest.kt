@@ -230,7 +230,8 @@ class AgendaTest {
         assertEquals(null, activity.currentPage)
         input.setText("")
         root.menu(Design.inbox)
-        checkBar(action(Design.addToInbox)!!)
+        checkBar(action(Design.pomodoro)!!, choose, action(Design.addToInbox)!!)
+        assertTrue(choose.isShown && action(Design.pomodoro)!!.isShown)
         controller.pause().stop().destroy()
     }
 
@@ -595,6 +596,77 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun inboxFocusKeepsItsSourceAndExposesSeparateActionsAtLargeType() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        fun action(label: String) = root.tree().firstOrNull { it.isShown && it.contentDescription == label }
+        fun task() = host.app.view!!.tasks().single { it.getString("title") == "Inbox sketch" }
+        try {
+            until { host.app.view != null && action(Design.addTask) != null }
+            host.app.send(command("save").put("task", JSONObject().put("title", "Inbox sketch")
+                .put("day", "").put("minutes", 45).put("repeat", "none")))
+            until { action("Open Inbox, 1 open") != null }
+            root.menu("Inbox")
+            val complete = action("Complete Inbox sketch")!!
+            val schedule = action("Schedule Inbox sketch for Today")!!
+            val play = action("Start Inbox sketch")!!
+            val toolbar = root.tree().filterIsInstance<TabHeadings>().single()
+            val heading = toolbar.tree().filterIsInstance<TextView>().single { it.text == "Inbox" }
+            val count = toolbar.tree().filterIsInstance<TextView>().single { it.text == "1 open" }
+            val body = root.tree().filterIsInstance<TextView>().single { it.text == "Inbox sketch" }.parent as View
+            val frame = root.tree().filterIsInstance<PlanFrame>().single()
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                frame.layoutDirection = direction
+                frame.measure(View.MeasureSpec.makeMeasureSpec(host.dp(320), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(host.dp(640), View.MeasureSpec.EXACTLY))
+                frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+                assertEquals(heading.top + heading.baseline, count.top + count.baseline)
+                assertTrue(count.width > 0 && count.bottom <= toolbar.height)
+                assertTrue(body.width >= host.dp(144))
+                val targets = listOf(complete, body, schedule, play).map { target ->
+                    assertTrue(target.isFocusable && target.isClickable)
+                    assertTrue(target.width >= host.dp(48) && target.height >= host.dp(48))
+                    android.graphics.Rect(0, 0, target.width, target.height).also {
+                        frame.offsetDescendantRectToMyCoords(target, it)
+                    }
+                }
+                for ((index, rect) in targets.withIndex()) {
+                    assertTrue(rect.left >= 0 && rect.right <= frame.width)
+                    assertTrue(targets.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                }
+                assertEquals(direction == View.LAYOUT_DIRECTION_RTL, targets.first().left > targets.last().left)
+            }
+            play.performLongClick()
+            val picker = host.currentPage!!
+            assertTrue(picker.tree().any { it.contentDescription == "Focus on: Inbox sketch" })
+            picker.dismiss()
+            until { host.currentPage == null }
+            assertTrue(host.app.view!!.isNull("session"))
+            play.performClick()
+            until { action(Design.backToPlan) != null }
+            assertEquals(task().getString("id"), host.app.view!!.getJSONObject("session").getString("task"))
+            assertEquals("", task().getString("day"))
+            action(Design.backToPlan)!!.navigateBack()
+            assertTrue(action("Open Inbox, 1 open")!!.isSelected)
+            assertTrue(action(Design.expandTimer) != null && action(Design.pomodoro) == null)
+            assertTrue(root.tree().none { it.isShown && it is TextView && it.text == Design.emptyInbox })
+            action("Timer options")!!.performClick()
+            action(endKeepingTask)!!.performClick()
+            until { action("Start Inbox sketch") != null }
+            assertEquals("", task().getString("day"))
+            assertEquals(45, task().getInt("minutes"))
+            assertTrue(action("Schedule Inbox sketch for Today") != null && action(Design.pomodoro) != null)
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
     fun durationChooserValidatesAndSurvivesRotation() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView
@@ -622,9 +694,14 @@ class AgendaTest {
         assertEquals("1", field().text.toString())
         field().setText("1441")
         assertFalse(page().fieldAction!!.isEnabled)
+        val invalid = field().createAccessibilityNodeInfo()
+        assertTrue(invalid.isContentInvalid)
+        assertEquals(Design.durationRange, invalid.error.toString())
         page().fieldAction!!.performClick()
-        assertTrue(page().tree().filterIsInstance<TextView>().any { it.text == Design.durationRange })
+        assertTrue(page().tree().filterIsInstance<TextView>().any { it.isShown && it.text == Design.durationRange })
         field().setText("67")
+        assertFalse(field().createAccessibilityNodeInfo().isContentInvalid)
+        assertTrue(page().fieldAction!!.isEnabled)
         page().tree().filterIsInstance<android.widget.CheckBox>().single().performClick()
         controller.recreate()
         until { controller.get().currentPage != null }
@@ -1624,6 +1701,7 @@ class AgendaTest {
         field().setText("Sketch")
         option("Today · No estimate").performClick()
         option("More").performClick()
+        assertTrue(option("Time estimate").isShown)
         field().setText("82")
         controller.recreate()
         shadowOf(Looper.getMainLooper()).idle()
@@ -1961,7 +2039,8 @@ class AgendaTest {
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
         until { activity.currentPage == null && control("Complete Inbox idea") != null }
-        assertTrue(control("Start Inbox idea") == null)
+        assertTrue(control("Start Inbox idea")!!.isLongClickable)
+        assertTrue(control("Schedule Inbox idea for Today")!!.isClickable)
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
         control("Open Today")!!.selectTab()
         val tomorrow = LocalDate.now().plusDays(1)
