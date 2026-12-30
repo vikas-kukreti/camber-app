@@ -143,7 +143,7 @@ struct FocusScreen: View {
             }
         }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)
             .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
-            .animation(reduced ? nil : Design.phaseMotion, value: phase)
+            .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
             .animation(reduced ? nil : Design.phaseMotion, value: store.hideTime)
     }
 }

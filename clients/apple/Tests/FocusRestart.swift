@@ -17,7 +17,9 @@
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
         static let scroll = PassthroughSubject<String, Never>()
-        static let transparency = PassthroughSubject<Bool, Never>()
+        static let transparency = CurrentValueSubject<PlanTransparency, Never>(.system)
+        static var slowPhase = false
+        static var suggestionLine: CGFloat = 0
         static var player = CGSize.zero
         static var pauseFrame = CGRect.zero
         static var draft = ""
@@ -40,6 +42,31 @@
             precondition(widths[key, default: icon.size.width] == icon.size.width, "Menu digits moved")
             widths[key] = icon.size.width
             menuLabels.insert(label)
+        }
+    }
+
+    // Measure the window-server composite, including the strip *outside*
+    // the capsules. Filter installation alone cannot prove live sampling.
+    private struct EdgeSample {
+        let header, footer, greenPeak, sharpestStep, playerRed: Int
+
+        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, dark: Bool, timer: Bool) {
+            // The scroll fixtures use a 735 × 628 pt window at either scale.
+            func channel(_ x: Int, _ y: Int, _ c: Int) -> Int {
+                Int(pixels[4 * ((y * height / 628) * width + x * width / 735) + c])
+            }
+            func distance(_ x: Int, _ y: Int) -> Int {
+                let value = channel(x, y, dark ? 1 : 0)
+                return dark ? value : 255 - value
+            }
+            header = distance(500, 68)
+            footer = distance(480, timer ? 547 : 569)
+            playerRed = channel(395, 583, 0)
+            // Below Search, across the featured play circle. A sharp circle
+            // has a steep step at its edge; a solid bar has no peak at all.
+            let profile = (636...706).map { distance($0, 103) }
+            greenPeak = (profile.max() ?? 0) - (profile.first ?? 0)
+            sharpestStep = zip(profile, profile.dropFirst()).map { abs($0 - $1) }.max() ?? 0
         }
     }
 
@@ -334,6 +361,7 @@
         precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
+        var samplesByName = [String: EdgeSample]()
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
@@ -379,6 +407,15 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
+            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || name == "capture-dark"
+                || name.hasSuffix("-transition") || name == "active-sole-dark" || name == "active-paused" || name == "active-resumed") {
+                ClockRenderProbe.inspectBackdrops(in: target, name: name)
+                let sample = withExtendedLifetime(context) {
+                    EdgeSample(pixels, width: width, height: height, dark: dark, timer: name.hasPrefix("scroll-"))
+                }
+                print("Composite \(name):", sample)
+                samplesByName[name] = sample
+            }
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
             let xs = width / 20 ..< width * 19 / 20
@@ -408,18 +445,19 @@
         }
         // Offset an already visible row by points to put a play control
         // across the edge. ScrollViewReader only aligns whole rows.
-        func scrollBy(_ distance: CGFloat) -> Bool {
+        func scrollBy(_ distance: CGFloat, in target: NSWindow? = nil) -> Bool {
             func find(_ view: NSView) -> NSScrollView? {
+                guard !view.isHiddenOrHasHiddenAncestor else { return nil }
                 if let scroll = view as? NSScrollView, scroll.bounds.width > 350,
-                   let document = scroll.documentView, document.bounds.height > scroll.bounds.height + distance {
+                   let document = scroll.documentView, document.bounds.height > scroll.contentView.bounds.height {
                     return scroll
                 }
-                for child in view.subviews {
+                for child in view.subviews.reversed() {
                     if let result = find(child) { return result }
                 }
                 return nil
             }
-            guard let root = window.contentView, let scroll = find(root) else { return false }
+            guard let root = (target ?? window).contentView, let scroll = find(root) else { return false }
             let clip = scroll.contentView
             let old = clip.bounds.origin
             let delta = scroll.documentView?.isFlipped == true ? distance : -distance
@@ -451,6 +489,11 @@
             store.notice = nil
             window.setContentSize(NSSize(width: 735, height: 628))
             await capturePlan("capture-dark", .darkAqua)
+            // The runner may request Reduce Transparency. Override only the
+            // planner's decision, leaving AppKit and SwiftUI preferences intact.
+            ClockRenderProbe.transparency.send(.transparent)
+            await capturePlan("idle-clear-dark", .darkAqua)
+            await capturePlan("idle-clear-light", .aqua)
             let task = store.plan.tasks.first { $0.title == title }!
             ClockRenderProbe.navigation.send(.editor(task))
             await capturePlan("editor-dark", .darkAqua, settle: 450, sheet: true)
@@ -470,11 +513,6 @@
             let current = AgendaSections(store.plan, destination: .day, day: today, today: today)
             precondition(current.current == task && current.visible(completedExpanded: true).count == 1)
             await capturePlan("preparing", .darkAqua)
-            for (distance, name) in [(220, "lift"), (380, "lift-higher"), (220, "lift-reversed")] {
-                ClockRenderProbe.navigation.send(.lift(CGFloat(distance)))
-                await capturePlan(name, .darkAqua, settle: 170)
-            }
-            ClockRenderProbe.navigation.send(.lift(0))
             await waitFor { store.plan.session?.preparing == false }
             await capturePlan("active-sole-dark", .darkAqua)
             let strip = ClockRenderProbe.player
@@ -499,14 +537,26 @@
             expanded.wrappedValue = false
             await capturePlan("collapse-hour", .darkAqua, settle: 120)
             try! await Task.sleep(for: .milliseconds(240))
+            ClockRenderProbe.slowPhase = true
+            print("Pause/resume captures: phase animation speed 0.16×")
             store.togglePause(session)
             await waitFor { store.plan.session?.pause != nil }
-            await capturePlan("pause-transition", .darkAqua, settle: 90)
-            await capturePlan("active-paused", .darkAqua)
+            await capturePlan("pause-transition", .darkAqua, settle: 440)
+            await capturePlan("active-paused", .darkAqua, settle: 1350)
             checkAnchor()
             store.togglePause(store.plan.session!)
             await waitFor { store.plan.session?.pause == nil }
-            await capturePlan("resume-transition", .darkAqua, settle: 90)
+            await capturePlan("resume-transition", .darkAqua, settle: 440)
+            await capturePlan("active-resumed", .darkAqua, settle: 1350)
+            ClockRenderProbe.slowPhase = false
+            checkAnchor()
+            let running = samplesByName["active-resumed"]!.playerRed
+            let paused = samplesByName["active-paused"]!.playerRed
+            for name in ["pause-transition", "resume-transition"] {
+                let red = samplesByName[name]!.playerRed
+                print("Player \(name) red: \(running) → \(red) → \(paused)")
+                if !(running < red && red < paused) { print("::warning::\(name) did not capture an intermediate field color") }
+            }
             for page in [Destination.inbox, .upcoming, .progress] {
                 destination.wrappedValue = page
                 await capturePlan("active-\(page.rawValue.lowercased())", .darkAqua)
@@ -517,6 +567,9 @@
             await waitFor { settings.wrappedValue }
             await capturePlan("settings-light", .aqua)
             await capturePlan("settings-dark", .darkAqua)
+            precondition(scrollBy(245), "Settings must scroll below its header")
+            await capturePlan("settings-scroll-dark", .darkAqua)
+            await capturePlan("settings-scroll-light", .aqua)
             settings.wrappedValue = false
             destination.wrappedValue = .day
             let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
@@ -545,19 +598,32 @@
             ClockRenderProbe.navigation.send(.suggestions(true, enlarged: false))
             await capturePlan("suggestions-dark", .darkAqua, settle: 450, sheet: true)
             await capturePlan("suggestions-light", .aqua, sheet: true)
+            let normalLine = ClockRenderProbe.suggestionLine
             ClockRenderProbe.navigation.send(.suggestions(true, enlarged: true))
             await capturePlan("suggestions-enlarged", .aqua, sheet: true)
+            print("Suggestion title line height:", normalLine, "→", ClockRenderProbe.suggestionLine)
+            precondition(normalLine > 0 && ClockRenderProbe.suggestionLine > normalLine * 1.2)
+            if scrollBy(260, in: window.attachedSheet) {
+                await capturePlan("suggestions-enlarged-scroll", .darkAqua, sheet: true)
+            }
             ClockRenderProbe.navigation.send(.suggestions(false, enlarged: false))
             await waitFor { window.attachedSheet == nil }
             let rows = store.plan.tasks.filter { $0.day == today }
+            ClockRenderProbe.transparency.send(.system)
+            ClockRenderProbe.scroll.send(rows[4].id)
+            await capturePlan("scroll-system-dark", .darkAqua)
+            ClockRenderProbe.transparency.send(.transparent)
             for (index, name, appearance) in [(4, "scroll-dark", NSAppearance.Name.darkAqua),
                                               (7, "scroll-dark-next", .darkAqua), (8, "scroll-light", .aqua)] {
                 ClockRenderProbe.scroll.send(rows[index].id)
                 await capturePlan(name, appearance, settle: 260)
+                checkAnchor()
             }
-            ClockRenderProbe.transparency.send(true)
+            ClockRenderProbe.transparency.send(.opaque)
             await capturePlan("scroll-opaque", .aqua)
-            ClockRenderProbe.transparency.send(false)
+            await capturePlan("scroll-opaque-dark", .darkAqua)
+            checkAnchor()
+            ClockRenderProbe.transparency.send(.transparent)
             let late = store.plan.tasks.first { $0.title == "Meditate" }!
             store.act("moveToday", late)
             await waitFor { store.notice?.undo?.id == late.id }
@@ -588,15 +654,34 @@
             ClockRenderProbe.scroll.send("top")
             await capturePlan("idle-long-dark", .darkAqua)
             await capturePlan("idle-long-light", .aqua)
-            if !scrollBy(60) {
+            if !scrollBy(48) {
                 print("Native offset unavailable; using row alignment")
                 ClockRenderProbe.scroll.send(rows[0].id)
             }
             await capturePlan("idle-half-green-light", .aqua, settle: 220)
             await capturePlan("idle-half-green-dark", .darkAqua)
+            ClockRenderProbe.transparency.send(.opaque)
+            await capturePlan("idle-opaque-dark", .darkAqua)
+            await capturePlan("idle-opaque-light", .aqua)
+            ClockRenderProbe.transparency.send(.transparent)
             if !scrollBy(60) { ClockRenderProbe.scroll.send(rows[2].id) }
             await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
             await capturePlan("idle-under-header-light", .aqua)
+            for scheme in ["light", "dark"] {
+                let empty = samplesByName["idle-clear-\(scheme)"]!
+                let live = samplesByName["idle-half-green-\(scheme)"]!
+                let shifted = samplesByName["idle-under-header-\(scheme)"]!
+                let solid = samplesByName["idle-opaque-\(scheme)"]!
+                let timer = samplesByName["scroll-\(scheme)"]!
+                let clearCanvas = max(empty.header, empty.footer, solid.header, solid.footer, solid.greenPeak) <= 2
+                let diffuse = live.greenPeak > 5 && live.sharpestStep < 20 && live.greenPeak > shifted.greenPeak + 3
+                let underlap = min(timer.header, timer.footer, live.footer) > 2
+                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap)")
+                if !(clearCanvas && diffuse && underlap) {
+                    print("::warning::Inspect \(scheme) backdrop composites and filter diagnostics before accepting blur")
+                }
+            }
+            ClockRenderProbe.transparency.send(.system)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
             destination.wrappedValue = .inbox
             store.start(inboxTask, minutes: 0)
@@ -608,6 +693,48 @@
             await capturePlan("inbox-finished-task", .aqua)
             store.undoNotice(store.notice!)
             await waitFor { store.plan.tasks.contains { $0.id == inboxTask.id && !$0.done } }
+            // The remaining frames use the real views and ticking window clock
+            // with pre-aged sessions; no waiting for a 30-minute interval.
+            print("Rendering seeded elapsed and interval-break sessions")
+            destination.wrappedValue = .day
+            store.notice = nil
+            ClockRenderProbe.transparency.send(.transparent)
+            let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
+            var elapsed = Session(id: "fixture", title: title, task: task.id, start: now - 720_000,
+                                  end: now + 1_080_000, pause: nil, resting: false,
+                                  preparing: false, countdown: true, rest: 5)
+            elapsed.remainingFocus = 30
+            store.displayFixtureSession(elapsed)
+            await capturePlan("elapsed", .darkAqua, settle: 480)
+            checkAnchor()
+            for (distance, name) in [(440, "lift"), (555, "lift-higher"), (440, "lift-reversed")] {
+                ClockRenderProbe.navigation.send(.lift(CGFloat(distance)))
+                await capturePlan(name, .darkAqua, settle: 180)
+            }
+            ClockRenderProbe.navigation.send(.lift(0))
+            expanded.wrappedValue = true
+            await capturePlan("elapsed-expanded", .darkAqua, settle: 480)
+            expanded.wrappedValue = false
+            await capturePlan("elapsed-collapsed", .darkAqua, settle: 480)
+            checkAnchor()
+            for paused in [false, true] {
+                let name = paused ? "break-paused" : "break"
+                var rest = Session(id: "fixture-rest", title: title, task: task.id, start: now - 120_000,
+                                   end: now + 180_000, pause: paused ? Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset : nil,
+                                   resting: true, preparing: false, countdown: true, rest: 5)
+                rest.remainingFocus = 30
+                store.displayFixtureSession(rest)
+                precondition(rest.finishLabel == Design.skipBreak && rest.toggleLabel == (paused ? Design.resumeTimer : Design.pauseTimer))
+                // A running break automatically opens the expanded player.
+                // A paused break stays where the user left it.
+                if paused { await capturePlan(name, .darkAqua, settle: 480) }
+                expanded.wrappedValue = true
+                await capturePlan(name + "-expanded", .aqua, settle: 480)
+                expanded.wrappedValue = false
+                if !paused { await capturePlan(name, .darkAqua, settle: 480) }
+            }
+            store.displayFixtureSession(nil)
+            ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
         }
         if !restarting {

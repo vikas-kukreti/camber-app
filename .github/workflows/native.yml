@@ -18,7 +18,10 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: bash clients/apple/build.sh "$SDK"
+      - name: Build native window fixture
+        run: |
+          sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build/' clients/apple/build.sh > clients/apple/verify-window.sh
+          bash clients/apple/verify-window.sh "$SDK"
       - name: Start a Pomodoro and reopen with the timer running
         working-directory: clients/apple
         run: |
@@ -34,6 +37,7 @@ jobs:
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys, os
           for args in ([], ["--restart"]):
+              # Each pass now includes native window captures at multiple sizes.
               with subprocess.Popen([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:
                   try:
                       status = task.wait(timeout=90)

@@ -2484,7 +2484,11 @@ struct Agenda: View {
         .background {
             Color.clear
                 .planMaterial(session.style.field(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius), tint: 0.62)
+                #if os(macOS)
+                .animation(Design.timerPhaseMotion(reduced: reduceMotion), value: session.style.phase)
+                #else
                 .animation(reduceMotion ? nil : Design.phaseMotion, value: session.style.phase)
+                #endif
         }
         #if os(iOS)
         .overlay {
