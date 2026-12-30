@@ -87,42 +87,69 @@ def enter_immersive():
     return find("Exit immersive mode", role="android.widget.Button")
 
 
-def immersive(name, topic, *, hidden=False, compact=False, exit_key=None):
-    if compact:
-        tap("Timer options")
-    bounds = enter_immersive()
-    title = find(re.escape(topic), ("text",))
-    timer = r"\d{1,2}:\d{2}(:\d{2})?"
-    if not hidden:
-        digits = find(timer, ("text",))
-        assert title[3] < digits[1] and digits[3] - digits[1] > title[3] - title[1]
+def capture_immersive(name, topic, hidden):
     capture(name)
     tree = device.dump_hierarchy(root_in_active=True)
     (out / f"{name}.xml").write_text(tree)
-    nodes = [n for n in ET.fromstring(tree).iter("node") if n.get("package") == package]
-    assert [n.get("content-desc") for n in nodes if n.get("clickable") == "true"] == ["Exit immersive mode"]
-    texts = [n.get("text") for n in nodes if n.get("text")]
+    root = ET.fromstring(tree).find("node")
+    assert root is not None and root.get("package") == package, name
+    nodes = list(root.iter("node"))
+    controls = [n for n in nodes if n.get("clickable") == "true"]
+    assert [n.get("content-desc") for n in controls] == ["Exit immersive mode"]
+    assert controls[0].get("class") == "android.widget.Button"
+    assert controls[0].get("bounds") == root.get("bounds"), (name, controls[0].get("bounds"), root.get("bounds"))
+    labels = [n for n in nodes if n.get("text")]
+    texts = [n.get("text") for n in labels]
+    boxes = [tuple(map(int, re.findall(r"-?\d+", n.get("bounds")))) for n in labels]
     if hidden:
         assert texts == [topic], texts
     else:
+        timer = r"\d{1,2}:\d{2}(:\d{2})?"
         assert len(texts) == 2 and texts[0] == topic and re.fullmatch(timer, texts[1]), texts
+        title, digits = boxes
+        assert title[3] < digits[1] and digits[3] - digits[1] > title[3] - title[1], boxes
     with Image.open(out / f"{name}.png") as capture_image:
         image = capture_image.convert("RGB")
         w, h = image.size
-        assert bounds == [0, 0, w, h], bounds
-        # No status icons, navigation strip, clock rail or other rendered chrome.
-        assert image.crop(title).getbbox()
-        image.paste("black", title)
-        if not hidden:
-            assert image.crop(digits).getbbox()
-            image.paste("black", digits)
+        # API 34 may report the last pixel rather than the exclusive right/bottom.
+        x, y, right, bottom = map(int, re.findall(r"-?\d+", root.get("bounds")))
+        assert (x, y) == (0, 0) and w - 1 <= right <= w and h - 1 <= bottom <= h, \
+            (name, root.get("bounds"), image.size)
+        # Always inspect the full screenshot, including the final row and column.
+        for box in boxes:
+            assert 0 < box[0] < box[2] < w and 0 < box[1] < box[3] < h, (name, box)
+            assert image.crop(box).getbbox(), (name, box)
+            image.paste("black", box)
         assert not image.getbbox(), (name, image.getbbox())
+    return (w, h), texts, boxes
+
+
+def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_key=None):
+    if compact:
+        tap("Timer options")
+    enter_immersive()
+    entered = time.monotonic()
+    (w, h), texts, boxes = capture_immersive(name, topic, hidden)
+    if paused:
+        # The first shift is from center to upper left. Capture after the motion
+        # settles and use the new label bounds for the full-screen black check.
+        assert abs(boxes[0][0] + boxes[0][2] - w) <= 2, boxes
+        time.sleep(max(0, entered + 60 - time.monotonic()))
+        size, later, shifted = capture_immersive(name + "-shifted", topic, hidden)
+        assert size == (w, h) and later == texts, (size, texts, later)
+        dx = shifted[0][0] - boxes[0][0]
+        dy = shifted[0][1] - boxes[0][1]
+        assert dx < 0 and dy < 0, (boxes, shifted)
+        for before, after in zip(boxes, shifted):
+            assert all(abs(b - a - delta) <= 1 for a, b, delta in zip(before, after, (dx, dy, dx, dy))), \
+                (boxes, shifted)
     if exit_key:
         shell("input", "keyevent", exit_key)
     else:
         shell("input", "tap", w // 5, h // 4)
     find("Expand timer" if compact else "Back to plan")
     find("Timer options")
+    find("Resume" if paused else "Pause")
     capture(name + "-return")
 
 
@@ -900,7 +927,8 @@ def locked_timer():
         card = timer_record()
         assert "Pause" in card
         assert all(s not in tree and s not in card for s in
-                   ("Private task", "Private step", "Back to plan", "Finish task", "End session", "Skip break"))
+                   ("Private task", "Private step", "Back to plan", "Finish task", "End session", "Skip break",
+                    "Immersive mode", "Exit immersive mode", "Timer options"))
         return initial_hide
 
     def unlock():
@@ -925,6 +953,7 @@ def locked_timer():
 
     try:
         enter_immersive()
+        find("Private task", ("text",))
         hide = lock()
         tap("Pause")
         find("Resume")
@@ -941,6 +970,7 @@ def locked_timer():
     finally:
         unlock()
     find("Complete step: Private step")
+    find("Immersive mode")
     capture("unlocked-checklist")
     tap("Complete step: Private step")
     assert device(description="Complete step: Private step").wait_gone(timeout=6)
@@ -1872,7 +1902,7 @@ def scenario():
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
     check_timer_action("11-small-long-pause", "Resume")
-    immersive("11-immersive-paused", "Review design notes", compact=True)
+    immersive("11-immersive-paused", "Review design notes", compact=True, paused=True)
     # A paused timer keeps the digits still while the action labels stack.
     # Retrace the same gesture to check the reverse path too.
     left, top, right, bottom = find("Expand timer")
