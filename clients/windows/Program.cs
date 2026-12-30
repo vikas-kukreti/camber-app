@@ -449,12 +449,12 @@ sealed partial class Agenda : Window
         catch (InvalidOperationException) { } // No audio device available.
     });
     static bool Preparing(JsonNode s) => (bool)s["preparing"]!;
-    string Phase(JsonNode s)
+    string Phase(JsonNode s, bool withCountdown = true)
     {
         if (s["pause"] != null) return (bool)s["resting"]! ? "Break paused" : Design.Paused;
         if (FocusPlan.CountingUp(s)) return "Counting up";
         bool rest = (bool)s["resting"]!;
-        if (Preparing(s)) return hideTime ? (rest ? "Starting break" : "Starting focus") :
+        if (Preparing(s)) return hideTime || !withCountdown ? (rest ? "Starting break" : "Starting focus") :
             rest ? Design.BreakIn : Design.FocusIn;
         return rest ? Design.OnBreak : Design.Focusing;
     }
@@ -680,7 +680,7 @@ sealed partial class Agenda : Window
         {
             var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
             ClockLine(clock, clockDigits, signal, Phase(s), hideTime);
-            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { clock } };
+            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             // A full interval description can crowd the task out of a
             // one-line preview. Keep it in the tooltip and expanded view.
             var description = upcoming == null ? SessionTitle(s) : $"{Design.NextUp} · {upcoming}";
@@ -688,7 +688,7 @@ sealed partial class Agenda : Window
             task.ToolTip = description;
             details.Children.Add(task);
             details.Children.Add(ElapsedBar(signal, timed, out miniProgress));
-            var expand = expandTimer = RowButton(ReadingRow(details, grip, details), Expand);
+            var expand = expandTimer = RowButton(PlayerDetails(clock, grip, details), Expand);
             expand.Foreground = signal;
             Track(expand, "expand");
             expand.ToolTip = $"{Design.ExpandTimer}: {description}";
@@ -726,11 +726,11 @@ sealed partial class Agenda : Window
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
-            card.Children.Add(PlayerStrip(clock, details, expand, toggle, finish, more));
+            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more));
             return Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
         }
         var layout = new DockPanel { Background = Paper };
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 620, Margin = new Thickness(24) };
+        var stack = new StackPanel();
         var back = BackToPlan(() => overlay?.Close());
         Track(back, "back");
         var capture = SymbolButton(Symbol.Add, "Capture a distraction", () => SessionEntry(), Paper, Accent);
@@ -758,14 +758,11 @@ sealed partial class Agenda : Window
         if (reveal) Appear(phase);
         Center(stack, phase);
         var heading = Text(rest ? Design.BreakTitle : title, Design.TimerTitle);
-        heading.TextTrimming = TextTrimming.CharacterEllipsis;
-        heading.MaxHeight = 132;
         Center(stack, heading);
         if (current?["resumeNote"]?.ToString() is { Length: > 0 } savedNote)
         {
-            var note = Text("Resume: " + savedNote, 16, signal);
-            note.MaxHeight = 74;
-            note.TextTrimming = TextTrimming.CharacterEllipsis;
+            var note = Text("Resume: " + savedNote, Design.SectionTitle, signal);
+            note.MaxWidth = 700;
             Center(stack, note);
         }
         if (rest)
@@ -806,31 +803,31 @@ sealed partial class Agenda : Window
         largeClock = Text("", Design.TimerDigits * 2);
         System.Windows.Documents.Typography.SetNumeralAlignment(largeClock, FontNumeralAlignment.Tabular);
         largeClock.TextWrapping = TextWrapping.NoWrap;
-        if (!hideTime) stack.Children.Add(new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
-            Height = 148, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 16) });
+        var digits = hideTime ? null : new Viewbox { Child = largeClock, StretchDirection = StretchDirection.DownOnly,
+            HorizontalAlignment = HorizontalAlignment.Center };
+        var timing = new StackPanel();
         focusProgress = null;
         if (timed)
         {
             var bar = ElapsedBar(signal, true, out focusProgress);
             bar.MaxWidth = 430;
             bar.Margin = new Thickness(0, 0, 0, 10);
-            stack.Children.Add(bar);
+            timing.Children.Add(bar);
             var end = FocusPlan.LocalEnd(s, DateTimeOffset.Now);
             var detail = !running || Preparing(s) ? $"{((long)s["end"]! - (long)s["start"]!) / 60000} min {(rest ? "break" : "focus")}" :
                 rest || (int)s["rest"]! == 0 ? $"Ends {end:t}" : $"{s["rest"]} min break at {end:t}";
-            Center(stack, Text(detail, Design.Metadata, Muted));
+            Center(timing, Text(detail, Design.Metadata, Muted));
         }
         var controls = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        controls.Margin = new Thickness(0, 42, 0, 6);
         controls.Children.Add(toggle);
         controls.Children.Add(finish);
-        stack.Children.Add(controls);
+        var secondary = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
         if (retained != null)
         {
             var continueTask = SymbolButton(Symbol.Play, FocusPlan.ContinueTask, ContinueTask, Brushes.Transparent, signal);
             DescribeStart(continueTask, StartMinutes(retained), $"End break and continue {retained["title"]}");
             Track(continueTask, "continue");
-            stack.Children.Add(continueTask);
+            secondary.Children.Add(continueTask);
         }
         if (current != null)
         {
@@ -838,10 +835,10 @@ sealed partial class Agenda : Window
             var note = SymbolButton(Symbol.Edit, ResumeNoteAction(current), () => SessionEntry(current), Paper, Accent, Design.Metadata);
             Track(stop, "stop");
             Track(note, "note");
-            stack.Children.Add(new WrapPanel { Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Center, Children = { note, stop } });
+            secondary.Children.Add(note);
+            secondary.Children.Add(stop);
         }
-        layout.Children.Add(new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        layout.Children.Add(ExpandedPlayer(stack, digits, timing, controls, secondary, EndAndKeepOpen));
         return layout;
     }
 
@@ -1026,7 +1023,6 @@ sealed partial class Agenda : Window
             var details = TaskDetails(t, overdue || outsideDay, featuredMinutes: featuredMinutes);
             var meta = TaskDetails(t, outsideDay, compact: true, featuredMinutes: featuredMinutes);
             if (!featured && !active && t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
-            var move = overdue ? ScheduleButton(t, true) : null;
             var body = new StackPanel();
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, featured ? FeaturedInk : done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
@@ -1064,6 +1060,7 @@ sealed partial class Agenda : Window
                 metadata.Inlines.Clear();
                 metadata.Inlines.Add(new System.Windows.Documents.Run(date) { Foreground = Danger });
                 if (meta.Length > 0) metadata.Inlines.Add(" · " + meta);
+                meta = meta.Length > 0 ? $"{date} · {meta}" : date;
                 details = $"{Design.Overdue} · {details}";
             }
             // WPF can defer updating Text after adding a colored date to Inlines.
@@ -1088,6 +1085,7 @@ sealed partial class Agenda : Window
                 else ShowProblem("This series is no longer available.", Design.EditTask);
             }
             var edit = TaskButton(body, preview ? ViewTask : Edit, t, preview, active);
+            var move = overdue ? ScheduleButton(t, true, edit, meta) : null;
             var namePrefix = preview ? "View " : "Edit ";
             if (featured)
             {
@@ -1153,8 +1151,11 @@ sealed partial class Agenda : Window
         {
             var start = DateTime.Today.AddMinutes((int)slot);
             var end = start.AddMinutes(minutes);
+            var nextDay = compact ? Design.NextDay.Replace(' ', '\u00a0') : Design.NextDay;
+            // Prefer a line break before the range over one at the en dash.
+            var dash = compact ? "\u2060–\u2060" : "–";
             parts.Add(minutes == 0 ? $"{start:HH:mm}" :
-                $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + Design.NextDay : ""));
+                $"{start:HH:mm}{dash}{end:HH:mm}" + (end.Date > start.Date ? " " + nextDay : ""));
         }
         if (minutes > 0 && featuredMinutes != minutes)
         {

@@ -13,6 +13,7 @@ static partial class UI
     internal static double WidestLabel(int size, params string[] choices)
     {
         var sample = Text("", size);
+        System.Windows.Documents.Typography.SetNumeralAlignment(sample, FontNumeralAlignment.Tabular);
         double width = 0;
         foreach (var choice in choices)
         {
@@ -77,6 +78,34 @@ static partial class UI
         };
     }
 
+    // The edit and schedule columns trade space. Their combined width stays
+    // constant when the caption changes and excludes the live timer action.
+    internal static void FitScheduleCaption(Button button, TextBlock caption, Button edit, string title, string metadata)
+    {
+        // The calendar already has its own padding. Keep the title aligned
+        // and use the space on its right for the complete overnight range.
+        edit.Padding = new Thickness(edit.Padding.Left, edit.Padding.Top, 2, edit.Padding.Bottom);
+        caption.Visibility = Visibility.Collapsed;
+        double required = 0;
+        void Arrange()
+        {
+            if (edit.ActualWidth == 0) return;
+            if (required == 0)
+            {
+                var text = Math.Max(WidestLabel(Design.TaskTitle, title), WidestLabel(Design.Metadata, metadata));
+                var action = WidestLabel(Design.ActionLabelSize, caption.Text) + caption.Margin.Left + 21;
+                // Include both button templates' three-unit target gutters.
+                required = text + edit.Padding.Left + edit.Padding.Right + action +
+                    button.Padding.Left + button.Padding.Right + 12 + Design.ControlGap;
+            }
+            caption.Visibility = Grid.GetRow(button) == Grid.GetRow(edit) && edit.ActualWidth + button.ActualWidth >= required
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+        edit.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+        button.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+        OnTypeChange(button, () => { required = 0; Arrange(); });
+    }
+
     internal static Grid TaskActions(Button edit, FrameworkElement? trailing, FrameworkElement? leading = null, Button? schedule = null)
     {
         var row = ReadingRow(edit, leading, edit, schedule, trailing);
@@ -86,19 +115,28 @@ static partial class UI
             // squeezing its name into a column narrower than a single word.
             var last = Grid.GetColumn(phase);
             var inset = phase.Margin;
+            var padding = edit.Padding;
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             void Arrange()
             {
                 var below = row.ActualWidth < TypeSize(330);
+                var alone = below && schedule == null;
                 Grid.SetRow(phase, below ? 1 : 0);
-                Grid.SetColumn(phase, below ? Grid.GetColumn(edit) : last);
-                Grid.SetColumnSpan(phase, below ? last - Grid.GetColumn(edit) + 1 : 1);
-                phase.HorizontalAlignment = below ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-                phase.Margin = below ? new Thickness(2, 0, 0, 0) : inset;
+                Grid.SetColumn(phase, alone ? Grid.GetColumn(edit) : last);
+                Grid.SetColumnSpan(phase, alone ? last - Grid.GetColumn(edit) + 1 : 1);
+                phase.HorizontalAlignment = alone ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                phase.Margin = alone ? new Thickness(2, 0, 0, 0) : inset;
                 var alignment = below ? VerticalAlignment.Top : VerticalAlignment.Stretch;
                 if (leading != null) leading.VerticalAlignment = alignment;
-                if (schedule != null) schedule.VerticalAlignment = alignment;
+                if (schedule != null)
+                {
+                    // Keep the two actions together. The full first row can
+                    // then fit the overnight time range and its day label.
+                    Grid.SetRow(schedule, below ? 1 : 0);
+                    Grid.SetColumnSpan(edit, below ? last - Grid.GetColumn(edit) + 1 : 1);
+                    edit.Padding = below ? new Thickness(padding.Left, 0, padding.Right, 0) : padding;
+                }
             }
             row.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
             OnTypeChange(row, Arrange);
@@ -108,7 +146,8 @@ static partial class UI
 
     internal static Border TaskRow(int index, int count, FrameworkElement leading, Button edit,
         Button? schedule, FrameworkElement? trailing) =>
-        GroupRow(TaskActions(edit, trailing, leading, schedule), index, count, new Thickness(6, 8, 10, 8));
+        GroupRow(TaskActions(edit, trailing, leading, schedule), index, count,
+            new Thickness(6, 8, trailing is TimerDisclosure ? 6 : 10, 8));
 
     internal static Border Card(UIElement content, Brush? fill = null, Thickness? padding = null,
         double radius = Design.CardRadius, Thickness margin = default) => new()
