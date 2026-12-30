@@ -1286,7 +1286,11 @@ struct Agenda: View {
                 store.save(Item(title: "Book train tickets")) {}
                 store.send("goal", ["minutes":60])
                 for name in ["Water the plants", "Book tickets", "Call the print shop", "Check the mail", "Go for a walk", "Organize photos", "Pack for the weekend", "Pick up groceries", "Plan the team workshop", "Plan tomorrow", "Read the proposal", "Send a note", "Walk the dog", "Look at the designs", "Finish the report", "Make dinner", "Schedule the review", "Read a book", "Budget for next week", "Update board", "Lunch", "Clean the desk"] {
-                    store.save(Item(title: name, day: today.day)) {}
+                    store.save(Item(title: name, day: today.day)) {
+                        if name == "Clean the desk" && store.plan.tasks.count >= 28 {
+                            try! Data("seeded".utf8).write(to: URL.documentsDirectory.appendingPathComponent("ready"))
+                        }
+                    }
                 }
             } else if key == "progress" || key == "filtered" { destination = .progress }
             else if key == "upcoming" { destination = .upcoming }
