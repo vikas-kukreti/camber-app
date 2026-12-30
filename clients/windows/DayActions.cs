@@ -268,7 +268,7 @@ sealed partial class Agenda
                 };
             }
         }
-        Section("Earlier tasks", open.Where(t => t["day"]!.ToString() != "" && string.CompareOrdinal(t["day"]!.ToString(), today) < 0));
+        Section(Design.Overdue, open.Where(t => t["day"]!.ToString() != "" && string.CompareOrdinal(t["day"]!.ToString(), today) < 0));
         Section(Design.Inbox, open.Where(t => t["day"]!.ToString() == ""));
         if (session == null) Section("Focus today", open.Where(t => t != recommended && t["day"]!.ToString() == today).Take(3), start: true);
         if (body.Children.Count == 0) body.Children.Add(Text("No suggestions for today.", 16, Muted));

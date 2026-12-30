@@ -142,6 +142,7 @@ enum Design {
     static let chooseAnother = "Choose another task"
     static let hideOtherTasks = "Hide other tasks"
     static let nextUp = "Up next"
+    static let overdue = "Overdue"
     static let allDone = "All done"
     static let yesterday = "Yesterday"
     static let viewTask = "View task"

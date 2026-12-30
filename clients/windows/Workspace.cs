@@ -24,7 +24,7 @@ sealed partial class Agenda
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3), MaxWidth = 680,
         Margin = new Thickness(Design.DesktopGutter, 6, Design.DesktopGutter, 0) };
     readonly System.Windows.Threading.DispatcherTimer clearNotice = new() { Interval = TimeSpan.FromSeconds(6) };
-    bool folded = true, earlierFolded = true, completedVisible, moreChoices;
+    bool folded = true, completedVisible, moreChoices;
     string? choicePrompt;
     Action? updateFocusTime;
     readonly List<Button> taskButtons = new();
@@ -252,7 +252,7 @@ sealed partial class Agenda
     {
         DismissNotice();
         inboxOpen = false;
-        if (selected != value.Date) folded = earlierFolded = true;
+        if (selected != value.Date) folded = true;
         date = value.Date == DateTime.Today ? null : value.Date;
         Draw();
         viewport.ScrollToTop();

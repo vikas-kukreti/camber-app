@@ -160,6 +160,27 @@ class AgendaTest {
             assertTrue(item.isShown && item.isFocusable && item.isClickable)
             assertTrue(item.width >= 48 && item.height >= 48)
         }
+        for (destination in PlanTab.entries) {
+            dock.transition(destination, destination, 1f)
+            val item = dock.getChildAt(destination.ordinal) as ViewGroup
+            val icon = item.getChildAt(0)
+            val label = item.getChildAt(1) as TextView
+            assertTrue(label.isShown && label.x >= icon.x + icon.width)
+            assertEquals(icon.y + icon.height / 2f, label.y + label.height / 2f, 1f)
+            assertTrue(label.width - label.paddingStart >= label.paint.measureText(label.text.toString()))
+            assertTrue(label.right <= item.width)
+            for (i in 0 until dock.childCount) assertTrue(dock.getChildAt(i).width >= 48)
+        }
+        dock.transition(PlanTab.Day, PlanTab.Day, 1f)
+        val upcoming = dock.getChildAt(PlanTab.Upcoming.ordinal) as ViewGroup
+        val idleWidth = upcoming.width
+        dock.transition(PlanTab.Day, PlanTab.Upcoming, .5f)
+        assertEquals(idleWidth, upcoming.width)
+        assertTrue(dock.tree().filterIsInstance<TextView>().none { it.isShown })
+        dock.transition(PlanTab.Day, PlanTab.Upcoming, .85f)
+        assertTrue(upcoming.getChildAt(1).isShown)
+        assertFalse(upcoming.clipToPadding || dock.clipChildren)
+        dock.transition(PlanTab.Day, PlanTab.Day, 1f)
         input.setText("Only today")
         input.requestFocusFromTouch()
         fun keyboard(height: Int) {
@@ -1680,15 +1701,29 @@ class AgendaTest {
                 .put("minutes", 15)
                 .put("repeat", "none")
         app.send(command("save").put("task", overdue))
-        until { root().tree().any { it.contentDescription == "Show earlier tasks" } }
-        assertTrue(root().tree().none { it.contentDescription == "Start Overdue task" })
-        root().button("Show earlier tasks").performClick()
+        until { root().tree().any { it.contentDescription == "Start Overdue task" } }
+        val heading = root().tree().filterIsInstance<TextView>().single { it.text == "Overdue · 1" }
+        assertTrue(heading.isAccessibilityHeading && !heading.isClickable)
+        assertEquals(controller.get().danger, heading.currentTextColor)
+        val date = root().tree().filterIsInstance<TextView>().single { it.text.startsWith("Yesterday · 15 min") }
+        val line = date.text as android.text.Spanned
+        val span = line.getSpans(0, line.length, android.text.style.ForegroundColorSpan::class.java).single()
+        assertEquals(controller.get().danger, span.foregroundColor)
+        assertEquals(0, line.getSpanStart(span))
+        assertEquals(Design.yesterday.length, line.getSpanEnd(span))
+        root().button("Move to today: Overdue task").performClick()
+        until { root().tree().none { it.contentDescription == "Move to today: Overdue task" } }
+        root().button("Undo").performClick()
+        until { root().tree().any { it.contentDescription == "Move to today: Overdue task" } }
+        root().menu("Inbox")
+        root().button("Open Today").selectTab()
         root().button("Start Overdue task")
         root().button("More options").performClick()
         assertTrue(form().tree().filterIsInstance<TextView>().any { it.text.endsWith("45m estimated") })
         form().button("Done").navigateBack()
         root().button("Complete Overdue task").performClick()
         until { root().tree().none { it.contentDescription == "Complete Overdue task" } }
+        assertTrue(root().tree().filterIsInstance<TextView>().none { it.text.startsWith("Overdue ·") })
         root().button("45 min")
         // Search the open series, not its completed occurrence. A sync arriving
         // while typing must not force the user to retype or overwrite it.

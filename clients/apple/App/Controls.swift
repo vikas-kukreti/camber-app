@@ -505,7 +505,6 @@ struct OpenDay: View {
     let timerLabel: String
     let today: Bool
     let start: () -> Void
-    var compact = false
     @Environment(\.colorScheme) private var scheme
     private var startLabel: String {
         let label = timerLabel == "Count up" ? "Count up" : "Start \(timerLabel)"
@@ -513,13 +512,9 @@ struct OpenDay: View {
     }
     var body: some View {
         VStack(spacing: 8) {
-            if compact {
-                Text("Nothing scheduled for today").font(Design.sectionHeading).foregroundStyle(Design.muted(scheme))
-            } else {
-                Companions(finished: completed > 0).id(completed > 0).padding(.bottom, 8)
-                Text(completed > 0 ? Design.allDone : Design.emptyDay)
-                    .font(.custom("GoogleSans-Regular", size: Design.emptyTitle, relativeTo: .title2))
-            }
+            Companions(finished: completed > 0).id(completed > 0).padding(.bottom, 8)
+            Text(completed > 0 ? Design.allDone : Design.emptyDay)
+                .font(.custom("GoogleSans-Regular", size: Design.emptyTitle, relativeTo: .title2))
             if focused > 0 {
                 let amount = focused < 60_000 ? "<1 min" : Design.durationText(Int(focused / 60_000))
                 Text("\(amount) focused" + (today ? " today" : ""))
@@ -1043,7 +1038,6 @@ struct TaskRow: View {
     private var metadata: String {
         var parts = [String]()
         if suggested { parts.append(Design.suggested) }
-        if overdue { parts.append(task.dateLabel) }
         if let range = task.timeRange { parts.append(range) }
         let minutes = focusMinutes ?? task.minutes
         if task.minutes > 0 && task.minutes != minutes {
@@ -1063,6 +1057,18 @@ struct TaskRow: View {
         return parts.joined(separator: " · ")
     }
 
+    private func detailText(_ detail: String) -> Text {
+        guard overdue, let due = Date.localDay.date(from: task.day) else { return Text(detail) }
+        let calendar = Calendar.current
+        let date = calendar.isDateInYesterday(due) ? Design.yesterday :
+            calendar.isDate(due, equalTo: .now, toGranularity: .year) ?
+                due.formatted(.dateTime.month().day()) : task.dateLabel
+        var line = AttributedString(date)
+        line.foregroundColor = Design.danger(scheme)
+        if !detail.isEmpty { line.append(AttributedString(" · " + detail)) }
+        return Text(line)
+    }
+
     private var title: some View {
         let detail = metadata
         return Button(action: edit) {
@@ -1075,9 +1081,12 @@ struct TaskRow: View {
                     .font(featured ? .system(size: titleSize, weight: .semibold, design: .rounded) : Design.taskHeading)
                     .lineSpacing(2).strikethrough(task.done)
                     .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
-                if !detail.isEmpty || !task.notes.isEmpty {
+                if overdue || !detail.isEmpty || !task.notes.isEmpty {
                     HStack(spacing: 5) {
-                        if !detail.isEmpty { Text(detail).monospacedDigit() }
+                        if overdue || !detail.isEmpty {
+                            detailText(detail).monospacedDigit()
+                                .accessibilityLabel(overdue ? "\(Design.overdue), \(task.dateLabel) \(detail)" : detail)
+                        }
                         if !task.notes.isEmpty {
                             Image(systemName: "note.text").controlSymbol().accessibilityLabel("Notes")
                         }

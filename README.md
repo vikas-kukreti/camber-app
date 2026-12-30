@@ -43,8 +43,10 @@ the dial open. On an empty day, use the start button to focus without a task.
 - **Suggestions.** On Today, open **… → Suggestions** to pick a task to focus on,
   bring an Inbox item into your day or reschedule earlier work. Recommendations
   use your schedule and recent focus history locally. Try five minutes if
-  you're having trouble starting. Unfinished work from previous days stays
-  folded under **Earlier tasks** until you choose to review it.
+  you're having trouble starting.
+- **Overdue.** Unfinished tasks from previous days stay expanded on Today,
+  just below **Up next**. The red count and dates show what’s still pending.
+  Start, complete or reschedule a task right from its row.
 - **Anytime reminder.** At 9 AM local time, Camber sends one notification
   counting today's open tasks without a start time. Change the time or turn
   it off in **Settings → Anytime reminder** on each device. Allow notifications

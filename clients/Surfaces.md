@@ -24,7 +24,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Only the dates follow an Android swipe; the list shifts slightly on selection unless motion is reduced. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
 | Plan | Date heading | all | Start with seven dates. The date and chevron expand to the month and return to the selected week. No separate mode button. |
-| Plan | Overdue | all | Distinct heading, original date and available actions |
+| Plan | Overdue | all | Always expanded on Today below Up next, or first without it. Heading, count and date highlighted. Verify Start, Move to today, Complete and Undo. No empty state while work remains |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |

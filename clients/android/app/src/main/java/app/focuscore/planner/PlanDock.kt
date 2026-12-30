@@ -3,13 +3,14 @@ package app.focuscore.planner
 import android.animation.ArgbEvaluator
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.util.TypedValue
+import android.text.TextUtils
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 internal enum class PlanTab(val title: String, val icon: Int) {
     Day("Today", R.drawable.sun),
@@ -18,7 +19,7 @@ internal enum class PlanTab(val title: String, val icon: Int) {
     Progress("Progress", R.drawable.progress_week),
 }
 
-/** Fixed hit targets. Selection belongs to bind; only the pager moves the visuals. */
+/** Selection belongs to bind; the pager controls the space reserved for each caption. */
 @android.annotation.SuppressLint("ViewConstructor") // Constructed with the plan's navigation actions.
 internal class PlanDock(
     private val host: Agenda, open: (PlanTab) -> Unit,
@@ -29,8 +30,9 @@ internal class PlanDock(
     }
     private val tint = ArgbEvaluator()
     private val gap = host.dp(5)
-    private val pillPadding = host.dp(10)
+    private val target = host.dp(Design.mobileTarget)
     private var selected: PlanTab? = null
+    private var slots = PlanTab.Day
     private var from = PlanTab.Day
     private var to = PlanTab.Day
     private var progress = 1f
@@ -38,11 +40,14 @@ internal class PlanDock(
         with(host) {
             row().apply {
                 gravity = Gravity.CENTER
+                // During a swipe the caption can extend beyond its idle slot.
+                clipToPadding = false
+                clipChildren = false
                 isSoundEffectsEnabled = false
                 accessibilityDelegate = buttonRole
                 isFocusable = true
                 buttonFocus(accent)
-                pad(4, 0)
+                pad(10, 0)
                 square(ImageView(host).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     setImageDrawable(host.icon(destination.icon, host.muted))
@@ -52,17 +57,18 @@ internal class PlanDock(
                     alpha = 0f
                     visibility = INVISIBLE
                     maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
                     setPaddingRelative(gap, 0, 0, 0)
-                    setAutoSizeTextTypeUniformWithConfiguration(11, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
                 })
                 setOnClickListener { open(destination) }
                 focusPress()
             }
-        }.also { addView(it, LayoutParams(0, host.dp(Design.mobileTarget), 1f)) }
+        }.also { addView(it, LayoutParams(LayoutParams.WRAP_CONTENT, target)) }
     }
 
     init {
         isBaselineAligned = false
+        clipChildren = false
         background = host.shape(host.card, 32)
         setWillNotDraw(false)
         val inset = host.dp(5)
@@ -101,30 +107,56 @@ internal class PlanDock(
         this.from = from
         this.to = to
         this.progress = progress
+        // Keep touch targets still during a drag. Commit their new bounds
+        // only once the pager settles, including when motion is disabled.
+        if (from == to && slots != to) {
+            slots = to
+            if (width > 0) layoutTabs()
+        }
         place()
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Stack the selected caption on narrow phones so even Upcoming fits
-        // without borrowing any of its neighbours' touch area.
-        val available = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
-        val stacked = available < tabs.size * host.dp(90)
-        val axis = if (stacked) VERTICAL else HORIZONTAL
+        // Measure each possible selection once. Leave a full target for each
+        // other icon, even with Upcoming selected on a 320dp phone.
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val available = width - paddingLeft - paddingRight
+        val limit = maxOf(available / tabs.size, available - target * (tabs.size - 1), 0)
         for (tab in tabs) {
-            if (tab.orientation == axis) continue
-            tab.orientation = axis
-            tab.getChildAt(1).setPaddingRelative(if (stacked) 0 else gap, 0, 0, 0)
+            tab.measure(MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(target, MeasureSpec.EXACTLY))
         }
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        setMeasuredDimension(width, resolveSize(target + paddingTop + paddingBottom, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        super.onLayout(changed, l, t, r, b)
+        layoutTabs()
         place()
     }
 
+    private fun boundary(index: Int, selection: PlanTab): Float {
+        val available = width - paddingLeft - paddingRight
+        val expanded = maxOf(available / tabs.size.toFloat(), tabs[selection.ordinal].measuredWidth.toFloat())
+        val other = (available - expanded) / (tabs.size - 1)
+        val offset = if (index <= selection.ordinal) index * other else (index - 1) * other + expanded
+        return if (layoutDirection == LAYOUT_DIRECTION_RTL) width - paddingRight - offset else paddingLeft + offset
+    }
+
+    private fun center(index: Int, selection: PlanTab) =
+        (boundary(index, selection) + boundary(index + 1, selection)) * .5f
+
+    private fun layoutTabs() {
+        var edge = boundary(0, slots).roundToInt()
+        for (i in tabs.indices) {
+            val next = boundary(i + 1, slots).roundToInt()
+            tabs[i].layout(minOf(edge, next), paddingTop, maxOf(edge, next), paddingTop + target)
+            edge = next
+        }
+    }
+
     private fun place() {
+        if (width == 0) return
         for (i in tabs.indices) {
             val tab = tabs[i]
             val emphasis = when (i) {
@@ -132,43 +164,33 @@ internal class PlanDock(
                 from.ordinal -> 1f - progress
                 else -> 0f
             }
-            // Layout gives the fully labelled position, including in RTL.
-            // Collapse toward the centre using transforms only.
             val icon = tab.getChildAt(0) as ImageView
             val label = tab.getChildAt(1)
-            val collapse = 1f - emphasis
-            icon.translationX = (tab.width - icon.left - icon.right) * .5f * collapse
-            icon.translationY = (tab.height - icon.top - icon.bottom) * .5f * collapse
-            label.translationX = icon.translationX * .5f
-            label.translationY = icon.translationY * .5f
-            if (label.alpha == emphasis) continue
+            // Keep the word at its reading size throughout a reversible swipe.
+            val x = center(i, from) * (1f - progress) + center(i, to) * progress
+            val shift = x - tab.left - tab.width * .5f
+            val collapse = (1f - emphasis * 1.5f).coerceAtLeast(0f)
+            icon.translationX = shift + (tab.width - icon.left - icon.right) * .5f * collapse
+            val opacity = ((emphasis - .65f) / .35f).coerceIn(0f, 1f)
+            label.translationX = shift
             icon.scaleX = 1f + .06f * emphasis
             icon.scaleY = icon.scaleX
             icon.drawable?.setTint(tint.evaluate(emphasis, host.muted, host.accent) as Int)
-            label.scaleX = 1f - .5f * collapse
-            label.scaleY = label.scaleX
-            label.alpha = emphasis
-            label.visibility = if (emphasis == 0f) INVISIBLE else VISIBLE
+            label.alpha = opacity
+            label.visibility = if (opacity == 0f) INVISIBLE else VISIBLE
         }
-    }
-
-    private fun pillWidth(tab: LinearLayout): Int {
-        val icon = tab.getChildAt(0).width
-        val label = tab.getChildAt(1).width
-        val content = if (tab.orientation == VERTICAL) maxOf(icon, label) else icon + label
-        return minOf(tab.width, maxOf(tab.height, content + 2 * pillPadding))
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val a = tabs[from.ordinal]
         val b = tabs[to.ordinal]
-        val start = (a.left + a.right) * .5f
-        val end = (b.left + b.right) * .5f
+        val start = center(from.ordinal, from)
+        val end = center(to.ordinal, to)
         val center = start + (end - start) * progress
         val radius = (height - paddingTop - paddingBottom) / 2f
         // Contract in transit, then expand to fit the incoming caption.
-        val width = pillWidth(a) * (1f - progress) + pillWidth(b) * progress
+        val width = a.measuredWidth * (1f - progress) + b.measuredWidth * progress
         // Ease the width at both ends so two consecutive legs meet smoothly.
         val contraction = if (from == to) 0f else 4f * progress * (1f - progress)
         val half = width * .5f + (radius - width * .5f) * contraction * contraction

@@ -4,6 +4,8 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 
 ## P0
 
+- Open Today with only overdue work, then with a mix of past, current and completed tasks. Expect **Overdue · count** first or directly below Up next, with every pending row visible in the list. Check the static heading, original dates and screen-reader labels in light and dark mode. Completing, rescheduling, undoing and syncing must update the count. Check midnight, year boundaries and repeat previews. Returning from another date or restarting must never fold the group.
+- Select each tab at 320dp and wider, including Upcoming, with normal and enlarged text. Check horizontal icon and label alignment, centered inactive icons, RTL and touch areas. Hold and reverse a swipe to check for clipped or overlapping labels.
 - Scroll a long agenda and Settings slowly: rows pass under fixed elements and the final control clears the bottom area. Check short content, gesture and three-button navigation, cutouts, landscape, large text and both appearances.
 - Open search, a nested editor and sync preferences. Move focus to the last field, hide the keyboard and return. Check insets, focus and drafts, including a remote timer start.
 - Hold and reverse a tab swipe and predictive Back. Check one stationary Search and More, stable timer, coordinated title and indicator, correct date and preserved vertical positions. Check horizontal swipes on calendar dates separately.

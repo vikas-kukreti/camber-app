@@ -39,7 +39,7 @@
         let running = AgendaSections(plan, destination: .upcoming, day: saturday, today: today,
                                      futureRepeats: [saturday: [active.task]])
         precondition(running.open.isEmpty && running.upcoming.map(\.id) == [saturday])
-        let previews = running.visible(earlierExpanded: false, completedExpanded: false)
+        let previews = running.visible(completedExpanded: false)
         precondition(previews.count == 1 && previews[0].task.id == active.task && previews[0].projectedDay == saturday)
         plan.tasks += [
             Item(id: "later", day: "2027-03-01", minute: 0),
@@ -53,7 +53,7 @@
         precondition(sections.upcoming.map(\.id) == [tomorrow, saturday, "2027-03-01"])
         precondition(sections.upcoming.map(\.minutes) == [70, 50, 0])
         precondition(sections.open.map(\.id) == ["series", "afternoon", "anytime", "midnight", "later"])
-        let choices = sections.visible(earlierExpanded: true, completedExpanded: true)
+        let choices = sections.visible(completedExpanded: true)
         precondition(choices.map(\.task.id) == ["series", "afternoon", "anytime", "midnight", "series", "later"])
         precondition(Set(choices.map(\.id)).count == choices.count)
         precondition(choices.compactMap(\.projectedDay) == [saturday] && choices[4].task.day == tomorrow)
@@ -69,11 +69,16 @@
         ]
         precondition(plan.anytimeSuggestion(today: today)?.id == "open")
         let home = AgendaSections(plan, destination: .day, day: today, today: today)
-        precondition(home.visible(earlierExpanded: false, completedExpanded: false).map(\.id) == ["timed", "open"])
-        precondition(home.earlier.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
-        precondition(home.visible(earlierExpanded: true, completedExpanded: false).last?.id == "late")
+        precondition(home.visible(completedExpanded: false).map(\.id) == ["timed", "late", "open"])
+        precondition(home.overdue.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
+        precondition(home.visible(completedExpanded: true).map(\.id) == ["timed", "late", "open", "completed:closed"])
         let ranked = AgendaSections(plan, destination: .day, day: today, today: today, suggested: "open")
-        precondition(ranked.visible(earlierExpanded: false, completedExpanded: false).map(\.id) == ["open", "timed"])
+        precondition(ranked.visible(completedExpanded: false).map(\.id) == ["open", "late", "timed"])
+        let tomorrow = AgendaSections(plan, destination: .day, day: "2026-12-14", today: today)
+        precondition(tomorrow.overdue.isEmpty)
+        let rollover = AgendaSections(plan, destination: .day, day: "2026-12-14", today: "2026-12-14")
+        precondition(rollover.featured == nil && rollover.open.isEmpty)
+        precondition(rollover.visible(completedExpanded: false).map(\.id) == ["late", "timed", "open"])
         precondition(plan.nextChoices(today: today, suggested: "open").first?.id == ranked.open.first?.id)
         let quick = Store.parseCapture("Buy groceries tomorrow at 6pm", day: today, today: today)
         precondition(quick.title == "Buy groceries" && quick.day == "2026-12-14" && quick.minute == 1080)
@@ -102,7 +107,9 @@
         precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
         let active = Item(id: "open", day: today)
         precondition(plan.session?.isActive(active) == true)
-        precondition(AgendaSections(plan, destination: .day, day: today, today: today).open.map(\.id) == ["timed"])
+        let focusing = AgendaSections(plan, destination: .day, day: today, today: today)
+        precondition(focusing.open.map(\.id) == ["timed"] && focusing.featured == nil)
+        precondition(focusing.visible(completedExpanded: false).map(\.id) == ["late", "timed"])
         precondition(plan.session?.isActive(Item(id: "open", day: today, done: true)) == false)
         precondition(plan.session?.isActive(Item(id: "other", day: today)) == false)
         plan.session?.remainingFocus = 15
@@ -147,7 +154,7 @@
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
     func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, settings: Binding<Bool>, calendar: CalendarPull,
-                           destination: Binding<Destination>, earlierExpanded: Binding<Bool>,
+                           destination: Binding<Destination>,
                            openPlan: () -> Void, prompt: (Item) -> Void) async {
         // Release assertions trap without a message. Keep the last native
         // checkpoint in the smoke log, including when AppKit terminates early.
@@ -460,14 +467,12 @@
             store.save(Item(title: "Reschedule", day: yesterday)) {}
             await waitFor { store.plan.tasks.contains { $0.title == "Reschedule" && $0.day == yesterday } }
             let late = store.plan.tasks.first { $0.title == "Reschedule" }!
-            earlierExpanded.wrappedValue = true
             await capturePlan("earlier", .aqua)
-            earlierExpanded.wrappedValue = false
             destination.wrappedValue = .upcoming
             await capturePlan("upcoming", .darkAqua)
             let upcoming = store.upcoming()
             precondition(upcoming.open.map(\.id) == [saved.id])
-            let choices = upcoming.visible(earlierExpanded: false, completedExpanded: false)
+            let choices = upcoming.visible(completedExpanded: false)
             precondition(choices.count == 7 && Set(choices.map(\.id)).count == 7)
             precondition(choices[0].projectedDay == nil && choices[1].projectedDay == nextDay)
             precondition(choices.dropFirst().allSatisfy { $0.task.id == saved.id && $0.projectedDay != nil })

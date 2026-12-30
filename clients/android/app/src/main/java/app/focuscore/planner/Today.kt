@@ -70,7 +70,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             val context = when {
                 focus -> "Focus today"
                 day.isEmpty() -> Design.inbox
-                else -> "Overdue"
+                else -> Design.overdue
             }
             val row = convertView as? LinearLayout ?: row().apply {
                 pad(0, 9)

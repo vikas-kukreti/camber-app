@@ -742,7 +742,6 @@ struct Agenda: View {
     @State private var choicePrompt: String?
     @State private var timerAtTop = true
     @State private var folded = true
-    @State private var earlierExpanded = false
     @State private var highlighted: String?
     @Environment(\.layoutDirection) private var direction
     #if os(macOS)
@@ -790,7 +789,6 @@ struct Agenda: View {
                 dayShift = (value > selected) == (direction == .leftToRight) ? 12 : -12
             #endif
             folded = true
-            earlierExpanded = false
         }
         // A selected day stays on that calendar date across a time-zone change.
         let calendar = Calendar.current
@@ -939,7 +937,7 @@ struct Agenda: View {
                 #if FOCUS_SMOKE_TEST
                     .task {
                         await checkFocusRestart(store, expanded: $expanded, settings: $settings, calendar: calendarPull,
-                                                destination: $destination, earlierExpanded: $earlierExpanded,
+                                                destination: $destination,
                                                 openPlan: { openWindow(id: "plan") }) {
                             startFocus($0)
                         }
@@ -1948,7 +1946,7 @@ struct Agenda: View {
             // On a clear Today, split the available space above and below
             // the same timer strip. Keep it pinned when there are rows to browse.
             let solo = destination == .day && today && store.plan.session != nil && !capturePresented
-                && !calendarPull.visible && sections.open.isEmpty && sections.earlier.isEmpty
+                && !calendarPull.visible && sections.open.isEmpty && sections.overdue.isEmpty
                 && sections.completed.isEmpty && !typeSize.isAccessibilitySize
             VStack(spacing: 0) {
                 // Keep the legacy scrollbar in the gutter so month columns stay fixed.
@@ -2161,8 +2159,7 @@ struct Agenda: View {
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
                     guard page == destination else { return .ignored }
-                    let visible = sections.visible(earlierExpanded: earlierExpanded,
-                                                   completedExpanded: !completedFolded(page).wrappedValue)
+                    let visible = sections.visible(completedExpanded: !completedFolded(page).wrappedValue)
                     return navigate(key, choices: visible, previews: sections.previews)
                 }
                 .onChange(of: highlighted) { _, id in
@@ -2184,7 +2181,6 @@ struct Agenda: View {
                         if phone { return }
                     #endif
                     folded = true
-                    earlierExpanded = false
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
                 }
                 .onChange(of: found, initial: true) { _, task in
@@ -2274,30 +2270,36 @@ struct Agenda: View {
         let folded = completedFolded(destination)
         let times = Dictionary(uniqueKeysWithValues: log.entries.map { ($0.task, $0) })
         let noSession = store.plan.session == nil
-        let empty = sections.open.isEmpty && noSession
+        let empty = sections.open.isEmpty && sections.overdue.isEmpty && noSession
         return VStack(alignment: .leading, spacing: 4) {
             if destination == .upcoming {
                 UpcomingList(days: sections.upcoming, height: height, highlighted: navigating ? highlighted : nil,
                              open: choose, edit: editTask)
             } else {
                 if empty && destination == .day && (folded.wrappedValue || sections.completed.isEmpty) {
-                    let sceneHeight = sections.earlier.isEmpty && !calendarPull.visible ? max(0, height - 200) : 0
+                    let sceneHeight = !calendarPull.visible ? max(0, height - 200) : 0
                     OpenDay(completed: sections.completed.count, focused: log.total, timerLabel: store.timerLabel,
-                            today: today, start: startPomodoro, compact: !sections.earlier.isEmpty)
+                            today: today, start: startPomodoro)
                         .frame(minHeight: sceneHeight)
                 }
                 if empty && destination == .inbox && sections.completed.isEmpty {
                     Label(Design.emptyInbox, systemImage: "tray").font(Design.sectionHeading)
                     Text(Design.inboxHint).foregroundStyle(muted)
                 }
-                rows(destination, sections.open, compact: compact, previews: sections.previews, times: times, log: log)
-                if !sections.earlier.isEmpty {
-                    disclosure("Earlier", count: sections.earlier.count, expanded: earlierExpanded) {
-                        earlierExpanded.toggle()
-                    }
-                    if earlierExpanded {
-                        rows(destination, sections.earlier, compact: compact, earlier: true, times: times, log: log)
-                    }
+                if let featured = sections.featured {
+                    rows(destination, [featured], compact: compact, featured: true, times: times, log: log)
+                }
+                if !sections.overdue.isEmpty {
+                    Text("\(Design.overdue) · \(sections.overdue.count)")
+                        .font(Design.sectionHeading).foregroundStyle(Design.danger(scheme))
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, sections.featured == nil ? 4 : 12).padding(.bottom, 4)
+                    rows(destination, sections.overdue, compact: compact, overdue: true, times: times, log: log)
+                }
+                let remaining = sections.remaining
+                if !remaining.isEmpty {
+                    rows(destination, remaining, compact: compact, previews: sections.previews, times: times, log: log)
+                        .padding(.top, sections.featured != nil || !sections.overdue.isEmpty ? 10 : 0)
                 }
                 if !sections.completed.isEmpty {
                     disclosure("Completed", count: sections.completed.count, expanded: !folded.wrappedValue) {
@@ -2307,27 +2309,25 @@ struct Agenda: View {
                 }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
-            .animation(motion, value: folded.wrappedValue).animation(motion, value: earlierExpanded)
+            .animation(motion, value: folded.wrappedValue)
             #if os(iOS)
-                .modifier(AgendaMoves(sections: sections, earlier: earlierExpanded, completed: !folded.wrappedValue,
+                .modifier(AgendaMoves(sections: sections, completed: !folded.wrappedValue,
                                       enabled: destination == self.destination && !expanded && !reduceMotion))
             #endif
     }
 
-    private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, earlier: Bool = false, previews: Set<String> = [],
+    private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, featured: Bool = false,
+                      overdue: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog) -> some View {
-        let featured = destination == .day && !earlier && store.plan.session == nil
-            ? tasks.first { !$0.done && !previews.contains($0.id) }?.id : nil
-        let first = tasks.dropFirst(featured == nil ? 0 : 1).first?.id
-        return LazyVStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
-                let minutes = task.id == featured ? store.startLength(task) : nil
+                let minutes = featured ? store.startLength(task) : nil
                 TaskRow(
-                    task: task, preview: preview, overdue: earlier,
+                    task: task, preview: preview, overdue: overdue,
                     schedule: destination == .inbox ? (today ? "Today" : title) : nil,
                     switching: store.plan.session != nil, suggested: task.id == suggestedAnytime,
-                    focusMinutes: minutes, compact: compact, first: task.id == first, last: task.id == tasks.last?.id,
+                    focusMinutes: minutes, compact: compact, first: task.id == tasks.first?.id, last: task.id == tasks.last?.id,
                     breakMinutes: intervalBreak(task, minutes: minutes),
                     worked: times[task.id].map { WorkedTime(entry: $0, log: log, offset: store.plan.offset) },
                     edit: {
@@ -2353,7 +2353,6 @@ struct Agenda: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .padding(.bottom, minutes != nil && tasks.count > 1 ? 14 : 0)
                 .id(task.agendaRowID)
             }
         }

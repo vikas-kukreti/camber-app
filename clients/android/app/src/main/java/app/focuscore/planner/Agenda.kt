@@ -16,6 +16,7 @@ import android.os.*
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.util.TypedValue
 import android.view.*
@@ -56,7 +57,6 @@ class Agenda : Surfaces() {
     private var incoming: String? = null
     internal var jotDraft: (() -> Bundle?)? = null
     private var pendingJot: Bundle? = null
-    private var earlierOpen = false
     private val dayChanged =
         object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -103,7 +103,6 @@ class Agenda : Surfaces() {
         val selected: LocalDate,
         val today: LocalDate,
         val collapsed: Boolean,
-        val earlier: Boolean,
         val active: String?,
         val featured: String?,
         val allDone: Boolean,
@@ -374,7 +373,6 @@ class Agenda : Surfaces() {
         folded = saved?.getBoolean("folded") ?: true
         finishedFolded = saved?.getBoolean("finishedFolded") ?: true
         pending = saved?.getBundle("draft")
-        earlierOpen = saved?.getBoolean("earlierOpen") == true
         saved?.getBundle("inline")?.let { plan.capture.drafts = it }
         incoming = if (saved == null) captureIntent(intent) else saved.getString("incoming")
         pendingJot = saved?.getBundle("jot")
@@ -487,7 +485,6 @@ class Agenda : Surfaces() {
         out.putBoolean("immersive", immersive && !lifting && !focusSlide.closing)
         out.putBoolean("folded", folded)
         out.putBoolean("finishedFolded", finishedFolded)
-        out.putBoolean("earlierOpen", earlierOpen)
         out.putBundle("inline", plan.capture.drafts)
         out.putString("incoming", incoming)
         out.putBundle("jot", jotDraft?.invoke() ?: pendingJot)
@@ -730,7 +727,6 @@ class Agenda : Surfaces() {
         if (tab != PlanTab.Day || value != previous) plan.capture.blur()
         tab = PlanTab.Day
         if (value != previous) {
-            earlierOpen = false
             folded = true
             finishedFolded = true
         }
@@ -775,7 +771,6 @@ class Agenda : Surfaces() {
         var destination: View? = null
         val page = TaskSearch(this, saved, addLabel(tab)) { task ->
             val day = task.getString("day")
-            if (day.isNotEmpty() && day < LocalDate.now().toString()) earlierOpen = true
             if (day.isEmpty()) {
                 if (!inbox) showTab(PlanTab.Inbox)
                 plan.pendingScroll = null
@@ -1531,7 +1526,7 @@ class Agenda : Surfaces() {
             val pick = if (selected == today && candidates.size > 1) suggestedFocus().optString("task") else null
             (candidates.find { it.getString("id") == pick } ?: candidates.firstOrNull())?.getString("id")
         } else null
-        val layout = ListLayout(day, selected, today, collapsed, earlierOpen, active, next, allDone, done, finishedMinutes, previews,
+        val layout = ListLayout(day, selected, today, collapsed, active, next, allDone, done, finishedMinutes, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
         val moves = if (rebuild && animate && previous?.day == day && list.isShown &&
@@ -1554,7 +1549,7 @@ class Agenda : Surfaces() {
             when {
                 it.getString("id") == next -> Design.nextUp
                 it.getBoolean("done") -> "Completed"
-                it.getString("day") < day && it.getString("id") !in previews -> "Earlier tasks"
+                it.getString("day") < day && it.getString("id") !in previews -> Design.overdue
                 inbox -> Design.inbox
                 it.isNull("minute") -> "Anytime"
                 else -> "Schedule"
@@ -1584,12 +1579,14 @@ class Agenda : Surfaces() {
             }
         }
         val dense = denseRows
-        for (heading in listOf(Design.nextUp, "Schedule","Anytime", Design.inbox, "Earlier tasks","Completed")) {
+        for (heading in listOf(Design.nextUp, Design.overdue, "Schedule", "Anytime", Design.inbox, "Completed")) {
             val items = groups[heading] ?: continue
             val completed = heading == "Completed"
-            val earlier = heading == "Earlier tasks"
-            val foldedGroup = if (earlier) !earlierOpen else collapsed
-            if (rebuild && heading != Design.inbox && heading != Design.nextUp && (completed || earlier ||
+            if (rebuild && heading == Design.overdue) {
+                list.add(label("$heading · ${items.size}", Design.sectionTitle, danger).apply {
+                    if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                }, gap = if (dense) 8 else 18)
+            } else if (rebuild && heading != Design.inbox && heading != Design.nextUp && (completed ||
                     groups.keys.containsAll(listOf("Anytime","Schedule"))))
                 list.add(
                     row().apply {
@@ -1605,24 +1602,22 @@ class Agenda : Surfaces() {
                                 add(label("${items.size}", 14, muted), gap = 8)
                             }
                         )
-                        if (completed || earlier) {
+                        if (completed) {
                             minimumHeight = dp(48)
                             buttonFocus(accent, 12)
                             addView(Space(this@Agenda), LinearLayout.LayoutParams(0, 1, 1f))
                             square(
                                 ImageView(this@Agenda).apply {
                                     setImageDrawable(icon(R.drawable.chevron, muted))
-                                    rotation = if (foldedGroup) -90f else 0f
+                                    rotation = if (collapsed) -90f else 0f
                                 },
                                 24,
                             )
                             isFocusable = true
                             accessibilityDelegate = buttonRole
-                            contentDescription = (if (foldedGroup) "Show " else "Hide ") + heading.lowercase() +
-                                (if (completed) " tasks" else "")
+                            contentDescription = if (collapsed) "Show completed tasks" else "Hide completed tasks"
                             setOnClickListener {
                                 when {
-                                    earlier -> earlierOpen = !earlierOpen
                                     inbox -> inboxFolded = !inboxFolded
                                     allDone -> finishedFolded = !finishedFolded
                                     else -> folded = !folded
@@ -1631,9 +1626,9 @@ class Agenda : Surfaces() {
                             }
                         }
                     },
-                    gap = if (dense) 2 else if (completed || earlier) 8 else 22,
+                    gap = if (dense) 2 else if (completed) 8 else 22,
                 )
-            if ((completed || earlier) && foldedGroup) continue
+            if (completed && collapsed) continue
             val group = surface.sections.getOrPut(heading) { column().apply { clipChildren = false } }
             for ((index, task) in items.withIndex()) {
                 val id = task.getString("id")
@@ -1659,7 +1654,8 @@ class Agenda : Surfaces() {
                 group.addView(item.view, index, LinearLayout.LayoutParams(-1, -2))
             }
             if (rebuild) list.add(group, gap = when {
-                completed || earlier -> 0
+                completed -> 0
+                heading == Design.overdue -> if (dense) 6 else 8
                 active != null && list.childCount == 0 -> 8
                 compactHeight -> 4
                 dense -> 8
@@ -1834,7 +1830,7 @@ class Agenda : Surfaces() {
                             ellipsize = TextUtils.TruncateAt.END
                         }, gap = 4)
                         val info = label("", Design.metadata, Design.taskDetail(dark))
-                        info.showDetails(taskDetails(t, overdue), t)
+                        info.showDetails(taskDetails(t, overdue), t, overdueOn = if (overdue) selected else null)
                         if (info.text.isNotBlank()) {
                             metadata = info
                             add(info, gap = 4)
@@ -1903,7 +1899,8 @@ class Agenda : Surfaces() {
         return TaskRow(view, t, titleLabel, caption, play, work, metadata)
     }
 
-    private fun TextView.showDetails(summary: String, task: JSONObject, focusMinutes: Int? = null) {
+    private fun TextView.showDetails(summary: String, task: JSONObject, focusMinutes: Int? = null,
+                                     overdueOn: LocalDate? = null) {
         val estimate = task.optInt("minutes")
         val brief = summary.split(" · ").mapNotNull {
             when {
@@ -1913,16 +1910,33 @@ class Agenda : Surfaces() {
                 else -> "$it planned"
             }
         }.joinToString(" · ").removeSuffix(" subtasks").removeSuffix(" subtask")
-        contentDescription = summary
-        text = if (task.optString("notes").isNotBlank()) {
+        contentDescription = if (overdueOn == null) summary else "${Design.overdue} · $summary"
+        val hasNotes = task.optString("notes").isNotBlank()
+        if (overdueOn == null && !hasNotes) {
+            text = brief
+            return
+        }
+        val line = SpannableStringBuilder(brief)
+        if (overdueOn != null) {
+            val due = LocalDate.parse(task.getString("day"))
+            val date = when {
+                due == overdueOn.minusDays(1) -> Design.yesterday
+                due.year == overdueOn.year -> due.format(DateTimeFormatter.ofPattern("MMM d"))
+                else -> brief.substringBefore(" · ")
+            }
+            line.replace(0, brief.substringBefore(" · ").length, date)
+            line.setSpan(ForegroundColorSpan(danger), 0, date.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (hasNotes) {
             val note = icon(R.drawable.note, currentTextColor)
             val size = textSize.toInt() + dp(1)
             note.setBounds(0, 0, size, size)
             val align = if (Build.VERSION.SDK_INT >= 29) ImageSpan.ALIGN_CENTER else ImageSpan.ALIGN_BOTTOM
-            SpannableStringBuilder(if (brief.isEmpty()) "\uFFFC" else "$brief  \uFFFC").apply {
-                setSpan(ImageSpan(note, align), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        } else brief
+            if (line.isNotEmpty()) line.append("  ")
+            line.append("\uFFFC")
+            line.setSpan(ImageSpan(note, align), line.length - 1, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        text = line
     }
 
     private fun requestReminderAlerts(state: JSONObject) {

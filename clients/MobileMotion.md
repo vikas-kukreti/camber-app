@@ -8,6 +8,7 @@ Follow these priorities in order when revisiting phone interactions. Keep the na
 2. Keep controls clear of cutouts, home gestures and the keyboard. Use the larger of keyboard and bottom system insets, counting each overlay once. Preserve the draft and scroll position while the dock yields to text entry. Use a short canvas-colored fade under fixed controls. Prevent taps through covered areas.
 3. Apply this to all four tabs, Settings and its details, search, editors, choices and focus. Settings has its own Back and title and no planner dock. Respect system pickers and menus.
 4. Keep one phone header outside the pager. Search and More keep their coordinates. Interpolate title, date, count and contextual actions with a short directional offset and fading. The day calendar stays with its list and owns date swipes. The dock selection follows the same reversible transition. Android Back previews the selected Day directly.
+5. Center the selected tab’s icon and single-line label side by side. Reserve the measured label width and share the remaining space among the other three icons. Keep a full 48-point or 48dp target per tab. During a swipe, keep the dock stationary and fade the words through the midpoint without changing their type size.
 
 ## P1 — One timer from compact to fullscreen
 

@@ -32,7 +32,6 @@ enum Destination: String, CaseIterable {
     // on the other mounted tabs. Only realized lazy rows participate.
     struct AgendaMoves: ViewModifier {
         let sections: AgendaSections
-        let earlier: Bool
         let completed: Bool
         let enabled: Bool
         @Namespace private var namespace
@@ -42,7 +41,7 @@ enum Destination: String, CaseIterable {
             if !sections.upcoming.isEmpty {
                 return sections.upcoming.map { [$0.id] + $0.rows.map(\.id) }
             }
-            return [sections.open.map(\.id), earlier ? sections.earlier.map(\.id) : [],
+            return [sections.open.map(\.id), sections.overdue.map(\.id),
                     completed ? sections.completed.map(\.id) : []]
         }
 
@@ -208,7 +207,9 @@ struct UpcomingDay: Identifiable {
 // partition for mouse, VoiceOver and arrow-key navigation.
 struct AgendaSections {
     var open = [Item]()
-    var earlier = [Item]()
+    var overdue = [Item]()
+    private(set) var featured: Item?
+    var remaining: [Item] { featured == nil ? open : Array(open.dropFirst()) }
     var completed = [Item]()
     let previews: Set<String>
     private(set) var upcoming = [UpcomingDay]()
@@ -240,7 +241,7 @@ struct AgendaSections {
                 guard item.day.isEmpty else { continue }
             case .day:
                 if day == today && !item.day.isEmpty && item.day < today && !item.done {
-                    earlier.append(item)
+                    overdue.append(item)
                     continue
                 }
                 guard item.day == day || projected else { continue }
@@ -262,16 +263,21 @@ struct AgendaSections {
         // Keep every other row in its original order, including projections.
         if destination == .day, plan.session == nil {
             let preferred = day == today ? suggested.flatMap { id in open.firstIndex { $0.id == id } } : nil
-            if let index = preferred ?? open.firstIndex(where: { !self.previews.contains($0.id) }), index > 0 {
-                let next = open.remove(at: index)
-                open.insert(next, at: 0)
+            if let index = preferred ?? open.firstIndex(where: { !self.previews.contains($0.id) }) {
+                if index > 0 {
+                    let next = open.remove(at: index)
+                    open.insert(next, at: 0)
+                }
+                featured = open.first
             }
         }
     }
 
-    func visible(earlierExpanded: Bool, completedExpanded: Bool) -> [AgendaChoice] {
+    func visible(completedExpanded: Bool) -> [AgendaChoice] {
         if !upcoming.isEmpty { return upcoming.flatMap(\.rows) }
-        let tasks = open + (earlierExpanded ? earlier : []) + (completedExpanded ? completed : [])
+        var tasks = open
+        tasks.insert(contentsOf: overdue, at: featured == nil ? 0 : 1)
+        if completedExpanded { tasks += completed }
         return tasks.map { AgendaChoice(task: $0) }
     }
 }

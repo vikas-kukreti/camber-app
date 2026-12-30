@@ -106,6 +106,7 @@ object Design {
     const val chooseAnother = "Choose another task"
     const val hideOtherTasks = "Hide other tasks"
     const val nextUp = "Up next"
+    const val overdue = "Overdue"
     const val allDone = "All done"
     const val yesterday = "Yesterday"
     const val viewTask = "View task"

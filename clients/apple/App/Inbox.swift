@@ -110,7 +110,7 @@ struct DaySuggestions: View {
                     if !overdue.isEmpty || !inbox.isEmpty {
                         Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
                     }
-                    group("Earlier", overdue)
+                    group(Design.overdue, overdue)
                     group(Design.inbox, inbox)
                 }
             }

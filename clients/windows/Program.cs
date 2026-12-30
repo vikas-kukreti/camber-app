@@ -1000,14 +1000,13 @@ sealed partial class Agenda : Window
         }
         scene.Child = null;
         scene.MinHeight = 0;
-        const string earlier = "Earlier tasks";
         // Promote exactly one row before grouping and registering keyboard
         // navigation. Stable sorting preserves the remaining schedule order.
         string Group(JsonNode t) => t == firstAction ? Design.NextUp : (bool)t["done"]! ? "Completed" :
-            t["day"]!.ToString() != day && !Preview(t) ? earlier : t["minute"] == null ? "Anytime" : "Schedule";
+            t["day"]!.ToString() != day && !Preview(t) ? Design.Overdue : t["minute"] == null ? "Anytime" : "Schedule";
         list = list.Where(t => !Active(t) || Preview(t)).OrderBy(t => Group(t) switch
         {
-            Design.NextUp => -1, "Schedule" => 0, "Anytime" => 1, earlier => 2, _ => 3
+            Design.NextUp => -1, Design.Overdue => 0, "Schedule" => 1, "Anytime" => 2, _ => 3
         }).ToList();
         var times = log["entries"]!.AsArray().OfType<JsonNode>().ToDictionary(e => e["task"]!.ToString());
         var counts = list.GroupBy(Group).ToDictionary(g => g.Key, g => g.Count());
@@ -1023,7 +1022,8 @@ sealed partial class Agenda : Window
             void ViewTask() => SelectDay(DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture));
             string group = Group(t);
             bool newSection = group != section;
-            bool hidden = done && folded || group == earlier && earlierFolded;
+            bool hidden = done && folded;
+            bool overdue = group == Design.Overdue;
             if (!featured && newSection)
             {
                 bool sameSurface = section == "Schedule" && group == "Anytime";
@@ -1049,21 +1049,13 @@ sealed partial class Agenda : Window
                     if (!folded && open.Count == 0 && FocusDuration(yesterdayMs) is { Length: > 0 } yesterday)
                         rows.Children.Add(Text($"{Design.Yesterday} · {yesterday}", Design.Metadata, Muted));
                 }
-                else if (section == earlier)
+                else if (overdue)
                 {
-                    var arrow = Chevron(!earlierFolded);
-                    var label = Text($"{earlier} · {counts[group]}", Design.Metadata, Muted);
-                    var toggle = Btn(ReadingRow(label, label, arrow), () =>
-                    {
-                        earlierFolded = !earlierFolded;
-                        Draw();
-                    }, Paper, Muted);
-                    HighlightArrow(toggle, arrow);
-                    toggle.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                    toggle.Padding = new Thickness(0);
-                    System.Windows.Automation.AutomationProperties.SetName(toggle,
-                        $"{label.Text}, {(earlierFolded ? "Show" : "Hide")} earlier tasks");
-                    rows.Children.Add(toggle);
+                    var label = Text($"{Design.Overdue} · {counts[group]}", Design.SectionTitle, Danger);
+                    label.Margin = new Thickness(0, 4, 0, 8);
+                    System.Windows.Automation.AutomationProperties.SetHeadingLevel(label,
+                        System.Windows.Automation.AutomationHeadingLevel.Level2);
+                    rows.Children.Add(label);
                 }
                 if (!sameSurface && !hidden)
                 {
@@ -1105,11 +1097,11 @@ sealed partial class Agenda : Window
             int? featuredMinutes = featured ? StartMinutes(t) : null;
             if (preview) trailing = Btn(Design.ViewTask, ViewTask, Brushes.Transparent);
             else if (!done) trailing = TaskStart(t, featuredMinutes);
-            var details = TaskDetails(t, group == earlier, featuredMinutes: featuredMinutes);
-            var meta = TaskDetails(t, group == earlier, compact: true, featuredMinutes: featuredMinutes);
+            var details = TaskDetails(t, overdue, featuredMinutes: featuredMinutes);
+            var meta = TaskDetails(t, false, compact: true, featuredMinutes: featuredMinutes);
             if (!featured && t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
             Button? move = null;
-            if (group == earlier)
+            if (overdue)
             {
                 move = Btn("Move to today", () => Act("moveToday", t), Brushes.Transparent, Accent);
                 move.Padding = new Thickness(6);
@@ -1145,19 +1137,29 @@ sealed partial class Agenda : Window
                 body.Children.Add(resume);
             }
             var metadata = Text(meta, Design.Metadata, featured ? Muted : t == suggestion ? Accent : TaskDetail);
+            if (overdue)
+            {
+                var due = DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+                var date = due == selected.AddDays(-1) ? Design.Yesterday :
+                    due.ToString(due.Year == selected.Year ? "MMM d" : "MMM d, yyyy");
+                metadata.Inlines.Clear();
+                metadata.Inlines.Add(new System.Windows.Documents.Run(date) { Foreground = Danger });
+                if (meta.Length > 0) metadata.Inlines.Add(" · " + meta);
+                details = $"{Design.Overdue} · {details}";
+            }
             metadata.TextWrapping = TextWrapping.NoWrap;
             metadata.TextTrimming = TextTrimming.CharacterEllipsis;
             if (times.TryGetValue(t["id"]!.ToString(), out var time))
             {
                 var worked = WorkedTime(time, log);
-                if (meta.Length == 0) body.Children.Add(worked);
+                if (metadata.Text.Length == 0) body.Children.Add(worked);
                 else
                 {
                     worked.Margin = new Thickness(10, 0, 0, 0);
                     body.Children.Add(ReadingRow(metadata, metadata, worked));
                 }
             }
-            else if (meta.Length > 0) body.Children.Add(metadata);
+            else if (metadata.Text.Length > 0) body.Children.Add(metadata);
             if (body.Children.Count > 1) title.Margin = new Thickness(0, 0, 0, 2);
             void Edit()
             {

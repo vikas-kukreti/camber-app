@@ -29,6 +29,10 @@ On Mac and Windows, center one agenda up to 650 units wide with 32-unit side gut
 
 While idle, feature one **Up next** task. On Today, use the same local-time recommendation as Suggestions. On other days use the first actionable task. Skip earlier work and repeat previews. Use a pale blue to ice-blue gradient (deep navy in dark mode) and a play dial. Fill one tick per minute up to an hour, leaving the dial open for count-up. Show the actual duration that play will start. Keep saved estimates distinct when they differ from the timer. Retain a compact row in short windows.
 
+On Today, place **Overdue · count** immediately after Up next, or first when there is no featured task. Keep every pending row expanded in the scrolling list. Use a static accessible heading without a chevron. Only Completed can fold. Omit the heading when the group empties. A running occurrence stays in the player, and overdue work prevents an empty or finished day.
+
+Use `danger` for the heading, count and original date. Keep titles, notes, repeat details and actions in their usual colors. Use **Yesterday**, a short date for other days this year, and include the year for older work. Announce the overdue state and full date. This pairs the date emphasis familiar from [Microsoft To Do’s Planned list](https://techcommunity.microsoft.com/discussions/to-do/to-do---my-day---view-previous-days-list/1241046/replies/3582133) with [TickTick’s distinct Overdue group](https://help.ticktick.com/articles/7056594711640801280). The label keeps the meaning clear without color.
+
 Group ordinary tasks on neutral inset surfaces. Align dividers with the titles, leaving the completion controls clear. Use filled triangles in neutral circles for other starts. Keep touch targets at full size even when the circle is smaller. Keep the list stable while the active timer updates.
 
 On Android and Apple devices, keep Today, Inbox, Upcoming and Progress in a bottom bar. Show the current label in the selection capsule and all four labels on desktop. Keep the menu shortcuts available when space is limited. Hide the bar during mobile text entry and keep separate drafts for each destination.
