@@ -813,7 +813,7 @@ def focus_options():
 
 
 def locked_timer():
-    # Run last on a disposable emulator. A secure keyguard must stay between the
+    # On a disposable emulator, a secure keyguard must stay between the
     # timer and the plan, even if the user presses Back or the timer expires.
     shell("pm", "clear", package)
     shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
@@ -919,6 +919,96 @@ def locked_timer():
     find("What’s next\\?")
 
 
+def long_agenda():
+    # Seed only the disposable preview after the session/lock tests have finished.
+    shell("pm", "clear", package)
+    shell("pm", "grant", package, "android.permission.POST_NOTIFICATIONS")
+    shell("wm", "size", "810x1800")
+    shell("wm", "density", "315")
+    shell("settings", "put", "system", "font_scale", "1.0")
+    titles = ("Book train tickets", "Call the print shop", "Check the mail", "Go for a walk",
+              "Organize photos", "Pack for the weekend", "Pick up groceries", "Plan the team workshop",
+              "Plan tomorrow", "Read a chapter", "Review design notes", "Send the invitations",
+              "Sort receipts", "Take out recycling", "Update the calendar", "Visit the library",
+              "Write project brief", "Water the plants")
+    day = shell("date", "+%F")
+    # The last ID wins the engine's tie-break for equal unscheduled tasks.
+    tasks = {f"row-{i:02}": dict(id=f"row-{i:02}", title=title, day=day, repeat="none", version="1")
+             for i, title in enumerate(titles)}
+    plan = dict(device="emulator", board=dict(tasks=tasks, session=None), pending=[], seq=0,
+                url="", token="", revision="", offset=0, rest=5)
+    shell("run-as", package, "mkdir", "-p", "files")
+    subprocess.run(["adb", "shell", "-T", f"run-as {package} sh -c 'cat > files/plan.json'"],
+                   input=json.dumps(plan).encode(), timeout=15, check=True)
+
+    def scroll(distance):
+        # Let ScrollView intercept the first move, then stop without a fling.
+        x, y = width // 2, height // 2
+        shell("cmd", "input", "motionevent", "DOWN", x, y)
+        try:
+            y -= round(12 * dp)
+            shell("cmd", "input", "motionevent", "MOVE", x, y)
+            y -= distance
+            shell("cmd", "input", "motionevent", "MOVE", x, y)
+            time.sleep(.2)
+            shell("cmd", "input", "motionevent", "MOVE", x, y)
+        finally:
+            shell("cmd", "input", "motionevent", "UP", x, y)
+
+    contrast = "high_text_contrast_enabled"
+    saved = shell("settings", "get", "secure", contrast)
+    try:
+        for theme, mode, high in (("dark", "yes", False), ("contrast", "yes", True), ("light", "no", False)):
+            shell("am", "force-stop", package)
+            shell("cmd", "uimode", "night", mode)
+            shell("settings", "put", "secure", contrast, int(high))
+            shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
+            play = find("Start Water the plants")
+            first = find("Start Book train tickets")
+            heading = check_tab("Today")
+            dock = find("Open Progress")
+            add = find("Add task", role="android.widget.ImageButton")
+            width, height = device.window_size()
+            dp = (dock[3] - dock[1]) / 48
+            assert play[1] < first[1] and play[3] - play[1] > 60 * dp
+            center = (play[1] + play[3]) // 2
+            if not high:
+                scroll(round(34 * dp))
+                capture(f"agenda-{theme}-under-header")
+            scroll(center - (first[1] - find("Start Book train tickets")[1]))
+            name = f"agenda-{theme}-half-green"
+            capture(name)
+            shift = first[1] - find("Start Book train tickets")[1]
+            assert abs(shift - center) < 12 * dp, (name, center, shift)
+            assert check_tab("Today") == heading and find("Open Progress") == dock
+            with Image.open(out / f"{name}.png") as image:
+                if high:
+                    check_bars(image, True)
+                else:
+                    # Sample away from status icons, the camera and the gesture handle.
+                    pixels = image.convert("RGB")
+                    r, g, b = pixels.getpixel((width // 3, 3))
+                    assert g > r and g > b, (name, r, g, b)
+                    edge = pixels.getpixel((width // 4, height - 3))
+                    assert edge != ((0, 0, 0) if mode == "yes" else (255, 255, 255)), (name, edge)
+                for bounds in (heading, dock, add):
+                    # A blurred foreground loses the steep edges of the symbols.
+                    ink = image.crop(bounds).convert("L")
+                    edge = ImageChops.difference(ink.crop((0, 0, ink.width - 1, ink.height)),
+                                                 ink.crop((1, 0, ink.width, ink.height)))
+                    assert edge.getextrema()[1] > 55, (name, bounds)
+            if not high:
+                shell("input", "swipe", width // 2, height * 3 // 4, width // 2, height // 4, 480)
+                capture(f"agenda-{theme}-end")
+                last = find("Start Write project brief")
+                assert last[3] + 16 * dp <= add[1] and find("Open Progress") == dock
+    finally:
+        if saved == "null":
+            shell("settings", "delete", "secure", contrast)
+        else:
+            shell("settings", "put", "secure", contrast, saved)
+
+
 def date_label(offset):
     day = date.fromisoformat(shell("date", "+%F")) + timedelta(days=offset)
     return day.strftime("%A, %B %-d, %Y")
@@ -1011,12 +1101,16 @@ def check_canvas(name, channel):
     with Image.open(out / f"{name}.png") as image:
         if name in ("01-empty", "10-night"):
             check_bars(image, channel == 0)
-            # No row is behind the bars here. Compare clear areas inside
-            # the header and the inactive tab's hit target to the canvas.
+            # No rows behind the bars. Only the rounded controls tint the canvas.
             left, top, right, bottom = find("Open Progress")
             inset = (bottom - top) // 8
             x = (left + right) // 2
-            for area in [(x - inset, top + 2, x + inset, top + inset),
+            plate = image.crop((x - inset, top + 2, x + inset, top + inset)).convert("RGB")
+            surface = (29, 29, 30) if channel == 0 else (246, 246, 247)
+            for fill, (low, high) in zip(surface, plate.getextrema()):
+                expected = round(.6 * fill + .4 * channel)
+                assert max(abs(low - expected), abs(high - expected)) <= 1, (name, low, high)
+            for area in [(2, top, 10, bottom),
                          (2, image.height // 12, 10, image.height // 10)]:
                 for low, high in image.crop(area).convert("RGB").getextrema():
                     assert max(abs(low - channel), abs(high - channel)) <= 2, (name, area, low, high)
@@ -1756,6 +1850,7 @@ if __name__ == "__main__":
             anytime_reminder()
             focus_options()
         locked_timer()
+        long_agenda()
     except Exception:
         capture("failure")
         (out / "failure.xml").write_text(device.dump_hierarchy())
