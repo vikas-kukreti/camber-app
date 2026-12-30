@@ -473,6 +473,7 @@ struct OpenDay: View {
     let timerLabel: String
     let today: Bool
     let start: () -> Void
+    var short = false
     @Environment(\.colorScheme) private var scheme
     private var startLabel: String {
         timerLabel == "Count up" ? "Count up" : "Start \(timerLabel)"
@@ -480,7 +481,8 @@ struct OpenDay: View {
     var body: some View {
         VStack(spacing: 8) {
             if today {
-                Companions(finished: completed > 0).id(completed > 0).padding(.bottom, 8)
+                Companions(finished: completed > 0).id(completed > 0)
+                    .frame(maxWidth: short ? 152 : nil).padding(.bottom, short ? 0 : 8)
             }
             Text(completed > 0 ? Design.allDone : today ? Design.emptyDay : "No tasks scheduled")
                 .font(today ? Design.emptyHeading : Design.summaryHeading)
@@ -578,7 +580,8 @@ struct NextStep: View {
         Button(action: complete) {
             Label("\(Design.nextStep) · \(title)", systemImage: "circle")
                 .labelStyle(ControlLabelStyle())
-                .font(Design.detailLabel).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
+                .font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
                 .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
         }.buttonStyle(Press()).accessibilityLabel("\(Design.nextStep): \(title)")
             .accessibilityHint("Marks this step complete").help("Complete step: \(title)")
@@ -616,17 +619,6 @@ struct TimerCard: View {
         guard let task, let step = task.subtasks.first(where: { !$0.done }) else { return nil }
         return NextStep(title: step.title) { store.act("step", task, session: session) }
     }
-    private var finish: () -> Void {
-        if session.resting || session.task.isEmpty {
-            return { store.stop(session) }
-        }
-        // Capture the displayed version when building the button. An update
-        // between rendering and activation must not retarget the action.
-        let task = self.task
-        return {
-            if let task { store.act("finish", task, session: session) }
-        }
-    }
     private var clockFont: Font {
         typeSize.formFont(.custom("GoogleSans-Regular", fixedSize: 18), size: 18)
     }
@@ -641,6 +633,11 @@ struct TimerCard: View {
             .font(clockFont)
             .lineLimit(1).fixedSize().contentTransition(.identity)
             .accessibilityLabel(Text(verbatim: session.timeDescription(seconds)))
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.stripDigits = $0
+            }
+            #endif
     }
     @ViewBuilder private var clock: some View {
         if !store.hideTime {
@@ -683,9 +680,18 @@ struct TimerCard: View {
         return ZStack(alignment: .leading) {
             reservedTime
             HStack(alignment: .firstTextBaseline, spacing: gap) {
-                Text(phase).foregroundStyle(signal).contentTransition(.identity)
-                    .font(font).lineLimit(1)
+                // Reserve space inside the phase column as well as around
+                // the readout, so freezing a break can't move its digits.
+                ZStack(alignment: .leading) {
+                    if session.resting {
+                        Text(Session.breakPaused).hidden().accessibilityHidden(true)
+                    }
+                    DesktopPhaseLabel(session: session, showsTime: !store.hideTime)
+                }.foregroundStyle(signal).font(font).lineLimit(1)
                     .frame(minWidth: 62, alignment: .leading)
+                    #if FOCUS_SMOKE_TEST
+                    .onChange(of: phase, initial: true) { _, value in ClockRenderProbe.stripPhase = value }
+                    #endif
                 clock
             }
         }.fixedSize()
@@ -714,7 +720,8 @@ struct TimerCard: View {
                     .multilineTextAlignment(.leading).contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help("\(Design.expandTimer) · \(session.displayTitle)")
             HStack(spacing: 4) {
-                TimerActions(session: session, size: size, toggle: { store.togglePause(session) }, finish: finish)
+                TimerActions(session: session, size: size, toggle: { store.togglePause(session) },
+                             finish: session.finishAction(store, task: task))
                     .fixedSize(horizontal: false, vertical: true)
                 TimerTools(store: store, session: session, edit: edit, add: add).foregroundStyle(signal)
                     #if FOCUS_SMOKE_TEST
@@ -731,7 +738,7 @@ struct TimerCard: View {
     }
     var body: some View {
         if let viewport {
-            FocusScreen(store: store, session: session, viewport: viewport, step: step, detail: detail, finish: finish)
+            FocusScreen(store: store, session: session, viewport: viewport, step: step, detail: detail)
         } else {
             strip.foregroundStyle(Design.ink(scheme))
                 .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
@@ -1036,7 +1043,7 @@ struct TaskRow: View {
                                 Text(Session.startingFocus).hidden().accessibilityHidden(true)
                                 Text(Session.startingBreak).hidden().accessibilityHidden(true)
                                 Text(Session.breakPaused).hidden().accessibilityHidden(true)
-                                Text(phase).contentTransition(.identity)
+                                DesktopPhaseLabel(session: active, showsTime: false)
                                     #if FOCUS_SMOKE_TEST
                                     .onChange(of: phase, initial: true) { _, label in
                                         ClockRenderProbe.rowPhase = label

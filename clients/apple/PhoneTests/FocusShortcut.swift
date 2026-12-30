@@ -1,8 +1,8 @@
 import XCTest
 
 final class FocusShortcutTests: XCTestCase {
-    // XCTest can include the inactive player underneath the active one.
-    // Filter snapshots by enabled state, then hit-test live elements.
+    // Interaction requires a live hit target. Tree checks below deliberately
+    // include disabled and covered native controls.
     @MainActor
     private func enabledButtons(_ app: XCUIApplication, _ label: String) -> XCUIElementQuery {
         app.buttons.matching(NSPredicate(format: "label == %@ AND isEnabled == YES", label))
@@ -35,6 +35,33 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    private func scrollContent(_ app: XCUIApplication) {
+        let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -155)))
+    }
+
+    @MainActor
+    private func checkExpandedActions(_ app: XCUIApplication, stage: String, paused: Bool) {
+        let viewport = app.scrollViews.matching(NSPredicate(format: "isEnabled == YES")).firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout: 3))
+        let bottom = viewport.frame.maxY
+        let finish = enabledButtons(app, "End session").firstMatch
+        XCTAssertTrue(finish.waitForExistence(timeout: 3))
+        if finish.frame.maxY > bottom - 1 || !finish.isHittable {
+            scrollContent(app)
+            capture(app, "\(stage)-scrolled")
+        }
+        let primary = button(app, paused ? "Resume" : "Pause")
+        let end = button(app, "End session")
+        for control in [primary, end] {
+            XCTAssertGreaterThanOrEqual(control.frame.height, 47)
+            XCTAssertGreaterThanOrEqual(control.frame.minY, button(app, "Back to plan").frame.maxY - 1)
+            XCTAssertLessThanOrEqual(control.frame.maxY, bottom - 1, "Entire control must clear the viewport edge")
+        }
+        XCTAssertFalse(primary.frame.intersects(end.frame))
+    }
+
+    @MainActor
     private func checkPlayerTree(_ app: XCUIApplication, expanded: Bool, paused: Bool) {
         // Check the unfiltered tree separately: a disabled duplicate still
         // exposes a stale time or an extra action to assistive technology.
@@ -43,6 +70,7 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(matches.count, 1, "Duplicate or missing \(name)")
             XCTAssertTrue(matches.firstMatch.isEnabled, name)
         }
+        XCTAssertFalse(app.buttons[paused ? "Pause" : "Resume"].exists)
         let clock = NSPredicate(format: "label ENDSWITH %@ OR label ENDSWITH %@", " remaining", " elapsed")
         let digits = app.staticTexts.matching(clock)
         XCTAssertEqual(digits.count, 1, "Only the live clock should appear in the tree")
@@ -78,6 +106,40 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testEnlargedPausedPreparation() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments.append("-enlarged")
+        app.launch()
+        button(app, "Start focus, 45 min without a task", timeout: 10).tap()
+        // Pause inside the real five-second lead-in, before taking attachments.
+        _ = button(app, "Back to plan")
+        button(app, "Pause").tap()
+        _ = button(app, "Resume")
+        let phase = app.staticTexts["Paused before focus"]
+        XCTAssertTrue(phase.waitForExistence(timeout: 3))
+        capture(app, "320pt-enlarged-preparation-paused")
+        checkPlayerTree(app, expanded: true, paused: true)
+        button(app, "Timer options").tap()
+        button(app, "Hide time").tap()
+        _ = button(app, "Resume")
+        XCTAssertTrue(phase.exists)
+        let clock = NSPredicate(format: "label CONTAINS ' remaining' OR label CONTAINS ' elapsed'")
+        XCTAssertEqual(app.descendants(matching: .any).matching(clock).count, 0)
+        capture(app, "320pt-enlarged-preparation-hidden")
+        button(app, "Back to plan").tap()
+        _ = button(app, "Open Today")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'Paused before focus'")).count, 1)
+        XCTAssertEqual(app.descendants(matching: .any).matching(clock).count, 0)
+        capture(app, "320pt-enlarged-preparation-compact-hidden")
+        button(app, "Timer options").tap()
+        button(app, "Show time").tap()
+        _ = button(app, "Resume")
+        checkPlayerTree(app, expanded: false, paused: true)
+        button(app, "End session").tap()
+    }
+
+    @MainActor
     func testEnlargedDestinations() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -86,12 +148,35 @@ final class FocusShortcutTests: XCTestCase {
         let prefix = "320pt-enlarged"
         func checkCapture(_ label: String, stage: String) {
             let details = button(app, "\(label) with details", timeout: 10)
-            let field = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label == %@ AND isEnabled == YES", label)).firstMatch
+            let fields = app.textFields.matching(NSPredicate(format: "label == %@", label))
+            let field = fields.firstMatch
             capture(app, "\(prefix)-\(stage)")
-            XCTAssertTrue(field.waitForExistence(timeout: 5) && field.isHittable)
+            XCTAssertTrue(field.waitForExistence(timeout: 5) && field.isEnabled && field.isHittable)
+            XCTAssertEqual(fields.count, 1)
+            XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).count, 1)
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "\(label) with details")).count, 1)
             XCTAssertGreaterThanOrEqual(field.frame.minX, details.frame.maxX - 1)
             XCTAssertGreaterThanOrEqual(details.frame.height, 47)
+            for shortcut in ["Back", "Toggle Month View", "Start focus"] {
+                XCTAssertFalse(app.buttons[shortcut].exists, "Hidden keyboard command exposed: \(shortcut)")
+            }
+            if label != "Add task" {
+                let headings = app.staticTexts.matching(NSPredicate(format: "label == 'Today' AND isEnabled == YES"))
+                XCTAssertFalse(headings.allElementsBoundByIndex.contains { $0.frame.minY < field.frame.minY })
+            }
+        }
+        func checkReachable(_ item: XCUIElement, field: String, stage: String) {
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            let entry = app.otherElements["capture.entry"]
+            XCTAssertTrue(entry.exists && entry.frame.contains(app.textFields[field].frame))
+            let footer = entry.frame.minY - 8
+            if item.frame.maxY > footer || !item.isHittable {
+                scrollContent(app)
+                capture(app, "\(prefix)-\(stage)-scrolled")
+            }
+            XCTAssertTrue(item.isHittable)
+            XCTAssertLessThanOrEqual(item.frame.maxY, footer)
+            XCTAssertGreaterThanOrEqual(item.frame.minY, button(app, "Search open tasks").frame.maxY)
         }
         checkCapture("Add task", stage: "01-today-empty-clock")
         let heading = app.staticTexts.matching(NSPredicate(format: "label == %@ AND isEnabled == YES", "Your day is open")).firstMatch
@@ -106,12 +191,24 @@ final class FocusShortcutTests: XCTestCase {
         if let today, today.frame.width + 8 <= search.frame.minX - today.frame.minX {
             XCTAssertEqual(today.frame.midY, search.frame.midY, accuracy: 2, "Title fits beside Search and More")
         }
+        checkReachable(app.buttons["Count up"], field: "Add task", stage: "01-today")
         button(app, "Open Inbox").tap()
         checkCapture("Add to Inbox", stage: "02-inbox")
+        checkReachable(app.staticTexts["Keep tasks here until you’re ready to pick a day."],
+                       field: "Add to Inbox", stage: "02-inbox")
         button(app, "Open Upcoming").tap()
         checkCapture("Add to tomorrow", stage: "03-upcoming")
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
         let day = tomorrow.formatted(date: .complete, time: .omitted)
+        let month = tomorrow.formatted(.dateTime.month(.wide).year())
+        func checkCalendar() {
+            let heading = button(app, month)
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", month)).count, 1)
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", day)).count, 1)
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Next week'")).count, 1)
+            XCTAssertLessThanOrEqual(heading.frame.maxX, button(app, "Previous week").frame.minX)
+        }
+        checkCalendar()
         let calendarDay = enabledButtons(app, day).firstMatch
         XCTAssertTrue(calendarDay.waitForExistence(timeout: 5))
         if !calendarDay.isHittable {
@@ -121,6 +218,8 @@ final class FocusShortcutTests: XCTestCase {
         let stamp = Calendar.current.isDate(tomorrow, equalTo: .now, toGranularity: .year)
             ? tomorrow.formatted(.dateTime.month().day()) : tomorrow.formatted(.dateTime.month().day().year())
         checkCapture("Add to \(stamp)", stage: "04-upcoming-selected-date")
+        checkCalendar()
+        checkReachable(app.staticTexts["No tasks scheduled"], field: "Add to \(stamp)", stage: "04-selected-date")
         button(app, "Open Progress").tap()
         _ = button(app, "Previous week")
         XCTAssertTrue(button(app, "Open Progress").isSelected)
@@ -164,10 +263,11 @@ final class FocusShortcutTests: XCTestCase {
         let upcoming = button(app, "Open Upcoming")
         let start = button(app, startLabel)
         let duration = button(app, "Focus duration")
-        let entry = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == %@ AND isEnabled == YES", "Add to tomorrow")).firstMatch
+        let openerX = duration.frame.midX
+        let entry = app.textFields["Add to tomorrow"]
         capture(app, "\(prefix)-01-clock")
-        XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isHittable)
+        XCTAssertTrue(entry.waitForExistence(timeout: 5) && entry.isEnabled && entry.isHittable)
+        XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Add to tomorrow'")).count, 1)
         XCTAssertTrue(upcoming.isSelected)
         // The test host presents a 320-point planner even on a larger simulator.
         for button in [upcoming, details, start, duration] {
@@ -190,7 +290,18 @@ final class FocusShortcutTests: XCTestCase {
         if custom {
             let cancel = button(app, "Cancel")
             capture(app, "\(prefix)-03-duration")
+            XCTAssertEqual(cancel.identifier, "duration.cancel")
+            XCTAssertGreaterThan(cancel.frame.midX, app.frame.midX)
+            XCTAssertGreaterThanOrEqual(cancel.frame.height, 47)
+            let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: cancel)
             cancel.tap()
+            guard XCTWaiter.wait(for: [dismissed], timeout: 5) == .completed else {
+                capture(app, "\(prefix)-cancel-failed")
+                XCTFail("Cancel did not dismiss the duration sheet")
+                return
+            }
+            XCTAssertFalse(app.textFields["Focus minutes"].exists)
+            XCTAssertEqual(button(app, "Focus duration").frame.midX, openerX, accuracy: 1)
             _ = button(app, detailsLabel)
             XCTAssertTrue(button(app, "Open Upcoming").isSelected)
             _ = button(app, startLabel)
@@ -210,16 +321,28 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(clock).firstMatch.waitForExistence(timeout: 12))
         capture(app, "\(prefix)-07-timer-running")
         checkPlayerTree(app, expanded: true, paused: false)
+        checkExpandedActions(app, stage: "\(prefix)-07-running", paused: false)
         button(app, "Pause").tap()
         _ = button(app, "Resume")
         capture(app, "\(prefix)-08-timer-paused")
         checkPlayerTree(app, expanded: true, paused: true)
+        checkExpandedActions(app, stage: "\(prefix)-08-paused", paused: true)
         button(app, "Back to plan").tap()
         XCTAssertTrue(button(app, "Open Upcoming").isSelected)
         _ = button(app, "Resume")
         XCTAssertFalse(enabledButtons(app, startLabel).firstMatch.exists || enabledButtons(app, "Back to plan").firstMatch.exists)
         capture(app, "\(prefix)-09-compact-paused")
         checkPlayerTree(app, expanded: false, paused: true)
+        if minutes == 5 {
+            let readout = app.buttons.matching(NSPredicate(format: "label ENDSWITH ' remaining'"))
+            XCTAssertEqual(readout.count, 1)
+            XCTAssertTrue(readout.firstMatch.isHittable)
+            readout.firstMatch.tap()
+            _ = button(app, "Back to plan")
+            checkPlayerTree(app, expanded: true, paused: true)
+            checkExpandedActions(app, stage: "\(prefix)-09-reopened", paused: true)
+            capture(app, "\(prefix)-09-reopened")
+        }
         button(app, "End session").tap()
         _ = button(app, detailsLabel)
         XCTAssertTrue(button(app, "Open Upcoming").isSelected)
@@ -279,6 +402,7 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(clock).firstMatch.waitForExistence(timeout: 12))
         capture(app, "\(prefix)-04-timer-running")
         checkPlayerTree(app, expanded: true, paused: false)
+        checkExpandedActions(app, stage: "\(prefix)-04-running", paused: false)
         button(app, "End session").tap()
         _ = button(app, startLabel)
         _ = button(app, "Focus duration")

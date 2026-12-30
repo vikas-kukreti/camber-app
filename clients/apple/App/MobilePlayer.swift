@@ -194,6 +194,7 @@ struct MobilePlayer: View {
     private var animate: Bool { !reduced && (live || motion.moving) }
     private var interactive: Bool { live && flight == nil && motion.acceptsControls && store.current(session) }
     private var phase: String {
+        if let paused = session.pausedPreparation { return paused }
         if session.resting && !running { return "Break paused" }
         if session.preparing && running && store.hideTime { return "Starting soon" }
         if session.resting && !session.preparing { return "Resting" }
@@ -203,10 +204,15 @@ struct MobilePlayer: View {
         guard let viewport else { return false }
         return viewport.height < 400 && viewport.width >= 540 && !typeSize.isAccessibilitySize
     }
+    private var short: Bool {
+        guard let viewport else { return false }
+        return typeSize.isAccessibilitySize && viewport.height <= 540
+    }
 
     private var phaseLabel: some View {
         Text(phase).font(Design.actionLabel.weight(.medium))
-            .lineLimit(1).minimumScaleFactor(0.6)
+            .lineLimit(session.pausedPreparation == nil ? 1 : 2).minimumScaleFactor(0.6)
+            .multilineTextAlignment(viewport == nil ? .leading : .center)
             .contentTransition(.identity).foregroundStyle(signal)
             .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
@@ -398,11 +404,11 @@ struct MobilePlayer: View {
     }
 
     private var information: some View {
-        VStack(spacing: wide ? 6 : 14) {
+        VStack(spacing: wide || short ? 6 : 14) {
             phaseLabel.playerPart(.phase, full: true)
             expandedTitle.playerPart(.title, full: true)
             if !store.hideTime {
-                VStack(spacing: wide ? 6 : 16) {
+                VStack(spacing: wide || short ? 6 : 16) {
                     clock(1).playerPart(.digits, full: true)
                     if !session.countUp {
                         progressBar.frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
@@ -412,7 +418,7 @@ struct MobilePlayer: View {
                 caption.playerPart(.caption, full: true).transition(.identity)
             }
             context.playerPart(.context, full: true)
-        }.padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 8 : 18)
+        }.padding(.horizontal, Design.mobileGutter).padding(.vertical, wide || short ? 8 : 18)
             .frame(maxWidth: .infinity)
     }
 
@@ -422,7 +428,7 @@ struct MobilePlayer: View {
         return layout {
             action(primary: true, full: true)
             action(primary: false, full: true)
-        }.frame(maxWidth: 410).padding(.horizontal, Design.mobileGutter).padding(.vertical, 16)
+        }.frame(maxWidth: 410).padding(.horizontal, Design.mobileGutter).padding(.vertical, short ? 10 : 16)
     }
 
     // Anchor positions are physical screen coordinates. Restore reading

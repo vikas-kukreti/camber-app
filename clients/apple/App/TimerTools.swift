@@ -10,6 +10,10 @@ extension Session {
     var finishLabel: String { resting ? Design.skipBreak : task.isEmpty ? Design.endSession : Design.finishTask }
     var finishSymbol: String { resting ? "forward.end" : task.isEmpty ? "stop" : "checkmark" }
 
+    var pausedPreparation: String? {
+        guard preparing, pause != nil else { return nil }
+        return resting ? "Paused before break" : "Paused before focus"
+    }
 }
 
 #if os(macOS)
@@ -21,13 +25,23 @@ extension Session {
     // Only a live clock can complete “Focus in …”. On a row the following
     // duration is the task estimate, even while the clock is visible below.
     var desktopRowPhase: String {
+        if let pausedPreparation { return pausedPreparation }
         if resting && pause != nil { return Self.breakPaused }
-        if preparing && pause == nil { return resting ? Self.startingBreak : Self.startingFocus }
+        if preparing { return resting ? Self.startingBreak : Self.startingFocus }
         return phase
     }
 
     func desktopPhase(hideTime: Bool) -> String {
         preparing && pause == nil && !hideTime ? phase : desktopRowPhase
+    }
+
+    // Capture the displayed version. An update between rendering the
+    // control and activating it must never retarget the action.
+    func finishAction(_ store: Store, task item: Item?) -> () -> Void {
+        if resting || task.isEmpty { return { store.stop(self) } }
+        return {
+            if let item { store.act("finish", item, session: self) }
+        }
     }
 }
 
