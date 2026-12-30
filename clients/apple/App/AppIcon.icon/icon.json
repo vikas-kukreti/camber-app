@@ -2,7 +2,7 @@
   "fill-specializations": [
     {
       "value": {
-        "solid": "srgb:0.94510,0.97255,0.95294,1.0"
+        "solid": "srgb:0.01176,0.09412,0.04706,1.0"
       }
     },
     {
@@ -21,15 +21,7 @@
       "name": "Dial",
       "layers": [
         {
-          "image-name-specializations": [
-            {
-              "value": "dial-light.png"
-            },
-            {
-              "appearance": "dark",
-              "value": "dial.png"
-            }
-          ],
+          "image-name": "dial.png",
           "name": "dial",
           "glass": false
         }
@@ -47,15 +39,7 @@
       "name": "Check",
       "layers": [
         {
-          "image-name-specializations": [
-            {
-              "value": "check-light.png"
-            },
-            {
-              "appearance": "dark",
-              "value": "check.png"
-            }
-          ],
+          "image-name": "check.png",
           "name": "check",
           "glass": false
         }

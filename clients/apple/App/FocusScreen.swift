@@ -48,16 +48,9 @@ struct FocusScreen: View {
                 .contentTransition(.identity)
                 .accessibilityLabel(session.timeDescription(seconds))
             if !session.countUp {
-                let duration = max(1, Double(session.end - session.start) / 1000)
-                let elapsed = session.preparing ? 0 : min(1, max(0, 1 - remaining / duration))
-                Capsule().fill(Design.selection(scheme))
-                    .overlay {
-                        Capsule().fill(signal)
-                            .scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
-                    }
+                TimerProgress(session: session, remaining: remaining)
                     .frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
-                    .opacity(session.preparing ? 0 : 1)
-                    .padding(.horizontal, 30).accessibilityHidden(true)
+                    .padding(.horizontal, 30)
             }
         }
     }
@@ -65,8 +58,7 @@ struct FocusScreen: View {
     private var info: some View {
         VStack(spacing: wide ? 4 : 12) {
             Text(phase).font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
-                .foregroundStyle(signal).padding(.horizontal, 14).padding(.vertical, 6)
-                .background(session.style.field(scheme), in: Capsule())
+                .foregroundStyle(signal)
                 .contentTransition(.identity)
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", size: wide ? 21 : Design.timerTitle, relativeTo: .title))
@@ -99,12 +91,11 @@ struct FocusScreen: View {
     }
 
     private var actions: some View {
-        let running = session.pause == nil
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return VStack(spacing: 4) {
             layout {
                 Button {
-                    store.send(running ? "pause" : "resume", ["target": session.id])
+                    store.togglePause(session)
                 } label: {
                     TimerActionLabel(session: session, primary: true, expanded: true)
                 }

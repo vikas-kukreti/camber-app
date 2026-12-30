@@ -250,11 +250,7 @@ struct PlannerApp: App {
                     Text("\(Design.nextUp) · \(next)")
                 }
                 // Keep each native command's title, symbol and action together.
-                if session.pause == nil {
-                    Button(Design.pauseTimer, systemImage: session.toggleSymbol) { store.send("pause", ["target": session.id]) }
-                } else {
-                    Button(Design.resumeTimer, systemImage: session.toggleSymbol) { store.send("resume", ["target": session.id]) }
-                }
+                Button(session.toggleLabel, systemImage: session.toggleSymbol) { store.togglePause(session) }
                 if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
                     Button(Design.finishTask, systemImage: session.finishSymbol) {
                         store.act("finish", task, session: session)
@@ -569,11 +565,6 @@ private struct QuickCapture<Trailing: View>: View {
     private var title: String { drafts.titles[destination] ?? "" }
     private var blank: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private let target = Design.controlTarget
-    #if os(macOS)
-        private let radius: CGFloat = 10
-    #else
-        private let radius = Design.fieldRadius
-    #endif
 
     private func submit() {
         guard !blank, !drafts.saving else { return }
@@ -607,8 +598,21 @@ private struct QuickCapture<Trailing: View>: View {
                         .padding(.bottom, 6)
                         .transition(reduced ? .identity : .offset(y: 8).combined(with: .opacity))
                 }
+                HStack(spacing: Design.controlGap) {
+                    entry(task)
+                    trailing().opacity(fades.timer)
+                }
+            #else
+                if !blank {
+                    preview(task).padding(.horizontal, 16)
+                        .background { FloatingPlanSurface() }
+                        .padding(.bottom, 6)
+                }
+                HStack(spacing: Design.controlGap) {
+                    entry(task)
+                    trailing()
+                }
             #endif
-            entry(task)
         }
         #if os(iOS)
             .animation(reduced ? nil : Design.arrivalMotion, value: blank)
@@ -633,7 +637,13 @@ private struct QuickCapture<Trailing: View>: View {
         let detailsLabel = "\(add) with details"
         return HStack(spacing: 0) {
             Button { details(task) } label: {
-                Image(systemName: blank ? "plus" : "ellipsis.circle").font(.title3).controlSymbol()
+                Image(systemName: blank ? "plus" : "ellipsis.circle")
+                    #if os(macOS)
+                    .font(.system(size: 19))
+                    #else
+                    .font(.title3)
+                    #endif
+                    .controlSymbol()
                     .foregroundStyle(Design.focusSignal(scheme))
                     .frame(width: target, height: target)
             }.accessibilityLabel(detailsLabel).help(detailsLabel)
@@ -646,7 +656,13 @@ private struct QuickCapture<Trailing: View>: View {
                       prompt: Text(label).foregroundStyle(Design.muted(scheme)),
                       axis: typeSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-                .textFieldStyle(.plain).font(.body).focused(focused)
+                .textFieldStyle(.plain)
+                #if os(macOS)
+                .font(Design.actionLabel)
+                #else
+                .font(.body)
+                #endif
+                .focused(focused)
                 .padding(.trailing, blank ? 10 : 0).frame(minHeight: target)
                 .background {
                     Color.clear.contentShape(Rectangle()).onTapGesture { focused.wrappedValue = true }
@@ -663,9 +679,6 @@ private struct QuickCapture<Trailing: View>: View {
                     .opacity(fades.text)
                 #endif
             if !blank {
-                #if os(macOS)
-                    preview(task).frame(maxWidth: 188, alignment: .trailing).padding(.leading, 8)
-                #endif
                 Button(action: submit) {
                     Image(systemName: "arrow.up.circle.fill").font(.title2).controlSymbol().foregroundStyle(Design.focusSignal(scheme))
                         .frame(width: target, height: target)
@@ -680,17 +693,10 @@ private struct QuickCapture<Trailing: View>: View {
                         .padding(.trailing, 14).accessibilityHidden(true)
                 }
             #endif
-            trailing()
-                #if os(iOS)
-                    .opacity(fades.timer)
-                #endif
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: target)
-            #if os(macOS)
-            .padding(.horizontal, 4).padding(.vertical, 2)
-            #endif
-            .planMaterial(Design.surface(scheme), in: RoundedRectangle(cornerRadius: radius))
+            .background { FloatingPlanSurface() }
             .overlay {
-                RoundedRectangle(cornerRadius: radius)
+                Capsule()
                     .strokeBorder(focused.wrappedValue ? Design.focusSignal(scheme) : Color.clear)
                     .allowsHitTesting(false)
             }
@@ -751,6 +757,7 @@ struct Agenda: View {
     #if os(macOS)
         @State private var lift = TimerLift()
         @State private var previewPlan = false
+        @FocusState private var timerFocused: Bool
     #else
         @State private var player = PlayerMotion()
         @State private var openingSession: String?
@@ -1013,9 +1020,10 @@ struct Agenda: View {
                         case .suggestions(let show, let enlarged):
                             enlargedSuggestions = enlarged
                             suggestions = show
+                        case .editor(let task): editing = task
                         case .draft(let text):
                             drafts.titles[captureDay] = text
-                            showCapture()
+                            if text.isEmpty { closeCapture() } else { showCapture() }
                         case .lift(let distance):
                             lift.distance = distance
                             lift.preview = distance > 0
@@ -1316,8 +1324,7 @@ struct Agenda: View {
             .onReceive(NotificationCenter.default.publisher(for: .newTaskRequest)) { _ in
                 guard !settings, !searching, !suggestions, !store.choosingDuration, editing == nil, store.timerSheet == nil else { return }
                 if expanded { store.timerSheet = .capture; return }
-                if capturing || store.plan.breakPrompt != nil { editCapture() }
-                else { showCapture() }
+                editCapture()
             }
             .onExitCommand {
                 if settings || searching || suggestions || store.choosingDuration || editing != nil || store.timerSheet != nil { return }
@@ -1342,6 +1349,13 @@ struct Agenda: View {
             if returnToAdd {
                 returnToAdd = false
                 addFocused = true
+                #if os(macOS)
+                    if (store.plan.session == nil && destination != .progress) || capturePresented {
+                        capturing = true
+                    } else {
+                        navigating = true
+                    }
+                #endif
             }
         }) { task in
             Editor(store: store, item: task, sourceDay: captureSource?.day ?? captureDay, details: captureSource != nil,
@@ -1504,6 +1518,16 @@ struct Agenda: View {
                 } pages: { visible in
                     timerScroll(session, viewport: visible)
                 }
+                .focusable(expanded).focused($timerFocused).focusEffectDisabled()
+                .onChange(of: expanded, initial: true) { _, open in
+                    if open { timerFocused = true }
+                }
+                .onKeyPress(.space, phases: .down) { key in
+                    guard key.modifiers.isEmpty, expanded, timerFocused, !settings,
+                          editing == nil, store.timerSheet == nil else { return .ignored }
+                    store.togglePause(session)
+                    return .handled
+                }
             #else
                 ScrollStage {
                     timerHeader(session)
@@ -1569,7 +1593,7 @@ struct Agenda: View {
                             .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                             .controlCapsule(tasks.isEmpty ? actionFill : Design.selection(scheme), scheme: scheme, primary: tasks.isEmpty)
                     }
-                    durationButton
+                    durationButton()
                 }
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
@@ -1652,6 +1676,18 @@ struct Agenda: View {
             #if os(macOS)
             if capturePresented && showingTimer && destination != .progress {
                 captureActions(key: captureDay, label: captureLabel, planningDay: planningDay).transition(swap)
+            } else if let session = store.plan.session, session.pause != nil, !session.resting,
+                      let task = store.plan.tasks.first(where: { session.isActive($0) }), !task.resumeNote.isEmpty {
+                Button {
+                    if store.current(session, task: task) { store.timerSheet = .note(task, session) }
+                } label: {
+                    Label(task.resumeNote, systemImage: "note.text").labelStyle(ControlLabelStyle())
+                        .font(Design.detailLabel).lineLimit(2).foregroundStyle(Design.ink(scheme))
+                        .padding(.horizontal, 16).frame(minHeight: Design.desktopTarget)
+                        .background { FloatingPlanSurface() }
+                }.buttonStyle(Press()).help(Design.editResumeNote)
+                    .accessibilityLabel("\(Design.resumeNote): \(task.resumeNote)")
+                    .accessibilityHint(Design.editResumeNote)
             }
             #endif
             if let session = store.plan.session, showingTimer {
@@ -1736,15 +1772,26 @@ struct Agenda: View {
                     Image(systemName: "xmark").controlSymbol().foregroundStyle(muted)
                         .frame(width: actionSize, height: actionSize)
                 }.accessibilityLabel("Back to timer").help("Back to timer")
+                    .buttonStyle(Press())
+                    .background { FloatingPlanSurface() }
                     #if os(iOS)
                         .keyboardShortcut(.cancelAction)
                     #endif
             } else if (desktop || !capturing) && !planningDay {
                 #if os(macOS)
-                Rectangle().fill(Design.edge(scheme)).frame(width: 1, height: 20)
-                    .accessibilityHidden(true)
+                HStack(spacing: 0) {
+                    Button(action: startPomodoro) {
+                        Image(systemName: "clock").font(.system(size: 19)).controlSymbol()
+                            .foregroundStyle(Design.ink(scheme))
+                            .frame(width: actionSize, height: actionSize)
+                    }.buttonStyle(Press())
+                        .accessibilityLabel("Start \(store.timerLabel) without a task")
+                        .help("Start \(store.timerLabel) without a task (⇧⌘P)")
+                    durationButton(floating: true)
+                }.background { FloatingPlanSurface() }
+                #else
+                durationButton(floating: true)
                 #endif
-                durationButton
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -1770,7 +1817,7 @@ struct Agenda: View {
         }
     }
 
-    private var durationButton: some View {
+    private func durationButton(floating: Bool = false) -> some View {
         Menu {
             Button("Start \(store.timerLabel)", systemImage: "play.fill", action: startPomodoro)
                 #if os(iOS)
@@ -1785,22 +1832,51 @@ struct Agenda: View {
             Divider()
             Button("Choose task or duration…", systemImage: "slider.horizontal.3") { store.choosingDuration = true }
         } label: {
-            Image(systemName: "timer").font(.title3).controlSymbol()
-                .foregroundStyle(muted).frame(width: actionSize, height: actionSize)
+            #if os(iOS)
+            if floating {
+                HStack(spacing: 0) {
+                    Image(systemName: "clock").font(.title3).controlSymbol()
+                        .foregroundStyle(Design.ink(scheme)).frame(width: actionSize)
+                    Image(systemName: "chevron.down").font(.callout).controlSymbol()
+                        .foregroundStyle(muted).frame(width: actionSize)
+                }
+                .frame(height: actionSize)
+                .background { FloatingPlanSurface() }
                 .contentShape(Rectangle())
+            } else {
+                durationIcon
+            }
+            #else
+                Image(systemName: "chevron.down").font(.system(size: 14)).controlSymbol()
+                    .foregroundStyle(muted).frame(width: actionSize, height: actionSize)
+                    .contentShape(Rectangle())
+            #endif
         }
         #if os(macOS)
             .menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
             .frame(width: actionSize, height: actionSize)
+            .accessibilityLabel(Design.focusDuration).help("Choose task or duration")
         #else
             .buttonStyle(.plain).menuOrder(.fixed)
-        #endif
             .accessibilityLabel(Design.focusDuration).help("Start a timer · \(store.timerLabel)")
+        #endif
+    }
+
+    private var durationIcon: some View {
+        Image(systemName: "timer").font(.title3).controlSymbol()
+            .foregroundStyle(muted).frame(width: actionSize, height: actionSize)
+            .contentShape(Rectangle())
     }
 
     private func searchButton(active: Bool) -> some View {
         Button { closeCapture(); found = nil; searching = true } label: {
-            Image(systemName: "magnifyingglass").font(.title3).controlSymbol()
+            Image(systemName: "magnifyingglass")
+                #if os(macOS)
+                .font(.system(size: 20))
+                #else
+                .font(.title3)
+                #endif
+                .controlSymbol()
                 .frame(width: actionSize, height: actionSize)
                 .foregroundStyle(Design.ink(scheme))
         }.buttonStyle(Press()).accessibilityLabel(Design.searchTasks)
@@ -1913,7 +1989,7 @@ struct Agenda: View {
             if isDay { todayHeading }
             else {
                 Text(destination.rawValue)
-                    .font(Design.agendaHeading).tracking(-0.7)
+                    .font(Design.pageHeading).tracking(-0.7)
                     .accessibilityAddTraits(.isHeader)
             }
             if !stacked { Spacer(minLength: 0) }
@@ -2263,6 +2339,10 @@ struct Agenda: View {
         }
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
             guard active else { return .ignored }
+            #if os(macOS)
+            guard !expanded, store.timerSheet == nil, key.key != .space || key.modifiers.isEmpty else { return .ignored }
+            if key.phase == .repeat && (key.key == .space || key.key == .return) { return .handled }
+            #endif
             let current = detail?.0 ?? sections
             let visible = current.visible(completedExpanded: !completedFolded(page, current).wrappedValue)
             return navigate(key, choices: visible, previews: current.previews)
@@ -2362,7 +2442,7 @@ struct Agenda: View {
                 #if os(macOS)
                 #if FOCUS_SMOKE_TEST
                 .onReceive(ClockRenderProbe.scroll) { id in
-                    if active { proxy.scrollTo(id, anchor: .center) }
+                    if active { proxy.scrollTo(id, anchor: id == "top" ? .top : .center) }
                 }
                 #endif
                 .onChange(of: sections.current?.id) { _, id in
@@ -2418,6 +2498,16 @@ struct Agenda: View {
 
     private func navigate(_ key: KeyPress, choices: [AgendaChoice], previews: Set<String>) -> KeyPress.Result {
         guard !capturing, !settings, editing == nil, !searching, !suggestions, !store.choosingDuration else { return .ignored }
+        #if os(macOS)
+        // Space belongs to the player when the focused row is the current
+        // occurrence. Only its explicit completion button finishes the task.
+        if key.key == .space, let session = store.plan.session, let highlighted,
+           let choice = choices.first(where: { $0.id == highlighted }), choice.projectedDay == nil,
+           !previews.contains(choice.task.id), session.isActive(choice.task) {
+            store.togglePause(session)
+            return .handled
+        }
+        #endif
         if destination == .upcoming && (key.key == .leftArrow || key.key == .rightArrow) {
             calendarRequest += 1
             browse((key.key == .rightArrow) == (direction == .leftToRight) ? 1 : -1)
@@ -2426,10 +2516,8 @@ struct Agenda: View {
         if key.key == .space && highlighted == nil, let session = store.plan.session {
             #if os(iOS)
             guard player.acceptsControls, !expanded else { return .ignored }
-            store.togglePause(session)
-            #else
-            store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
             #endif
+            store.togglePause(session)
             return .handled
         }
         guard !choices.isEmpty else { return .ignored }
@@ -2561,7 +2649,11 @@ struct Agenda: View {
                         if preview, let date = Date.localDay.date(from: task.day) { choose(date) }
                         else { editTask(task) }
                     }, act: { op in
+                        #if os(macOS)
+                        if let active, !store.current(active, task: task) { return }
+                        #else
                         if let active, store.plan.session?.id != active.id { return }
+                        #endif
                         switch op {
                         case "expand": expanded = true
                         case "start": startFocus(task)

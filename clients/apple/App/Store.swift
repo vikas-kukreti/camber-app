@@ -631,24 +631,22 @@ final class Store: ObservableObject {
         return sections
     }
 
-    #if os(iOS)
-        // The keyboard, More menu and both player layouts share one command
-        // gate. A replacement session gets its own slot immediately.
-        private var pendingControls = Set<String>()
-        private var starting = false
+    // The keyboard, More menu and both player layouts share one command
+    // gate. A replacement session gets its own slot immediately.
+    private var pendingControls = Set<String>()
+    private var starting = false
 
-        func current(_ session: Session, task: Item? = nil) -> Bool {
-            guard let live = plan.session, live.id == session.id, live.task == session.task,
-                  live.resting == session.resting else { return false }
-            guard let task else { return true }
-            return live.isActive(task) && plan.tasks.contains { $0.id == task.id && $0.version == task.version && !$0.done }
-        }
+    func current(_ session: Session, task: Item? = nil) -> Bool {
+        guard let live = plan.session, live.id == session.id, live.task == session.task,
+              live.resting == session.resting else { return false }
+        guard let task else { return true }
+        return live.isActive(task) && plan.tasks.contains { $0.id == task.id && $0.version == task.version && !$0.done }
+    }
 
-        func togglePause(_ session: Session) {
-            guard current(session), plan.session?.pause == session.pause else { return }
-            send(session.pause == nil ? "pause" : "resume", ["target": session.id])
-        }
-    #endif
+    func togglePause(_ session: Session) {
+        guard current(session), plan.session?.pause == session.pause else { return }
+        send(session.pause == nil ? "pause" : "resume", ["target": session.id])
+    }
 
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {
         send(op, fields, success: success, failure: { self.error = $0 })
@@ -663,25 +661,21 @@ final class Store: ObservableObject {
     // Undo must use the command's own result, never that later task version.
     private func command(_ op: String, _ fields: [String: Any], failure: @escaping (String) -> Void,
                          success: @escaping (Plan) -> Void) {
-        #if os(iOS)
-            var pending: String?
-            if let target = fields["target"] as? String,
-               ["pause", "resume", "stop", "step", "finish", "done", "moveToday", "undoRepeat"].contains(op) {
-                let row = op == "done" || op == "moveToday" || op == "undoRepeat"
-                let key = (row ? "row:" : "timer:") + target
-                guard row || plan.session?.id == target else { return }
-                guard pendingControls.insert(key).inserted else { return }
-                pending = key
-            }
-            let pendingKey = pending
-        #endif
+        var pending: String?
+        if let target = fields["target"] as? String,
+           ["pause", "resume", "stop", "step", "finish", "done", "moveToday", "undoRepeat"].contains(op) {
+            let row = op == "done" || op == "moveToday" || op == "undoRepeat"
+            let key = (row ? "row:" : "timer:") + target
+            guard row || plan.session?.id == target else { return }
+            guard pendingControls.insert(key).inserted else { return }
+            pending = key
+        }
+        let pendingKey = pending
         let payload = fields.merging(["op": op, "today": Date.now.day]) { _, new in new }
         commands.async {
             let result = Store.call(payload)
             DispatchQueue.main.async {
-                #if os(iOS)
-                    if let pendingKey { self.pendingControls.remove(pendingKey) }
-                #endif
+                if let pendingKey { self.pendingControls.remove(pendingKey) }
                 switch result {
                 case .failure(let error): failure(error.localizedDescription)
                 case .success(let response):
@@ -735,28 +729,22 @@ final class Store: ObservableObject {
         }
         if let previous { fields["previous"] = previous }
         let op = previous != nil ? "switch" : task == nil ? "free" : "start"
-        #if os(iOS)
-            guard !starting, previous == plan.session?.id else {
-                failure("The active timer changed. Check the current session and try again.")
-                return
-            }
-            starting = true
-            send(op, fields, success: {
-                self.starting = false
-                success()
-            }, failure: { message in
-                self.starting = false
-                failure(message)
-            })
-        #else
-            send(op, fields, success: success, failure: failure)
-        #endif
+        guard !starting, previous == plan.session?.id else {
+            failure("The active timer changed. Check the current session and try again.")
+            return
+        }
+        starting = true
+        send(op, fields, success: {
+            self.starting = false
+            success()
+        }, failure: { message in
+            self.starting = false
+            failure(message)
+        })
     }
 
     func start(_ task: Item?, minutes: Int? = nil, replacing previous: String? = nil, success: @escaping () -> Void = {}) {
-        #if os(iOS)
-            guard !starting, previous == plan.session?.id else { return }
-        #endif
+        guard !starting, previous == plan.session?.id else { return }
         startConfigured(task, minutes: minutes ?? startLength(task), skipBreaks: false, replacing: previous,
                         success: success, failure: { self.error = $0 })
     }
@@ -770,13 +758,11 @@ final class Store: ObservableObject {
 
     func act(_ op: String, _ t: Item, session: Session? = nil,
              failure: ((String) -> Void)? = nil, success: (() -> Void)? = nil) {
-        #if os(iOS)
-            if let session, !current(session, task: t) { return }
-            if op == "moveToday", pendingControls.contains("row:" + t.id) {
-                failure?("This task is already being updated.")
-                return
-            }
-        #endif
+        if let session, !current(session, task: t) { return }
+        if op == "moveToday", pendingControls.contains("row:" + t.id) {
+            failure?("This task is already being updated.")
+            return
+        }
         command(op, ["target": session?.id ?? t.id, "version": t.version],
                 failure: failure ?? { self.error = $0 }) { response in
             defer { success?() }
