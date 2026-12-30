@@ -1604,7 +1604,14 @@ def scenario():
     find("Back")
     capture("12-settings")
     check_canvas("12-settings", 0)
+    # With larger text the next settings group can straddle the navigation
+    # bar. UiAutomator reports that switch even when its center is occluded.
+    if not device(text="Timer sounds").exists or find("Timer sounds")[3] > 1728 - round(48 * 420 / 160):
+        shell("input", "swipe", 432, 1360, 432, 935, 650)
+        find("Timer sounds", max_bottom=1728 - round(48 * 420 / 160))
     tap_setting("Timer sounds")
+    assert device(text="Timer sounds", checked=False).exists(timeout=3), "Timer mute did not toggle"
+    device(scrollable=True, packageName=package).scroll.toBeginning()
     tap_setting("10 min")
     tap_setting("Sync devices")
     find("Listen for sessions in the background")
