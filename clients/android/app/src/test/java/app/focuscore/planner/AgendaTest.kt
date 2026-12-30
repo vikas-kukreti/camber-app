@@ -230,7 +230,8 @@ class AgendaTest {
         assertEquals(null, activity.currentPage)
         input.setText("")
         root.menu(Design.inbox)
-        checkBar(action(Design.addToInbox)!!)
+        checkBar(action(Design.pomodoro)!!, choose, action(Design.addToInbox)!!)
+        assertTrue(choose.isShown && action(Design.pomodoro)!!.isShown)
         controller.pause().stop().destroy()
     }
 
@@ -595,6 +596,77 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun inboxFocusKeepsItsSourceAndExposesSeparateActionsAtLargeType() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        fun action(label: String) = root.tree().firstOrNull { it.isShown && it.contentDescription == label }
+        fun task() = host.app.view!!.tasks().single { it.getString("title") == "Inbox sketch" }
+        try {
+            until { host.app.view != null && action(Design.addTask) != null }
+            host.app.send(command("save").put("task", JSONObject().put("title", "Inbox sketch")
+                .put("day", "").put("minutes", 45).put("repeat", "none")))
+            until { action("Open Inbox, 1 open") != null }
+            root.menu("Inbox")
+            val complete = action("Complete Inbox sketch")!!
+            val schedule = action("Schedule Inbox sketch for Today")!!
+            val play = action("Start Inbox sketch")!!
+            val toolbar = root.tree().filterIsInstance<TabHeadings>().single()
+            val heading = toolbar.tree().filterIsInstance<TextView>().single { it.text == "Inbox" }
+            val count = toolbar.tree().filterIsInstance<TextView>().single { it.text == "1 open" }
+            val body = root.tree().filterIsInstance<TextView>().single { it.text == "Inbox sketch" }.parent as View
+            val frame = root.tree().filterIsInstance<PlanFrame>().single()
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                frame.layoutDirection = direction
+                frame.measure(View.MeasureSpec.makeMeasureSpec(host.dp(320), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(host.dp(640), View.MeasureSpec.EXACTLY))
+                frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
+                assertEquals(heading.top + heading.baseline, count.top + count.baseline)
+                assertTrue(count.width > 0 && count.bottom <= toolbar.height)
+                assertTrue(body.width >= host.dp(144))
+                val targets = listOf(complete, body, schedule, play).map { target ->
+                    assertTrue(target.isFocusable && target.isClickable)
+                    assertTrue(target.width >= host.dp(48) && target.height >= host.dp(48))
+                    android.graphics.Rect(0, 0, target.width, target.height).also {
+                        frame.offsetDescendantRectToMyCoords(target, it)
+                    }
+                }
+                for ((index, rect) in targets.withIndex()) {
+                    assertTrue(rect.left >= 0 && rect.right <= frame.width)
+                    assertTrue(targets.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                }
+                assertEquals(direction == View.LAYOUT_DIRECTION_RTL, targets.first().left > targets.last().left)
+            }
+            play.performLongClick()
+            val picker = host.currentPage!!
+            assertTrue(picker.tree().any { it.contentDescription == "Focus on: Inbox sketch" })
+            picker.dismiss()
+            until { host.currentPage == null }
+            assertTrue(host.app.view!!.isNull("session"))
+            play.performClick()
+            until { action(Design.backToPlan) != null }
+            assertEquals(task().getString("id"), host.app.view!!.getJSONObject("session").getString("task"))
+            assertEquals("", task().getString("day"))
+            action(Design.backToPlan)!!.navigateBack()
+            assertTrue(action("Open Inbox, 1 open")!!.isSelected)
+            assertTrue(action(Design.expandTimer) != null && action(Design.pomodoro) == null)
+            assertTrue(root.tree().none { it.isShown && it is TextView && it.text == Design.emptyInbox })
+            action("Timer options")!!.performClick()
+            action(endKeepingTask)!!.performClick()
+            until { action("Start Inbox sketch") != null }
+            assertEquals("", task().getString("day"))
+            assertEquals(45, task().getInt("minutes"))
+            assertTrue(action("Schedule Inbox sketch for Today") != null && action(Design.pomodoro) != null)
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
     fun durationChooserValidatesAndSurvivesRotation() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         fun root() = controller.get().window.decorView
@@ -622,9 +694,14 @@ class AgendaTest {
         assertEquals("1", field().text.toString())
         field().setText("1441")
         assertFalse(page().fieldAction!!.isEnabled)
+        val invalid = field().createAccessibilityNodeInfo()
+        assertTrue(invalid.isContentInvalid)
+        assertEquals(Design.durationRange, invalid.error.toString())
         page().fieldAction!!.performClick()
-        assertTrue(page().tree().filterIsInstance<TextView>().any { it.text == Design.durationRange })
+        assertTrue(page().tree().filterIsInstance<TextView>().any { it.isShown && it.text == Design.durationRange })
         field().setText("67")
+        assertFalse(field().createAccessibilityNodeInfo().isContentInvalid)
+        assertTrue(page().fieldAction!!.isEnabled)
         page().tree().filterIsInstance<android.widget.CheckBox>().single().performClick()
         controller.recreate()
         until { controller.get().currentPage != null }
@@ -854,7 +931,12 @@ class AgendaTest {
         assertEquals("Start at AVL rotations", input().text.toString())
         save()
         until { control("Resume note: Start at AVL rotations") != null }
-        control("Hide time")!!.performClick()
+        control("Timer options")!!.performClick()
+        control("Hide time")!!.navigateBack()
+        control(Design.immersiveMode)!!.performClick()
+        assertTrue(view().tree().none { it.isShown && it is SessionClock })
+        assertTrue(view().tree().none { it.isShown && it.contentDescription == Design.backToPlan })
+        control(Design.exitImmersive)!!.performClick()
         control(Design.backToPlan)!!.navigateBack()
         fun checkHidden() {
             val clock = view().tree().filterIsInstance<SessionClock>().single()
@@ -915,14 +997,15 @@ class AgendaTest {
         drag(MotionEvent.ACTION_UP)
         ShadowUiAutomation.setAnimationScaleCompat(0f)
         until { control(Design.backToPlan) != null }
-        assertTrue(control("Show time") != null)
+        assertTrue(control(Design.immersiveMode) != null)
         assertEquals(watch.getString("id"), session()!!.getString("id"))
         control(Design.backToPlan)!!.navigateBack()
         control("Resume")!!.performClick()
         until { session()?.isNull("pause") == true }
         checkHidden()
         control(Design.expandTimer)!!.performClick()
-        control("Show time")!!.performClick()
+        control("Timer options")!!.performClick()
+        control("Show time")!!.navigateBack()
         control(Design.backToPlan)!!.navigateBack()
         assertTrue(view().tree().filterIsInstance<SessionClock>().single().text.isNotEmpty())
         assertEquals(watch.getString("id"), session()!!.getString("id"))
@@ -1088,6 +1171,135 @@ class AgendaTest {
 
     @Test
     @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun immersiveUsesTheLiveSessionAndReturnsToTheRightPlayer() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val app = controller.get().app
+        val main = shadowOf(Looper.getMainLooper())
+        fun root() = controller.get().window.decorView
+        fun visible() = root().tree().filter { it.isShown }
+        fun button(label: String) = visible().first { it.contentDescription == label }
+        fun overlay() = visible().filterIsInstance<ImmersiveTimer>().single()
+        fun clock() = visible().filterIsInstance<SessionClock>().single()
+        until { app.view != null && visible().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("task", "").put("title", "Pomodoro").put("id", "first")
+            .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
+        fun publish(current: JSONObject?) {
+            val state = JSONObject(original.toString()).put("session", current ?: JSONObject.NULL)
+            app.view = state
+            app.listener!!(state)
+            main.idleFor(Duration.ofMillis(500))
+        }
+        val guard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
+        try {
+            publish(session)
+            val before = app.view
+            button("Timer options").performClick()
+            button(Design.immersiveMode).navigateBack()
+            assertEquals(Design.exitImmersive, overlay().contentDescription)
+            assertEquals(listOf("Focus", "25:00"), visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertTrue(overlay().isFocused)
+            val first = overlay()
+            first.onWindowFocusChanged(true)
+            assertTrue(first.keepScreenOn)
+            first.onWindowFocusChanged(false)
+            assertFalse(first.keepScreenOn)
+            // Robolectric does not dispatch aggregated visibility to a newly attached child.
+            clock().onVisibilityAggregated(true)
+            main.idleFor(Duration.ofMillis(1200))
+            assertEquals("24:59", clock().text.toString())
+            val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
+            assertTrue(controller.get().onKeyUp(escape.keyCode, escape))
+            assertFalse(first.isAttachedToWindow)
+            assertTrue(before === app.view)
+            // The automatic break must not expand the hidden compact player.
+            button("Timer options").performClick()
+            button(Design.immersiveMode).navigateBack()
+            val compact = overlay()
+            val rest = JSONObject(session.toString()).put("id", "first-rest").put("resting", true)
+                .put("remainingFocus", 5).put("end", now + 300000)
+            publish(rest)
+            assertTrue(overlay() === compact)
+            assertTrue(visible().filterIsInstance<TextView>().any { it.text == Design.onBreak })
+            assertTrue(visible().none { it.contentDescription == Design.skipBreak })
+            compact.performClick()
+            assertTrue(button(Design.expandTimer).isShown)
+            assertTrue(button(Design.skipBreak).isShown)
+            assertTrue(visible().none { it.contentDescription == Design.backToPlan })
+            publish(session.put("id", "first:1"))
+            button(Design.expandTimer).performClick()
+            main.idleFor(Duration.ofMillis(500))
+            button(Design.immersiveMode).performClick()
+            publish(session.put("pause", now + 10000))
+            val paused = overlay()
+            assertEquals("24:50", clock().text.toString())
+            main.idleFor(Duration.ofSeconds(2))
+            assertEquals("24:50", clock().text.toString())
+            assertTrue(overlay() === paused)
+            @Suppress("DEPRECATION")
+            controller.get().onBackPressed()
+            assertTrue(button(Design.resumeTimer).isShown)
+            button(Design.immersiveMode).performClick()
+            controller.recreate()
+            main.idleFor(Duration.ofMillis(500))
+            assertEquals(paused.session.id, overlay().session.id)
+            controller.pause().resume()
+            assertTrue(visible().none { it is ImmersiveTimer })
+            button(Design.immersiveMode).performClick()
+            publish(session.put("id", "second"))
+            assertTrue(visible().none { it is ImmersiveTimer })
+            guard.setKeyguardLocked(true)
+            button(Design.immersiveMode).performClick()
+            assertTrue(visible().none { it is ImmersiveTimer })
+            guard.setKeyguardLocked(false)
+            button(Design.immersiveMode).performClick()
+            val running = overlay()
+            val group = running.getChildAt(0)
+            val interval = JSONObject(session.toString()).put("task", "task").put("title", "Private project")
+            val intervalBreak = JSONObject(interval.toString()).put("id", "second-rest").put("resting", true)
+                .put("remainingFocus", 5).put("end", now + 300000)
+            main.idleFor(Duration.ofSeconds(30))
+            publish(intervalBreak)
+            assertTrue(overlay() === running)
+            assertEquals(listOf("Break", "04:50"), visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            main.idleFor(Duration.ofSeconds(28))
+            assertEquals(0f, group.translationX, 0f)
+            assertEquals(0f, group.translationY, 0f)
+            main.idleFor(Duration.ofSeconds(2))
+            assertTrue(group.translationX < 0f && group.translationY < 0f)
+            assertEquals("04:50", clock().text.toString())
+            publish(interval.put("id", "second:1"))
+            assertTrue(overlay() === running)
+            assertEquals(listOf("Private project", "24:50"),
+                visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertTrue(group.translationX < 0f && group.translationY < 0f)
+            controller.recreate()
+            main.idleFor(Duration.ofMillis(500))
+            assertEquals(running.session.entered, overlay().session.entered)
+            assertTrue(overlay().getChildAt(0).translationX < 0f)
+            overlay().performClick()
+            assertTrue(button(Design.finishTask).isShown)
+            assertTrue(visible().none { it.contentDescription == Design.skipBreak })
+            button(Design.immersiveMode).performClick()
+            publish(intervalBreak.put("id", "second:1-rest"))
+            assertEquals("04:50", clock().text.toString())
+            guard.setKeyguardLocked(true)
+            publish(interval)
+            assertTrue(visible().none { it is ImmersiveTimer })
+            guard.setKeyguardLocked(false)
+            button(Design.immersiveMode).performClick()
+            publish(null)
+            assertFalse(visible().any { it is ImmersiveTimer || it is SessionClock })
+        } finally {
+            guard.setKeyguardLocked(false)
+            app.view = original
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun remotePauseAndReplacementDuringTimerLift() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
@@ -1196,6 +1408,9 @@ class AgendaTest {
             assertEquals(48, resumed.paddingBottom)
             assertFalse(resumed.clipToPadding)
             session.put("id", "test-rest").put("resting", true)
+            app.lockListener!!(state)
+            checkWindow("Pause")
+            session.put("id", "test:1").put("resting", false)
             app.lockListener!!(state)
             checkWindow("Pause")
             controller.pause().stop()
@@ -1530,6 +1745,7 @@ class AgendaTest {
         field().setText("Sketch")
         option("Today · No estimate").performClick()
         option("More").performClick()
+        assertTrue(option("Time estimate").isShown)
         field().setText("82")
         controller.recreate()
         shadowOf(Looper.getMainLooper()).idle()
@@ -1838,7 +2054,7 @@ class AgendaTest {
         assertEquals(null, shadowOf(activity).nextStartedActivity)
         keyguard.setKeyguardLocked(false)
         controller.resume()
-        val timer = root.tree().filterIsInstance<PullFrame>().single { it.findViewWithTag<View>(TimerAction.Visibility) != null }
+        val timer = root.tree().filterIsInstance<PullFrame>().single { it.findViewWithTag<View>(TimerAction.Immersive) != null }
         timer.dispatchApplyWindowInsets(WindowInsets.Builder()
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
             .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())
@@ -1867,7 +2083,8 @@ class AgendaTest {
         draft.setText("Inbox idea")
         draft.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
         until { activity.currentPage == null && control("Complete Inbox idea") != null }
-        assertTrue(control("Start Inbox idea") == null)
+        assertTrue(control("Start Inbox idea")!!.isLongClickable)
+        assertTrue(control("Schedule Inbox idea for Today")!!.isClickable)
         assertTrue(root.tree().none { it.contentDescription?.startsWith("Choose date") == true })
         control("Open Today")!!.selectTab()
         val tomorrow = LocalDate.now().plusDays(1)

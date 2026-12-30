@@ -39,12 +39,13 @@ class Agenda : Surfaces() {
         // Either the observer or the command can publish first. Let the start
         // callback present the matching timer without building a hidden plan.
         val session = state.optJSONObject("session")
+        val wasImmersive = immersiveTimer != null
         if (startingTask == null || session == null || session.getString("task") != startingTask ||
             session.getBoolean("resting") || session.getString("id") == lastSession) draw()
         search?.refresh()
         settings?.refresh(state)
         (currentPage as? Suggestions)?.refresh(state)
-        if (resumed && settings == null) requestReminderAlerts(state)
+        if (resumed && !wasImmersive && settings == null && unlocked) requestReminderAlerts(state)
     }
     private var search: TaskSearch? = null
     private var pendingQuery: Bundle? = null
@@ -64,13 +65,13 @@ class Agenda : Surfaces() {
                     return
                 }
                 if (intent.action == Intent.ACTION_TIME_TICK &&
-                    (immersive || app.view?.isNull("session") != true || tab != PlanTab.Day || selected != LocalDate.now())) return
+                    (expanded || app.view?.isNull("session") != true || tab != PlanTab.Day || selected != LocalDate.now())) return
                 draw()
                 app.view?.let { (currentPage as? Suggestions)?.refresh(it) }
             }
         }
     private var tab = PlanTab.Day
-    private val inbox get() = tab == PlanTab.Inbox
+    internal val inbox get() = tab == PlanTab.Inbox
     private var scrollPositions = Bundle()
     // Browsing another week never changes which day receives a draft.
     private var calendarPage: LocalDate? = null
@@ -84,7 +85,10 @@ class Agenda : Surfaces() {
         else LocalDate.now()
     private val selected get() = dateFor(tab)
 
-    private var immersive = false
+    private var expanded = false
+    private var immersiveTimer: ImmersiveTimer? = null
+    private var interruptedTimer: ImmersiveSession? = null
+    private var restoreImmersive: ImmersiveSession? = null
     private var suggestAnytime = false
     private var requestedTimer: String? = null
     private var folded = true
@@ -189,7 +193,10 @@ class Agenda : Surfaces() {
         }
         val bar = column().apply {
             val toolMargin = Design.mobileGutter - (Design.mobileTarget - 18) / 2
-            setPaddingRelative(0, dp(headerInset), 0, 0)
+            // Move a little of the existing inset below the date. Keep the
+            // overall height, scroll clearance and backdrop boundary unchanged.
+            val below = dp(if (compactHeight) 2 else 4)
+            setPaddingRelative(0, dp(headerInset) - below, 0, below)
             add(row().apply {
                 add(headings, 1f)
                 headerActions()
@@ -217,7 +224,8 @@ class Agenda : Surfaces() {
             if (!refresh && captureTab == destination) return
             captureTab = destination
             if (destination == PlanTab.Progress) return
-            capture.bind(selectedDay(destination), addLabel(destination), clock != null, destination == PlanTab.Day)
+            capture.bind(selectedDay(destination), addLabel(destination), clock != null,
+                destination == PlanTab.Day || destination == PlanTab.Inbox)
         }
 
         init {
@@ -311,7 +319,7 @@ class Agenda : Surfaces() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             catchSlide = { focusSlide.takeIf { showingTimer && startBounds == null && it.inFlight } }
             pull = {
-                if (!immersive || focusScroll?.canScrollVertically(-1) == true) null
+                if (!expanded || focusScroll?.canScrollVertically(-1) == true) null
                 else {
                     previewPlan()
                     focusSlide
@@ -399,7 +407,10 @@ class Agenda : Surfaces() {
             Origin(PlanTab.valueOf(it), saved.getInt("originScroll"),
                 saved.getString("originDate")?.let(LocalDate::parse), saved.getString("originPage")?.let(LocalDate::parse))
         }
-        immersive = saved?.getBoolean("immersive") ?: false
+        expanded = saved?.getBoolean("immersive") ?: false
+        restoreImmersive = lastNonConfigurationInstance as? ImmersiveSession
+        // Keep the planner and its private timer title out of task snapshots.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
         if (saved == null) app.selectedDate = null
         suggestAnytime = saved == null && intent.getBooleanExtra("anytime", false)
@@ -427,6 +438,9 @@ class Agenda : Surfaces() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        exitImmersive()
+        interruptedTimer = null
+        restoreImmersive = null
         captureIntent(intent)?.let {
             incoming = it
             deliverCapture()
@@ -435,7 +449,7 @@ class Agenda : Surfaces() {
         if (intent.getBooleanExtra("showPlan", false) && currentPage == null) {
             plan.capture.blur()
             tab = PlanTab.Day
-            immersive = false
+            expanded = false
             suggestAnytime = intent.getBooleanExtra("anytime", false)
             origin = null
             draw()
@@ -448,7 +462,7 @@ class Agenda : Surfaces() {
     }
 
     override fun onDestroy() {
-        if (immersive) focusSlide.reset()
+        if (expanded) focusSlide.reset()
         super.onDestroy()
     }
 
@@ -462,11 +476,11 @@ class Agenda : Surfaces() {
     @android.annotation.TargetApi(34)
     private fun animatedBack(): android.window.OnBackInvokedCallback =
         BackMotion(
-            { currentPage?.slide ?: if (immersive) focusSlide else null },
-            tabs = { if (currentPage == null && !immersive && backTab() != null) plan.pager else null },
+            { currentPage?.slide ?: if (expanded && immersiveTimer == null) focusSlide else null },
+            tabs = { if (top === pages && !expanded && backTab() != null) plan.pager else null },
             backTab = { backTab() ?: PlanTab.Day },
             preview = { if (currentPage == null) previewPlan() },
-            openCalendar = { if (currentPage == null && !immersive && tab == PlanTab.Upcoming && monthOpen) plan.scroll.strip else null },
+            openCalendar = { if (top === pages && !expanded && tab == PlanTab.Upcoming && monthOpen) plan.scroll.strip else null },
             clearPreview = { if (currentPage == null) clearPreview() },
             commit = ::back,
         )
@@ -475,7 +489,7 @@ class Agenda : Surfaces() {
     // dismiss a break, or issue a session command until the gesture commits.
     private fun previewPlan() {
         val state = app.view ?: return
-        if (immersive && plan.root.visibility != View.VISIBLE) {
+        if (expanded && plan.root.visibility != View.VISIBLE) {
             renderPlan(plan, state, state.optJSONObject("session"), tab, selected)
             plan.root.visibility = View.VISIBLE
         }
@@ -483,12 +497,12 @@ class Agenda : Surfaces() {
 
     private fun clearPreview() {
         startBounds = null
-        if (immersive) plan.root.visibility = View.INVISIBLE
+        if (expanded) plan.root.visibility = View.INVISIBLE
     }
 
     private fun updateBack() {
         if (Build.VERSION.SDK_INT < 33) return
-        val intercept = currentPage != null || immersive || tab != PlanTab.Day || origin != null
+        val intercept = top !== pages || expanded || tab != PlanTab.Day || origin != null
         if (intercept == registeredBack) return
         registeredBack = intercept
         if (intercept) onBackInvokedDispatcher.registerOnBackInvokedCallback(0, backHandler)
@@ -504,9 +518,44 @@ class Agenda : Surfaces() {
         styleBars(app.view != null)
     }
 
+    private val unlocked get() = getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    internal fun enterImmersive(id: String) {
+        if (id == lastSession) enterImmersive(ImmersiveSession(id))
+    }
+
+    private fun enterImmersive(target: ImmersiveSession) {
+        if (!resumed || !unlocked || top !== pages || lifting || focusSlide.closing) return
+        val state = app.view ?: return
+        val current = state.optJSONObject("session") ?: return
+        // A rotation can straddle a transition to the next interval.
+        if (!target.follows(current)) return
+        val timer = ImmersiveTimer(this, target, ::exitImmersive)
+        timer.bind(state, current)
+        immersiveTimer = timer
+        pages.visibility = View.INVISIBLE
+        navigation.addView(timer)
+        timer.requestFocus()
+        updateBack()
+    }
+
+    private fun exitImmersive() {
+        val timer = immersiveTimer ?: return
+        immersiveTimer = null
+        navigation.removeView(timer)
+        pages.visibility = View.VISIBLE
+        pages.requestApplyInsets()
+        updateBack()
+        if (!resumed || !unlocked || lastSession != app.view?.optJSONObject("session")?.optString("id")) return
+        val opener = if (expanded) focusPanel.findViewWithTag<View>(TimerAction.Immersive)
+            else plan.player.findViewWithTag<View>(TimerAction.Options)
+        if (!pages.isInTouchMode) opener?.requestFocus()
+    }
+
     // Keep unfinished pairing credentials in memory across rotation, never in saved instance state.
     override fun onRetainNonConfigurationInstance(): Any? =
-        currentPage?.takeUnless { it.closing }?.retainInputs?.invoke() ?: pendingPreferences
+        interruptedTimer ?: currentPage?.takeUnless { it.closing }?.retainInputs?.invoke() ?: pendingPreferences
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
@@ -529,7 +578,7 @@ class Agenda : Surfaces() {
             out.putString("originDate", it.date?.toString())
             out.putString("originPage", it.page?.toString())
         }
-        out.putBoolean("immersive", immersive && !lifting && !focusSlide.closing)
+        out.putBoolean("immersive", expanded && !lifting && !focusSlide.closing)
         out.putBoolean("folded", folded)
         out.putString("collapsedFinishedDay", collapsedFinishedDay)
         out.putBundle("inline", plan.capture.drafts)
@@ -548,7 +597,7 @@ class Agenda : Surfaces() {
         if (page != null) {
             if (page.closing || (event.actionMasked == MotionEvent.ACTION_DOWN &&
                     (event.x < page.x || event.x >= page.x + page.width))) return true
-        } else if (immersive && focusSlide.closing && !showingTimer) return true
+        } else if (expanded && focusSlide.closing && !showingTimer) return true
         return super.dispatchTouchEvent(event)
     }
 
@@ -561,12 +610,13 @@ class Agenda : Surfaces() {
     }
 
     private fun back() {
+        if (immersiveTimer != null) return exitImmersive()
         currentPage?.let { it.back(); return }
         if (lifting) {
             plan.player.resetTouch()
             lifting = false
         }
-        if (immersive) {
+        if (expanded) {
             leavePage()
         } else if (tab == PlanTab.Upcoming && monthOpen) {
             plan.scroll.strip?.settle(false)
@@ -599,8 +649,8 @@ class Agenda : Surfaces() {
                 app.send(command("dismissBreak").put("target", prompt), { finish(); app.message(it) }, ::finish)
                 return
             }
-            if (immersive && session == lastSession) {
-                immersive = false
+            if (expanded && session == lastSession) {
+                expanded = false
                 draw()
             }
             finish()
@@ -616,8 +666,13 @@ class Agenda : Surfaces() {
     override fun onBackPressed() = back()
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_F8) {
+            plan.root.reference = !plan.root.reference
+            plan.root.invalidate()
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_ESCAPE && !event.isCanceled &&
-            (currentPage != null || immersive || tab != PlanTab.Day || origin != null)) {
+            (top !== pages || expanded || tab != PlanTab.Day || origin != null)) {
             back()
             return true
         }
@@ -625,8 +680,8 @@ class Agenda : Surfaces() {
     }
 
     override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
-        if (currentPage != null) return super.onKeyShortcut(keyCode, event)
-        if (!immersive && app.view != null && event.isCtrlPressed && !event.isAltPressed) {
+        if (top !== pages) return super.onKeyShortcut(keyCode, event)
+        if (!expanded && app.view != null && event.isCtrlPressed && !event.isAltPressed) {
             when {
                 keyCode == KeyEvent.KEYCODE_F -> findTask()
                 keyCode == KeyEvent.KEYCODE_N -> addTask()
@@ -687,11 +742,11 @@ class Agenda : Surfaces() {
     // Only hand off from the visible fullscreen timer as the display goes to sleep.
     // A background service, remote session or notification never launches a window.
     private fun coverTimer() {
+        if (unlocked) return
+        exitImmersive()
         val id = lastSession ?: return
         if (covering || leaving || isFinishing || isChangingConfigurations || isInMultiWindowMode ||
-            !showingTimer || lifting || currentPage != null || focusSlide.closing ||
-            (getSystemService(PowerManager::class.java).isInteractive &&
-                !getSystemService(KeyguardManager::class.java).isKeyguardLocked)) return
+            !showingTimer || lifting || currentPage != null || focusSlide.closing) return
         covering = true
         startActivity(Intent(this, LockedTimer::class.java).putExtra("session", id)
             .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
@@ -701,6 +756,9 @@ class Agenda : Surfaces() {
         super.onResume()
         resumed = true
         leaving = false
+        interruptedTimer = null
+        restoreImmersive?.let(::enterImmersive)
+        restoreImmersive = null
         // Hiding the lock-screen timer can briefly resume and pause this
         // activity behind the keyguard. Don't launch the timer again there.
         if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
@@ -709,7 +767,7 @@ class Agenda : Surfaces() {
         settings?.returned()
         app.view?.let {
             app.reminders.update(it)
-            if (settings == null) requestReminderAlerts(it)
+            if (immersiveTimer == null && settings == null && unlocked) requestReminderAlerts(it)
         }
     }
 
@@ -723,16 +781,19 @@ class Agenda : Surfaces() {
 
     override fun onPause() {
         resumed = false
+        interruptedTimer = immersiveTimer?.session?.takeIf { !leaving && unlocked }
+        exitImmersive()
         coverTimer()
         app.agendaFocused = false
         super.onPause()
     }
 
     override fun onStop() {
+        if (!isChangingConfigurations) interruptedTimer = null
         if (lifting) {
             plan.player.resetTouch()
             lifting = false
-            immersive = false
+            expanded = false
             draw()
         }
         plan.pager.reset()
@@ -755,7 +816,7 @@ class Agenda : Surfaces() {
         }
 
     private fun canSwipeTab(x: Float, y: Float): Boolean {
-        if (immersive || currentPage != null || plan.capture.field.hasFocus()) return false
+        if (expanded || top !== pages || plan.capture.field.hasFocus()) return false
         // A swipe on the dates pages the calendar. Everywhere else pages the tabs.
         val strip = plan.scroll.strip ?: return true
         val bounds = android.graphics.Rect()
@@ -869,7 +930,7 @@ class Agenda : Surfaces() {
         }
         val initial = incoming ?: return
         incoming = null
-        if (immersive) captureThought(initial) else edit(initialName = initial)
+        if (expanded) captureThought(initial) else edit(initialName = initial)
     }
 
     private fun findTask(saved: Bundle? = null) {
@@ -938,7 +999,7 @@ class Agenda : Surfaces() {
 
     private fun moreActions() {
         val header = plan.header ?: return
-        if (currentPage != null || immersive) return
+        if (top !== pages || expanded) return
         val day = header.tab == PlanTab.Day
         val today = header.date == LocalDate.now()
         val title = if (!day || today) header.tab.title else header.date.format(DateTimeFormatter.ofPattern("MMM d, uuuu"))
@@ -1011,8 +1072,6 @@ class Agenda : Surfaces() {
         // Only the active page can move the shared tab indicator.
         if (destination == tab) {
             plan.dock.bind(destination, count)
-            val label = addLabel(destination)
-            plan.player.findViewWithTag<View>(TimerAction.Add)?.describe(label)
             val warning = state.syncWarning()
             if (plan.warning.text != warning) {
                 plan.warning.visibility = if (warning.isEmpty()) View.GONE else View.VISIBLE
@@ -1040,9 +1099,17 @@ class Agenda : Surfaces() {
             surface.scroll.strip = null
             toolbar.add(row().apply {
                 if (compactHeight) square(pageBack(::back), Design.mobileTarget)
-                add(row().apply {
-                    addView(heading(destination.title), LinearLayout.LayoutParams(-2, headerHeight))
-                    if (destination == PlanTab.Inbox && count > 0) {
+                add(textRow().apply {
+                    val counted = destination == PlanTab.Inbox && count > 0
+                    addView(heading(destination.title).apply {
+                        if (counted) {
+                            // Leave room for the count even with a large font or a Back button.
+                            val reserved = Design.mobileTarget * (if (compactHeight) 3 else 2) +
+                                (if (compactHeight) 0 else Design.mobileGutter) + Design.controlGap
+                            maxWidth = dp((resources.configuration.screenWidthDp - reserved).coerceAtLeast(0) * 3 / 5)
+                        }
+                    }, LinearLayout.LayoutParams(-2, headerHeight))
+                    if (counted) {
                         add(label("$count open", Design.metadata, muted).apply {
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
@@ -1135,12 +1202,24 @@ class Agenda : Surfaces() {
         val state = app.view ?: return
         val wasShowingTimer = showingTimer
         val s = state.optJSONObject("session")
+        val presentation = immersiveTimer
+        presentation?.let { timer ->
+            if (s == null || !unlocked || !timer.session.follows(s)) exitImmersive()
+            else timer.bind(state, s)
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            // Older releases have no dedicated Recents opt-out.
+            val secure = WindowManager.LayoutParams.FLAG_SECURE
+            val isSecure = window.attributes.flags and secure != 0
+            if (s != null && !isSecure) window.addFlags(secure)
+            if (s == null && isSecure) window.clearFlags(secure)
+        }
         if (requestedTimer != null && requestedTimer == s?.getString("id") && draft == null)
-            immersive = true
+            expanded = true
         requestedTimer = null
         val changed = lastSession != s?.getString("id")
         if (changed && focusLayer.parent != null) {
-            if (lifting) immersive = false
+            if (lifting) expanded = false
             lifting = false
             plan.player.resetTouch()
             focusLayer.cancelPull()
@@ -1148,7 +1227,10 @@ class Agenda : Surfaces() {
             clearPreview()
         }
         val phaseChanged = lastPhase != s?.phase()
+        // Update both players with the new phase ID without opening an expanded
+        // timer behind an immersive presentation launched from the compact player.
         if (
+            presentation == null &&
             changed &&
                 lastSession != null &&
                 s?.getBoolean("resting") == true &&
@@ -1156,7 +1238,7 @@ class Agenda : Surfaces() {
                 draft == null &&
                 s.isNull("pause")
         ) {
-            immersive = true
+            expanded = true
         }
         lastPhase = s?.phase()
         lastSession = s?.getString("id")
@@ -1165,15 +1247,15 @@ class Agenda : Surfaces() {
             lastPrompt = prompt
             nextChoices = false
         }
-        if (s == null) immersive = prompt != null
-        showingTimer = immersive && prompt == null
+        if (s == null) expanded = prompt != null
+        showingTimer = expanded && prompt == null
         focusSlide.timerMotion = showingTimer
         updateBack()
-        val switching = immersive != (focusLayer.parent != null)
-        if (switching && immersive) plan.capture.blur()
-        if (switching || wasShowingTimer != showingTimer || !immersive && plan.header == null) {
+        val switching = expanded != (focusLayer.parent != null)
+        if (switching && expanded) plan.capture.blur()
+        if (switching || wasShowingTimer != showingTimer || !expanded && plan.header == null) {
             systemBars()
-            if (immersive) focusLayer.requestApplyInsets()
+            if (expanded) focusLayer.requestApplyInsets()
         }
         // Restore hardware-keyboard focus by action, never by caption or
         // position. A replacement session must not inherit a focused action.
@@ -1181,11 +1263,11 @@ class Agenda : Surfaces() {
         if (changed && s != null) undo.visibility = View.GONE
         if (switching) {
             undo.visibility = View.GONE
-            plan.root.importantForAccessibility = if (immersive) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            plan.root.importantForAccessibility = if (expanded) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
-            plan.root.descendantFocusability = if (immersive) ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            plan.root.descendantFocusability = if (expanded) ViewGroup.FOCUS_BLOCK_DESCENDANTS
                 else ViewGroup.FOCUS_BEFORE_DESCENDANTS
-            if (immersive) {
+            if (expanded) {
                 plan.pager.reset()
                 pages.addView(focusLayer)
                 focusLayer.requestApplyInsets()
@@ -1205,7 +1287,7 @@ class Agenda : Surfaces() {
         val oldScroll = if (!switching && !changed) focusScroll?.scrollY ?: 0 else 0
         focusPanel.removeAllViews()
         focusScroll = null
-        if (immersive) {
+        if (expanded) {
             val title = when {
                 prompt != null -> Design.whatsNext
                 checkNotNull(s).getBoolean("resting") -> Design.breakTitle
@@ -1251,7 +1333,7 @@ class Agenda : Surfaces() {
                     slide.reset()
                     clearPreview()
                 }
-            } else if (changed) content.arrive()
+            } else if (changed && immersiveTimer == null) content.arrive()
             else if (showingTimer && plan.root.visibility == View.VISIBLE && startBounds == null) {
                 // Keep both measured endpoints on the same revision during a remote pause or edit.
                 renderPlan(plan, state, s, tab, selected)
@@ -1325,9 +1407,9 @@ class Agenda : Surfaces() {
             if (active != null) {
                 surface.player.addView(currentTask(active, s, clock, ::expandTimer, { edit(active) }, ::addTask))
             } else {
-                surface.player.addView(timer(state, s, clock, addLabel(destination), phaseChanged && !entering, ::addTask, ::expandTimer))
+                surface.player.addView(timer(state, s, clock, phaseChanged && !entering, ::addTask, ::expandTimer))
             }
-            if (changed && !switching) surface.player.revealControl(dp(10))
+            if (changed && !switching && immersiveTimer == null) surface.player.revealControl(dp(10))
             if (phaseChanged && !entering && active != null) {
                 surface.player.findViewWithTag<View>("session-phase")?.revealControl(dp(3))
             }
@@ -1337,7 +1419,7 @@ class Agenda : Surfaces() {
         }
         renderPane(pane, state, value, !moved && !switching && !changed)
         if (!switchedTab) surface.bindCapture(destination, refresh = true)
-        surface.pager.show(destination, pane.scroll, !immersive && !switching && currentPage == null)
+        surface.pager.show(destination, pane.scroll, !expanded && !switching && currentPage == null)
         if (returnToCapture && surface.actions.visibility == View.VISIBLE && surface.pager.childCount == 1)
             surface.actions.revealControl(dp(10))
     }
@@ -1497,14 +1579,14 @@ class Agenda : Surfaces() {
         }
 
     private fun expandTimer() {
-        immersive = true
+        expanded = true
         draw()
     }
 
     private fun liftTimer(progress: Float) {
         if (currentPage != null || !ValueAnimator.areAnimatorsEnabled()) return
         if (!lifting) {
-            if (immersive || lastSession == null) return
+            if (expanded || lastSession == null) return
             lifting = true
             expandTimer()
         }
@@ -1513,7 +1595,7 @@ class Agenda : Surfaces() {
 
     private fun releaseTimer(open: Boolean, speed: Float) {
         if (!lifting) {
-            if (open && !immersive && currentPage == null && lastSession != null) expandTimer()
+            if (open && !expanded && currentPage == null && lastSession != null) expandTimer()
             return
         }
         lifting = false
@@ -1530,14 +1612,14 @@ class Agenda : Surfaces() {
                 draw()
                 // Keep a stale switch warning on the plan it describes.
                 // A queued system toast can appear over the next successful start.
-                if (!immersive) notice(it) else app.message(it)
+                if (!expanded) notice(it) else app.message(it)
             } else app.message(it)
         }) {
             startingTask = null
             if (isDestroyed || isFinishing || app.listener !== observe) return@send
             val session = app.view?.optJSONObject("session")
             if (session != null && !session.getBoolean("resting") && session.getString("task") == id) {
-                if (id.isNotEmpty() && !immersive && plan.player.childCount == 0 && ValueAnimator.areAnimatorsEnabled()) {
+                if (id.isNotEmpty() && !expanded && plan.player.childCount == 0 && ValueAnimator.areAnimatorsEnabled()) {
                     val row = plan.current.day.list.findViewWithTag<View>(id)
                     if (row != null && row.isShown && row.width > 0) {
                         val rect = android.graphics.Rect(0, 0, row.width, row.height)
@@ -1648,7 +1730,7 @@ class Agenda : Surfaces() {
                 else -> "Schedule"
             }
         }
-        if (rebuild && inbox && groups.isEmpty()) {
+        if (rebuild && inbox && tasks.isEmpty()) {
             list.add(
                 column().apply {
                     pad(0, 16)
@@ -1910,25 +1992,19 @@ class Agenda : Surfaces() {
                     }
                 }, Design.mobileTarget)
             }
-            if (inbox && !done) {
-                val target = if (selected == LocalDate.now()) "Today"
-                    else selected.format(DateTimeFormatter.ofPattern("MMM d"))
-                add(textButton(target) { schedule(t, selected) }.apply {
-                    textSize = Design.metadata.toFloat()
-                    describe("Schedule $title for $target")
-                    if (resources.configuration.run { screenWidthDp >= 350 && fontScale <= 1.3f })
-                        leading(R.drawable.schedule, accent, 5)
-                    pad(5, 6)
-                }, gap = 6)
-            } else if (preview)
+            if (preview)
                 add(textButton(Design.viewTask, action = ::viewSeries).apply {
                     contentDescription = "${Design.viewTask}: $title"
                     pad(Design.controlGap, 6)
                 })
-            else if (!done && !inbox) {
+            else if (!done) {
                 val start = taskPlayButton({ startFocus(t) }, { quickDuration(taskId = t.getString("id")) })
                 play = start
-                square(start, Design.mobileTarget, 4)
+                if (inbox) {
+                    val target = if (selected == LocalDate.now()) "Today"
+                        else selected.format(DateTimeFormatter.ofPattern("MMM d"))
+                    add(inboxActions(title, target, start) { schedule(t, selected) }, gap = 4)
+                } else square(start, Design.mobileTarget, 4)
             }
         }
         return TaskRow(view, t, titleLabel, caption, play, work, metadata, completion, resume)
@@ -2056,7 +2132,7 @@ class Agenda : Surfaces() {
             if (hasWindowFocus()) window.decorView.performHapticFeedback(
                 if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
             )
-            if (immersive) return@taskAction
+            if (expanded) return@taskAction
             if (t.getString("repeat") != "none") {
                 val reversible = app.view?.optJSONObject("repeatUndo")?.optString(t.getString("id")) ==
                     t.getString("version")

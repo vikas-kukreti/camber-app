@@ -6,6 +6,8 @@ import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.TextView
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -25,6 +27,42 @@ class ComponentsTest {
         measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun timerDetailWrapsBetweenClausesAndRejoinsAtFullWidth() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val now = System.currentTimeMillis()
+            val session = JSONObject().put("task", "sketch").put("resting", false).put("rest", 15)
+                .put("start", now).put("end", now + 90 * 60000).put("keepOpen", true)
+            val state = JSONObject().put("offset", 0)
+            val phase = host.phaseDetail(state, session)
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                val timer = host.focusLayout(state, session, Design.backToPlan, {}, title = "Sketch") {}
+                timer.layoutDirection = direction
+                val caption = timer.findViewWithTag<TextView>("session-detail")
+                for (width in listOf(320, 680, 320)) {
+                    timer.measure(View.MeasureSpec.makeMeasureSpec(host.dp(width), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(host.dp(640), View.MeasureSpec.EXACTLY))
+                    timer.layout(0, 0, timer.measuredWidth, timer.measuredHeight)
+                    if (width == 320) {
+                        assertEquals("$phase\nTask stays open", caption.text.toString())
+                        val last = caption.layout.getLineStart(caption.lineCount - 1)
+                        assertEquals("Task stays open", caption.text.substring(last))
+                    } else {
+                        assertEquals("$phase · Task stays open", caption.text.toString())
+                        assertEquals(1, caption.lineCount)
+                    }
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
     }
 
     @Test

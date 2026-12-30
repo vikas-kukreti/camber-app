@@ -273,13 +273,14 @@ internal fun Agenda.timerMenu(
     task: JSONObject?, session: JSONObject,
     edit: (() -> Unit)? = task?.let { { editTimerTask(it) } },
     capture: () -> Unit = { editTimerTask(null) },
+    compact: Boolean = true,
 ): View =
     iconButton(R.drawable.more, "Timer options") {
-        timerOptions(session, task?.optString("resumeNote").orEmpty().isNotBlank(), edit, capture)
+        timerOptions(session, task?.optString("resumeNote").orEmpty().isNotBlank(), edit, capture, compact)
     }.apply { tag = TimerAction.Options; focusPress() }
 
 private fun Agenda.timerOptions(
-    session: JSONObject, hasNote: Boolean, edit: (() -> Unit)?, capture: () -> Unit,
+    session: JSONObject, hasNote: Boolean, edit: (() -> Unit)?, capture: () -> Unit, compact: Boolean,
 ) {
     if (currentPage != null) return
     val page = ActionSheet(this, "Timer options") {
@@ -291,8 +292,22 @@ private fun Agenda.timerOptions(
         page.option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) }
         page.option(Design.editTask, TimerAction.Edit, edit)
     }
-    page.items.divider(.6f)
-    page.option(endKeepingTask, TimerAction.Stop) { stopSession(session) }
+    if (compact) page.option(Design.immersiveMode, TimerAction.Immersive) {
+        enterImmersive(session.getString("id"))
+    }
+    val hidden = focusPrefs.getBoolean(hideFocusDigits, false)
+    page.option(if (hidden) "Show time" else "Hide time", TimerAction.Visibility) {
+        focusPrefs.edit().putBoolean(hideFocusDigits, !hidden).apply()
+        app.view?.let {
+            app.listener?.invoke(it)
+            app.live?.refresh()
+            TodayWidget.update(app, it)
+        }
+    }
+    if (!session.getBoolean("resting") && session.getString("task").isNotEmpty()) {
+        page.items.divider(.6f)
+        page.option(endKeepingTask, TimerAction.Stop) { stopSession(session) }
+    }
     page.show()
 }
 

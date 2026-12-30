@@ -2,6 +2,8 @@
 package app.focuscore.planner
 
 object Design {
+    fun immersiveTopic(dark: Boolean) = if (dark) 0xffA0A0A5.toInt() else 0xffA0A0A5.toInt()
+    fun immersiveDigits(dark: Boolean) = if (dark) 0xffE3E3E3.toInt() else 0xffE3E3E3.toInt()
     fun canvas(dark: Boolean) = if (dark) 0xff000000.toInt() else 0xffFFFFFF.toInt()
     fun surface(dark: Boolean) = if (dark) 0xff1D1D1E.toInt() else 0xffF6F6F7.toInt()
     fun ink(dark: Boolean) = if (dark) 0xffE3E3E3.toInt() else 0xff202124.toInt()
@@ -69,6 +71,7 @@ object Design {
     const val groupInset = 16
     const val groupVerticalInset = 12
     const val groupActionGap = 12
+    const val immersiveInset = 24
     const val playerCompactWidth = 472
     const val playerWrapWidth = 520
     const val railWidth = 106
@@ -90,6 +93,8 @@ object Design {
     const val phaseMs = 260
     const val tabMs = 340
     const val dialMs = 480
+    const val immersiveMode = "Immersive mode"
+    const val exitImmersive = "Exit immersive mode"
     const val openingPlan = "Opening your plan…"
     const val openFailed = "Couldn’t open your plan."
     const val retry = "Try again"
@@ -176,6 +181,8 @@ object Design {
     const val emptyInbox = "Your inbox is clear"
     const val dayHint = "Add a task or start a 25-minute timer."
     const val inboxHint = "Keep tasks here until you’re ready to pick a day."
+    const val immersiveShiftSeconds = 60
+    val immersivePositions = listOf(4, 0, 8, 3, 2, 7, 1, 5, 6)
     const val defaultMinutes = 25
     val presets = listOf(15, 25, 45, 60)
     val focusPresets = listOf(5, 15, 25, 45)

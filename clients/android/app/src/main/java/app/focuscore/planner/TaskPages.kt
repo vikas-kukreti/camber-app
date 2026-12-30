@@ -72,6 +72,8 @@ private fun Agenda.pick(title: String, options: List<String>, current: Int, sele
         .present()
 }
 
+internal const val timeEstimate = "Time estimate"
+
 private fun Agenda.customDuration(duration: Int, saved: Bundle? = null, change: (Int) -> Unit): PlannerPage {
     val minutes = field("Minutes", duration.toString()).apply {
         inputType = InputType.TYPE_CLASS_NUMBER
@@ -83,7 +85,7 @@ private fun Agenda.customDuration(duration: Int, saved: Bundle? = null, change: 
         add(validation, gap = 6)
     }
     val focus = minutes.takeIf { saved?.getBoolean("focused") != false }
-    val page = formPage(Design.focusDuration, body, focus = focus, saveLabel = "Set", modal = true) { form ->
+    val page = formPage(timeEstimate, body, focus = focus, saveLabel = "Set", modal = true) { form ->
         val number = minutes.text.toString().toIntOrNull() ?: 0
         if (number !in 1..1440) {
             validation.text = Design.durationRange
@@ -109,8 +111,10 @@ internal fun focusPreview(minutes: Int, rest: Int, intervals: Boolean): String {
 
 internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved?.getString("id")) {
     val state = app.view ?: return
-    val tasks = nextOpen(state).toMutableList()
-    // Long-pressing a future task configures that task, even after rotation.
+    val tasks = if (inbox) state.tasks().filter {
+        !it.getBoolean("done") && it.getString("day").isEmpty()
+    }.toMutableList() else nextOpen(state).toMutableList()
+    // Long-pressing a task configures that task, even after rotation.
     if (taskId != null && tasks.none { it.getString("id") == taskId }) {
         val item = state.tasks().firstOrNull { it.getString("id") == taskId && !it.getBoolean("done") }
             ?: return notice("This task is no longer available.")
@@ -132,6 +136,10 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         setOnFocusChangeListener { _, focused ->
             background = if (focused) shape(paper, Design.fieldRadius, accent) else null
         }
+    }
+    val validation = validationFor(input).apply {
+        text = Design.durationRange
+        gravity = Gravity.CENTER
     }
     val preview = label("", Design.metadata, muted).apply {
         gravity = Gravity.CENTER
@@ -192,6 +200,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     }
     val timed = column().apply {
         add(durationStepper(less, input, more), gap = 14)
+        add(validation, gap = 6)
         add(presets.view, gap = 14)
     }
     val body = column().apply {
@@ -220,18 +229,17 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         (modes.getChildAt(0) as TextView).selectMode(!countUp)
         (modes.getChildAt(1) as TextView).selectMode(countUp)
         start.actionEnabled(valid)
+        validation.visibility = if (valid) View.GONE else View.VISIBLE
+        preview.visibility = if (valid) View.VISIBLE else View.GONE
         less.actionEnabled(minutes != 1, .4f)
         more.actionEnabled(minutes != 1440, .4f)
         task.text = chosen?.getString("title") ?: "Without a task"
         task.contentDescription = "Focus on: ${task.text}"
         presets.select(minutes)
         val rest = if (skip.isChecked) 0 else state.getInt("rest")
-        preview.text = when {
-            countUp -> "No time limit or automatic breaks. End the session to save your focus time."
-            valid -> focusPreview(minutes, rest, state.optBoolean("intervals"))
-            else -> Design.durationRange
-        }
-        preview.setTextColor(if (valid) muted else danger)
+        if (valid) preview.text = if (countUp)
+            "No time limit or automatic breaks. End the session to save your focus time."
+        else focusPreview(minutes, rest, state.optBoolean("intervals"))
     }
     for (up in listOf(false, true)) {
         modes.add(button(if (up) "Count up" else "Countdown", paper, ink) {
@@ -416,7 +424,7 @@ fun Agenda.taskEditor(
             1f,
         )
     }
-    lengths = PresetGroup(this, "Time estimate", listOf(0) + Design.presets + -1, compact = true,
+    lengths = PresetGroup(this, timeEstimate, listOf(0) + Design.presets + -1, compact = true,
         label = { when (it) { 0 -> "None"; -1 -> "More"; else -> "${it}m" } }) { length ->
         if (length >= 0) {
             duration = length
@@ -430,7 +438,7 @@ fun Agenda.taskEditor(
     Design.presets.forEach { lengths[it].contentDescription = "$it minutes" }
     details.apply {
         add(schedule)
-        add(label("Time estimate", Design.metadata, muted), gap = 18)
+        add(label(timeEstimate, Design.metadata, muted), gap = 18)
         add(lengths.view, gap = 10)
         add(preview, gap = 6)
         add(repetition, gap = 14)

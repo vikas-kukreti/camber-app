@@ -223,25 +223,32 @@ class PlanDockTest {
                 val footer = host.row().apply { minimumHeight = 48 }
                 val panel = PagePanel(host, header, rows, footer, surface)
                 panel.insets(32, 24)
-                val image = render(panel)
+                val fallback = render(panel)
                 val lines = listOf(0, 31, 43, panel.footerTop, 615, 616, 639)
-                for (y in lines) image.checkLine(y, surface)
-                assertEquals(Color.MAGENTA, image.getPixel(0, 320))
+                for (y in lines) fallback.checkLine(y, surface)
+                assertEquals(Color.MAGENTA, fallback.getPixel(0, 320))
                 // No seam when the blurred backdrop is empty, including Search's
                 // neutral sheet. Both safe areas use the page's own canvas.
+                // Avoid 8-bit software Canvas truncating the premultiplied tint.
+                val image = Bitmap.createBitmap(320, 640, Bitmap.Config.RGBA_F16)
                 image.eraseColor(surface)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
                 for (y in lines + listOf(44, panel.footerTop - 1)) image.checkLine(y, surface)
                 image.eraseColor(Color.TRANSPARENT)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
-                for (y in lines) assertEquals(128, Color.alpha(image.getPixel(0, y)))
+                val tint = (surface and 0xffffff) or (128 shl 24)
+                for (y in lines) image.checkLine(y, tint)
                 for (y in listOf(44, 320, panel.footerTop - 1)) image.checkLine(y, Color.TRANSPARENT)
                 image.eraseColor(Color.MAGENTA)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
-                fun half(channel: Int) = (channel * 128 + 127) / 255
-                val blended = Color.rgb(127 + half(Color.red(surface)), half(Color.green(surface)),
-                    127 + half(Color.blue(surface)))
-                for (y in lines) image.checkLine(y, blended)
+                // F16 blending can round a half-step either way on conversion to RGB8.
+                for (y in lines) {
+                    val blended = image.getPixel(0, y)
+                    assertEquals(127 + Color.red(surface) * 128.0 / 255, Color.red(blended).toDouble(), 1.0)
+                    assertEquals(Color.green(surface) * 128.0 / 255, Color.green(blended).toDouble(), 1.0)
+                    assertEquals(127 + Color.blue(surface) * 128.0 / 255, Color.blue(blended).toDouble(), 1.0)
+                    image.checkLine(y, blended)
+                }
             }
         }
     }

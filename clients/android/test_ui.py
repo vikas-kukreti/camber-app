@@ -79,6 +79,59 @@ def tap_setting(label):
     tap(label)
 
 
+def enter_immersive():
+    tap("Immersive mode")
+    # Android can explain the swipe gesture on first use of fullscreen.
+    device(packageNameMatches=r"(android|com\.android\.systemui)",
+           textMatches="(?i)got it").click_exists(timeout=1.5)
+    return find("Exit immersive mode", role="android.widget.Button")
+
+
+def immersive(name, topic, *, hidden=False, compact=False, exit_key=None):
+    if compact:
+        tap("Timer options")
+    start_time = time.monotonic()
+    bounds = enter_immersive()
+    title = find(re.escape(topic), ("text",))
+    timer = r"\d{1,2}:\d{2}(:\d{2})?"
+    if not hidden:
+        digits = find(timer, ("text",))
+        assert title[3] < digits[1] and digits[3] - digits[1] > title[3] - title[1]
+    capture(name)
+    tree = device.dump_hierarchy(root_in_active=True)
+    (out / f"{name}.xml").write_text(tree)
+    nodes = [n for n in ET.fromstring(tree).iter("node") if n.get("package") == package]
+    assert [n.get("content-desc") for n in nodes if n.get("clickable") == "true"] == ["Exit immersive mode"]
+    texts = [n.get("text") for n in nodes if n.get("text")]
+    if hidden:
+        assert texts == [topic], texts
+    else:
+        assert len(texts) == 2 and texts[0] == topic and re.fullmatch(timer, texts[1]), texts
+    with Image.open(out / f"{name}.png") as capture_image:
+        image = capture_image.convert("RGB")
+        w, h = image.size
+        assert bounds == [0, 0, w, h], bounds
+        # No status icons, navigation strip, clock rail or other rendered chrome.
+        assert image.crop(title).getbbox()
+        image.paste("black", title)
+        if not hidden:
+            assert image.crop(digits).getbbox()
+            image.paste("black", digits)
+        assert not image.getbbox(), (name, image.getbbox())
+    if name in ("06-immersive-light", "11-immersive-paused"):
+        for second in (58, 63):
+            time.sleep(max(0, start_time + second - time.monotonic()))
+            capture(f"{name}-{second}")
+            print(name, second, find(re.escape(topic), ("text",)), flush=True)
+    if exit_key:
+        shell("input", "keyevent", exit_key)
+    else:
+        shell("input", "tap", w // 5, h // 4)
+    find("Expand timer" if compact else "Back to plan")
+    find("Timer options")
+    capture(name + "-return")
+
+
 def menu(label):
     tap("More options")
     tap(label)
@@ -116,6 +169,7 @@ def expect_field(focused):
 def set_minutes(value, screenshot=None):
     tap("Custom duration, .*")
     find("Set")
+    find("Time estimate", ("text",))
     # set_text clicks the old field bounds as the number pad rises. Type
     # into the selected minutes instead, exercising select-all on entry.
     find("25", focused=True)
@@ -140,6 +194,7 @@ def check_editor_choices():
     tap("Cancel")
     find("Time: Anytime")
     tap("Custom duration, 45 minutes")
+    find("Time estimate", ("text",))
     find("45", focused=True)
     shell("input", "keyevent", "KEYCODE_0")
     find("0", focused=True)
@@ -877,6 +932,7 @@ def locked_timer():
         raise AssertionError("Agenda did not regain input focus after unlock")
 
     try:
+        enter_immersive()
         hide = lock()
         tap("Pause")
         find("Resume")
@@ -999,6 +1055,10 @@ def long_agenda():
                 scroll_to(round(34 * dp))
                 capture(f"agenda-{theme}-under-header")
             scroll_to(center)
+            if not high:
+                shell("input", "keyevent", "F8")
+                capture(f"agenda-{theme}-unshaded")
+                shell("input", "keyevent", "F8")
             name = f"agenda-{theme}-half-green"
             capture(name)
             shift = anchor - settled_row_top()
@@ -1212,10 +1272,10 @@ def check_add_alignment(name, inbox=False):
     bounds = find("Add to Inbox" if inbox else "Add task", role="android.widget.ImageButton")
     entry = find(".*", role="android.widget.EditText")
     assert entry[0] >= bounds[2] and entry[2] - entry[0] > bounds[2] - bounds[0]
-    if not inbox:
-        focus = find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
-        assert focus[1::2] == bounds[1::2], (focus, bounds)
-        assert entry[2] <= focus[0]
+    focus = find("Start a 25-minute Pomodoro", role="android.widget.ImageButton")
+    choose = find("Focus duration", role="android.widget.ImageButton")
+    assert focus[1::2] == bounds[1::2] == choose[1::2], (focus, bounds, choose)
+    assert entry[2] <= focus[0] and focus[2] <= choose[0]
     with Image.open(out / f"{name}.png") as image:
         button = image.crop(bounds).convert("RGB")
         # The plus should be centered inside its touch target.
@@ -1226,6 +1286,50 @@ def check_add_alignment(name, inbox=False):
         assert xs, name
         left, right = xs[0], w - 1 - xs[-1]
         assert min(left, right) >= w * .06 and abs(left - right) < w * .04, (name, left, right, w)
+
+
+def inbox_focus():
+    title = "Plan summer trip"
+    schedule = f"Schedule {title} for Today"
+    tap("Focus duration")
+    find("Focus duration", ("text",))
+    tap("Focus on: Without a task")
+    tap(f"{title} · Inbox")
+    find(f"Focus on: {title}")
+    tap("Focus minutes")
+    type_title("1441")
+    shell("input", "keyevent", "BACK")
+    warning = "Enter 1 to 1,440 whole minutes."
+    find(re.escape(warning), ("text",))
+    assert device(description="Start focus", enabled=False, packageName=package).exists(timeout=3)
+    capture("inbox-invalid-focus")
+    tap("15 min")
+    find("15 min focus · 5 min break after")
+    assert not device(text=warning, packageName=package).exists
+    assert device(description="Start focus", enabled=True, packageName=package).exists(timeout=3)
+    tap("Cancel")
+    find(schedule)
+    tap("Start a 25-minute Pomodoro")
+    find("Pomodoro", ("text",))
+    tap("End session")
+    find(schedule)
+    tap("Start " + title)
+    find("Finish task")
+    tap("Back to plan")
+    find("Expand timer")
+    assert device(description="Open Inbox, 1 open", selected=True, packageName=package).exists(timeout=5)
+    assert not device(text="Your inbox is clear", packageName=package).exists
+    assert not device(description="Start a 25-minute Pomodoro", packageName=package).exists
+    capture("inbox-active")
+    tap("Timer options")
+    tap("End session, keep task open")
+    find(schedule)
+    find("Start " + title)
+    tap(title)
+    find("Date: Inbox")
+    assert device(description="No estimate", selected=True, packageName=package).exists(timeout=3)
+    tap("Cancel")
+    find(schedule)
 
 
 def inbox_details():
@@ -1249,8 +1353,9 @@ def inbox_details():
     for title in ("Pack a bag", "Plan summer trip"):
         toggle = find("Complete " + title)
         schedule = find("Schedule " + title + " for Today")
+        play = find("Start " + title, role="android.widget.ImageButton")
         assert abs(sum(toggle[1::2]) - sum(schedule[1::2])) <= 2, (toggle, schedule)
-        assert toggle[2] < find(title)[0] < schedule[0]
+        assert toggle[2] < find(title)[0] < schedule[0] and schedule[2] <= play[0]
     tap("Search open tasks")
     type_title("headphones")
     find("All dates and Inbox · 1")
@@ -1542,17 +1647,21 @@ def scenario():
     capture("06-fullscreen")
     check_timer_action("06-fullscreen", "Pause")
     check_sheet("06-fullscreen", "Write project brief", "Back to plan")
+    immersive("06-immersive-light", "Write project brief")
+    tap("Timer options")
     tap("Hide time")
-    find("Show time")
+    find("Immersive mode")
     find("Write project brief")
     capture("06-hidden")
+    immersive("06-immersive-hidden", "Write project brief", hidden=True, exit_key="ESCAPE")
     tap("Back to plan")
     find("Expand timer")
     assert not device(textMatches=r"\d{1,2}:\d{2}(:\d{2})?", packageName=package).exists
     capture("06-hidden-compact")
     tap("Expand timer")
+    tap("Timer options")
     tap("Show time")
-    find("Hide time")
+    find(r"\d{2}:\d{2}")
     tap("Back to plan")
     find("Expand timer")
     capture("05-timer")
@@ -1661,6 +1770,7 @@ def scenario():
     tap("Save")
     find("Complete Plan summer trip")
     capture("09-inbox-task")
+    inbox_focus()
     inbox_details()
     tap("Open Today")
     check_tab("Today")
@@ -1811,6 +1921,7 @@ def scenario():
     capture("11-small-long-focus")
     check_timer_action("11-small-long-focus", "Pause")
     check_sheet("11-small-long-focus", "Review design notes", "Back to plan", night=True)
+    immersive("11-immersive-dark", "Review design notes", exit_key="BACK")
     tap("Back to plan")
     find("Expand timer")
     tap("Pause")
@@ -1819,6 +1930,7 @@ def scenario():
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
     check_timer_action("11-small-long-pause", "Resume")
+    immersive("11-immersive-paused", "Review design notes", compact=True)
     # A paused timer keeps the digits still while the action labels stack.
     # Retrace the same gesture to check the reverse path too.
     left, top, right, bottom = find("Expand timer")

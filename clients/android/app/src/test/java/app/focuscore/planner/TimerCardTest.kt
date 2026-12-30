@@ -66,6 +66,16 @@ class TimerCardTest {
                 val notification = card.render(5000)
                 assertFalse(notification.extras.toString().contains("Private"))
                 assertEquals(paused == null, notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+                val hidden = TimerCard(app, Notification.Builder(app, "timer"), card.timer.copy(hideTime = true))
+                val extras = hidden.render(5000).extras
+                assertFalse(hidden.animates)
+                assertFalse(extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
+                assertFalse(extras.containsKey(Notification.EXTRA_PROGRESS))
+                assertNull(extras.getString(Notification.EXTRA_SUB_TEXT))
+                for (key in listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT)) {
+                    val label = extras.getString(key)!!
+                    assertFalse(label.contains("Private") || label.any(Char::isDigit))
+                }
             }
         }
         for ((alert, action) in listOf(

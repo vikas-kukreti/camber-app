@@ -30,6 +30,10 @@ internal fun plannedDuration(minutes: Int) = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
+// Only presentation follows a timer across automatic breaks and intervals.
+// Commands and menu actions must still target the exact engine session ID.
+internal fun sessionRoot(id: String) = id.substringBefore(':').removeSuffix("-rest")
+
 internal fun JSONObject.phaseLabel(hideTime: Boolean) =
     if (hideTime && optBoolean("preparing") && isNull("pause")) "Starting soon" else phase()
 
@@ -161,7 +165,7 @@ internal fun JSONObject.nextStepTitle(): String? {
     return null
 }
 
-internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note, Options, Edit }
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Immersive, Visibility, Capture, Note, Options, Edit }
 
 internal const val endKeepingTask = "End session, keep task open"
 internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) Design.editResumeNote else Design.addResumeNote
@@ -185,8 +189,8 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
         tag = TimerAction.Finish
     }
     val id = s.getString("task")
-    val more = if (id.isEmpty() || s.getBoolean("resting")) null else
-        timerMenu(state.tasks().firstOrNull { it.getString("id") == id }, s)
+    val task = if (id.isEmpty() || s.getBoolean("resting")) null else state.tasks().firstOrNull { it.getString("id") == id }
+    val more = timerMenu(task, s, compact = false)
     return object : LinearLayout(this@controls) {
         private val gap = dp(Design.controlGap)
         private val target = dp(Design.mobileTarget)
@@ -203,12 +207,11 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
             gravity = Gravity.CENTER
             addView(pause, LayoutParams(-2, -2))
             addView(end, LayoutParams(-2, -2))
-            if (more != null) addView(more, LayoutParams(target, target))
+            addView(more, LayoutParams(target, target))
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val trailing = if (more == null) 0 else target + gap
-            val slot = (MeasureSpec.getSize(widthMeasureSpec) - gap - trailing) / 2
+            val slot = (MeasureSpec.getSize(widthMeasureSpec) - 2 * gap - target) / 2
             val stacked = slot < buttonWidth
             orientation = if (stacked) VERTICAL else HORIZONTAL
             for (i in 0 until childCount) {
@@ -296,13 +299,12 @@ internal fun Agenda.timer(
     state: JSONObject,
     s: JSONObject,
     clock: SessionClock,
-    addLabel: String,
     phaseChanged: Boolean,
     capture: () -> Unit,
     expand: () -> Unit,
 ): LinearLayout {
-    val add = iconButton(R.drawable.add, addLabel, action = capture).apply { tag = TimerAction.Add }
-    return compactPlayer(s, clock, expand, add, phaseChanged = phaseChanged,
+    val options = timerMenu(null, s, capture = capture)
+    return compactPlayer(s, clock, expand, options, phaseChanged = phaseChanged,
         finishLabel = s.finishLabel(), finish = { finishSession(state, s) })
 }
 
