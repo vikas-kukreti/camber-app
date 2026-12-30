@@ -1,6 +1,5 @@
 package app.focuscore.planner
 
-import android.animation.ValueAnimator
 import android.graphics.Color
 import android.os.SystemClock
 import android.text.format.DateFormat
@@ -167,14 +166,6 @@ internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visib
 
 internal const val endKeepingTask = "End session, keep task open"
 internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) Design.editResumeNote else Design.addResumeNote
-
-internal fun View.emphasizePhase() {
-    if (!ValueAnimator.areAnimatorsEnabled()) return
-    scaleX = .94f
-    scaleY = .94f
-    animate().scaleX(1f).scaleY(1f).setDuration(Design.phaseMs.toLong())
-        .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
-}
 
 internal fun Surfaces.toggleSession(s: JSONObject) {
     val op = if (s.isNull("pause")) "pause" else "resume"

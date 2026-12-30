@@ -368,7 +368,8 @@ private fun Agenda.playerTiming(session: JSONObject, status: String, tint: Int, 
             orientation = if (together) HORIZONTAL else VERTICAL
             // Reserve the actual slot as well as checking it fits. On resume
             // the longer live phase must not run into the previous clock position.
-            phase.layoutParams.width = if (together) kotlin.math.ceil(phaseWidth).toInt() else LayoutParams.WRAP_CONTENT
+            // Keep the same slot when stacked: the moving title uses its edge.
+            phase.layoutParams.width = minOf(available, kotlin.math.ceil(phaseWidth).toInt())
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     }

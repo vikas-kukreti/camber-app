@@ -787,6 +787,7 @@ def focus_options():
     tap("Skip breaks this session")
     tap("Subtract 5 minutes")
     capture("duration-picker")
+    check_timer_action("duration-picker", "Start focus")
     tap("Start focus")
     find("Focusing")
 
@@ -1401,6 +1402,7 @@ def scenario():
     find("Focus on: Write project brief")
     find("45 min focus · 5 min break after")
     capture("focus-with-task")
+    check_timer_action("focus-with-task", "Start focus")
     tap("Cancel")
     tap("Start Write project brief")
     find("Focusing")

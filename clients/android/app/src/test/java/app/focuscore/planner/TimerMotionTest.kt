@@ -49,6 +49,84 @@ class TimerMotionTest {
 
     @Test @Config(qualifiers = "w329dp-h658dp-night-420dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pausedHourKeepsItsTitleRoute() = checkTitleRoute("Review design notes", 90, 864, 1728, 1.2f)
+
+    @Test @Config(qualifiers = "w412dp-h914dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pausedTaskKeepsItsTitleRoute() = checkTitleRoute("Write project brief", 45, 412, 914, 1f)
+
+    private fun checkTitleRoute(title: String, minutes: Int, width: Int, height: Int, scale: Float) {
+        RuntimeEnvironment.setFontScale(scale)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            val task = JSONObject().put("id", "a").put("title", title)
+            state.getJSONArray("tasks").put(task)
+            session.put("task", "a").put("title", title)
+                .put("start", now - 4000).put("end", now + minutes * 60000 - 4000).put("pause", now)
+            val epoch = now - android.os.SystemClock.elapsedRealtime()
+            val player = TimerHandle(host, {}, { _, _ -> })
+            val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+            val root = host.findViewById<ViewGroup>(android.R.id.content)
+            root.addView(player, FrameLayout.LayoutParams(-1, -2))
+            root.addView(panel)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val pixels = IntArray(width * height)
+            val base = IntArray(pixels.size)
+            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+            fun update(paused: Boolean) {
+                val time = epoch + android.os.SystemClock.elapsedRealtime()
+                state.put("offset", time - System.currentTimeMillis())
+                if (paused) session.put("pause", time) else {
+                    val idle = time - session.getLong("pause")
+                    session.remove("pause")
+                    for (key in listOf("start", "end")) session.put(key, session.getLong(key) + idle)
+                }
+                player.removeAllViews()
+                panel.removeAllViews()
+                player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+                panel.addView(host.focusScreen(state, session, title) {}.apply {
+                    setPadding(0, host.dp(24), 0, host.dp(48))
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
+            }
+            fun titleInk(): Rect {
+                player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+                player.layout(0, 0, width, player.measuredHeight)
+                panel.measure(exact(width), exact(height))
+                panel.layout(0, 0, width, height)
+                val caption = panel.findViewWithTag<View>("session-caption")
+                panel.draw(canvas)
+                bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+                caption.alpha = 0f
+                panel.draw(canvas)
+                bitmap.getPixels(base, 0, width, 0, 0, width, height)
+                caption.alpha = 1f
+                return changedPixels(pixels, base, width).also { assertFalse(it.isEmpty) }
+            }
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            ShadowChoreographer.setPaused(true)
+            update(true)
+            for (p in listOf(.4f, .55f, .7f, .72f)) {
+                panel.place(p)
+                val expected = titleInk()
+                for (paused in listOf(false, true, false, true)) {
+                    update(paused)
+                    assertEquals("phase change at $p", expected, titleInk())
+                    main.idleFor(Duration.ofMillis(96))
+                    assertEquals("before interruption at $p", expected, titleInk())
+                }
+            }
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test @Config(qualifiers = "w329dp-h658dp-night-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun pausedHourKeepsPhaseClockAndMoreClearDuringTheLift() {
         RuntimeEnvironment.setFontScale(1.2f)
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()

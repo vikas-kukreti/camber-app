@@ -203,8 +203,12 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         val compactPhase = player.findViewWithTag<TextView>("session-phase")
         val expanded = findViewWithTag<TextView>("session-phase")
         var passBeside = !identity.hidden && !host.compactHeight && compactPhase != null && expanded != null &&
-            compactPhase.text == expanded.text && compactPhase.lineCount == 1 && expanded.lineCount == 1
-        if (passBeside) bounds(player, compactPhase, phaseBox)
+            compactPhase.lineCount == 1 && expanded.lineCount == 1
+        // The compact slot reserves both phase names. Its ink changes on
+        // pause, but the title must keep the same path at a held fraction.
+        if (passBeside) bounds(player, compactPhase, phaseBox, ink = false)
+        val crossing = range(0f, .24f) * (1f - range(.52f, .48f))
+        var phaseShift = 0f
         var titleTop = 0f
         var titleBottom = 0f
         var detailOffset = 0f
@@ -304,9 +308,9 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 val below = maxOf(cy, titleBottom + half)
                 val above = minOf(cy, titleTop - half)
                 if (identity.hidden) draw(target, this, b, cy, 1f)
-                else if (passBeside) {
+                else if (passBeside && source.text == target.text) {
                     val x = a.exactCenterX() + dx
-                    cx = x + (b.exactCenterX() - x) * range(.52f, .48f)
+                    cx = x + (b.exactCenterX() - x) * range(.52f, .48f) + phaseShift * crossing
                     draw(target, this, b, below + (above - below) * range(.24f, .28f), 1f)
                 } else if (p < .35f) {
                     cx = a.exactCenterX() + dx
@@ -322,14 +326,18 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                     val gap = host.dp(8)
                     // Only the width at the crossing has to fit beside the phase.
                     val halfWidth = mix(a.width().toFloat(), b.width().toFloat(), .52f) * .5f
-                    val edge = dx + if (rtl) phaseBox.left - gap - halfWidth else phaseBox.right + gap + halfWidth
-                    // Very long or wrapped text can't pass side by side. Use a
-                    // fade-through in that case, as for a changing phase name.
-                    passBeside = !rewrap && edge - halfWidth >= paddingLeft + gap &&
-                        edge + halfWidth <= width - paddingRight - gap
+                    // On narrow cards let the phase use the spare leading
+                    // inset before falling back to a vertical fade-through.
+                    val inset = host.dp(14)
+                    val left = paddingLeft + inset
+                    val right = width - paddingRight - inset
+                    passBeside = !rewrap && phaseBox.width() + gap + 2 * halfWidth <= right - left
                     if (passBeside) {
+                        val desired = dx + if (rtl) phaseBox.left - gap - halfWidth else phaseBox.right + gap + halfWidth
+                        val edge = desired.coerceIn(left + halfWidth, right - halfWidth)
+                        phaseShift = edge - desired
                         val clear = if (rtl) minOf(edge, cx) else maxOf(edge, cx)
-                        cx += (clear - cx) * range(0f, .24f) * (1f - range(.52f, .48f))
+                        cx += (clear - cx) * crossing
                     }
                 }
                 // Use the actual compact face at the start, including its weight

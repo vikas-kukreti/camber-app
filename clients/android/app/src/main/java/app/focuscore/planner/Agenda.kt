@@ -1276,7 +1276,6 @@ class Agenda : Surfaces() {
             }
             if (!switching && !changed && (phaseChanged || timeChanged)) {
                 content.findViewWithTag<View>("session-phase")?.revealControl(dp(4))
-                if (phaseChanged) content.findViewWithTag<View>(TimerAction.Toggle)?.emphasizePhase()
             }
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
             if (switching) {
@@ -1364,7 +1363,6 @@ class Agenda : Surfaces() {
             if (changed && !switching) surface.player.revealControl(dp(10))
             if (phaseChanged && !entering && active != null) {
                 surface.player.findViewWithTag<View>("session-phase")?.revealControl(dp(3))
-                surface.player.findViewWithTag<View>(TimerAction.Toggle)?.emphasizePhase()
             }
         } else if (s != null) {
             surface.clock?.onGoal = null

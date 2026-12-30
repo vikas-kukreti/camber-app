@@ -1036,14 +1036,24 @@ class AgendaTest {
         val original = app.view!!
         val now = System.currentTimeMillis()
         val player = root.tree().filterIsInstance<TimerHandle>().single()
-        fun update(id: String, paused: Boolean) {
+        fun update(id: String, paused: Boolean, delay: Long = 350) {
             val session = JSONObject().put("task", "").put("title", id).put("id", id)
                 .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
             if (paused) session.put("pause", now)
             val state = JSONObject(original.toString()).put("session", session)
             app.view = state
             app.listener!!(state)
-            main.idleFor(Duration.ofMillis(350))
+            fun checkScale() {
+                val buttons = root.tree().filter { it.tag == TimerAction.Toggle && it.isShown }.toList()
+                assertTrue(buttons.isNotEmpty())
+                for (button in buttons) {
+                    assertEquals(1f, button.scaleX, 0f)
+                    assertEquals(1f, button.scaleY, 0f)
+                }
+            }
+            checkScale()
+            main.idleFor(Duration.ofMillis(delay))
+            checkScale()
         }
         fun touch(action: Int, progress: Float) {
             val event = MotionEvent.obtain(0, 0, action, player.width * .35f, player.height * .5f - player.top * progress, 0)
@@ -1054,10 +1064,14 @@ class AgendaTest {
         try {
             ShadowUiAutomation.setAnimationScaleCompat(1f)
             update("First", false)
+            update("First", true, 96)
+            update("First", false, 96)
             touch(MotionEvent.ACTION_DOWN, 0f)
             touch(MotionEvent.ACTION_MOVE, .5f)
             val panel = root.tree().filterIsInstance<TimerPanel>().single()
             assertTrue(panel.opening in .4f.. .55f)
+            update("First", true, 96)
+            update("First", false, 96)
             update("First", true)
             assertTrue(panel.tree().any { it.contentDescription == "Resume" })
             touch(MotionEvent.ACTION_MOVE, .7f)
