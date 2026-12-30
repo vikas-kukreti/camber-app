@@ -9,6 +9,7 @@ try:
     shell("cmd","uimode","night","no")
     shell("am","start","-W","-n",package+"/app.focuscore.planner.Agenda")
     find("Add task")
+    time.sleep(3)
     capture("01-empty")
     check_canvas("01-empty",255)
     long_agenda()

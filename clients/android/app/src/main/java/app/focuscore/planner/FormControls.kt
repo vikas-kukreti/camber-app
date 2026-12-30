@@ -1,18 +1,22 @@
 package app.focuscore.planner
 
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.StateListDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
+import kotlin.math.ceil
 
 internal fun Surfaces.field(hintText: String, value: String = "") = EditText(this).apply {
     hint = hintText
@@ -44,6 +48,55 @@ internal fun Surfaces.sentenceField(hint: String, multiline: Boolean = false) = 
     typeface = regular
 }
 
+/** Keep both targets fixed. Grow the field for the largest duration before fitting
+ * its type to the space left by the sheet, independent of the current value. */
+internal fun Surfaces.durationStepper(less: View, input: EditText, more: View): LinearLayout {
+    input.textSize = 38f
+    input.fontFeatureSettings = "tnum"
+    val requested = input.textSize
+    val sample = Paint(input.paint)
+    val clearance = dp(8) + input.compoundPaddingLeft + input.compoundPaddingRight
+    val required = ceil(sample.measureText("1440")).toInt() + clearance
+    val preferred = maxOf(dp(128), required)
+    val gap = Design.groupActionGap
+    val sides = 2 * (dp(Design.mobileTarget) + dp(gap))
+    val field = column().apply {
+        add(input)
+        add(label("minutes", Design.metadata, muted).apply { gravity = Gravity.CENTER }, gap = 3)
+    }
+    return object : LinearLayout(this) {
+        init {
+            gravity = Gravity.CENTER
+            isBaselineAligned = false
+            square(less, Design.mobileTarget)
+            add(field, gap = gap, endGap = gap)
+            square(more, Design.mobileTarget)
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) preferred
+                else (MeasureSpec.getSize(widthMeasureSpec) - sides).coerceAtLeast(0)
+            val width = minOf(preferred, available)
+            if (field.layoutParams.width != width) {
+                field.layoutParams.width = width
+                var size = requested
+                if (width < required) {
+                    var low = 1
+                    var high = requested.toInt()
+                    while (low < high) {
+                        val mid = (low + high + 1) / 2
+                        sample.textSize = mid.toFloat()
+                        if (sample.measureText("1440") <= width - clearance) low = mid else high = mid - 1
+                    }
+                    size = low.toFloat()
+                }
+                input.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+}
+
 internal fun Surfaces.choiceField(symbol: Int, disclose: Boolean = false, action: () -> Unit) =
     button("", paper, ink, action).apply {
         controlSurface(paper, Design.fieldRadius, outlined = true)
@@ -72,11 +125,19 @@ internal class PresetGroup<T>(
     private val host: Surfaces,
     name: String,
     values: List<T>,
-    columns: Int = values.size,
     compact: Boolean = false,
     label: (T) -> String,
     choose: (T) -> Unit,
 ) {
+    // Reserve room for a four-digit custom estimate. Session labels include the unit.
+    private val columns = host.resources.configuration.run {
+        when {
+            compact && fontScale > 1.6f -> 2
+            compact && (fontScale > 1.15f || screenWidthDp < 400) -> 3
+            !compact && values.size > 3 && fontScale > 1.3f && screenWidthDp < 500 -> 2
+            else -> values.size
+        }
+    }
     val view = host.column().apply {
         contentDescription = name
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES

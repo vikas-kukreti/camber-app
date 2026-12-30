@@ -603,12 +603,16 @@ class AgendaTest {
         until { root().tree().any { it.contentDescription == Design.focusDuration } }
         root().tree().first { it.contentDescription == Design.focusDuration }.performClick()
         checkPrimary(controller.get(), page().fieldAction!!)
-        page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }.performClick()
+        val preset = page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }
+        preset.performClick()
+        assertTrue(preset.isSelected)
         assertEquals("45", field().text.toString())
         fun adjust(name: String) = page().tree().first { it.contentDescription == name }.performClick()
         adjust("Add 5 minutes")
+        assertFalse(preset.isSelected)
         assertEquals("50", field().text.toString())
         adjust("Subtract 5 minutes")
+        assertTrue(preset.isSelected)
         assertEquals("45", field().text.toString())
         field().setText("1439")
         adjust("Add 5 minutes")

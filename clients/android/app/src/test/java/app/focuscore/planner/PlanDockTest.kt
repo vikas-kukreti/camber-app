@@ -227,16 +227,20 @@ class PlanDockTest {
                 val lines = listOf(0, 31, 43, panel.footerTop, 615, 616, 639)
                 for (y in lines) image.checkLine(y, surface)
                 assertEquals(Color.MAGENTA, image.getPixel(0, 320))
-                // Settings and sheets use the app canvas at half opacity on the
-                // two filtered regions only, right through both safe areas.
+                // No seam when the blurred backdrop is empty, including Search's
+                // neutral sheet. Both safe areas use the page's own canvas.
+                image.eraseColor(surface)
+                panel.drawBarOverlays(Canvas(image), blurred = true)
+                for (y in lines + listOf(44, panel.footerTop - 1)) image.checkLine(y, surface)
                 image.eraseColor(Color.TRANSPARENT)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
-                val tint = (host.paper and 0xffffff) or (128 shl 24)
-                for (y in lines) image.checkLine(y, tint)
+                for (y in lines) assertEquals(128, Color.alpha(image.getPixel(0, y)))
                 for (y in listOf(44, 320, panel.footerTop - 1)) image.checkLine(y, Color.TRANSPARENT)
                 image.eraseColor(Color.MAGENTA)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
-                val blended = if (dark) Color.rgb(127, 0, 127) else Color.rgb(255, 128, 255)
+                fun half(channel: Int) = (channel * 128 + 127) / 255
+                val blended = Color.rgb(127 + half(Color.red(surface)), half(Color.green(surface)),
+                    127 + half(Color.blue(surface)))
                 for (y in lines) image.checkLine(y, blended)
             }
         }

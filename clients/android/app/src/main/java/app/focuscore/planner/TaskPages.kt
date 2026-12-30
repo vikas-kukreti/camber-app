@@ -126,14 +126,12 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         setSelectAllOnFocus(true)
         if (saved != null) restoreInput(saved, initialMinutes)
         contentDescription = "Focus minutes"
-        textSize = if (resources.configuration.fontScale > 1.25f) 27f else 38f
         gravity = Gravity.CENTER
         background = null
         pad(0, 2)
         setOnFocusChangeListener { _, focused ->
             background = if (focused) shape(paper, Design.fieldRadius, accent) else null
         }
-        fontFeatureSettings = "tnum"
     }
     val preview = label("", Design.metadata, muted).apply {
         gravity = Gravity.CENTER
@@ -155,8 +153,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     val less = iconButton(R.drawable.minus, "Subtract 5 minutes", paper, ink) { adjust(-5) }.apply { focusPress() }
     val more = iconButton(R.drawable.add, "Add 5 minutes", paper, ink) { adjust(5) }.apply { focusPress() }
     val enlarged = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 500 }
-    val presets = PresetGroup(this, Design.focusDuration, Design.focusPresets,
-        columns = if (enlarged) 2 else Design.focusPresets.size, label = { "$it min" }) { length ->
+    val presets = PresetGroup(this, Design.focusDuration, Design.focusPresets, label = { "$it min" }) { length ->
         input.setText(length.toString())
         input.selectAll()
     }
@@ -194,15 +191,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         pad(4, 0)
     }
     val timed = column().apply {
-        add(row().apply {
-            gravity = Gravity.CENTER
-            square(less, Design.mobileTarget)
-            addView(column().apply {
-                add(input)
-                add(label("minutes", Design.metadata, muted).apply { gravity = Gravity.CENTER }, gap = 3)
-            }, LinearLayout.LayoutParams(dp(128), -2).apply { marginStart = dp(12); marginEnd = dp(12) })
-            square(more, Design.mobileTarget)
-        }, gap = 14)
+        add(durationStepper(less, input, more), gap = 14)
         add(presets.view, gap = 14)
     }
     val body = column().apply {
@@ -427,15 +416,7 @@ fun Agenda.taskEditor(
             1f,
         )
     }
-    // A four-digit custom duration needs room at enlarged type.
-    val columns = resources.configuration.run {
-        when {
-            fontScale > 1.6f -> 2
-            fontScale > 1.15f || screenWidthDp < 400 -> 3
-            else -> 6
-        }
-    }
-    lengths = PresetGroup(this, "Time estimate", listOf(0) + Design.presets + -1, columns, compact = true,
+    lengths = PresetGroup(this, "Time estimate", listOf(0) + Design.presets + -1, compact = true,
         label = { when (it) { 0 -> "None"; -1 -> "More"; else -> "${it}m" } }) { length ->
         if (length >= 0) {
             duration = length

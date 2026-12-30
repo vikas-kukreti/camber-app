@@ -19,8 +19,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = android.app.Application::class, sdk = [34], qualifiers = "w320dp-h640dp-mdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w320dp-h640dp-mdpi")
 class ComponentsTest {
     private fun View.place(width: Int) {
         measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -28,27 +27,73 @@ class ComponentsTest {
         layout(0, 0, measuredWidth, measuredHeight)
     }
 
-    @Test fun presetGroupsKeepTheirNamesSelectionAndTargets() {
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun durationScalesWithoutShrinkingOrClippingFourDigits() {
+        val original = RuntimeEnvironment.getFontScale()
+        val previous = mutableMapOf<Int, Float>()
+        try {
+            for (scale in listOf(1f, 1.25f, 1.26f, 1.3f, 1.5f, 1.8f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                with(host) {
+                    val input = field("Min", "1440").apply { background = null; pad(0, 2) }
+                    val less = iconButton(R.drawable.minus, "Subtract 5 minutes") {}
+                    val more = iconButton(R.drawable.add, "Add 5 minutes") {}
+                    val stepper = durationStepper(less, input, more)
+                    val requested = input.textSize
+                    for (screen in listOf(280, 320, 390, 600)) {
+                        val width = dp(screen - 2 * Design.mobileGutter)
+                        stepper.place(width)
+                        assertTrue("$screen dp at $scale×", input.textSize >= previous.getOrDefault(screen, 0f))
+                        previous[screen] = input.textSize
+                        assertTrue(input.paint.measureText("1440") <= input.width - dp(8))
+                        assertEquals(dp(Design.mobileTarget), less.width)
+                        assertEquals(dp(Design.mobileTarget), more.width)
+                        assertTrue(less.left >= 0 && more.right <= width)
+                        if (screen == 600) assertEquals(requested, input.textSize, .01f)
+                        val size = input.textSize
+                        input.setText("1")
+                        stepper.place(width)
+                        assertEquals(size, input.textSize, .01f)
+                        input.setText("1440")
+                    }
+                }
+            }
+            assertTrue(previous.getValue(320) > 38f)
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    fun presetGroupsKeepTheirNamesSelectionAndTargets() {
         val scale = RuntimeEnvironment.getFontScale()
         try {
             RuntimeEnvironment.setFontScale(2f)
-            val host = Robolectric.buildActivity(Agenda::class.java).get()
-            for ((name, choices) in listOf("Time estimate" to Design.presets,
+            val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+            val host = controller.get()
+            for ((name, choices) in listOf("Time estimate" to (listOf(0) + Design.presets + -1),
                 Design.focusDuration to Design.focusPresets, Design.breakAfter to Design.breakPresets)) {
                 var requested = -1
-                val group = PresetGroup(host, name, choices, columns = 2,
+                val group = PresetGroup(host, name, choices, compact = name == "Time estimate",
                     label = { if (it == 0) "Off" else "$it min" }) { requested = it }
+                host.setContentView(group.view)
                 group.view.place(host.dp(320 - 2 * Design.mobileGutter))
                 val info = group.view.createAccessibilityNodeInfo()
                 assertEquals(name, info.contentDescription)
                 assertEquals(AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_SINGLE,
                     info.collectionInfo!!.selectionMode)
+                assertEquals(if (name == Design.breakAfter) 1 else choices.size / 2, group.view.childCount)
                 for (value in choices) {
                     val choice = group[value]
+                    assertTrue(choice.requestFocusFromTouch())
                     choice.performClick()
                     assertEquals(value, requested)
                     group.select(requested)
                     assertSame(choice, group[value])
+                    assertTrue(choice.isFocused && choice.foreground != null)
                     assertEquals(listOf(value), choices.filter { group[it].isSelected })
                     val node = choice.createAccessibilityNodeInfo()
                     assertEquals(Button::class.java.name, node.className)
@@ -62,15 +107,55 @@ class ComponentsTest {
                 group.select(87)
                 assertFalse(choices.any { group[it].isSelected })
             }
+            controller.pause().stop().destroy()
         } finally {
             RuntimeEnvironment.setFontScale(scale)
         }
     }
 
     @Test
+    fun taskControlsKeepSeparateActionsWhenPlayChangesToSwitch() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val calls = mutableListOf<String>()
+        val complete = CompletionButton(host, "Practice", false) { calls.add("complete") }
+        val body = host.taskBody("Practice", preview = false, dense = false) { calls.add("edit") }
+        val play = host.taskPlayButton({ calls.add("start") }, { calls.add("duration") })
+        with(host) {
+            val task = row().apply {
+                square(complete, Design.mobileTarget)
+                add(body, 1f)
+                square(play, Design.mobileTarget)
+            }
+            setContentView(task)
+            bindTaskPlay(play, "Practice", switching = false, timing = "25 min", dense = false)
+            task.place(dp(320 - 2 * Design.mobileGutter))
+            for (target in listOf(complete, body, play)) {
+                assertTrue(target.width >= dp(Design.mobileTarget) && target.height >= dp(Design.mobileTarget))
+                assertTrue(target.isFocusable && target.isClickable)
+            }
+            assertEquals("Complete Practice", complete.contentDescription)
+            assertTrue(body.createAccessibilityNodeInfo().actionList.any { it.label == "${Design.editTask}: Practice" })
+            assertEquals("Start Practice", play.contentDescription)
+            assertTrue(play.createAccessibilityNodeInfo().actionList.any { it.label == Design.focusDuration })
+            complete.performClick()
+            body.performClick()
+            play.performLongClick()
+            play.performClick()
+            assertEquals(listOf("complete", "edit", "duration", "start"), calls)
+            bindTaskPlay(play, "Practice", switching = true, timing = null, dense = true)
+            assertEquals("Switch focus to Practice", play.contentDescription)
+            assertFalse(play.isLongClickable)
+            assertFalse(play.createAccessibilityNodeInfo().actionList.any { it.label == Design.focusDuration })
+        }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h640dp-night-mdpi")
     fun hiddenLabelAndSplitShortcutRetainIndependentAccessibleActions() {
-        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
         val calls = mutableListOf<String>()
         val clock = host.iconButton(R.drawable.clock, Design.pomodoro) { calls.add("start") }
         val options = host.iconButton(R.drawable.chevron, Design.focusDuration) { calls.add("choose") }
@@ -88,11 +173,13 @@ class ComponentsTest {
         clock.performClick()
         assertEquals(listOf("choose", "start"), calls)
         val action = host.barButton(Design.pauseTimer, R.drawable.pause_solid) {}
+        host.setContentView(action)
         action.caption.visibility = View.GONE
         action.place(host.dp(Design.mobileTarget))
         assertEquals(Design.pauseTimer, action.createAccessibilityNodeInfo().contentDescription)
         assertEquals(host.dp(Design.mobileIcon), action.glyph.width)
         action.actionEnabled(false)
         assertFalse(action.createAccessibilityNodeInfo().isEnabled)
+        controller.pause().stop().destroy()
     }
 }
