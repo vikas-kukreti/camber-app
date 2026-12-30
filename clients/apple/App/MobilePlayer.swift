@@ -269,16 +269,29 @@ struct MobilePlayer: View {
             .transition(.identity).accessibilityHidden(true).allowsHitTesting(false)
     }
 
+    private func wrappedCaption(_ text: String) -> some View {
+        Text(text.replacingOccurrences(of: " · ", with: "\n"))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var caption: some View {
         let detail = store.plan.phaseDetail(session)
-        // The same measured caption is used in flight and at rest. Keep
-        // each clause together when a single line would split a phrase.
         return ViewThatFits(in: .horizontal) {
             if !typeSize.isAccessibilitySize {
                 Text(detail).fixedSize()
             }
-            Text(detail.replacingOccurrences(of: " · ", with: "\n"))
-                .fixedSize(horizontal: false, vertical: true)
+            if typeSize.isAccessibilitySize && !session.countUp {
+                // The caption changes immediately, while the rail animates.
+                // Measure both forms at the actual width so wrapping cannot
+                // recenter the stack under a moving rail on start or resume.
+                ZStack(alignment: .top) {
+                    wrappedCaption(store.plan.phaseDetail(session, projecting: !running || session.preparing))
+                        .hidden().accessibilityHidden(true).allowsHitTesting(false)
+                    wrappedCaption(detail)
+                }
+            } else {
+                wrappedCaption(detail)
+            }
         }.font(.subheadline)
             .accessibilityElement(children: .ignore).accessibilityLabel(detail)
             .multilineTextAlignment(.center)

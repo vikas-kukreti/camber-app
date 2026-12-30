@@ -551,11 +551,15 @@ extension Plan {
     }
 
     func phaseDetail(_ session: Session) -> String {
+        phaseDetail(session, projecting: session.pause == nil && !session.preparing)
+    }
+
+    func phaseDetail(_ session: Session, projecting: Bool) -> String {
         if session.countUp { return "Count up" }
         let minutes = Int((session.end - session.start) / 60_000)
         let next = min(30, session.remainingFocus)
         let detail: String
-        if session.pause != nil || session.preparing {
+        if !projecting {
             detail = "\(minutes) min " + (session.resting ? "break" : "focus")
         } else {
             let transition = session.intermediateBreak || (!session.resting && session.rest > 0)
