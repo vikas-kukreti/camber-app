@@ -283,11 +283,18 @@
                 Check(immersive==null&&opener.IsKeyboardFocused&&session!.ToJsonString()==before,"exit restores opener and session");
                 if(immersive!=null){immersive.Close();await Task.Delay(120);}
             }
-            async Task Privacy(string key,bool keyboard){
+            string FocusLocation(){
+                if(Keyboard.FocusedElement is not DependencyObject current)return "none";
+                return $"{current.GetType().Name} '{Name(current)}' visible={(current as UIElement)?.IsVisible} owner={Window.GetWindow(current)?.GetType().Name} overlayActive={overlay?.IsActive}";
+            }
+            async Task Privacy(string key,bool keyboard,bool quick=false){
                 var options=Options();var menu=options.ContextMenu!;
                 bool toHidden=!hideTime;var expected=toHidden?"Hide time":"Show time";
                 var before=session!.ToJsonString();
-                options.Focus();
+                if(!options.IsKeyboardFocused){
+                    Log($"{key} before moving to options: {FocusLocation()}");
+                    options.Focus();
+                }
                 if(keyboard)Check(KeyEvent(options,Key.Apps,Keyboard.KeyUpEvent),"Apps handled");
                 else InvokeButton(options);
                 await Task.Delay(140);
@@ -303,7 +310,7 @@
                     Check(hideTime==toHidden&&(largeClock.Text=="")==toHidden&&(focusProgress==null)==toHidden&&(Name(largeClock)=="")==toHidden,key+" immediate privacy");
                     Snap(key+"-immediate",overlay);
                 };
-                if(keyboard){choice.Focus();KeyEvent(choice,Key.Enter,Keyboard.KeyDownEvent);}
+                if(keyboard){KeyEvent(choice,Key.Enter,Keyboard.KeyDownEvent);}
                 else {
                     var peer=new System.Windows.Automation.Peers.MenuItemAutomationPeer(choice);
                     ((System.Windows.Automation.Provider.IInvokeProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)!).Invoke();
@@ -314,13 +321,20 @@
                     menu.IsOpen=false;choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(60);
                 }
                 Snap(key+"-settled",overlay!);
-                Log($"{key}: menu closed={!menu.IsOpen}, focus restored={Options().IsKeyboardFocused}, session unchanged={session!.ToJsonString()==before}");
+                Log($"{key}: menu closed={!menu.IsOpen}, focus restored={Options().IsKeyboardFocused}, session unchanged={session!.ToJsonString()==before}, focus={FocusLocation()}");
+                if(!quick||!Options().IsKeyboardFocused){
+                    await Task.Delay(500);
+                    await Dispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle);
+                    Log($"{key} idle: focus restored={Options().IsKeyboardFocused}, focus={FocusLocation()}");
+                    Snap(key+"-idle",overlay!);
+                    if(keyboard)Check(Options().IsKeyboardFocused,key+" keyboard focus after menu settles");
+                }
                 Check(!menu.IsOpen&&immersive==null&&session!.ToJsonString()==before&&hideTime==toHidden&&Eye().IsVisible,key+" separate privacy");
                 if(menu.IsOpen)menu.IsOpen=false;
             }
             await OpenEye("eye-break",false);ScreenFrame("immersive-break","Break","05:00");
             await ExitScreen(true);
-            await Privacy("privacy-hide",true);await Privacy("privacy-restore",true);
+            await Privacy("privacy-hide",true,true);await Privacy("privacy-restore",true);
             await Privacy("privacy-hide-again",false);await OpenEye("eye-hidden",true);
             ScreenFrame("immersive-hidden","Break","");await ExitScreen(false);
             overlay!.Close();await Task.Delay(320);Snap("hidden-return-plan");
@@ -328,6 +342,8 @@
             Expand();await Task.Delay(330);await Privacy("privacy-show",false);
             PhaseFixture(notes:true);await Task.Delay(300);
             fixtureMotion=!Dark;
+            await Privacy("task-hide",true,true);await Privacy("task-show",true);
+            await Privacy("task-hide-repeat",true);await Privacy("task-show-repeat",true);
             await OpenEye("eye-paused",true);
             var screen=immersive!;
             var face=(Viewbox)((Button)screen.Content).Content;
