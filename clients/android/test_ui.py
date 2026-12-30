@@ -1116,10 +1116,6 @@ def long_agenda():
                 scroll_to(round(34 * dp))
                 capture(f"agenda-{theme}-under-header")
             scroll_to(center)
-            if not high:
-                shell("input", "keyevent", "F8")
-                capture(f"agenda-{theme}-unshaded")
-                shell("input", "keyevent", "F8")
             name = f"agenda-{theme}-half-green"
             capture(name)
             shift = anchor - settled_row_top()

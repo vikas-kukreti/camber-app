@@ -233,6 +233,31 @@ try:
     find(order[1],focused=True)
     capture("nested-closed")
     (out/"nested-closed.xml").write_text(u.device.dump_hierarchy(root_in_active=True))
+    def verify_mode(name,focused,selected):
+        time.sleep(.7)
+        capture("keyboard-mode-"+name)
+        xml=u.device.dump_hierarchy(root_in_active=True)
+        (out/("keyboard-mode-"+name+".xml")).write_text(xml)
+        buttons=[n for n in ET.fromstring(xml).iter("node") if n.get("text") in ("Countdown","Count up")]
+        assert [n.get("text") for n in buttons if n.get("focused")=="true"]==[focused]
+        assert [n.get("text") for n in buttons if n.get("selected")=="true"]==[selected]
+    for name in ("Countdown","Count up"):
+        shell("input","keyevent","TAB")
+        find(name,("text",),focused=True)
+    shell("input","keyevent","ENTER")
+    verify_mode("selected-count-up","Count up","Count up")
+    u.device.press(61,1)
+    verify_mode("unselected-countdown","Countdown","Count up")
+    shell("input","keyevent","ENTER")
+    verify_mode("selected-countdown","Countdown","Countdown")
+    for name in ("Count up","Subtract 5 minutes","Focus minutes","Add 5 minutes"):
+        shell("input","keyevent","TAB")
+        find(name,focused=True)
+        if name=="Subtract 5 minutes":
+            shell("input","keyevent","ENTER")
+            find("1435",("text",))
+    capture("keyboard-add-enabled")
+    (out/"keyboard-add-enabled.xml").write_text(u.device.dump_hierarchy(root_in_active=True))
     shell("input","keyevent","BACK")
     find("Open Today")
     capture("maximum-duration-dismissed")
