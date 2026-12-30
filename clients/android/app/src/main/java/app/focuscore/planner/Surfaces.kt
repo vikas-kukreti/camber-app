@@ -453,7 +453,7 @@ internal fun Agenda.formPage(
         pad(0, if (!modal) headerInset else if (compactHeight) 4 else 14)
         if (modal) {
             val stacked = resources.configuration.run {
-                (screenWidthDp < 500 && fontScale > 1.3f) || (screenWidthDp < 350 && name == Design.focusDuration)
+                (screenWidthDp < 500 && fontScale > 1.3f) || (screenWidthDp < 350 && name == timeEstimate)
             }
             if (stacked) add(label(name, Design.summaryTitle).apply { pad(Design.mobileGutter, 0) })
             add(row().apply {

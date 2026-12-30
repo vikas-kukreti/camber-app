@@ -89,9 +89,9 @@ internal class CaptureBar(
         }
     }
 
-    fun bind(day: String, label: String, active: Boolean, dayTab: Boolean) {
+    fun bind(day: String, label: String, active: Boolean, allowFocus: Boolean) {
         running = active
-        showTimer = dayTab && !active
+        showTimer = allowFocus && !active
         addLabel = label
         if (field.hint != label) field.hint = label
         if (day != destination) {

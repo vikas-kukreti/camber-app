@@ -70,7 +70,7 @@ class Agenda : Surfaces() {
             }
         }
     private var tab = PlanTab.Day
-    private val inbox get() = tab == PlanTab.Inbox
+    internal val inbox get() = tab == PlanTab.Inbox
     private var scrollPositions = Bundle()
     // Browsing another week never changes which day receives a draft.
     private var calendarPage: LocalDate? = null
@@ -189,7 +189,10 @@ class Agenda : Surfaces() {
         }
         val bar = column().apply {
             val toolMargin = Design.mobileGutter - (Design.mobileTarget - 18) / 2
-            setPaddingRelative(0, dp(headerInset), 0, 0)
+            // Move a little of the existing inset below the date. Keep the
+            // overall height, scroll clearance and backdrop boundary unchanged.
+            val below = dp(if (compactHeight) 2 else 4)
+            setPaddingRelative(0, dp(headerInset) - below, 0, below)
             add(row().apply {
                 add(headings, 1f)
                 headerActions()
@@ -217,7 +220,8 @@ class Agenda : Surfaces() {
             if (!refresh && captureTab == destination) return
             captureTab = destination
             if (destination == PlanTab.Progress) return
-            capture.bind(selectedDay(destination), addLabel(destination), clock != null, destination == PlanTab.Day)
+            capture.bind(selectedDay(destination), addLabel(destination), clock != null,
+                destination == PlanTab.Day || destination == PlanTab.Inbox)
         }
 
         init {
@@ -1040,9 +1044,17 @@ class Agenda : Surfaces() {
             surface.scroll.strip = null
             toolbar.add(row().apply {
                 if (compactHeight) square(pageBack(::back), Design.mobileTarget)
-                add(row().apply {
-                    addView(heading(destination.title), LinearLayout.LayoutParams(-2, headerHeight))
-                    if (destination == PlanTab.Inbox && count > 0) {
+                add(textRow().apply {
+                    val counted = destination == PlanTab.Inbox && count > 0
+                    addView(heading(destination.title).apply {
+                        if (counted) {
+                            // Leave room for the count even with a large font or a Back button.
+                            val reserved = Design.mobileTarget * (if (compactHeight) 3 else 2) +
+                                (if (compactHeight) 0 else Design.mobileGutter) + Design.controlGap
+                            maxWidth = dp((resources.configuration.screenWidthDp - reserved).coerceAtLeast(0) * 3 / 5)
+                        }
+                    }, LinearLayout.LayoutParams(-2, headerHeight))
+                    if (counted) {
                         add(label("$count open", Design.metadata, muted).apply {
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
@@ -1648,7 +1660,7 @@ class Agenda : Surfaces() {
                 else -> "Schedule"
             }
         }
-        if (rebuild && inbox && groups.isEmpty()) {
+        if (rebuild && inbox && tasks.isEmpty()) {
             list.add(
                 column().apply {
                     pad(0, 16)
@@ -1910,25 +1922,19 @@ class Agenda : Surfaces() {
                     }
                 }, Design.mobileTarget)
             }
-            if (inbox && !done) {
-                val target = if (selected == LocalDate.now()) "Today"
-                    else selected.format(DateTimeFormatter.ofPattern("MMM d"))
-                add(textButton(target) { schedule(t, selected) }.apply {
-                    textSize = Design.metadata.toFloat()
-                    describe("Schedule $title for $target")
-                    if (resources.configuration.run { screenWidthDp >= 350 && fontScale <= 1.3f })
-                        leading(R.drawable.schedule, accent, 5)
-                    pad(5, 6)
-                }, gap = 6)
-            } else if (preview)
+            if (preview)
                 add(textButton(Design.viewTask, action = ::viewSeries).apply {
                     contentDescription = "${Design.viewTask}: $title"
                     pad(Design.controlGap, 6)
                 })
-            else if (!done && !inbox) {
+            else if (!done) {
                 val start = taskPlayButton({ startFocus(t) }, { quickDuration(taskId = t.getString("id")) })
                 play = start
-                square(start, Design.mobileTarget, 4)
+                if (inbox) {
+                    val target = if (selected == LocalDate.now()) "Today"
+                        else selected.format(DateTimeFormatter.ofPattern("MMM d"))
+                    add(inboxActions(title, target, start) { schedule(t, selected) }, gap = 4)
+                } else square(start, Design.mobileTarget, 4)
             }
         }
         return TaskRow(view, t, titleLabel, caption, play, work, metadata, completion, resume)
