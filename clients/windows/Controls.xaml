@@ -14,6 +14,13 @@
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
+    <!-- One native, invokable button covers the display. Hover, press and
+         keyboard focus never paint over the black canvas. -->
+    <ControlTemplate x:Key="ImmersiveExit" TargetType="Button">
+        <Border Background="Black">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+    </ControlTemplate>
     <ControlTemplate x:Key="PickerButton" TargetType="Button">
         <Grid Background="Transparent">
             <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" Margin="3" CornerRadius="20"/>
@@ -75,20 +82,47 @@
     </ControlTemplate>
     <DataTemplate x:Key="TaskMatch">
         <StackPanel Margin="8,6">
-            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="17" FontWeight="Normal"
+            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="{DynamicResource TaskHeadingSize}" FontWeight="Normal"
                        FontFamily="{DynamicResource TaskHeading}"/>
-            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14"/>
+            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="{DynamicResource TaskDetailSize}"/>
         </StackPanel>
     </DataTemplate>
+    <!-- A native group and native radio buttons expose selection to UIA.
+         The form already supplies the visible heading. -->
+    <ControlTemplate x:Key="PresetGroup" TargetType="GroupBox">
+        <ContentPresenter/>
+    </ControlTemplate>
+    <Style x:Key="TimerOverflowFade" TargetType="Border">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="VerticalAlignment" Value="Bottom"/>
+        <Setter Property="OpacityMask">
+            <Setter.Value>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,0.65">
+                    <GradientStop Color="Transparent" Offset="0"/>
+                    <GradientStop Color="Black" Offset="1"/>
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                <Setter Property="Opacity" Value="0"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
     <Style x:Key="Action" TargetType="ButtonBase">
+        <Style.Resources>
+            <Thickness x:Key="ActionFocusInset">0</Thickness>
+        </Style.Resources>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <!-- This template owns keyboard focus in both standard and contrast themes. -->
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ButtonBase">
                     <!-- Keep the gutter inside the target so the whole 44-unit
                          cell responds, without growing the visible button. -->
-                    <Border Background="Transparent" Padding="3">
+                    <Border x:Name="Target" Background="Transparent" Padding="3">
                         <Grid>
                             <Border x:Name="Face" CornerRadius="26" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
@@ -96,7 +130,7 @@
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                            <Border x:Name="Focus" CornerRadius="26" BorderThickness="2"
+                            <Border x:Name="Focus" CornerRadius="26" BorderThickness="2" Margin="{DynamicResource ActionFocusInset}"
                                 BorderBrush="{TemplateBinding Foreground}" Opacity="0"/>
                         </Grid>
                     </Border>
@@ -107,13 +141,22 @@
                         <Trigger Property="Tag" Value="Disclosure">
                             <Setter TargetName="Feedback" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
+                        <Trigger Property="Tag" Value="Preset">
+                            <Setter TargetName="Focus" Property="Margin" Value="-3"/>
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource ItemFocus}"/>
+                        </Trigger>
                         <Trigger Property="HorizontalContentAlignment" Value="Stretch">
                             <Setter TargetName="Feedback" Property="CornerRadius" Value="10"/>
                             <Setter TargetName="Focus" Property="CornerRadius" Value="10"/>
                         </Trigger>
                         <Trigger Property="Tag" Value="Sidebar">
-                            <Setter TargetName="Feedback" Property="CornerRadius" Value="24"/>
-                            <Setter TargetName="Focus" Property="CornerRadius" Value="24"/>
+                            <Setter TargetName="Target" Property="Padding" Value="0"/>
+                            <Setter TargetName="Face" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
+                            <Setter TargetName="Feedback" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
+                            <Setter TargetName="Focus" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource ItemFocus}"/>
+                            <Setter TargetName="Feedback" Property="Background" Value="{DynamicResource ItemHover}"/>
+                            <Setter TargetName="Feedback" Property="Opacity" Value="0"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Feedback" Property="Opacity" Value="0.18"/>
@@ -121,6 +164,14 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Focus" Property="Opacity" Value="0.8"/>
                         </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Focus" Property="Opacity" Value="1"/>
+                            <Setter TargetName="Focus" Property="BorderThickness" Value="3"/>
+                        </MultiDataTrigger>
                         <!-- SlideWindow disables input during dismissal. The window
                              owns that fade; keep the actions at their current opacity. -->
                         <MultiDataTrigger>

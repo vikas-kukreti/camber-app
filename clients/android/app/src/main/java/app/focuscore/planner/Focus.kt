@@ -1,11 +1,11 @@
 package app.focuscore.planner
 
-import android.graphics.Color
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import java.time.LocalDate
 import java.time.ZoneId
@@ -30,6 +30,10 @@ internal fun plannedDuration(minutes: Int) = when {
     minutes % 60 == 0 -> "${minutes / 60}h"
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
+
+// Only presentation follows a timer across automatic breaks and intervals.
+// Commands and menu actions must still target the exact engine session ID.
+internal fun sessionRoot(id: String) = id.substringBefore(':').removeSuffix("-rest")
 
 internal fun JSONObject.phaseLabel(hideTime: Boolean) =
     if (hideTime && optBoolean("preparing") && isNull("pause")) "Starting soon" else phase()
@@ -162,7 +166,7 @@ internal fun JSONObject.nextStepTitle(): String? {
     return null
 }
 
-internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note, Options, Edit }
+internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Immersive, Visibility, Capture, Note, Options, Edit }
 
 internal const val endKeepingTask = "End session, keep task open"
 internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) Design.editResumeNote else Design.addResumeNote
@@ -172,30 +176,29 @@ internal fun Surfaces.toggleSession(s: JSONObject) {
     app.send(command(op).put("target", s.getString("id")))
 }
 
-internal fun Surfaces.pauseButton(s: JSONObject): LinearLayout {
+internal fun Surfaces.pauseButton(s: JSONObject): SymbolButton {
     val running = s.isNull("pause")
     val title = if (running) Design.pauseTimer else Design.resumeTimer
-    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid, accent, paper) {
+    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid) {
         toggleSession(s)
-    }.apply { tag = TimerAction.Toggle; focusPress() }
+    }.apply { tag = TimerAction.Toggle }
 }
 
 internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
     val pause = pauseButton(s)
     val end = barButton(s.finishLabel(), s.finishIcon(), secondary, ink) { finishSession(state, s) }.apply {
         tag = TimerAction.Finish
-        focusPress()
     }
     val id = s.getString("task")
-    val more = if (id.isEmpty() || s.getBoolean("resting")) null else
-        timerMenu(state.tasks().firstOrNull { it.getString("id") == id }, s)
+    val task = if (id.isEmpty() || s.getBoolean("resting")) null else state.tasks().firstOrNull { it.getString("id") == id }
+    val more = timerMenu(task, s, compact = false)
     return object : LinearLayout(this@controls) {
         private val gap = dp(Design.controlGap)
         private val target = dp(Design.mobileTarget)
         // Reserve the longer toggle label in both states. Reflow before either button wraps.
-        private val buttonWidth = (end.getChildAt(1) as TextView).run {
+        private val buttonWidth = end.caption.run {
             val caption = maxOf(paint.measureText(Design.resumeTimer), paint.measureText(text.toString()))
-            end.paddingLeft + end.paddingRight + end.getChildAt(0).layoutParams.width +
+            end.paddingLeft + end.paddingRight + end.glyph.layoutParams.width +
                 (layoutParams as LayoutParams).marginStart + kotlin.math.ceil(caption).toInt()
         }
 
@@ -205,12 +208,11 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
             gravity = Gravity.CENTER
             addView(pause, LayoutParams(-2, -2))
             addView(end, LayoutParams(-2, -2))
-            if (more != null) addView(more, LayoutParams(target, target))
+            addView(more, LayoutParams(target, target))
         }
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val trailing = if (more == null) 0 else target + gap
-            val slot = (MeasureSpec.getSize(widthMeasureSpec) - gap - trailing) / 2
+            val slot = (MeasureSpec.getSize(widthMeasureSpec) - 2 * gap - target) / 2
             val stacked = slot < buttonWidth
             orientation = if (stacked) VERTICAL else HORIZONTAL
             for (i in 0 until childCount) {
@@ -234,6 +236,7 @@ internal class SessionClock(
     state: JSONObject,
     session: JSONObject,
     compact: Boolean = false,
+    private val describeDuration: Boolean = false,
 ) : TextView(activity) {
     private val countUp = session.countUp
     private val anchor = session.clockAnchor
@@ -243,6 +246,7 @@ internal class SessionClock(
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
+    private var displayedSeconds = 0L
     var progress = 0f
         private set
     var onProgress: ((Float) -> Unit)? = null
@@ -267,9 +271,9 @@ internal class SessionClock(
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
         val ms = clockMillis(anchor, now, countUp)
         if (!hideDigits) {
-            val seconds = clockSeconds(ms, countUp)
-            text = if (leadIn) "${seconds}s" else DateUtils.formatElapsedTime(seconds)
-            if (countUp) contentDescription = "$text elapsed"
+            displayedSeconds = clockSeconds(ms, countUp)
+            text = if (leadIn) "${displayedSeconds}s" else DateUtils.formatElapsedTime(displayedSeconds)
+            if (countUp && !describeDuration) contentDescription = "$text elapsed"
         }
         progress = when {
             preparing || countUp -> 0f
@@ -280,6 +284,26 @@ internal class SessionClock(
         onGoal?.invoke(now)
         if (schedule && pausedAt == null && (countUp || ms > 0))
             postDelayed(tick, if (countUp) 1000 - ms % 1000 else (ms - 1) % 1000 + 1)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (!describeDuration) return
+        // Describe the displayed tick only when queried. Updating a spoken label
+        // every second would interrupt navigation. Keep the digits in node.text.
+        if (hideDigits || context.focusPrefs.getBoolean(hideFocusDigits, false)) {
+            info.text = null
+            info.contentDescription = null
+            return
+        }
+        val seconds = displayedSeconds
+        val units = buildList<String> {
+            fun unit(value: Long, name: String) = add("$value $name" + if (value == 1L) "" else "s")
+            if (seconds >= 3600) unit(seconds / 3600, "hour")
+            if (seconds / 60 % 60 != 0L) unit(seconds / 60 % 60, "minute")
+            if (seconds == 0L || seconds % 60 != 0L) unit(seconds % 60, "second")
+        }
+        info.contentDescription = units.joinToString(", ") + if (countUp) " elapsed" else " remaining"
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -298,13 +322,12 @@ internal fun Agenda.timer(
     state: JSONObject,
     s: JSONObject,
     clock: SessionClock,
-    addLabel: String,
     phaseChanged: Boolean,
     capture: () -> Unit,
     expand: () -> Unit,
 ): LinearLayout {
-    val add = iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply { tag = TimerAction.Add }
-    return compactPlayer(s, clock, expand, add, phaseChanged = phaseChanged,
+    val options = timerMenu(null, s, capture = capture)
+    return compactPlayer(s, clock, expand, options, phaseChanged = phaseChanged,
         finishLabel = s.finishLabel(), finish = { finishSession(state, s) })
 }
 
@@ -328,14 +351,12 @@ fun Agenda.nextTask(
             else -> "$metadata · $timing focus"
         }
         return row().apply {
-            pad(16, 12)
+            pad(Design.groupInset, Design.groupVerticalInset)
             controlSurface(if (suggested) accent else paper, Design.cardRadius)
-            isFocusable = true
-            accessibilityDelegate = buttonRole
+            actionTarget(if (suggested) paper else accent, Design.cardRadius) { start(task) }
             val retained = suggested && task.getString("id") == state.optString("continueTask")
             contentDescription = if (retained) "Continue this task: $title, $details"
                 else (if (suggested) "${Design.suggested}. " else "") + "Start $title, $details"
-            setOnClickListener { start(task) }
             add(
                 column().apply {
                     if (suggested) add(label(if (retained)
@@ -346,13 +367,7 @@ fun Agenda.nextTask(
                 },
                 1f,
             )
-            square(
-                ImageView(this@nextTask).apply {
-                    setImageDrawable(icon(R.drawable.play_solid, if (suggested) paper else accent))
-                },
-                Design.mobileIcon,
-                10,
-            )
+            square(symbol(R.drawable.play_solid, if (suggested) paper else accent), Design.mobileIcon, 10)
         }
     }
     return ScrollView(this).apply {
@@ -372,10 +387,8 @@ fun Agenda.nextTask(
                         visibility = if (nextChoices) View.VISIBLE else View.GONE
                     }
                     lateinit var toggle: TextView
-                    toggle = button(
+                    toggle = textButton(
                         if (nextChoices) Design.hideOtherTasks else Design.chooseAnother,
-                        Color.TRANSPARENT,
-                        accent,
                     ) {
                         nextChoices = !nextChoices
                         others.visibility = if (nextChoices) View.VISIBLE else View.GONE
@@ -388,7 +401,7 @@ fun Agenda.nextTask(
                 add(button(if (defaultCountUp) "Count up without a task" else Design.continueFocus,
                     if (tasks.isEmpty()) accent else secondary,
                     if (tasks.isEmpty()) paper else accent) { startTimer(preferredStart(null), "") }, gap = 14)
-                add(button(Design.addTask, Color.TRANSPARENT, accent, create), gap = 8)
+                add(textButton(Design.addTask, action = create), gap = Design.controlGap)
             }
         )
     }

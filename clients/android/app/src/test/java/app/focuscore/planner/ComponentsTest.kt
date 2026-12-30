@@ -1,0 +1,392 @@
+package app.focuscore.planner
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
+import android.widget.TextView
+import java.time.LocalDate
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w320dp-h640dp-mdpi")
+class ComponentsTest {
+    private fun View.place(width: Int) {
+        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun featuredAndWeekCaptionsWrapAtTheSeparatorAndRejoin() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val upNext = PairedCaption(host, host.accent).apply {
+                paint.isFakeBoldText = true
+                bind(Design.nextUp, " · ", "25m")
+            }
+            val range = PairedCaption(host, host.muted).apply {
+                bind("Dec 27, 2026", " – ", "Jan 2, 2027", "\n– ")
+            }
+            // TextView needs layout params when it changes text after its first
+            // layout. Measure each caption in the same kind of column as the app.
+            fun slot(caption: TextView) = with(host) { column().apply { add(caption) } }
+            val taskSlot = slot(upNext)
+            val rangeSlot = slot(range)
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                taskSlot.layoutDirection = direction
+                rangeSlot.layoutDirection = direction
+                taskSlot.place(host.dp(140))
+                assertEquals("Up next\n25m", upNext.text.toString())
+                assertEquals(2, upNext.lineCount)
+                rangeSlot.place(host.dp(240))
+                assertEquals("Dec 27, 2026\n– Jan 2, 2027", range.text.toString())
+                assertEquals(2, range.lineCount)
+                taskSlot.place(host.dp(360))
+                rangeSlot.place(host.dp(600))
+                assertEquals("Up next · 25m", upNext.text.toString())
+                assertEquals("Dec 27, 2026 – Jan 2, 2027", range.text.toString())
+                assertEquals(1, range.lineCount)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectedDateKeepsTheDayWithItsMonthAndYearAtLargeType() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val dates = listOf(LocalDate.of(2026, 12, 27) to "Dec 27", LocalDate.of(2027, 1, 17) to "Jan 17, 2027")
+            for ((date, detail) in dates) {
+                var cleared = false
+                val row = host.selectedDateRow(date, 2026) { cleared = true }
+                val stamp = row.getChildAt(0) as TextView
+                val action = row.getChildAt(1)
+                for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                    row.layoutDirection = direction
+                    row.place(host.dp(320 - 2 * Design.mobileGutter))
+                    assertEquals("Sun, $detail", stamp.contentDescription.toString())
+                    assertTrue(stamp.isAccessibilityHeading)
+                    val first = stamp.text.indexOf(detail)
+                    assertTrue(first >= 0)
+                    assertEquals(stamp.layout.getLineForOffset(first), stamp.layout.getLineForOffset(stamp.length() - 1))
+                    assertTrue(action.height >= host.dp(48) && action.width >= host.dp(48))
+                    assertTrue(action.top >= stamp.bottom || action.left >= stamp.right || action.right <= stamp.left)
+                    // Leave just enough space beside the action for the date.
+                    row.place(action.measuredWidth + stamp.paint.measureText(detail).toInt() + host.dp(3))
+                    assertEquals("Sun,\n$detail", stamp.text.toString())
+                    assertEquals(2, stamp.lineCount)
+                    row.place(host.dp(600))
+                    assertEquals("Sun, $detail", stamp.text.toString())
+                    assertEquals(1, stamp.lineCount)
+                }
+                action.performClick()
+                assertTrue(cleared)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun durationPreviewGroupsFocusAndBreaksAndRejoinsOnResize() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val preview = PairedCaption(host, host.muted).apply {
+                gravity = android.view.Gravity.CENTER
+                if (android.os.Build.VERSION.SDK_INT >= 29)
+                    breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
+                setPadding(0, host.dp(4), 0, host.dp(4))
+            }
+            val slot = with(host) { column().apply { add(preview) } }
+            val narrow = host.dp(320 - 2 * Design.mobileGutter)
+            // Toggle Skip breaks twice at the same width and height. Android
+            // can update the existing text layout without measuring again.
+            preview.bindFocusPreview(1440, 5, false)
+            slot.place(narrow)
+            for ((rest, detail) in listOf(0 to "No breaks", 5 to "5 min break after")) {
+                preview.bindFocusPreview(1440, rest, false)
+                assertEquals("1440 min focus\n$detail", preview.text.toString())
+                slot.place(narrow)
+                val layout = preview.layout
+                assertEquals(2, layout.lineCount)
+                assertEquals("1440 min focus", layout.text.substring(0, layout.getLineEnd(0)).trimEnd())
+                assertEquals(detail, layout.text.substring(layout.getLineStart(1)))
+            }
+            fun check(minutes: Int, rest: Int, intervals: Boolean, expected: String) {
+                preview.bindFocusPreview(minutes, rest, intervals)
+                slot.place(narrow)
+                assertEquals("$minutes min focus\n$expected", preview.text.toString())
+                if (!expected.contains('\n')) assertEquals(2, preview.lineCount)
+                slot.place(host.dp(900))
+                assertEquals("$minutes min focus · $expected", preview.text.toString())
+                assertEquals(if (expected.contains('\n')) 2 else 1, preview.lineCount)
+            }
+            check(1440, 5, false, "5 min break after")
+            check(1440, 0, true, "No breaks")
+            check(30, 5, true, "5 min break after")
+            val instructions = "of 5 min along the way\nFocus resumes automatically. Final break: 5 min."
+            check(45, 5, true, "1 break $instructions")
+            check(67, 5, true, "2 breaks $instructions")
+            preview.bind("No time limit")
+            slot.place(host.dp(284))
+            assertEquals("No time limit", preview.text.toString())
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enlargedCalendarReservesSpaceForTwoDigitsAndTheBusyDot() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val date = LocalDate.of(2026, 12, 30)
+            var chosen: LocalDate? = null
+            val strip = WeekStrip(host, date, setOf(date.toString()), false, {}, null, {}) { chosen = it }
+            val grid = (strip.getChildAt(1) as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+            val week = grid.getChildAt(0) as android.view.ViewGroup
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                strip.layoutDirection = direction
+                strip.place(host.dp(320 - 2 * Design.mobileGutter))
+                val cells = (0..6).map { week.getChildAt(it) as TextView }
+                val busy = cells.single { it.text.toString() == "30" }
+                assertEquals("Has open tasks", busy.stateDescription)
+                assertTrue(busy.textSize > host.dp(Design.dayNumber))
+                assertTrue(busy.paddingBottom >= host.dp(Design.dayDot + 2))
+                assertTrue(cells.all { it.height >= host.dp(48) && it.lineCount == 1 &&
+                    it.paint.measureText(it.text.toString()) <= it.width - host.dp(12) })
+                assertEquals(7, cells.map { it.left }.distinct().size)
+                busy.performClick()
+                assertEquals(date, chosen)
+                val list = strip.getChildAt(2)
+                assertTrue(list.visibility == View.VISIBLE && list.height >= host.dp(48))
+                strip.place(host.dp(7 * Design.mobileTarget))
+                assertEquals(View.GONE, list.visibility)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun timerDetailWrapsBetweenClausesAndRejoinsAtFullWidth() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val now = System.currentTimeMillis()
+            val session = JSONObject().put("task", "sketch").put("resting", false).put("rest", 15)
+                .put("start", now).put("end", now + 90 * 60000).put("keepOpen", true)
+            val state = JSONObject().put("offset", 0)
+            val phase = host.phaseDetail(state, session)
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                val timer = host.focusLayout(state, session, Design.backToPlan, {}, title = "Sketch") {}
+                timer.layoutDirection = direction
+                val caption = timer.findViewWithTag<TextView>("session-detail")
+                for (width in listOf(320, 680, 320)) {
+                    timer.measure(View.MeasureSpec.makeMeasureSpec(host.dp(width), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(host.dp(640), View.MeasureSpec.EXACTLY))
+                    timer.layout(0, 0, timer.measuredWidth, timer.measuredHeight)
+                    if (width == 320) {
+                        assertEquals("$phase\nTask stays open", caption.text.toString())
+                        val last = caption.layout.getLineStart(caption.lineCount - 1)
+                        assertEquals("Task stays open", caption.text.substring(last))
+                    } else {
+                        assertEquals("$phase · Task stays open", caption.text.toString())
+                        assertEquals(1, caption.lineCount)
+                    }
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun durationScalesWithoutShrinkingOrClippingFourDigits() {
+        val original = RuntimeEnvironment.getFontScale()
+        val previous = mutableMapOf<Int, Float>()
+        try {
+            for (scale in listOf(1f, 1.25f, 1.26f, 1.3f, 1.5f, 1.8f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                with(host) {
+                    val input = field("Min", "1440").apply { background = null; pad(0, 2) }
+                    val less = iconButton(R.drawable.minus, "Subtract 5 minutes") {}
+                    val more = iconButton(R.drawable.add, "Add 5 minutes") {}
+                    val stepper = durationStepper(less, input, more)
+                    val requested = input.textSize
+                    for (screen in listOf(280, 320, 390, 600)) {
+                        val width = dp(screen - 2 * Design.mobileGutter)
+                        stepper.place(width)
+                        assertTrue("$screen dp at $scale×", input.textSize >= previous.getOrDefault(screen, 0f))
+                        previous[screen] = input.textSize
+                        assertTrue(input.paint.measureText("1440") <= input.width - dp(8))
+                        assertEquals(dp(Design.mobileTarget), less.width)
+                        assertEquals(dp(Design.mobileTarget), more.width)
+                        assertTrue(less.left >= 0 && more.right <= width)
+                        if (screen == 600) assertEquals(requested, input.textSize, .01f)
+                        val size = input.textSize
+                        input.setText("1")
+                        stepper.place(width)
+                        assertEquals(size, input.textSize, .01f)
+                        input.setText("1440")
+                    }
+                }
+            }
+            assertTrue(previous.getValue(320) > 38f)
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    fun presetGroupsKeepTheirNamesSelectionAndTargets() {
+        val scale = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+            val host = controller.get()
+            for ((name, choices) in listOf("Time estimate" to (listOf(0) + Design.presets + -1),
+                Design.focusDuration to Design.focusPresets, Design.breakAfter to Design.breakPresets)) {
+                var requested = -1
+                val group = PresetGroup(host, name, choices, compact = name == "Time estimate",
+                    label = { if (it == 0) "Off" else "$it min" }) { requested = it }
+                host.setContentView(group.view)
+                group.view.place(host.dp(320 - 2 * Design.mobileGutter))
+                val info = group.view.createAccessibilityNodeInfo()
+                assertEquals(name, info.contentDescription)
+                assertEquals(AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_SINGLE,
+                    info.collectionInfo!!.selectionMode)
+                assertEquals(if (name == Design.breakAfter) 1 else choices.size / 2, group.view.childCount)
+                for (value in choices) {
+                    val choice = group[value]
+                    assertTrue(choice.requestFocusFromTouch())
+                    choice.performClick()
+                    assertEquals(value, requested)
+                    group.select(requested)
+                    assertSame(choice, group[value])
+                    assertTrue(choice.isFocused && choice.foreground != null)
+                    assertEquals(listOf(value), choices.filter { group[it].isSelected })
+                    val node = choice.createAccessibilityNodeInfo()
+                    assertEquals(Button::class.java.name, node.className)
+                    assertTrue(node.isSelected && node.isClickable && choice.isFocusable)
+                    assertTrue(choice.height >= host.dp(Design.mobileTarget))
+                    assertTrue(choice.width >= host.dp(Design.mobileTarget))
+                    val face = (choice.background as InsetDrawable).drawable as GradientDrawable
+                    assertEquals(host.actionFill, face.color!!.defaultColor)
+                    assertEquals(Color.WHITE, choice.currentTextColor)
+                }
+                group.select(87)
+                assertFalse(choices.any { group[it].isSelected })
+            }
+            controller.pause().stop().destroy()
+        } finally {
+            RuntimeEnvironment.setFontScale(scale)
+        }
+    }
+
+    @Test
+    fun taskControlsKeepSeparateActionsWhenPlayChangesToSwitch() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val calls = mutableListOf<String>()
+        val complete = CompletionButton(host, "Practice", false) { calls.add("complete") }
+        val body = host.taskBody("Practice", preview = false, dense = false) { calls.add("edit") }
+        val play = host.taskPlayButton({ calls.add("start") }, { calls.add("duration") })
+        with(host) {
+            val task = row().apply {
+                square(complete, Design.mobileTarget)
+                add(body, 1f)
+                square(play, Design.mobileTarget)
+            }
+            setContentView(task)
+            bindTaskPlay(play, "Practice", switching = false, timing = "25 min", dense = false)
+            task.place(dp(320 - 2 * Design.mobileGutter))
+            for (target in listOf(complete, body, play)) {
+                assertTrue(target.width >= dp(Design.mobileTarget) && target.height >= dp(Design.mobileTarget))
+                assertTrue(target.isFocusable && target.isClickable)
+            }
+            assertEquals("Complete Practice", complete.contentDescription)
+            assertTrue(body.createAccessibilityNodeInfo().actionList.any { it.label == "${Design.editTask}: Practice" })
+            assertEquals("Start Practice", play.contentDescription)
+            assertTrue(play.createAccessibilityNodeInfo().actionList.any { it.label == Design.focusDuration })
+            complete.performClick()
+            body.performClick()
+            play.performLongClick()
+            play.performClick()
+            assertEquals(listOf("complete", "edit", "duration", "start"), calls)
+            bindTaskPlay(play, "Practice", switching = true, timing = null, dense = true)
+            assertEquals("Switch focus to Practice", play.contentDescription)
+            assertFalse(play.isLongClickable)
+            assertFalse(play.createAccessibilityNodeInfo().actionList.any { it.label == Design.focusDuration })
+        }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-mdpi")
+    fun hiddenLabelAndSplitShortcutRetainIndependentAccessibleActions() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val calls = mutableListOf<String>()
+        val clock = host.iconButton(R.drawable.clock, Design.pomodoro) { calls.add("start") }
+        val options = host.iconButton(R.drawable.chevron, Design.focusDuration) { calls.add("choose") }
+        val shortcut = host.floatingControls(clock, options)
+        shortcut.place(2 * host.dp(Design.mobileTarget))
+        assertEquals(host.dp(Design.mobileTarget), clock.width)
+        assertEquals(clock.right, options.left)
+        assertEquals(clock.width, options.width)
+        for (control in listOf(clock, options)) {
+            assertTrue(control.isFocusable && control.isClickable)
+            assertEquals(control.contentDescription, control.tooltipText)
+        }
+        options.performClick()
+        assertEquals(listOf("choose"), calls)
+        clock.performClick()
+        assertEquals(listOf("choose", "start"), calls)
+        val action = host.barButton(Design.pauseTimer, R.drawable.pause_solid) {}
+        host.setContentView(action)
+        action.caption.visibility = View.GONE
+        action.place(host.dp(Design.mobileTarget))
+        assertEquals(Design.pauseTimer, action.createAccessibilityNodeInfo().contentDescription)
+        assertEquals(host.dp(Design.mobileIcon), action.glyph.width)
+        action.actionEnabled(false)
+        assertFalse(action.createAccessibilityNodeInfo().isEnabled)
+        controller.pause().stop().destroy()
+    }
+}

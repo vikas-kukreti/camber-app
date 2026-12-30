@@ -144,6 +144,13 @@ internal open class PlannerPage(
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    override fun addFocusables(views: ArrayList<View>, direction: Int, focusableMode: Int) {
+        super.addFocusables(views, direction, focusableMode)
+        // The frame takes focus when editing ends, but Tab and Shift+Tab
+        // should cycle directly between the controls on the top sheet.
+        if (modal) views.remove(this)
+    }
+
     fun show() {
         host.pushPage(this)
         if (Build.VERSION.SDK_INT < 30) viewTreeObserver.addOnGlobalLayoutListener(legacyKeyboard)

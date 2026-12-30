@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.TextUtils
 import android.text.format.DateFormat
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
@@ -13,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
@@ -74,16 +72,12 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             val minutes = list.sumOf { it.getInt("minutes") }
             body.add(row().apply {
                 tag = if (date == tomorrow) "tomorrow" else date
-                minimumHeight = dp(Design.mobileTarget)
                 pad(0, 6)
-                isFocusable = true
-                buttonFocus(accent, Design.fieldRadius)
-                accessibilityDelegate = buttonRole
+                actionTarget(radius = Design.fieldRadius) { open(date, null) }
                 if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 val count = if (list.size == 1) "1 task" else "${list.size} tasks"
                 val total = if (minutes > 0) ", ${durationText(minutes)} planned" else ""
                 contentDescription = "Open $name, $calendarDate, $count$total"
-                setOnClickListener { open(date, null) }
                 // Share a baseline, but let the secondary date wrap at large text sizes.
                 add(label(name, Design.sectionTitle, accent).apply {
                     text = SpannableString("$name  $calendarDate").apply {
@@ -97,11 +91,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 if (list.size > 1 && minutes > 0) add(label(plannedDuration(minutes), Design.metadata, muted).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, gap = 8)
-                square(ImageView(host).apply {
-                    setImageDrawable(icon(R.drawable.back, accent))
-                    if (resources.configuration.layoutDirection != View.LAYOUT_DIRECTION_RTL) rotation = 180f
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, Design.mobileIcon, 4)
+                square(disclosure(accent), Design.mobileIcon, 4)
             }, gap = if (compactHeight) 0 else if (body.childCount == 0) 4 else 12)
             body.add(column().apply {
                 for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
@@ -121,10 +111,9 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         val estimate = task.getInt("minutes").takeIf { it > 0 }?.let(::durationText)
         val repeat = task.repeatLabel(date.toString() != task.getString("day"))
         val details = listOfNotNull(time, estimate, repeat).joinToString(" · ")
-        column().apply {
+        DetailRow(host, Design.mobileTaskTitle, gap = 3).apply {
             tag = date to id
-            isFocusable = true
-            accessibilityDelegate = buttonRole
+            actionTarget(radius = Design.rowOuter) { open(date, id) }
             val action = "Open $key: $title" + if (time == null) "" else ", $time"
             val extra = listOfNotNull(estimate, repeat).joinToString(", ")
             contentDescription = action
@@ -134,17 +123,10 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             }
             minimumHeight = taskRowHeight(details.isNotEmpty())
             gravity = Gravity.CENTER_VERTICAL
-            pad(16, if (compactHeight) 6 else 10)
-            buttonFocus(accent, Design.rowOuter)
-            add(label(title, Design.mobileTaskTitle).apply {
-                maxLines = 3
-                ellipsize = TextUtils.TruncateAt.END
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            })
-            if (details.isNotEmpty()) add(label(details, Design.metadata, muted).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, gap = 3)
-            setOnClickListener { open(date, id) }
+            pad(Design.groupInset, if (compactHeight) 6 else 10)
+            bind(title, details)
+            titleLabel.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            detail.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     }
 }
@@ -211,7 +193,6 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
     var selectedDay: LocalDate? = null
     private val weekday = DateTimeFormatter.ofPattern("EEEEE")
     private val full = DateTimeFormatter.ofPattern("EEEE, MMM d, uuuu")
-    private val rtl = host.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
     private fun firstDay(date: LocalDate) = date.with(WeekFields.of(Locale.getDefault()).dayOfWeek(), 1L)
 
     private fun move(weeks: Long) {
@@ -223,16 +204,12 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
         bind()
     }
 
-    private val previous = host.iconButton(R.drawable.back, "Previous week", Color.TRANSPARENT, host.ink) {
-        move(-1)
-    }.apply { if (rtl) rotation = 180f }
-    private val next = host.iconButton(R.drawable.back, "Next week", Color.TRANSPARENT, host.ink) {
-        move(1)
-    }.apply { if (!rtl) rotation = 180f }
+    private val previous = host.navigationButton("Previous week", forward = false) { move(-1) }
+    private val next = host.navigationButton("Next week", forward = true) { move(1) }
     private val period = host.label("", Design.sectionTitle).apply {
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
-    private val range = host.label("", Design.metadata, host.muted).apply {
+    private val range = PairedCaption(host, host.muted).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val summary = host.label("", Design.summaryTitle).apply { fontFeatureSettings = "tnum" }
@@ -314,7 +291,7 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
         column().apply {
             add(daySummary)
             add(row().apply {
-                add(button(Design.showWeek, Color.TRANSPARENT, accent) {
+                add(textButton(Design.showWeek) {
                     days.firstOrNull { it.button.isSelected }?.button?.requestFocus()
                     selectedDay = null
                     bind()
@@ -328,14 +305,17 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
     private val breakdown = host.column()
     val body = with(host) {
         column().apply {
+            val fullWidthRange = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 400 }
             add(row().apply {
-                add(column().apply {
+                if (fullWidthRange) add(period, 1f)
+                else add(column().apply {
                     add(period)
                     add(range, gap = 3)
                 }, 1f)
                 square(previous, Design.mobileTarget)
                 square(next, Design.mobileTarget)
             }, gap = if (compactHeight) 0 else 8)
+            if (fullWidthRange) add(range, gap = 3)
             add(column().apply {
                 background = shape(card, Design.cardRadius)
                 pad(0, 14)
@@ -370,10 +350,9 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
         })
         val showYear = first.year != last.year || first.year != today.year && first == current.minusWeeks(1)
         val fmt = DateTimeFormatter.ofPattern(if (showYear) "MMM d, uuuu" else "MMM d")
-        range.display("${first.format(fmt)} – ${last.format(fmt)}")
+        range.bind(first.format(fmt), " – ", last.format(fmt), "\n– ")
         if (start == null && next.isFocused) previous.requestFocus()
-        next.isEnabled = start != null
-        next.alpha = if (next.isEnabled) 1f else .3f
+        next.actionEnabled(start != null, .3f)
         for (i in days.indices) days[i].bind(dates[i], today)
         filter.visibility = if (selected < 0) View.GONE else View.VISIBLE
 

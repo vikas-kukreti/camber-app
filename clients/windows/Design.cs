@@ -3,6 +3,8 @@ namespace Planner;
 
 static class Design
 {
+    public static string ImmersiveTopic(bool dark) => dark ? "#A0A0A5" : "#A0A0A5";
+    public static string ImmersiveDigits(bool dark) => dark ? "#E3E3E3" : "#E3E3E3";
     public static string Canvas(bool dark) => dark ? "#000000" : "#FFFFFF";
     public static string Surface(bool dark) => dark ? "#1D1D1E" : "#F6F6F7";
     public static string Ink(bool dark) => dark ? "#E3E3E3" : "#202124";
@@ -28,6 +30,7 @@ static class Design
     public static string BreakField(bool dark) => dark ? "#102A26" : "#E1F8F2";
     public static string BreakSignal(bool dark) => dark ? "#8BD9C5" : "#106653";
     public static string Danger(bool dark) => dark ? "#FFB4AB" : "#A23425";
+    public const int DayTitle = 34;
     public const int PageTitle = 30;
     public const int EmptyTitle = 28;
     public const int SummaryTitle = 20;
@@ -64,10 +67,12 @@ static class Design
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
+    public const int BarCanvasPercent = 50;
     public const int ActionLabelSize = 15;
     public const int GroupInset = 16;
     public const int GroupVerticalInset = 12;
     public const int GroupActionGap = 12;
+    public const int ImmersiveInset = 24;
     public const int PlayerCompactWidth = 472;
     public const int PlayerWrapWidth = 520;
     public const int RailWidth = 106;
@@ -89,6 +94,8 @@ static class Design
     public const int PhaseMs = 260;
     public const int TabMs = 340;
     public const int DialMs = 480;
+    public const string ImmersiveMode = "Immersive mode";
+    public const string ExitImmersive = "Exit immersive mode";
     public const string OpeningPlan = "Opening your plan…";
     public const string OpenFailed = "Couldn’t open your plan.";
     public const string Retry = "Try again";
@@ -175,6 +182,8 @@ static class Design
     public const string EmptyInbox = "Your inbox is clear";
     public const string DayHint = "Add a task or start a 25-minute timer.";
     public const string InboxHint = "Keep tasks here until you’re ready to pick a day.";
+    public const int ImmersiveShiftSeconds = 60;
+    public static readonly int[] ImmersivePositions = [4, 0, 8, 3, 2, 7, 1, 5, 6];
     public const int DefaultMinutes = 25;
     public static readonly int[] Presets = [15, 25, 45, 60];
     public static readonly int[] FocusPresets = [5, 15, 25, 45];

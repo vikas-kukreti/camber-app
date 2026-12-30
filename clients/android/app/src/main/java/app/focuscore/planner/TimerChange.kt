@@ -15,7 +15,7 @@ internal data class TimerIdentity(val id: String, val hidden: Boolean)
 internal class TimerChange(private val root: ViewGroup) {
     private val compact = root is TimerHandle
     private val keys = arrayOf<Any>("session-caption", "session-phase", "session-clock", "session-rail",
-        "session-context", "session-grip", TimerAction.Toggle, TimerAction.Finish, TimerAction.Add, TimerAction.Options)
+        "session-context", "session-grip", TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)
     private val tint = ArgbEvaluator()
     private var animation: ValueAnimator? = null
     private var before: Frame? = null
@@ -49,9 +49,9 @@ internal class TimerChange(private val root: ViewGroup) {
         val phase = content.findViewWithTag<TextView>("session-phase") ?: return
         val positions = mutableMapOf<Any, Rect>()
         for (key in keys) content.findViewWithTag<View>(key)?.let { positions[key] = bounds(content, it) }
-        val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
+        val toggle = content.findViewWithTag<SymbolButton>(TimerAction.Toggle)
         before = Frame(identity, phase.text.toString(), phase.alpha, phase.currentTextColor,
-            card(content)?.color?.defaultColor, positions, toggle?.getChildAt(0)?.x)
+            card(content)?.color?.defaultColor, positions, toggle?.glyph?.x)
     }
 
     fun layout(content: View?) {
@@ -69,15 +69,22 @@ internal class TimerChange(private val root: ViewGroup) {
         val grip = content.findViewWithTag<View>("session-grip")?.background as? GradientDrawable
         val rail = content.findViewWithTag<TimerRail>("session-rail")
         val clock = content.findViewWithTag<SessionClock>("session-clock")
-        val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
-        val icon = toggle?.getChildAt(0)
+        val toggle = content.findViewWithTag<SymbolButton>(TimerAction.Toggle)
+        val icon = toggle?.glyph
         val shift = if (icon != null && old.toggleIconX != null) old.toggleIconX - icon.left else 0f
         val detail = content.findViewWithTag<View>("session-detail") as? TextView
         phase.animate().cancel()
         phase.translationY = 0f
         phase.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        // A paused countdown can replace a short phase with a wider phrase,
+        // even moving the clock to a second line. Fade that new pair in place:
+        // translating the digits from their old slot would cover the words.
+        val priorPhase = old.positions["session-phase"]
+        val reflow = compact && priorPhase != null &&
+            (priorPhase.width() != phase.width || priorPhase.height() != phase.height)
         val moves = old.positions.mapNotNull { (key, from) ->
             val view = content.findViewWithTag<View>(key) ?: return@mapNotNull null
+            if (reflow && (view === phase || view === clock)) return@mapNotNull null
             val to = bounds(content, view)
             val x = from.left - to.left
             val y = from.top - to.top
@@ -102,10 +109,11 @@ internal class TimerChange(private val root: ViewGroup) {
                     view.translationY = y * (1f - p)
                 }
                 phase.alpha = initialAlpha + (1f - initialAlpha) * p
+                if (reflow) clock?.alpha = phase.alpha
                 // Move the live pair together as the caption changes width.
                 // Never paint the previous verb beside the new symbol.
                 icon?.translationX = shift * (1f - p)
-                toggle?.getChildAt(1)?.translationX = shift * (1f - p)
+                toggle?.caption?.translationX = shift * (1f - p)
                 detail?.alpha = p
                 if (root is TimerPanel && root.opening < 1f) root.place(root.opening) else root.invalidate()
                 if (p == 1f) animation = null

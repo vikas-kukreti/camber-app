@@ -35,6 +35,51 @@ class TimerMotionTest {
         .put("resting", false).put("start", now - 30_000).put("end", now + 30_000)
     private val state = JSONObject().put("offset", 0).put("tasks", JSONArray()).put("session", session)
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun immersiveGroupHasNineSafeDestinationsEvenPausedWithLargeText() {
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val title = "Polish the chapter on the history of the development of public libraries"
+        session.put("task", "item").put("title", title).put("pause", now).put("end", now + 36000000)
+        val insets = android.view.WindowInsets.Builder()
+            .setInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(28, 24, 0, 32))
+            .build()
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for ((width, height) in listOf(320 to 640, 640 to 320)) {
+                val locations = mutableSetOf<Pair<Float, Float>>()
+                repeat(10) { index ->
+                    val start = android.os.SystemClock.uptimeMillis() - index * 60000L
+                    val screen = ImmersiveTimer(host, ImmersiveSession("s", start)) {}
+                    screen.bind(state, session)
+                    screen.dispatchApplyWindowInsets(insets)
+                    screen.measure(exact(width), exact(height))
+                    screen.layout(0, 0, width, height)
+                    val group = screen.getChildAt(0) as ViewGroup
+                    val caption = group.getChildAt(0) as TextView
+                    val clock = group.getChildAt(1) as SessionClock
+                    assertEquals(title, caption.text.toString())
+                    assertTrue(caption.lineCount in 2..3)
+                    assertTrue(caption.bottom < clock.top)
+                    assertEquals("10:00:00", clock.text.toString())
+                    assertEquals("tnum", clock.fontFeatureSettings)
+                    assertTrue(clock.layout.getLineWidth(0) <= clock.width + 1)
+                    assertTrue(group.x >= 28 + Design.immersiveInset && group.y >= 24 + Design.immersiveInset)
+                    assertTrue(group.x + group.width <= width - Design.immersiveInset)
+                    assertTrue(group.y + group.height <= height - 32 - Design.immersiveInset)
+                    val position = group.translationX to group.translationY
+                    if (index % 9 == 0) assertEquals(0f to 0f, position)
+                    locations.add(position)
+                }
+                assertEquals(9, locations.size)
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowTaskActionsKeepTheirSymbols() = checkTaskActions(1f)
@@ -209,6 +254,199 @@ class TimerMotionTest {
         return rect
     }
 
+    @Test @Config(qualifiers = "w329dp-h658dp-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inboxCountdownKeepsItsTimingRowAndTrackThroughCollapse() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val width = 864
+        val height = 1728
+        val title = "Plan summer trip"
+        val task = JSONObject().put("id", "trip").put("day", "").put("title", title)
+        state.getJSONArray("tasks").put(task)
+        session.put("title", title).put("task", "trip").put("keepOpen", true)
+        val player = TimerHandle(host, {}, { _, _ -> })
+        val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+        val root = host.findViewById<ViewGroup>(android.R.id.content)
+        root.addView(player, FrameLayout.LayoutParams(width, -2))
+        root.addView(panel, FrameLayout.LayoutParams(width, height))
+        val main = shadowOf(Looper.getMainLooper())
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        fun update(preparing: Boolean) {
+            val start = System.currentTimeMillis() + if (preparing) 4000 else -100
+            session.put("preparing", preparing).put("start", start).put("end", start + 25 * 60000)
+            player.removeAllViews()
+            panel.removeAllViews()
+            player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+            player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            player.layout(0, 0, width, player.measuredHeight)
+            panel.addView(host.focusScreen(state, session, title) {}.apply {
+                setPadding(0, host.dp(24), 0, host.dp(48))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            panel.measure(exact(width), exact(height))
+            panel.layout(0, 0, width, height)
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(width * height)
+        val base = IntArray(pixels.size)
+        fun draw(output: IntArray) {
+            bitmap.eraseColor(Color.TRANSPARENT)
+            panel.draw(canvas)
+            bitmap.getPixels(output, 0, width, 0, 0, width, height)
+        }
+        fun frame(opening: Float) {
+            val phase = player.findViewWithTag<TextView>("session-phase")
+            val clock = player.findViewWithTag<SessionClock>("session-clock")
+            val rail = player.findViewWithTag<TimerRail>("session-rail")
+            val row = phase.parent as ViewGroup
+            fun bounds(root: ViewGroup, view: View) = Rect(0, 0, view.width, view.height).also {
+                root.offsetDescendantRectToMyCoords(view, it)
+                it.offset(view.translationX.toInt(), view.translationY.toInt())
+            }
+            val phaseSlot = bounds(player, phase)
+            val clockSlot = bounds(player, clock)
+            val start = bounds(player, rail)
+            val end = bounds(panel, panel.findViewWithTag("session-rail"))
+            val slots = "opening=$opening compact '${phase.text}' $phaseSlot '${clock.text}' $clockSlot rail $start"
+            for (label in listOf(phase, clock)) {
+                assertEquals(slots, 1, label.lineCount)
+                assertTrue("$slots row height=${row.height}",
+                    label.y >= 0 && label.y + label.height <= row.height)
+            }
+            assertTrue(slots, phaseSlot.right + host.dp(8) <= clockSlot.left)
+            assertTrue(slots, row.bottom < rail.y && rail.alpha == 1f)
+            panel.place(opening)
+            // Keep the live alpha, clipping and composition of all three parts.
+            // Hiding and restoring adjacent TextViews between probes can include
+            // a sibling's redraw in the measured ink. Instead give each part
+            // one independent color channel in the same pair of native draws.
+            val phases = listOf(phase, panel.findViewWithTag<TextView>("session-phase"))
+            val clocks = listOf(clock, panel.findViewWithTag<SessionClock>("session-clock"))
+            val rails = listOf(rail, panel.findViewWithTag<TimerRail>("session-rail"))
+            val colors = (phases + clocks).associateWith { it.textColors }
+            val tints = rails.associateWith { it.tint }
+            try {
+                colors.keys.forEach { it.setTextColor(Color.BLACK) }
+                rails.forEach { it.tint = Color.BLACK }
+                draw(base)
+                phases.forEach { it.setTextColor(Color.RED) }
+                clocks.forEach { it.setTextColor(Color.GREEN) }
+                rails.forEach { it.tint = Color.BLUE }
+                draw(pixels)
+            } finally {
+                colors.forEach { (view, color) -> view.setTextColor(color) }
+                tints.forEach { (view, color) -> view.tint = color }
+            }
+            val label = Rect()
+            val reading = Rect()
+            val track = Rect()
+            for (i in pixels.indices) {
+                if (pixels[i] == base[i]) continue
+                // A change in glyph coverage can affect all three channels at
+                // an antialiased edge. Attribute only the dominant color gain.
+                val r = Color.red(pixels[i]) - Color.red(base[i])
+                val g = Color.green(pixels[i]) - Color.green(base[i])
+                val b = Color.blue(pixels[i]) - Color.blue(base[i])
+                val part = when {
+                    r > maxOf(0, g, b) -> label
+                    g > maxOf(0, r, b) -> reading
+                    b > maxOf(0, r, g) -> track
+                    else -> continue
+                }
+                val x = i % width
+                val y = i / width
+                part.union(x, y, x + 1, y + 1)
+            }
+            val ink = "$slots; painted '${phase.text}' $label '${clock.text}' $reading rail $track"
+            assertTrue(ink, label.height() >= host.dp(8))
+            assertTrue(ink, reading.height() >= host.dp(9))
+            assertTrue(ink, track.width() >= host.dp(230))
+            // At this width the controls sit below the rail throughout the drag.
+            // Allow one pixel per edge for the moving round rect's fractional bounds.
+            fun edge(from: Int, to: Int, actual: Int) {
+                assertEquals("$ink; expanded rail $end",
+                    from + opening * (to - from), actual.toFloat(), 1f)
+            }
+            edge(start.left, end.left, track.left)
+            edge(start.top, end.top, track.top)
+            edge(start.right, end.right, track.right)
+            edge(start.bottom, end.bottom, track.bottom)
+            assertFalse("phase and digits overlap: $ink", Rect.intersects(label, reading))
+            if (opening == 0f) assertTrue("compact gap: $ink", label.right + host.dp(4) <= reading.left)
+            assertTrue("text hits progress: $ink", maxOf(label.bottom, reading.bottom) < track.top)
+        }
+        try {
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            ShadowChoreographer.setPaused(true)
+            update(true)
+            val initialHeight = player.height
+            assertEquals(0f, player.findViewWithTag<SessionClock>("session-clock").progress, 0f)
+            frame(0f)
+            frame(1f)
+            frame(.8f)
+            update(false)
+            assertEquals(initialHeight, player.height)
+            assertEquals(Design.focusing, player.findViewWithTag<TextView>("session-phase").text.toString())
+            for (opening in listOf(.8f, .52f, .35f, .24f, .12f, .03f, 0f, .18f, 0f)) {
+                frame(opening)
+                main.idleFor(Duration.ofMillis(32))
+            }
+            frame(0f)
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(qualifiers = "ldrtl-w320dp-h780dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pausedPreparationNamesTheUpcomingIntervalEvenWithTimeHidden() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val start = now + 4000
+        session.put("preparing", true).put("pause", now).put("start", start)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for (resting in listOf(false, true)) for (hidden in listOf(false, true)) {
+                val minutes = if (resting) 5 else 25
+                val expected = if (resting) "Paused before break" else "Paused before focus"
+                session.put("resting", resting).put("end", start + minutes * 60000)
+                host.focusPrefs.edit().putBoolean(hideFocusDigits, hidden).apply()
+                val clock = SessionClock(host, state, session, compact = true)
+                val card = host.compactPlayer(session, clock, {}, host.timerMenu(null, session),
+                    finishLabel = "End session", finish = {})
+                val expanded = host.focusScreen(state, session, if (resting) Design.breakTitle else "Review") {}
+                for (view in listOf<ViewGroup>(card, expanded)) {
+                    view.layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    view.measure(exact(320), if (view === expanded) exact(780)
+                        else View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
+                    view.layout(0, 0, 320, view.measuredHeight)
+                    val phase = view.findViewWithTag<TextView>("session-phase")
+                    assertEquals(expected, phase.text.toString())
+                    assertTrue(phase.layout.height <= phase.height)
+                    val digits = view.findViewWithTag<SessionClock>("session-clock")
+                    if (hidden) {
+                        assertTrue(digits == null || digits.text.isEmpty() && digits.contentDescription.isNullOrEmpty())
+                        assertNull(view.findViewWithTag<View>("session-rail"))
+                        assertNull(view.findViewWithTag<View>("session-detail"))
+                    } else {
+                        assertEquals("00:04", digits.text.toString())
+                        assertEquals(0f, digits.progress, 0f)
+                        if (view === card) assertTrue(phase.bottom <= digits.top || digits.right <= phase.left)
+                    }
+                }
+                assertTrue(card.findViewWithTag<View>("session-caption").contentDescription.startsWith("$expected · "))
+            }
+        } finally {
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
     @Test @Config(qualifiers = "w412dp-h914dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun progressClearsPauseWhileTheActionsMoveBelowIt() {
@@ -354,7 +592,7 @@ class TimerMotionTest {
             val height = 774
             fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
             fun layout() {
-                player.addView(host.timer(state, session, SessionClock(host, state, session), "Add", false, {}, {}))
+                player.addView(host.timer(state, session, SessionClock(host, state, session), false, {}, {}))
                 player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
                 player.layout(0, height - 76 - player.measuredHeight, width, height - 76)
                 panel.addView(host.focusScreen(state, session, "Review") {})
@@ -383,7 +621,7 @@ class TimerMotionTest {
                 checkPainted("session-rail", p)
             }
             checkPainted("session-grip", .12f)
-            checkPainted(TimerAction.Add, .12f)
+            checkPainted(TimerAction.Options, .12f)
             checkPainted("session-header", .8f)
             val halfway = frame(.5f)
             frame(.9f)
@@ -422,7 +660,7 @@ class TimerMotionTest {
         root.addView(player, FrameLayout.LayoutParams(-1, -2))
         fun update() {
             player.removeAllViews()
-            player.addView(host.timer(state, session, SessionClock(host, state, session), "Add", false, {}, {}))
+            player.addView(host.timer(state, session, SessionClock(host, state, session), false, {}, {}))
             player.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.AT_MOST))
             player.layout(0, 0, 320, player.measuredHeight)

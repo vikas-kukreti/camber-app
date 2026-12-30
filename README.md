@@ -83,11 +83,9 @@ On an empty day, use the start button to focus without a task.
   original date and keeps the time you spent working.
 - **Focus.** Start with a task's estimate, a 25-minute fallback or **Count up**
   for an open-ended session. Count-up has no deadline or automatic breaks.
-  On Mac, Android and iPhone, tap the eye to hide or show the clock and progress.
-  You can capture a thought in Inbox without
-  stopping the timer or leave a short resume note on a paused task.
-  On a Mac,
-  it fills the Camber window and keeps you in the same Space.
+  You can capture a thought in Inbox without stopping the timer or leave a
+  short resume note on a paused task. On a Mac, expanding the timer fills
+  the Camber window and keeps you in the same Space.
   Choose **Back to plan** to keep the controls with your active task.
   On Android and Apple devices, tap the compact timer or swipe up on it
   to return to fullscreen focus. On Android, tap the checkmark to finish
@@ -101,6 +99,12 @@ On an empty day, use the start button to focus without a task.
   your break settings stay the same. Turn on **Break every 30 min** in Settings
   to split longer sessions. Focus resumes automatically after each intermediate
   break. **Skip break** starts the next interval early.
+- **Immersive mode.** Select the eye on the expanded timer to fill the screen
+  with a black background, the topic and the clock. They move once a minute,
+  even while paused, to reduce static exposure on OLED screens. This can’t
+  guarantee protection against burn-in. Tap or click anywhere, press Escape
+  or use Back to return to your timer. To hide the clock and progress, use
+  **Hide time** in the timer options. The clock stays hidden in immersive mode.
 - **Focus history.** Open **Progress** to see the week by day and task.
   Select a bar to see that day's breakdown. Choose **Show week** to clear
   the filter or **Open day** to see the day's tasks.

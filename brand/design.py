@@ -26,6 +26,8 @@ def validate(colors, palette, focus):
             raise ValueError(f"Insufficient contrast: {text} on {background}")
 
     for mode, accent in enumerate(palette["focusSignal"]):
+        for role in ("immersiveTopic", "immersiveDigits"):
+            check(palette[role][mode], "#000000")
         check("#FFFFFF", palette["actionFill"][mode])
         # The sidebar icon and label sit on a 13% accent overlay.
         surface = palette["surface"][mode]
@@ -56,6 +58,8 @@ def validate(colors, palette, focus):
         check(palette["muted"][mode], palette["selection"][mode])
         for phase in ("focus", "pause", "break"):
             field = palette[phase + "Field"][mode]
+            # The keyboard focus ring uses one accent through phase changes.
+            check(accent, field, minimum=3)
             for backdrop in ("surface", "canvas"):
                 check(palette[phase + "Signal"][mode], palette[backdrop][mode])
             check(palette[phase + "Signal"][mode], field)
@@ -71,6 +75,11 @@ def validate(colors, palette, focus):
             raise ValueError(f"{key} must be distinct, sorted and within 1–1440 minutes")
     if focus["breakPresets"] != [0, 5, 10]:
         raise ValueError("The engine supports Off, 5 and 10 minutes for breaks")
+    positions = focus["immersivePositions"]
+    if sorted(positions) != list(range(9)) or positions[0] != 4:
+        raise ValueError("Immersive mode must start in the center and visit all nine positions")
+    if focus["immersiveShiftSeconds"] <= 0:
+        raise ValueError("Immersive mode must have a positive movement interval")
 
 
 def component_metrics(spec):
@@ -91,6 +100,10 @@ def component_metrics(spec):
         raise ValueError("Compact navigation must leave room for a full control target")
     if metrics["playerCompactWidth"] >= metrics["playerWrapWidth"]:
         raise ValueError("The compact player must fit below the standard player width")
+    if metrics["desktopTarget"] < 44 or metrics["mobileTarget"] < 48:
+        raise ValueError("Minimum target sizes are 44 on desktop and 48 on phones")
+    if metrics["barCanvasPercent"] >= 100:
+        raise ValueError("The live backdrop must keep scrolling colors visible")
     return metrics
 
 

@@ -82,15 +82,12 @@ class LockedTimer : Surfaces() {
         val expected = intent.getStringExtra("session") ?: return finish()
         val session = state.optJSONObject("session") ?: return finish()
         val id = session.getString("id")
-        // Interval continuations share the original session key. A switch
-        // gets a new key and must never take over this locked window.
-        fun root(key: String) = key.substringBefore(':').removeSuffix("-rest")
-        if (root(id) != root(expected)) return finish()
+        if (sessionRoot(id) != sessionRoot(expected)) return finish()
         val toggleFocused = panel.findFocus()?.tag == TimerAction.Toggle
         panel.removeAllViews()
         panel.addView(focusLayout(state, session, "Hide timer", ::finish) {
             add(pauseButton(session))
-            add(button("Unlock", android.graphics.Color.TRANSPARENT, muted) {
+            add(textButton("Unlock", muted) {
                 keyguard.requestDismissKeyguard(this@LockedTimer, object : KeyguardManager.KeyguardDismissCallback() {
                     override fun onDismissSucceeded() { finish() }
                 })

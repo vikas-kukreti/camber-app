@@ -13,9 +13,43 @@ The shared [specification](design.json) generates `Design` for SwiftUI, Android 
 | Task group | The same title and detail columns serve ordinary, active, overdue, repeating, completed and featured tasks. Give each item its own fill. Only the outside corners use the large radius. | Use the phone's 18-unit title and the desktop's 17-unit title. Desktop keeps the running occurrence first on Today. |
 | Capture | The text field takes remaining width. Clock and disclosure have separate targets. Changing destination preserves each draft. | Tap or use the desktop shortcut. A desktop keyboard hint stays at the trailing edge. Keep a draft above the live player. |
 | Player | Reserve both action widths through phase changes. Change the glyph and verb together. Keep focus, break, pause and hidden-time states distinct. | Phones interpolate between two measured layouts. On desktop, use standard, compact or stacked controls according to the available width. |
+| Immersive timer | Present the current session over pure black. The topic and clock share one position. Move once every `immersiveShiftSeconds` through `immersivePositions`. Never reveal hidden digits. | Hide native chrome for the presentation only. Tap, click, Escape, Back or the accessible exit restores the timer. |
 | Form | Show a label, current value and any validation. Keep the primary action reachable as content grows. Use system pickers and menus. | Desktop supports Tab, Escape, Return and resize. On phones allow scrolling above the keyboard, respecting the bottom safe area. |
 | Presets | `presets` = 15, 25, 45 and 60 minutes for task estimates. `focusPresets` = 5, 15, 25 and 45 minutes for a session. `breakPresets` = Off, 5 and 10 minutes. | Wrap choices when needed. A focus override leaves the estimate unchanged. Keep selection readable by assistive technology. |
-| Backdrop | Filter only the content behind the controls. Over an empty canvas, leave the canvas color unchanged. Cover the full bar and block clicks through it. | Extend through phone safe areas. On desktop limit the filter to the main pane. Honor high contrast and reduced transparency immediately. |
+| Backdrop | Within the header and footer blur bounds, draw live blur, then a single `canvas` layer at `barCanvasPercent` (50%), then the controls. Block clicks through the bar. | Use the existing safe-area coverage on phones. On desktop exclude the sidebar. Keep the opaque fallback for high contrast and reduced transparency. |
+
+## Native implementations
+
+| Use | [SwiftUI](../clients/apple/App/Components) | [Android Views](../clients/android/app/src/main/java/app/focuscore/planner) | [WPF](../clients/windows/Components) |
+| --- | --- | --- | --- |
+| Destination and action | `NavigationItem`, `SidebarButton`, `IconButton`, `Press` | `PlanDock`, `navigationButton`, `SymbolButton`, `primaryButton` | `NavigationPane`, `NavigationItem`, `Btn`, `IconButton` |
+| Task and search result | `TaskRow`, `GroupedRowSurface`, `DetailRow` | `TaskSurface`, `CompletionButton`, `DetailRow`, `ActionRow` | `TaskRow`, `GroupRow`, `ReadingRow` |
+| Capture and focus shortcut | `QuickCapture`, `floatingCapsule` | `CaptureBar`, `floatingControls` | `InlineInput`, `FloatingField` |
+| Timer | `MobilePlayer`, `TimerActions`, `PlayerRow`, `TimerProgress` | `TimerHandle`, `TimerPanel`, `TimerChange` | `PlayerStrip`, `TransportButtons`, `ClockLine`, `ElapsedBar` |
+| Immersive timer | `ImmersiveMode`, `ImmersiveTimer`, `ImmersivePlacement` | `ImmersiveTimer`, `SessionClock` | `ImmersiveWindow`, `ImmersiveLayout` |
+| Editor and settings | `fieldSurface`, `DurationPresets`, `ChoiceSegments`, `PageControls` | `field`, `PresetGroup`, `switchRow`, `validationFor` | `Field`, `MinutePresets`, `SettingSwitch`, `Sheet` |
+| Scrolling backdrop | `ScrollStage`, `MacBackdrop`, `BarCanvas` | `BarFrame`, `PlanFrost` | `ScrollBackdrop` in `PlanBackdrop.cs` |
+
+For example, [SwiftUI search](../clients/apple/App/Inbox.swift) and [Upcoming](../clients/apple/App/Upcoming.swift) supply group positions to the same row surface. [Android task and focus pages](../clients/android/app/src/main/java/app/focuscore/planner/TaskPages.kt) supply the appropriate options to `PresetGroup`. [Windows capture](../clients/windows/DayActions.cs) and [search](../clients/windows/TaskSearch.cs) supply different accessories to `InlineInput`. Keep these variants together when adding a new state.
+
+## Sizing and accessibility
+
+Treat type sizes as defaults. Use the platform’s text scaling, native line height and baseline metrics. Keep Today semibold at `dayTitle` (32 in a more compact type treatment), other headings at `pageTitle`, and actions at `actionLabelSize`. Allow the title, metadata, inline validation and action rows to grow independently. A minimum hit area never limits text height.
+
+Measure the widest applicable phase, clock and action verbs before placing the task title. At 520 units use regular spacing. Below that, remove surplus gaps. If a 472-unit compact player cannot accommodate the actual content, put the actions on their own line. Keep the phase, digits, verbs and a recognizable title visible. Expose the entire title to assistive technology.
+
+| Interaction | Semantics and recovery |
+| --- | --- |
+| Destination | Expose label, selected state and Inbox count. Keyboard focus is independent of selection. Activating a utility preserves the underlying selection and draft. |
+| Task | Give completion, edit, scheduling and start separate controls named for the task. Read in visual order. Keep the same title column when actions change. An active task can expand its player. A preview opens its real occurrence. A completed task offers reopening. Recompute corners after a move. |
+| Focus | Give Start focus and Focus duration separate names, stops and targets. Disclosure only opens choices. Offer a visible or accessible equivalent to hold, drag or swipe for duration, timer, calendar and dismissal. Cancelling a gesture sends no command. |
+| Timer | Expose phase changes once and read remaining time on request. A tick must not interrupt speech. Remove private time, progress and timing hints from both rendering and accessibility immediately when hidden. |
+| Immersive timer | Name the eye **Immersive mode** and the fullscreen exit **Exit immersive mode**. Measure the topic and clock together before mapping `immersivePositions` to the safe area. Preserve the session and restore the opener when the user exits. |
+| Preset | Announce one selected option in a named group. A custom value deselects any conflicting preset. Keyboard and pointer use the same selection handler. |
+| Edit | Associate the error with the affected field. Keep the draft, explanation and recovery visible above the keyboard. Reject repeated submissions while saving. Return focus to the opener or the next surviving task on dismissal. |
+| Notice | Offer Undo separately from View. Keep typing focus in place. Invalidate Undo when its target changes and leave any newer edit intact. |
+
+Desktop Save, Start focus, Pause/Resume and selected duration presets use `focusSignal` with `canvas` ink. On phones, Save and selected form presets use white on `actionFill`. Use the native form treatment for a sheet submission. Live primary timer controls use `canvas` on `focusSignal` in both appearances. Keep destructive actions separate. Reserve `edge` for decorative outlines; use a distinct focus indicator with at least 3:1 contrast against its rendered surroundings. Check body text at 4.5:1 after translucency is applied.
 
 ## Review a change
 

@@ -5,8 +5,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Dialog
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
@@ -46,7 +48,7 @@ abstract class Surfaces : Activity() {
             else {
                 add(label(Design.openFailed, Design.summaryTitle).apply { gravity = Gravity.CENTER })
                 add(label(issue, 15, muted).apply { gravity = Gravity.CENTER }, gap = 8)
-                addView(button(Design.retry, actionFill, Color.WHITE, app::retryOpen),
+                addView(primaryButton(Design.retry, app::retryOpen),
                     LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
             }
         }
@@ -167,29 +169,6 @@ abstract class Surfaces : Activity() {
         }
     }
 
-    // Center the icon and caption as one group inside the full-width touch target.
-    internal fun barButton(title: String, symbol: Int, fill: Int, tint: Int, action: () -> Unit) =
-        row().apply {
-            gravity = Gravity.CENTER
-            controlSurface(fill, outlined = fill == card || fill == secondary, compact = true)
-            pad(if (title == Design.addToInbox) 14 else 6, 8)
-            minimumHeight = dp(Design.mobileTarget)
-            accessibilityDelegate = buttonRole
-            contentDescription = title
-            buttonFocus(tint)
-            isFocusable = true
-            setOnClickListener { action() }
-            square(ImageView(this@Surfaces).apply {
-                setImageDrawable(icon(symbol, tint))
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, Design.mobileIcon)
-            add(label(title, 15, tint).apply {
-                if (Build.VERSION.SDK_INT >= 29) breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
-                gravity = Gravity.CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, gap = 5)
-        }
-
     fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     fun progressIndicator() = ProgressBar(this, null, android.R.attr.progressBarStyleSmall).apply {
@@ -294,75 +273,63 @@ abstract class Surfaces : Activity() {
         }
     }
 
-    // Keep the stroke inside the rounded parent without changing layout.
-    fun focusOutline(color: Int, radius: Int): InsetDrawable {
-        val inset = 3
+    // Compact buttons inset the painted face within the full hit target.
+    // Leave a band of that face on both sides of the contrasting stroke.
+    fun focusOutline(color: Int, radius: Int, inset: Int = 3, face: InsetDrawable? = null): InsetDrawable {
+        val edges = Rect()
+        face?.getPadding(edges)
         val outline = shape(Color.TRANSPARENT, radius - inset).apply { setStroke(dp(2), color) }
-        return InsetDrawable(outline, dp(inset))
+        val gap = dp(inset)
+        return InsetDrawable(outline, edges.left + gap, edges.top + gap, edges.right + gap, edges.bottom + gap)
     }
 
-    fun View.buttonFocus(color: Int, radius: Int = 24) {
+    fun View.buttonFocus(color: Int, radius: Int = 24, inset: Int = 3) {
         isSoundEffectsEnabled = false
         defaultFocusHighlightEnabled = false
-        if (isFocused) foreground = focusOutline(color, radius)
+        fun outline() = focusOutline(color, radius, inset, background as? InsetDrawable)
+        if (isFocused) foreground = outline()
         setOnFocusChangeListener { view, focused ->
-            view.foreground = if (focused) focusOutline(color, radius) else null
+            view.foreground = if (focused) outline() else null
         }
     }
 
-    fun button(value: String, bg: Int = secondary, fg: Int = ink, action: () -> Unit) =
-        label(value, 15, fg).apply {
-            accessibilityDelegate = buttonRole
-            gravity = Gravity.CENTER
-            minHeight = dp(Design.mobileTarget)
-            minWidth = dp(Design.mobileTarget)
-            controlSurface(bg)
-            pad(14, 8)
-            buttonFocus(fg)
-            isFocusable = true
-            setOnClickListener { action() }
+    private val keyboardStroke by lazy {
+        ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(accent, Color.TRANSPARENT))
+    }
+
+    internal fun CheckBox.checkFocus() {
+        // Keep the native check and its animation. Frame its leading square,
+        // independent of label wrapping, layout direction and checked state.
+        defaultFocusHighlightEnabled = false
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), shape(secondary, Design.fieldRadius))
         }
+        val side = buttonDrawable?.intrinsicWidth?.takeIf { it > 0 } ?: dp(32)
+        val gap = dp(2)
+        foregroundGravity = Gravity.START or Gravity.CENTER_VERTICAL
+        foreground = InsetDrawable(shape(Color.TRANSPARENT, 7).apply {
+            setSize(side - 2 * gap, side - 2 * gap)
+            setStroke(dp(2), keyboardStroke)
+        }, gap)
+    }
+
+    /** Give a composite control one keyboard stop and one accessible button role. */
+    internal fun View.actionTarget(tint: Int = accent, radius: Int = 24, action: () -> Unit) {
+        minimumHeight = dp(Design.mobileTarget)
+        minimumWidth = dp(Design.mobileTarget)
+        accessibilityDelegate = buttonRole
+        buttonFocus(tint, radius)
+        isFocusable = true
+        setOnClickListener { action() }
+    }
 
     fun icon(id: Int, tint: Int) = getDrawable(id)!!.mutate().apply { setTint(tint) }
 
-    fun TextView.leading(id: Int, tint: Int, gap: Int = 8) {
+    fun TextView.leading(id: Int, tint: Int, gap: Int = Design.controlGap) {
         setCompoundDrawablesRelativeWithIntrinsicBounds(icon(id, tint), null, null, null)
         compoundDrawablePadding = dp(gap)
     }
-
-    fun iconButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
-        ImageButton(this).apply {
-            controlSurface(bg)
-            // Keep the drawable at its intrinsic size inside the full touch target.
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setImageDrawable(icon(id, fg))
-            contentDescription = description
-            tooltipText = description
-            minimumHeight = dp(Design.mobileTarget)
-            minimumWidth = dp(Design.mobileTarget)
-            pad(0)
-            buttonFocus(fg)
-            setOnClickListener { action() }
-        }
-
-    fun field(h: String, value: String = "") =
-        EditText(this).apply {
-            hint = h
-            setText(value)
-            typeface = regular
-            setSingleLine()
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            includeFontPadding = false
-            setTextColor(ink)
-            setHintTextColor(muted)
-            background = StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_focused), shape(paper, Design.fieldRadius, accent))
-                addState(intArrayOf(), shape(paper, Design.fieldRadius, edge))
-            }
-            pad(12, 8)
-            textSize = 16f
-            minimumHeight = dp(52)
-        }
 
     fun chooseDate(d: LocalDate, change: (LocalDate) -> Unit) =
         DatePickerDialog(
@@ -407,7 +374,9 @@ abstract class Surfaces : Activity() {
         dialog.show()
         dialog.listView?.apply {
             isSoundEffectsEnabled = false
-            selector = shape(secondary, 12)
+            // ListView moves its selector with the keyboard cursor, separately
+            // from the radio button for the committed choice.
+            selector = shape(secondary, 12).apply { setStroke(dp(2), keyboardStroke) }
             dialogEdges()
         }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
@@ -432,12 +401,13 @@ abstract class Surfaces : Activity() {
         style(AlertDialog.BUTTON_POSITIVE, if (destructive) danger else accent)
     }
 
-    fun pageBack(back: () -> Unit) = iconButton(R.drawable.back, "Back", Color.TRANSPARENT, ink, back).apply {
-        if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) rotation = 180f
-    }
+    fun pageBack(back: () -> Unit) = navigationButton("Back", forward = false, action = back)
 
     fun sheetAction(action: String, close: () -> Unit) =
-        button(action, Color.TRANSPARENT, muted, close).apply { pad(6, 4) }
+        textButton(action, muted, close).apply {
+            pad(6, 4)
+            buttonFocus(accent, Design.fieldRadius, inset = 0)
+        }
 
     fun sheetHeader(title: String, action: View) = row().apply {
         add(label(title, Design.summaryTitle).apply {
@@ -494,7 +464,7 @@ internal fun Agenda.formPage(
     }
     page.onClosed = dismissed
     val done = save?.let { submit ->
-        val action = button(saveLabel, actionFill, Color.WHITE) { submit(page) }
+        val action = primaryButton(saveLabel) { submit(page) }
         page.fieldAction = action
         // Overlay the progress indicator so slow writes never move the other controls.
         FrameLayout(this).apply {
@@ -516,12 +486,12 @@ internal fun Agenda.formPage(
         pad(0, if (!modal) headerInset else if (compactHeight) 4 else 14)
         if (modal) {
             val stacked = resources.configuration.run {
-                (screenWidthDp < 500 && fontScale > 1.3f) || (screenWidthDp < 350 && name == Design.focusDuration)
+                (screenWidthDp < 500 && fontScale > 1.3f) || (screenWidthDp < 350 && name == timeEstimate)
             }
             if (stacked) add(label(name, Design.summaryTitle).apply { pad(Design.mobileGutter, 0) })
             add(row().apply {
                 pad(Design.mobileGutter, 0)
-                add(button("Cancel", Color.TRANSPARENT, muted, page::cancel).apply { pad(3, 5) })
+                add(textButton("Cancel", muted, page::cancel).apply { pad(3, 5) })
                 if (stacked) add(Space(this@formPage), 1f)
                 else add(label(name, Design.taskTitle).apply {
                     gravity = Gravity.CENTER

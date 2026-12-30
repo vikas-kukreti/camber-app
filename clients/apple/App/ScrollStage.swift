@@ -40,7 +40,7 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
+                if opaque || contrast == .increased {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -143,7 +143,7 @@ struct FloatingPlanSurface: View {
         }
 
         @ViewBuilder private var backdrop: some View {
-            if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
+            if opaque || contrast == .increased {
                 Design.canvas(scheme)
             } else {
                 // SwiftUI's live material shifts the canvas to ~32/255 or

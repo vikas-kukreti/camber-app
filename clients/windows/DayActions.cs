@@ -8,6 +8,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
@@ -16,7 +18,7 @@ sealed partial class Agenda
     // Keep the same editing control across sync updates. Navigation parks
     // drafts with their original destination, including the undated Inbox.
     readonly Dictionary<string, string> drafts = new();
-    readonly TextBox captureTitle = new() { FontSize = 16, FontFamily = Body };
+    readonly TextBox captureTitle = Sized(new TextBox { FontFamily = Body }, Design.SectionTitle);
     string? captureDay;
     bool adding;
     StackPanel? actionsBar;
@@ -76,10 +78,10 @@ sealed partial class Agenda
 
     static bool IsPast(string date) => FocusPlan.IsOverdue(date, Today);
 
-    Button TimerOptions() => MenuButton(Symbol.Down, "Timer options",
-        ("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
-        ("Count up", () => _ = Send(new { op = "free", countUp = true, today = Today })),
-        ("Choose duration or task…", ChooseDuration));
+    Button TimerOptions() => MenuButton(Symbol.Down, "Timer options", Muted,
+        new("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
+        new("Count up", () => _ = Send(new { op = "free", countUp = true, today = Today })),
+        new("Choose duration or task…", ChooseDuration));
 
     void DescribeFreeTimer(Button button)
     {
@@ -91,48 +93,24 @@ sealed partial class Agenda
 
     StackPanel CaptureBar()
     {
-        var plus = Btn(Glyph(Symbol.Add, Accent, Design.MobileIcon), () =>
+        var plus = IconButton(Symbol.Add, Design.AddTask, () =>
         {
             if (string.IsNullOrWhiteSpace(captureTitle.Text)) Editor(null, capture: inboxOpen);
             else QuickAdd();
-        }, Brushes.Transparent, Accent);
-        var details = Btn(Glyph(Symbol.Edit, Muted), () => Editor(null, capture: inboxOpen), Brushes.Transparent);
-        plus.Padding = details.Padding = new Thickness(4);
-        plus.ToolTip = "Open full task editor (Ctrl+N)";
-        AutomationProperties.SetName(plus, Design.AddTask);
-        details.ToolTip = "Open full task editor (Ctrl+N)";
-        details.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetName(details, Design.NewTask);
+        }, Accent, Design.MobileIcon);
+        var details = IconButton(Symbol.Edit, Design.NewTask, () => Editor(null, capture: inboxOpen), Muted, shortcut: "Ctrl+N");
+        plus.ToolTip = details.ToolTip = "Open full task editor (Ctrl+N)";
         AutomationProperties.SetHelpText(details, details.ToolTip.ToString());
-        captureTitle.Template = (ControlTemplate)Application.Current.FindResource("FramedInput");
-        captureTitle.Background = Brushes.Transparent;
-        captureTitle.Foreground = captureTitle.CaretBrush = Ink;
-        captureTitle.BorderThickness = new Thickness(0);
-        captureTitle.VerticalContentAlignment = VerticalAlignment.Center;
-        captureTitle.MinHeight = Design.DesktopTarget;
-        placeholder = Text("", 16, Muted);
-        placeholder.IsHitTestVisible = false;
-        placeholder.TextWrapping = TextWrapping.NoWrap;
-        placeholder.TextTrimming = TextTrimming.CharacterEllipsis;
-        var input = new Grid { Children = { placeholder, captureTitle } };
-        var frame = new Border
-        {
-            Child = ReadingRow(input, plus, input, details), Background = CaptureFill, BorderBrush = CaptureEdge,
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Design.MobileTarget / 2)
-        };
-        frame.IsKeyboardFocusWithinChanged += (_, _) => frame.BorderBrush = frame.IsKeyboardFocusWithin ? Accent : CaptureEdge;
-        var preview = Text("", Design.Metadata, Accent);
-        preview.TextWrapping = TextWrapping.NoWrap;
-        preview.TextTrimming = TextTrimming.CharacterEllipsis;
+        placeholder = Text("", Design.SectionTitle, Muted);
+        var frame = InlineInput(captureTitle, plus, details, placeholder, "Ctrl+K");
+        var preview = SingleLine("", Design.Metadata, Accent);
         preview.Margin = new Thickness(0, 6, 0, 0);
         preview.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
         captureTitle.TextChanged += (_, _) =>
         {
             if (captureDay == null) return;
-            placeholder.Visibility = captureTitle.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             bool ready = !string.IsNullOrWhiteSpace(captureTitle.Text);
-            details.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
             plus.ToolTip = ready ? IsPast(captureDay) ? "Review task (Enter)" : "Add task (Enter)" : details.ToolTip;
             preview.Text = ready ? CaptureSummary(ParseCapture(captureTitle.Text, captureDay)) : "";
             preview.ToolTip = preview.Text;
@@ -146,17 +124,11 @@ sealed partial class Agenda
             e.Handled = true;
             if (!e.IsRepeat) QuickAdd();
         };
-        quickFocus = Btn(Glyph(Symbol.Clock, Ink, Design.MobileIcon), StartPomodoro, Brushes.Transparent);
-        quickFocus.Padding = new Thickness(0);
+        quickFocus = IconButton(Symbol.Clock, Design.StartFocus, StartPomodoro, size: Design.MobileIcon);
         var options = TimerOptions();
-        options.Content = Glyph(Symbol.Down, Muted, Design.MobileIcon);
         quickFocus.Width = options.Width = Design.DesktopTarget;
-        focusActions = new Border
-        {
-            Background = CaptureFill, BorderBrush = CaptureEdge, BorderThickness = new Thickness(1),
-            CornerRadius = frame.CornerRadius, Margin = new Thickness(Design.ControlGap, 0, 0, 0),
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, options } }
-        };
+        focusActions = FloatingField(new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, options } });
+        focusActions.Margin = new Thickness(Design.ControlGap, 0, 0, 0);
         var bar = ReadingRow(frame, frame, focusActions);
         bar.Margin = new Thickness(0, 10, 0, 0);
         capturePanel.Children.Add(preview);
@@ -186,7 +158,7 @@ sealed partial class Agenda
         var name = inboxOpen ? Design.AddToInbox : location.Overview ? Design.AddToTomorrow :
             page == Page.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
                 ? $"Add to {captureDate:MMM d}" : $"Add to {captureDate:MMM d, yyyy}";
-        placeholder!.Text = session == null ? name + "  ·  Ctrl+K" : name;
+        placeholder!.Text = name;
         AutomationProperties.SetName(captureTitle, name);
         captureTitle.ToolTip = IsPast(target) ? "Enter to review the past date before saving." :
             "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
@@ -240,9 +212,8 @@ sealed partial class Agenda
     {
         if (state == null) return;
         var body = new StackPanel();
-        var close = Btn("Close", null, Surface);
+        var close = CancelButton("Close");
         close.HorizontalAlignment = HorizontalAlignment.Right;
-        close.IsCancel = true;
         var dialog = Sheet("Suggestions", body, this, close);
         dialog.Width = 540;
         body.Margin = new Thickness(24, 22, 24, 8);
@@ -277,8 +248,7 @@ sealed partial class Agenda
             DescribeStart(start, minutes);
             start.HorizontalAlignment = HorizontalAlignment.Left;
             feature.Children.Add(start);
-            body.Children.Add(new Border { Background = FeaturedField, CornerRadius = new CornerRadius(Design.RowOuter),
-                Child = feature, Padding = new Thickness(16, 14, 16, 12) });
+            body.Children.Add(Card(feature, FeaturedField, radius: Design.RowOuter));
         }
         void Section(string name, IEnumerable<JsonNode> tasks, bool start = false)
         {
@@ -291,24 +261,15 @@ sealed partial class Agenda
             {
                 var overdue = !start && task["day"]!.ToString() != "";
                 var label = task["title"]!.ToString();
-                var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-                info.Children.Add(Text(label, Design.TaskTitle));
-                var detail = Text(TaskDetails(task, overdue, compact: true), Design.Metadata, TaskDetail);
-                detail.Margin = new Thickness(0, 4, 0, 0);
-                if (detail.Text.Length == 0) detail.Visibility = Visibility.Collapsed;
-                info.Children.Add(detail);
+                var info = DetailLabel(label, TaskDetails(task, overdue, compact: true), out var detail);
                 var verb = start ? Design.StartFocus : overdue ? Design.MoveToToday : "Add to Today";
-                var action = Btn(IconLabel(start ? Symbol.Play : Symbol.Schedule, verb, TaskPlayInk, Design.Metadata),
-                    null, TaskPlay, TaskPlayInk);
+                var action = SymbolButton(start ? Symbol.Play : Symbol.Schedule, verb, null, TaskPlay, TaskPlayInk);
                 action.Padding = new Thickness(10, 6, 10, 6);
                 action.VerticalAlignment = VerticalAlignment.Center;
                 action.ToolTip = verb;
                 AutomationProperties.SetName(action, $"{action.ToolTip}: {label}");
                 JsonNode? undoMove = null;
-                var row = ReadingRow(info, info, action);
-                row.MinHeight = Design.DesktopTarget;
-                row.Margin = new Thickness(16, 12, 16, 12);
-                body.Children.Add(TaskRow(row, index, section.Count));
+                body.Children.Add(GroupRow(ActionRow(info, action), index, section.Count, GroupPadding));
                 action.Click += async (_, _) =>
                 {
                     if (saving) return;

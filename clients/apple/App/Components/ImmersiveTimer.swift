@@ -64,7 +64,7 @@ struct ImmersiveTimer: View {
     @ObservedObject var store: Store
     let root: String
     let exit: () -> Void
-    private let reduced = ProcessInfo.processInfo.environment["TEST_CASE"] == "chain"
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @ScaledMetric(relativeTo: .title) private var topicSize = Design.mobileClock
     @ScaledMetric(relativeTo: .largeTitle) private var digitSize = Design.timerDigits
     @State private var step = 0
