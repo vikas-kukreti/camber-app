@@ -16,7 +16,7 @@ Follow these priorities in order when revisiting phone interactions. Keep the na
 
 Measure the compact surface and the expanded layout. Drive the surface, title, live tabular digits, controls and progress from one opening fraction. During drag, track the finger directly. On release, settle from that exact position using distance and velocity. Pull down at the top, use Back, or tap the chevron to reverse. Preserve tap-to-expand and prevent a drag from triggering a button. Cancel stale gestures on session replacement.
 
-On iOS, collect the surface bounds alongside all child anchors. Replacing the child preferences leaves the moving surface empty. Leave room for the progress strip to pass the controls. When buttons stack, separate the rows before widening the buttons. Keep both symbols visible throughout the motion.
+On iOS, collect the surface bounds alongside all child anchors. Replacing the child preferences leaves the moving surface empty. Leave room for the progress strip to pass the controls. When buttons stack, separate the rows before widening the buttons. Keep both symbols visible throughout the motion. Fade the heading and dock together, then the remaining planner content, before the timer reaches the heading. Keep the planner mounted so reversing restores the same view.
 
 Carry the phase (for example, **Focusing**) and the entire progress strip, including its track, through the transition. Interpolate position, width and opacity continuously. Fade elements that exist at just one endpoint. Follow the displayed fraction in either direction without a first-frame disappearance or final-frame pop. Animate phase and layout changes while keeping the live clock accurate. Respect reduced motion and immediate time hiding.
 

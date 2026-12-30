@@ -506,6 +506,22 @@ private struct MobileAgenda: View {
     }
 }
 
+// Leave the planner mounted at its exact scroll position. This layer stays
+// below the moving player and follows its displayed fraction in both directions.
+private struct PlannerFade: View {
+    let player: PlayerMotion
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        // Keep the rows visible during the initial lift, then fade them
+        // before the card reaches the calendar.
+        let fade = min(1, max(0, (player.fraction - 0.15) / 0.5))
+        Design.canvas(scheme).opacity(Double(fade)).ignoresSafeArea()
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .transaction { $0.animation = nil }
+    }
+}
+
 private struct CaptureFades: EnvironmentKey {
     static let defaultValue = CaptureFades()
     var text: Double = 1
@@ -1145,6 +1161,9 @@ struct Agenda: View {
             } else if keepPlan {
                 planContent
                     #if os(iOS)
+                    .overlay {
+                        if player.moving && !reduceMotion { PlannerFade(player: player) }
+                    }
                     .disabled(player.moving).accessibilityHidden(player.moving)
                     #endif
                     .disabled(expanded).allowsHitTesting(!expanded).accessibilityHidden(expanded)
@@ -2061,6 +2080,7 @@ struct Agenda: View {
             GeometryReader { available in
                 ScrollStage(tabDrag: tabDrag, captureSpace: idleCaptureSpace) {
                     mobileHeading(width: available.size.width)
+                        .modifier(PlayerDockFade(motion: player))
                 } footer: {
                     VStack(spacing: 0) {
                         if let notice = store.notice {
@@ -2258,6 +2278,7 @@ struct Agenda: View {
                         #else
                             if typeSize.isAccessibilitySize {
                                 mobileTitle(page, available: maxWidth).padding(.bottom, 8)
+                                    .modifier(PlayerDockFade(motion: player))
                             }
                         #endif
                         if page == .upcoming {
