@@ -28,6 +28,7 @@ static class Design
     public static string BreakField(bool dark) => dark ? "#102A26" : "#E1F8F2";
     public static string BreakSignal(bool dark) => dark ? "#8BD9C5" : "#106653";
     public static string Danger(bool dark) => dark ? "#FFB4AB" : "#A23425";
+    public const int DayTitle = 34;
     public const int PageTitle = 30;
     public const int EmptyTitle = 28;
     public const int SummaryTitle = 20;

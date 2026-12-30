@@ -77,6 +77,7 @@ enum Design {
     static func danger(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 255/255, green: 180/255, blue: 171/255) : Color(red: 162/255, green: 52/255, blue: 37/255)
     }
+    static let dayTitle: CGFloat = 34
     static let pageTitle: CGFloat = 30
     static let emptyTitle: CGFloat = 28
     static let summaryTitle: CGFloat = 20
