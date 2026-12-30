@@ -101,8 +101,8 @@ struct SidebarButton: View {
             .tracking(typeSize.isAccessibilitySize ? SidebarPresentation.tracking : 0)
             .lineLimit(1).fixedSize()
             #if FOCUS_SMOKE_TEST
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                ClockRenderProbe.sidebarLabels[item.title] = $0
+            .anchorPreference(key: SidebarAnchors.self, value: .bounds) {
+                [SidebarAnchors(presentation: presentation, part: .label(item.title), bounds: $0)]
             }
             #endif
     }
@@ -111,8 +111,8 @@ struct SidebarButton: View {
         Text(value).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
             .monospacedDigit().fixedSize()
             #if FOCUS_SMOKE_TEST
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                ClockRenderProbe.sidebarBadge = $0
+            .anchorPreference(key: SidebarAnchors.self, value: .bounds) {
+                [SidebarAnchors(presentation: presentation, part: .badge(value), bounds: $0)]
             }
             #endif
     }
@@ -186,8 +186,8 @@ struct SidebarButton: View {
         .navigationLabel(item, selected: selected)
         #if FOCUS_SMOKE_TEST
         .onReceive(ClockRenderProbe.previewSidebarHover) { hovered = $0 == item.title }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-            ClockRenderProbe.sidebarFrames[item.title] = $0
+        .transformAnchorPreference(key: SidebarAnchors.self, value: .bounds) { anchors, bounds in
+            anchors.append(SidebarAnchors(presentation: presentation, part: .row(item.title), bounds: bounds))
         }
         #endif
     }

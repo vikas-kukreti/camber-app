@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 22
     env:
       SDK: macosx
-      TEST_IMMERSIVE_DISPLAY: "0"
+      TEST_IMMERSIVE_DISPLAY: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -38,7 +38,7 @@ jobs:
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys, os
           for args in ([], ["--restart"]):
-              # Each pass now includes native window captures at multiple sizes.
+              # Allow for 130 native captures across the launch and restart passes.
               with subprocess.Popen([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:
                   try:
                       status = task.wait(timeout=210)
