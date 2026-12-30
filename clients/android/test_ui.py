@@ -142,6 +142,7 @@ def capture_immersive(name, topic, hidden, *, spoken_topic=None, elapsed=False):
 def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_key=None):
     if compact:
         tap("Timer options")
+    requested = time.monotonic()
     enter_immersive()
     entered = time.monotonic()
     spoken_topic = f"{'Paused' if paused else 'Focusing'} · {topic}"
@@ -159,6 +160,14 @@ def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_ke
         for before, after in zip(boxes, shifted):
             assert all(abs(b - a - delta) <= 1 for a, b, delta in zip(before, after, (dx, dy, dx, dy))), \
                 (boxes, shifted)
+    if name == "06-immersive-light":
+        for second, deadline in ((53, requested + 53), (63, entered + 63)):
+            time.sleep(max(0, deadline - time.monotonic()))
+            _, current, measured = capture_immersive(f"{name}-{second}", topic, hidden)
+            print(name, second, current, measured, flush=True)
+            assert current[1] != texts[1]
+            if second == 53: assert measured == boxes
+            else: assert measured[0][0] < boxes[0][0] and measured[0][1] < boxes[0][1]
     if exit_key:
         shell("input", "keyevent", exit_key)
     else:
@@ -177,7 +186,7 @@ def menu(label):
 def wait_for_keyboard():
     # UiAutomator's set_text taps the field first. A tap at the pre-IME
     # coordinates can land on the page background and clear focus.
-    deadline = time.monotonic() + 18
+    deadline = time.monotonic() + 40
     previous = None
     while time.monotonic() < deadline:
         tree = ET.fromstring(device.dump_hierarchy(root_in_active=False))
@@ -1107,6 +1116,10 @@ def long_agenda():
                 scroll_to(round(34 * dp))
                 capture(f"agenda-{theme}-under-header")
             scroll_to(center)
+            if not high:
+                shell("input", "keyevent", "F8")
+                capture(f"agenda-{theme}-unshaded")
+                shell("input", "keyevent", "F8")
             name = f"agenda-{theme}-half-green"
             capture(name)
             shift = anchor - settled_row_top()

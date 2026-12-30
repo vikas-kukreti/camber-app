@@ -765,7 +765,11 @@ class AgendaTest {
                 page.offsetDescendantRectToMyCoords(view, it)
             }
             fun checkSheetFocus() {
-                assertTrue(input.isFocused && host.currentFocus === input)
+                // Robolectric's Activity.currentFocus is a separate shadow field.
+                // Read the actual focus chain from the window down to the input.
+                assertTrue(input.isFocused)
+                assertEquals(input, host.window.decorView.findFocus())
+                assertEquals(input, page.findFocus())
                 assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, plan.descendantFocusability)
                 assertFalse(opener.requestFocus())
                 assertFalse(opener.isImportantForAccessibility)
@@ -801,6 +805,7 @@ class AgendaTest {
             page.cancel()
             until { host.currentPage == null }
             assertTrue(opener.isImportantForAccessibility && opener.isFocused)
+            assertEquals(opener, host.window.decorView.findFocus())
             assertTrue(opener in stack.getFocusables(View.FOCUS_FORWARD))
             assertFalse(page.isAttachedToWindow)
         } finally {

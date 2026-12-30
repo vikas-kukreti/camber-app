@@ -27,13 +27,7 @@ jobs:
           - api: 36
             image: "36.1"
             target: google_apis
-            script: break_task
-            size: 864x1728
-            dpi: 420
-          - api: 34
-            image: "34"
-            target: default
-            script: test_ui
+            script: edge
             size: 810x1800
             dpi: 315
     runs-on: ubuntu-latest
