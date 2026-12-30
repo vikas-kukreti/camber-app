@@ -71,11 +71,10 @@ sealed partial class Agenda
                 var info = DetailLabel(task["title"]!.ToString(), details, out _);
                 var id = task["id"]!.ToString();
                 bool active = task == pinned && task["day"]!.ToString() == key;
-                var row = RowButton(active ? ReadingRow(info, info, ActivePhase(session!)) : info,
-                    () => RevealTask(id, date), GroupPadding);
+                var row = RowButton(info, () => RevealTask(id, date), GroupPadding);
                 TrackFocus(row, (key, id));
                 AutomationProperties.SetName(row, $"{label}, {stamp}, {task["title"]} {details}".TrimEnd());
-                list.Children.Add(GroupRow(row, index, scheduled.Count));
+                list.Children.Add(GroupRow(active ? TaskActions(row, ActivePhase(session!)) : row, index, scheduled.Count));
             }
         }
         if (list.Children.Count == 0)

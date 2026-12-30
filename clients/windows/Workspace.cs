@@ -247,7 +247,8 @@ sealed partial class Agenda
             labels.Children.Add(label);
         }
         strip.Children.Add(labels);
-        var circle = Math.Max(Design.DayCircle, Math.Ceiling(TypeSize(Design.DayNumber) * 1.3) + 10);
+        double CircleSize() => Math.Max(Design.DayCircle, Math.Ceiling(TypeSize(Design.DayNumber) * 1.3) + 10);
+        var circle = CircleSize();
         var row = Math.Max(Design.DesktopTarget, circle + 6);
         var travel = 5 * row;
         var clip = new Canvas { ClipToBounds = true, Height = monthOpen ? 6 * row : row };
@@ -361,6 +362,24 @@ sealed partial class Agenda
             slide.BeginAnimation(TranslateTransform.YProperty, Tween(offset, slide.Y));
         }
         toggleMonth = () => Settle(!monthOpen);
+        OnTypeChange(strip, () =>
+        {
+            circle = CircleSize();
+            row = Math.Max(Design.DesktopTarget, circle + 6);
+            travel = 5 * row;
+            foreach (UniformGrid days in grid.Children)
+            {
+                days.Height = row;
+                foreach (Button day in days.Children)
+                {
+                    var face = (Grid)day.Content;
+                    face.Width = face.Height = circle;
+                    foreach (UIElement part in face.Children)
+                        if (part.RenderTransform is TranslateTransform dot) dot.Y = circle / 2 - Design.DayDot;
+                }
+            }
+            Settle(monthOpen);
+        });
         Populate(monthOpen);
         ShowRows(monthOpen);
         Navigation();

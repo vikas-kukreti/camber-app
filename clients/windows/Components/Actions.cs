@@ -12,16 +12,15 @@ namespace Planner.Components;
 
 static partial class UI
 {
-    internal static TextBlock Text(string label, double size = Design.ActionLabelSize, Brush? color = null) => new()
+    internal static TextBlock Text(string label, double size = Design.ActionLabelSize, Brush? color = null) => Sized(new TextBlock
     {
         Text = label,
         Foreground = color ?? Ink,
-        FontSize = TypeSize(size),
         TextWrapping = TextWrapping.Wrap,
         VerticalAlignment = VerticalAlignment.Center,
         FontFamily = Body,
         FontWeight = FontWeights.Normal
-    };
+    }, size);
 
     internal static TextBlock SingleLine(string label, double size, Brush? color = null)
     {
@@ -36,7 +35,7 @@ static partial class UI
         button.Style = (Style)Application.Current.FindResource("Action");
         button.Cursor = Cursors.Hand;
         button.MinHeight = button.MinWidth = Design.DesktopTarget;
-        button.FontSize = TypeSize(Design.ActionLabelSize);
+        Sized(button, Design.ActionLabelSize);
         button.FontFamily = Body;
         button.FontWeight = FontWeights.Normal;
     }
@@ -91,8 +90,8 @@ static partial class UI
 
     internal static void AttachMenu(Button button, params MenuAction[] options)
     {
-        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
-            FontFamily = Body, FontSize = TypeSize(Design.ActionLabelSize), MinWidth = 180 };
+        var menu = Sized(new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
+            FontFamily = Body, MinWidth = 180 }, Design.ActionLabelSize);
         foreach (var (caption, run, icon) in options)
         {
             var item = new MenuItem { Header = caption, MinHeight = Design.DesktopTarget };

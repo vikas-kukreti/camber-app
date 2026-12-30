@@ -8,6 +8,33 @@ using static Planner.Components.Theme;
 
 namespace Planner.Components;
 
+// The visible phase is a separate action from the task title. Reserve a
+// complete phase and chevron through preparation, pause, focus and breaks.
+sealed class TimerDisclosure : Button
+{
+    internal TimerDisclosure(string phase, string task, Brush signal, Action expand)
+    {
+        UI.StyleAction(this);
+        var label = UI.Text(phase, Design.Metadata, signal);
+        var arrow = UI.Glyph(UI.Symbol.Up, signal, 18);
+        arrow.Margin = new Thickness(4, 0, 0, 0);
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, arrow } };
+        Background = Brushes.Transparent;
+        Foreground = signal;
+        Padding = new Thickness(4, 0, 4, 0);
+        BorderThickness = new Thickness(0);
+        Margin = new Thickness(8, 0, 0, 0);
+        VerticalAlignment = VerticalAlignment.Center;
+        Click += (_, _) => expand();
+        ToolTip = $"{Design.ExpandTimer}: {task}";
+        AutomationProperties.SetName(this, $"{Design.ExpandTimer}: {task}, {phase}");
+        void Fit() => Width = UI.WidestLabel(Design.Metadata, "Starting focus", "Starting break",
+            "Break paused", "Counting up") + 18 + 4 + 2 * (4 + 3);
+        Fit();
+        OnTypeChange(this, Fit);
+    }
+}
+
 static partial class UI
 {
     // Reserve both verbs and all secondary actions so the primary target
@@ -38,19 +65,22 @@ static partial class UI
         var strip = ReadingRow(expand, expand, actions);
         strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var primary = WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer);
-        var secondary = WidestLabel(Design.ActionLabelSize, Design.FinishTask, Design.SkipBreak, Design.EndSession);
-        var phase = WidestLabel(Design.Metadata, "Break paused  ", "Counting up  ", Design.Focusing + "  ");
-        var digits = WidestLabel(18, "8:88:88");
         // A compact action has a 21-unit icon, six-unit gap, four-unit
         // padding on each side and three-unit internal hit gutters.
         const int chrome = 21 + 6 + 2 * (4 + 3);
-        var compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
-        var minimum = phase + digits + compactActions + 40;
-        strip.SizeChanged += (_, e) =>
+        double primary = 0, secondary = 0, compactActions = 0, minimum = 0;
+        void Measure()
         {
-            if (!e.WidthChanged) return;
-            var width = e.NewSize.Width;
+            primary = WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer);
+            secondary = WidestLabel(Design.ActionLabelSize, Design.FinishTask, Design.SkipBreak, Design.EndSession);
+            var phase = WidestLabel(Design.Metadata, "Break paused  ", "Counting up  ", Design.Focusing + "  ");
+            var digits = WidestLabel(18, "8:88:88");
+            compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
+            minimum = phase + digits + compactActions + 40;
+            if (strip.ActualWidth > 0) Arrange(strip.ActualWidth);
+        }
+        void Arrange(double width)
+        {
             var mode = WorkspaceLayout.PlayerAt(width);
             bool stacked = mode == PlayerLayout.Stacked || width < minimum;
             bool compact = !stacked && (mode == PlayerLayout.Compact || width < minimum + 48);
@@ -68,7 +98,10 @@ static partial class UI
             Grid.SetColumnSpan(actions, stacked ? 2 : 1);
             actions.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
             actions.Margin = new Thickness(0, stacked ? 2 : 0, stacked ? 0 : compact ? 4 : 8, stacked ? 5 : 0);
-        };
+        }
+        Measure();
+        OnTypeChange(strip, Measure);
+        strip.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(e.NewSize.Width); };
         return strip;
     }
 
@@ -79,7 +112,9 @@ static partial class UI
         display.TextWrapping = TextWrapping.NoWrap;
         Typography.SetNumeralAlignment(display, FontNumeralAlignment.Tabular);
         display.Inlines.Clear();
-        display.Inlines.Add(new Run(phase + (hidden ? "" : "  ")) { FontSize = TypeSize(Design.Metadata) });
+        var status = new Run(phase + (hidden ? "" : "  "));
+        SizeRun(status, Design.Metadata);
+        display.Inlines.Add(status);
         display.Inlines.Add(digits);
     }
 

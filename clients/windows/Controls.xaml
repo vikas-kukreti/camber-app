@@ -80,6 +80,11 @@
             <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="{DynamicResource TaskDetailSize}"/>
         </StackPanel>
     </DataTemplate>
+    <!-- A native group and native radio buttons expose selection to UIA.
+         The form already supplies the visible heading. -->
+    <ControlTemplate x:Key="PresetGroup" TargetType="GroupBox">
+        <ContentPresenter/>
+    </ControlTemplate>
     <Style x:Key="Action" TargetType="ButtonBase">
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>

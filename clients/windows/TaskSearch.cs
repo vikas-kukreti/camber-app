@@ -59,8 +59,13 @@ sealed partial class Agenda
             ItemTemplate = (DataTemplate)Application.Current.FindResource("TaskMatch")
         };
         results.Resources["TaskHeading"] = Body;
-        results.Resources["TaskHeadingSize"] = TypeSize(Design.TaskTitle);
-        results.Resources["TaskDetailSize"] = TypeSize(Design.Metadata);
+        void SizeResults()
+        {
+            results.Resources["TaskHeadingSize"] = TypeSize(Design.TaskTitle);
+            results.Resources["TaskDetailSize"] = TypeSize(Design.Metadata);
+        }
+        SizeResults();
+        OnTypeChange(results, SizeResults);
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results, Design.SearchTasks);
         body.Children.Add(results);

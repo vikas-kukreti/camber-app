@@ -13,6 +13,7 @@ namespace Planner.Components;
 sealed class NavigationItem : Button
 {
     readonly System.Windows.Shapes.Path icon;
+    readonly Border symbolBox;
     readonly TextBlock label;
     readonly TextBlock count = Text("", Design.Metadata, Muted);
 
@@ -27,8 +28,11 @@ sealed class NavigationItem : Button
         BorderThickness = new Thickness(0);
         icon = Glyph(symbol, Muted, Design.SidebarIconSize);
         label = Text(title, Design.SidebarLabelSize, Muted);
-        label.Margin = new Thickness(Design.SidebarIconGap, 0, 0, 0);
-        Content = ReadingRow(label, new Border { Width = Design.MobileIcon, Child = icon }, label, count);
+        symbolBox = new Border { Width = Design.MobileIcon, Child = icon };
+        var row = ReadingRow(label, symbolBox, label, count);
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Content = row;
         ToolTip = hint ?? title;
         AutomationProperties.SetName(this, hint ?? title);
         Click += (_, _) =>
@@ -59,14 +63,22 @@ sealed class NavigationItem : Button
             : null);
     }
 
-    internal void SetCompact(bool compact, double scale)
+    internal void ArrangeLabel(bool compact, bool stacked, double labelSize, double countSize)
     {
         label.Visibility = count.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        label.FontSize = TypeSize(Design.SidebarLabelSize) * scale;
-        count.FontSize = TypeSize(Design.Metadata) * scale;
+        label.FontSize = labelSize;
+        label.Margin = new Thickness(stacked ? 0 : Design.SidebarIconGap, 0, 0, 0);
+        Grid.SetRow(label, stacked ? 1 : 0);
+        Grid.SetColumn(label, stacked ? 0 : 1);
+        Grid.SetColumnSpan(label, stacked ? 3 : 1);
+        Grid.SetColumnSpan(symbolBox, stacked ? 3 : 1);
+        label.TextAlignment = stacked ? TextAlignment.Center : TextAlignment.Left;
+        count.HorizontalAlignment = HorizontalAlignment.Right;
+        count.FontSize = countSize;
         Width = compact ? 52 : double.NaN;
         HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-        Padding = compact ? new Thickness(0) : new Thickness(Design.SidebarInset, 0, Design.SidebarInset, 0);
+        var vertical = stacked ? 4 : 0;
+        Padding = compact ? new Thickness(0) : new Thickness(Design.SidebarInset, vertical, Design.SidebarInset, vertical);
         HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
     }
 
@@ -93,6 +105,7 @@ sealed class NavigationPane : Border
         BorderBrush = Edge;
         BorderThickness = new Thickness(0, 0, 1, 0);
         Child = items = ReadingColumn(destinations, destinations, tools);
+        OnTypeChange(this, ArrangeLabels);
     }
 
     internal NavigationItem Add(string title, string symbol, Action action, bool utility = false, string? hint = null)
@@ -109,13 +122,28 @@ sealed class NavigationPane : Border
         items.Margin = new Thickness(layout.Inset, top, layout.Inset, bottom);
         if (Width == layout.Sidebar) return;
         Width = layout.Sidebar;
-        // A fixed-width sidebar needs a common size for all six labels. Grow
-        // them together until the longest utility or the Inbox count fills it.
-        var room = Width - BorderThickness.Right - 4 * layout.Inset - Design.MobileIcon - Design.SidebarIconGap;
-        var required = Math.Max(WidestLabel(Design.SidebarLabelSize, "Suggestions", "Upcoming"),
-            WidestLabel(Design.SidebarLabelSize, "Inbox") + 6 + WidestLabel(Design.Metadata, "999+"));
-        var scale = layout.Compact ? 1 : Math.Min(1, room / required);
+        ArrangeLabels();
+    }
+
+    void ArrangeLabels()
+    {
+        var compact = Width == Design.RailWidth;
+        var room = Width - BorderThickness.Right - 4 * Design.SidebarInset;
+        var longest = WidestLabel(Design.SidebarLabelSize, "Suggestions", "Upcoming");
+        var number = WidestLabel(Design.Metadata, "999+");
+        var inbox = WidestLabel(Design.SidebarLabelSize, "Inbox") + 6 + number;
+        var stacked = !compact && Math.Max(longest, inbox) + Design.MobileIcon + Design.SidebarIconGap > room;
+        // Use the full width on a second line before limiting the type size.
+        var size = TypeSize(Design.SidebarLabelSize);
+        var countSize = TypeSize(Design.Metadata);
+        if (stacked)
+        {
+            size *= Math.Min(1, (room - 2) / longest);
+            // Leave a gap between the centered symbol and the trailing count.
+            var available = (room - Design.MobileIcon) / 2 - 6;
+            countSize *= Math.Min(1, available / number);
+        }
         foreach (var group in new[] { destinations, tools })
-            foreach (NavigationItem item in group.Children) item.SetCompact(layout.Compact, scale);
+            foreach (NavigationItem item in group.Children) item.ArrangeLabel(compact, stacked, size, countSize);
     }
 }

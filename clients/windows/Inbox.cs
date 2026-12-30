@@ -40,6 +40,7 @@ sealed partial class Agenda
         bool done = (bool)task["done"]!;
         var label = Text(title, Design.TaskTitle, done ? Muted : Ink);
         label.MaxHeight = TypeSize(92);
+        OnTypeChange(label, () => label.MaxHeight = TypeSize(92));
         label.TextTrimming = TextTrimming.CharacterEllipsis;
         if (done) label.TextDecorations = TextDecorations.Strikethrough;
         var body = new StackPanel();
