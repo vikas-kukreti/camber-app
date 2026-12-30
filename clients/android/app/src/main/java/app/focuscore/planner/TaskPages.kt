@@ -257,7 +257,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         visibility = if (tasks.isEmpty()) View.GONE else View.VISIBLE
     }
     var request: JSONObject? = null
-    val start = barButton(Design.startFocus, R.drawable.play_solid, ink, paper) {
+    val start = barButton(Design.startFocus, R.drawable.play_solid, accent, paper) {
         val minutes = input.text.toString().toIntOrNull() ?: 0
         if ((countUp || minutes in 1..1440) && !picker.closing) {
             request = focusRequest(chosen, countUp, minutes, skip.isChecked)

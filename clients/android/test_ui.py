@@ -880,6 +880,7 @@ def locked_timer():
         tap("Pause")
         find("Resume")
         capture("locked-focus")
+        check_timer_action("locked-focus", "Resume")
         tap("Resume")
         find("Pause")
         assert find("Hide timer") == hide, "Lock screen controls moved after Resume"
@@ -1031,6 +1032,22 @@ def check_inbox(name, channel):
             assert edge.getextrema() == ((channel, channel),) * 3, (name, edge.getextrema())
         check_bars(image, channel == 0)
     return heading
+
+
+def check_timer_action(name, action):
+    bounds = find(action)
+    with Image.open(out / f"{name}.png") as image:
+        pixels = image.convert("RGB")
+        button = pixels.crop(bounds)
+        w, h = button.size
+        night = pixels.getpixel((2, image.height // 2))[0] < 128
+        signal = (131, 213, 166) if night else (17, 92, 59)
+        canvas = (0, 0, 0) if night else (255, 255, 255)
+        colors = {color: count for count, color in button.getcolors(w * h)}
+        assert colors.get(signal, 0) > w * h * .25, (name, bounds, signal)
+        # Ignore the corners outside the capsule when checking the symbol.
+        center = button.crop((w // 4, h // 4, w * 3 // 4, h * 3 // 4))
+        assert any(color == canvas for _, color in center.getcolors(w * h)), (name, bounds, canvas)
 
 
 def check_sheet(name, title, action, night=False):
@@ -1388,6 +1405,7 @@ def scenario():
     tap("Start Write project brief")
     find("Focusing")
     capture("06-fullscreen")
+    check_timer_action("06-fullscreen", "Pause")
     check_sheet("06-fullscreen", "Write project brief", "Back to plan")
     tap("Hide time")
     find("Show time")
@@ -1403,6 +1421,7 @@ def scenario():
     tap("Back to plan")
     find("Expand timer")
     capture("05-timer")
+    check_timer_action("05-timer", "Pause")
     with Image.open(out / "05-timer.png") as image:
         check_bars(image, False)
     timer_notification("05-notification")
@@ -1430,6 +1449,7 @@ def scenario():
     tap("Pause")
     find("Resume")
     capture("06-paused")
+    check_timer_action("06-paused", "Resume")
     check_sheet("06-paused", "Write project brief", "Back to plan")
     timer_notification("06-notification", paused=True)
     standard_notification("06-paused-shade")
@@ -1445,6 +1465,7 @@ def scenario():
     find("Paused", ("text",))
     assert device(text="Write project brief").count == 1
     capture("06-paused-card")
+    check_timer_action("06-paused-card", "Resume")
     timer_tabs()
     find("Paused · Write project brief")
     tap("Resume")
@@ -1653,6 +1674,7 @@ def scenario():
     tap("Start Review design notes")
     find(r"1:\d\d:\d\d")
     capture("11-small-long-focus")
+    check_timer_action("11-small-long-focus", "Pause")
     check_sheet("11-small-long-focus", "Review design notes", "Back to plan", night=True)
     tap("Back to plan")
     find("Expand timer")
@@ -1661,6 +1683,7 @@ def scenario():
     find("Paused · Review design notes", role="android.widget.TextView")
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
+    check_timer_action("11-small-long-pause", "Resume")
     # A paused timer keeps the digits still while the action labels stack.
     # Retrace the same gesture to check the reverse path too.
     left, top, right, bottom = find("Expand timer")

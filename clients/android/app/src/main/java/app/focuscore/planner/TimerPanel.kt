@@ -26,7 +26,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
     private val phaseBox = Rect()
     private val toggleBox = Rect()
     private val tint = android.animation.ArgbEvaluator()
-    private val toggleFace = host.controlFace(host.ink)
+    private val toggleFace = host.controlFace(host.accent)
     private val finishFace = host.controlFace(host.secondary)
     private val lettering = Paint()
     private val parts = arrayOf<Any>("session-caption", "session-phase", "session-clock", "session-rail",
@@ -167,21 +167,16 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f, 1f)
         val show = ((scale - .3f) / .7f).coerceIn(0f, 1f)
         if (show == 0f) return
-        val endX = label.left + label.width * .5f - target.width * .5f
+        val endX = label.x + label.width * .5f - target.width * .5f
         val lx = if (labelled) {
-            val startX = startLabel.left + startLabel.width * .5f - source.width * .5f
+            val startX = startLabel.x + startLabel.width * .5f - source.width * .5f
             startX + (endX - startX) * p
         } else endX * scale + kotlin.math.sign(endX) * icon.width * .5f * (1f - scale)
-        if (target.tag == TimerAction.Toggle) change.draw(this, TimerAction.Toggle, cx + lx, cy, scale, show)
         part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, show * label.alpha)
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (opening >= 1f || player.childCount == 0) {
-            super.dispatchDraw(canvas)
-            change.draw(canvas)
-            return
-        }
+        if (opening >= 1f || player.childCount == 0) return super.dispatchDraw(canvas)
         val p = opening
         fun range(start: Float, length: Float) = ((p - start) / length).coerceIn(0f, 1f)
         fun mix(start: Float, end: Float, fraction: Float = p) = start + (end - start) * fraction
@@ -299,7 +294,6 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 val x = ink.exactCenterX()
                 bounds(parent, view, ink, ink = false)
                 val scale = size / view.textSize
-                if (key == "session-phase") change.draw(canvas, key, cx, y, scale, alpha)
                 canvas.part(view, cx - (x - ink.left) * scale, y - view.height * .5f * scale,
                     scale, scale, alpha * view.alpha)
             }

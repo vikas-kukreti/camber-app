@@ -341,12 +341,16 @@ class Agenda : Surfaces() {
         fun anchored() = showingTimer && plan.player.isShown && plan.player.childCount > 0 && plan.player.height > 0
         focusLayer.sheetMotion(this, focusPanel, anchor = {
             (startBounds?.top ?: if (anchored()) plan.player.top else pages.height) - focusPanel.top
-        }) { visible ->
+        }, timer = { showingTimer }) { visible ->
             val shared = visible < 1f && startBounds == null && anchored()
             if (shared) plan.player.animate().cancel()
             if (shared) plan.player.translationY = 0f
             plan.player.alpha = if (shared) 0f else 1f
-            plan.dock.alpha = if (shared) (1f - 3f * visible).coerceAtLeast(0f) else 1f
+            // Retire the whole toolbar, including Search and More, with the
+            // dock before the timer header appears. Keep the list measured.
+            val controls = if (showingTimer) (1f - 3f * visible).coerceAtLeast(0f) else 1f
+            plan.bar.alpha = controls
+            plan.dock.alpha = controls
             focusPanel.place(if (shared) visible else 1f)
             if (visible < 1f && (startBounds != null || shared)) {
                 outline.collapsed = 1f - visible
@@ -747,7 +751,11 @@ class Agenda : Surfaces() {
 
     private fun planner(plan: Plan) =
         PlanFrame(this, plan.pager, plan.bar, plan.undo, plan.actions, plan.player, plan.dock).apply {
-            plannerInsets({ plan.capture.field.hasFocus() }, ::applyInsets)
+            plannerInsets({ plan.capture.field.hasFocus() }) { left, top, right, bottom ->
+                applyInsets(left, top, right, bottom)
+                // Adding the timer layer redispatches insets during the first drag.
+                if (showingTimer) plan.dock.alpha = plan.bar.alpha
+            }
         }
 
     private fun canSwipeTab(x: Float, y: Float): Boolean {

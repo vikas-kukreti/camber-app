@@ -2,19 +2,16 @@ package app.focuscore.planner
 
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
-import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.text.Layout
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 
 internal data class TimerIdentity(val id: String, val hidden: Boolean)
 
-/** The plan replaces the contents of both timer hosts on a sync. Keep only
- * measured positions and the outgoing phase/action lettering. In particular,
- * never retain a clock, a clickable view or an image of the old timer. */
+/** Keep the displayed geometry and tint across a sync. Only the live session
+ * supplies the phase, action, symbol and clock, even on an interrupted change. */
 internal class TimerChange(private val root: ViewGroup) {
     private val compact = root is TimerHandle
     private val keys = arrayOf<Any>("session-caption", "session-phase", "session-clock", "session-rail",
@@ -22,12 +19,10 @@ internal class TimerChange(private val root: ViewGroup) {
     private val tint = ArgbEvaluator()
     private var animation: ValueAnimator? = null
     private var before: Frame? = null
-    private var outgoing: List<Mark> = emptyList()
 
-    private data class Mark(val key: Any, val x: Float, val y: Float, val alpha: Float, val text: Layout)
     private data class Frame(
-        val identity: TimerIdentity, val phase: String, val color: Int, val field: Int?,
-        val positions: Map<Any, Rect>, val labels: List<Mark>, val toggleIconX: Float?,
+        val identity: TimerIdentity, val phase: String, val alpha: Float, val color: Int, val field: Int?,
+        val positions: Map<Any, Rect>, val toggleIconX: Float?,
     )
 
     private fun bounds(content: ViewGroup, view: View): Rect {
@@ -45,30 +40,18 @@ internal class TimerChange(private val root: ViewGroup) {
         animation?.cancel()
         animation = null
         before = null
-        outgoing = emptyList()
     }
 
     fun removed(content: View) {
-        val previous = outgoing
         reset()
         val identity = content.tag as? TimerIdentity ?: return
         if (content !is ViewGroup || content.width == 0 || !root.isShown || !ValueAnimator.areAnimatorsEnabled()) return
         val phase = content.findViewWithTag<TextView>("session-phase") ?: return
         val positions = mutableMapOf<Any, Rect>()
         for (key in keys) content.findViewWithTag<View>(key)?.let { positions[key] = bounds(content, it) }
-        val labels = previous.toMutableList()
-        fun remember(view: TextView) {
-            if (view.visibility != View.VISIBLE || view.alpha <= 0f) return
-            val layout = view.layout ?: return
-            val box = bounds(content, view)
-            labels += Mark(view.tag ?: TimerAction.Toggle, (box.left + view.compoundPaddingLeft).toFloat(),
-                (box.top + view.baseline - layout.getLineBaseline(0)).toFloat(), view.alpha, text = layout)
-        }
-        remember(phase)
         val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
-        (toggle?.getChildAt(1) as? TextView)?.let(::remember)
-        before = Frame(identity, phase.text.toString(), phase.currentTextColor, card(content)?.color?.defaultColor,
-            positions, labels, toggle?.getChildAt(0)?.x)
+        before = Frame(identity, phase.text.toString(), phase.alpha, phase.currentTextColor,
+            card(content)?.color?.defaultColor, positions, toggle?.getChildAt(0)?.x)
     }
 
     fun layout(content: View?) {
@@ -78,10 +61,8 @@ internal class TimerChange(private val root: ViewGroup) {
             !ValueAnimator.areAnimatorsEnabled()) return
         val phase = content.findViewWithTag<TextView>("session-phase") ?: return
         val name = phase.text.toString()
-        if (old.phase == name && old.labels.none { it.alpha < 1f }) return
-        // An early reversal can bring back the phase still fading out. Pick
-        // up its displayed opacity instead of taking the same words to zero.
-        val returning = old.labels.firstOrNull { it.key == "session-phase" && it.text.text.toString() == name }
+        if (old.phase == name && old.alpha == 1f) return
+        val initialAlpha = if (old.alpha < 1f) old.alpha else .85f
         val color = phase.currentTextColor
         val surface = card(content)
         val field = surface?.color?.defaultColor
@@ -120,40 +101,15 @@ internal class TimerChange(private val root: ViewGroup) {
                     view.translationX = x * (1f - p)
                     view.translationY = y * (1f - p)
                 }
-                val enter = if (returning == null) ((p - .45f) / .55f).coerceIn(0f, 1f)
-                    else returning.alpha + (1f - returning.alpha) * p
-                val exit = if (returning == null) (1f - p / .45f).coerceAtLeast(0f) else 0f
-                phase.alpha = enter
-                toggle?.getChildAt(1)?.alpha = enter
-                // Track the caption's new width without fading the live action.
+                phase.alpha = initialAlpha + (1f - initialAlpha) * p
+                // Move the live pair together as the caption changes width.
+                // Never paint the previous verb beside the new symbol.
                 icon?.translationX = shift * (1f - p)
+                toggle?.getChildAt(1)?.translationX = shift * (1f - p)
                 detail?.alpha = p
-                outgoing = if (exit > 0f) old.labels.map { label -> label.copy(alpha = label.alpha * exit) } else emptyList()
                 if (root is TimerPanel && root.opening < 1f) root.place(root.opening) else root.invalidate()
                 if (p == 1f) animation = null
             }
         }.also { it.start() }
-    }
-
-    fun draw(canvas: Canvas, key: Any? = null, x: Float = 0f, y: Float = 0f, scale: Float = 1f, opacity: Float = 1f) {
-        for (label in outgoing) {
-            if (key != null && key != label.key) continue
-            val save = canvas.save()
-            if (key == null) {
-                canvas.translate(label.x + root.paddingLeft, label.y + if (compact) root.height else root.paddingTop)
-            } else {
-                // A remote pause can arrive while the finger is still down.
-                // Use the moving part's center instead of either resting layout.
-                canvas.translate(x, y)
-                canvas.scale(scale, scale)
-                label.text.let { canvas.translate(-(it.getLineLeft(0) + it.getLineRight(0)) * .5f, -it.height * .5f) }
-            }
-            val a = (label.alpha * opacity * 255).toInt()
-            label.text.let {
-                canvas.saveLayerAlpha(0f, 0f, it.width.toFloat(), it.height.toFloat(), a)
-                it.draw(canvas)
-            }
-            canvas.restoreToCount(save)
-        }
     }
 }

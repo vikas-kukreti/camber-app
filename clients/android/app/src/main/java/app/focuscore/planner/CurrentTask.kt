@@ -1,7 +1,6 @@
 package app.focuscore.planner
 
 import android.content.Context
-import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.InsetDrawable
@@ -72,11 +71,6 @@ internal class TimerHandle(
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
         change.layout(getChildAt(0))
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-        super.dispatchDraw(canvas)
-        change.draw(canvas)
     }
 
     override fun onDetachedFromWindow() {
@@ -218,7 +212,7 @@ internal fun Agenda.compactPlayer(
     }
     // Keep the same face as the expanded timer, including during a drag.
     val toggle = pauseButton(session).apply {
-        background = InsetDrawable(controlFace(ink), dp(3))
+        background = InsetDrawable(controlFace(accent), dp(3))
         tooltipText = contentDescription
     }
     val toggleLabel = toggle.getChildAt(1) as TextView
@@ -372,6 +366,9 @@ private fun Agenda.playerTiming(session: JSONObject, status: String, tint: Int, 
             val time = if (session.optBoolean("preparing")) "00:05" else clock.text.toString()
             val together = phaseWidth + gap + clock.paint.measureText(time) + dp(2) <= available
             orientation = if (together) HORIZONTAL else VERTICAL
+            // Reserve the actual slot as well as checking it fits. On resume
+            // the longer live phase must not run into the previous clock position.
+            phase.layoutParams.width = if (together) kotlin.math.ceil(phaseWidth).toInt() else LayoutParams.WRAP_CONTENT
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
     }

@@ -181,7 +181,7 @@ class TimerMotionTest {
                     }
                     rail.inset(-6, -6)
                     for (y in rail.top until rail.bottom) for (x in rail.left until rail.right) {
-                        if (base[y * width + x] == host.ink)
+                        if (base[y * width + x] == host.accent || base[y * width + x] == host.ink)
                             fail("$width dp at $percent%: action at ($x, $y) within 6dp of the rail")
                     }
                 }
@@ -240,6 +240,14 @@ class TimerMotionTest {
                         frame(p, base)
                         compact.imageAlpha = 255
                         expanded.imageAlpha = 255
+                        if (action == TimerAction.Toggle) {
+                            val glyph = changedPixels(pixels, base, 320)
+                            assertEquals("primary face at $p", Design.focusSignal(host.dark),
+                                base[glyph.centerY() * 320 + glyph.centerX()])
+                            assertTrue("canvas glyph at $p", pixels.indices.any {
+                                pixels[it] != base[it] && pixels[it] == host.paper
+                            })
+                        }
                         return pixels.indices.sumOf { kotlin.math.abs(Color.green(pixels[it]) - Color.green(base[it])) }
                     }
                     val reference = ink(0f)
@@ -345,7 +353,22 @@ class TimerMotionTest {
         fun frames(count: Int) = repeat(count) { main.idleFor(Duration.ofMillis(16)) }
         fun fill(): Int {
             val toggle = player.findViewWithTag<LinearLayout>(TimerAction.Toggle)
-            assertEquals("the active glyph stays opaque during a phase change", 1f, toggle.getChildAt(0).alpha, 0f)
+            val icon = toggle.getChildAt(0)
+            val caption = toggle.getChildAt(1) as TextView
+            val paused = !session.isNull("pause")
+            assertEquals(if (paused) Design.resumeTimer else Design.pauseTimer, caption.text.toString())
+            assertEquals(session.phase(), phase().text.toString())
+            val clock = player.findViewWithTag<SessionClock>("session-clock")
+            assertTrue("live phase touches clock", phase().x + phase().width + host.dp(8) <= clock.x)
+            assertEquals(1f, icon.alpha, 0f)
+            assertEquals(1f, caption.alpha, 0f)
+            assertEquals(icon.translationX, caption.translationX, .001f)
+            assertTrue(caption.x >= icon.x + icon.width)
+            val button = Bitmap.createBitmap(toggle.width, toggle.height, Bitmap.Config.ARGB_8888)
+            toggle.draw(Canvas(button))
+            // A filled triangle covers the center; the gap between pause bars does not.
+            assertEquals(if (paused) host.paper else host.accent,
+                button.getPixel((icon.x + icon.width * .5f).toInt(), toggle.height / 2))
             val bar = player.findViewWithTag<TimerRail>("session-rail")
             val bounds = Rect(0, 0, bar.width, bar.height)
             player.offsetDescendantRectToMyCoords(bar, bounds)
@@ -385,6 +408,14 @@ class TimerMotionTest {
             frames(14)
             assertEquals(running, fill())
             assertEquals(1f, phase().alpha, 0f)
+            session.put("pause", now)
+            update()
+            repeat(18) { frames(1); fill() }
+            assertEquals(paused, fill())
+            session.remove("pause")
+            update()
+            repeat(18) { frames(1); fill() }
+            assertEquals(running, fill())
             session.put("pause", now)
             update()
             frames(5)

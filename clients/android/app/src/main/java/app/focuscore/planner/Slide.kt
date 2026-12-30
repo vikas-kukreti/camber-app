@@ -12,13 +12,15 @@ import android.view.VelocityTracker
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Keep the backdrop fixed behind the system bars while only the rounded surface moves. */
 internal fun ViewGroup.sheetMotion(
-    host: Agenda, panel: View, anchor: (() -> Int)? = null, progress: ((Float) -> Unit)? = null,
+    host: Agenda, panel: View, anchor: (() -> Int)? = null, timer: () -> Boolean = { false },
+    progress: ((Float) -> Unit)? = null,
 ): Slide {
     val dim = 87
-    val scrim = ColorDrawable(Color.BLACK).apply { alpha = dim }
+    val scrim = ColorDrawable(Color.argb(dim, 0, 0, 0))
     background = scrim
     val radius = host.dp(Design.bannerRadius).toFloat()
     panel.background = host.shape(host.card, 0).apply {
@@ -26,7 +28,12 @@ internal fun ViewGroup.sheetMotion(
     }
     panel.clipToOutline = true
     return Slide(panel, vertical = true, anchor = anchor) { visible ->
-        scrim.alpha = (dim * visible).toInt()
+        scrim.color = if (timer()) {
+            // Fade the mounted plan into its own canvas, beneath the moving
+            // timer. Keep the first 15% clear and finish by 65% on either path.
+            val alpha = (255 * ((visible - .15f) / .5f).coerceIn(0f, 1f)).roundToInt()
+            (host.paper and 0xffffff) or (alpha shl 24)
+        } else Color.argb((dim * visible).toInt(), 0, 0, 0)
         progress?.invoke(visible)
     }
 }

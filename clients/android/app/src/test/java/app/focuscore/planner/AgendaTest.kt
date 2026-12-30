@@ -544,6 +544,7 @@ class AgendaTest {
         fun field() = page().tree().filterIsInstance<EditText>().single()
         until { root().tree().any { it.contentDescription == Design.focusDuration } }
         root().tree().first { it.contentDescription == Design.focusDuration }.performClick()
+        checkPrimary(controller.get(), page().fieldAction!!)
         page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }.performClick()
         assertEquals("45", field().text.toString())
         fun adjust(name: String) = page().tree().first { it.contentDescription == name }.performClick()
@@ -656,6 +657,12 @@ class AgendaTest {
         val face = (button.background as InsetDrawable).drawable as GradientDrawable
         assertEquals(GradientDrawable.OVAL, face.shape)
         return face.color!!.defaultColor
+    }
+
+    private fun checkPrimary(host: Surfaces, button: View) {
+        val face = (button.background as InsetDrawable).drawable as GradientDrawable
+        assertEquals(Design.focusSignal(host.dark), face.color!!.defaultColor)
+        assertEquals(host.paper, ((button as ViewGroup).getChildAt(1) as TextView).currentTextColor)
     }
 
     private fun until(check: () -> Boolean) {
@@ -950,6 +957,74 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w329dp-h658dp-night-420dpi")
+    fun liftingTimerFadesPlannerInPlaceAndReversesBeforeTheHeadersMeet() {
+        RuntimeEnvironment.setFontScale(1.2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { app.view != null && root.tree().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        try {
+            val tasks = JSONArray()
+            for (i in 0..14) tasks.put(JSONObject().put("id", "$i").put("version", "1")
+                .put("title", if (i == 0) "Review design notes" else "Task $i")
+                .put("day", LocalDate.now().toString()).put("done", false).put("repeat", "none").put("minutes", 90))
+            val now = System.currentTimeMillis()
+            val session = JSONObject().put("task", "0").put("title", "Review design notes").put("id", "s")
+                .put("resting", false).put("start", now - 4000).put("end", now + 90 * 60000 - 4000).put("pause", now)
+            val state = JSONObject(original.toString()).put("session", session).put("tasks", tasks)
+            app.view = state
+            app.listener!!(state)
+            main.idleFor(Duration.ofMillis(350))
+            val plan = root.tree().filterIsInstance<PlanFrame>().single()
+            val player = plan.tree().filterIsInstance<TimerHandle>().single()
+            val dock = plan.tree().filterIsInstance<PlanDock>().single()
+            val bar = plan.tree().single { it.contentDescription == Design.searchTasks }.parent.parent as View
+            val scroll = plan.tree().filterIsInstance<CalendarScroll>().single()
+            scroll.scrollTo(0, host.dp(100))
+            val y = scroll.scrollY
+            assertTrue(y > 0)
+            val slop = android.view.ViewConfiguration.get(host).scaledTouchSlop
+            fun touch(action: Int, p: Float) {
+                val dy = if (action == MotionEvent.ACTION_DOWN) 0f else p * player.top + slop
+                val event = MotionEvent.obtain(0, 0, action, player.width * .35f, player.height * .5f - dy, 0)
+                player.dispatchTouchEvent(event)
+                event.recycle()
+                main.idleFor(Duration.ofMillis(32))
+            }
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            touch(MotionEvent.ACTION_DOWN, 0f)
+            for (p in listOf(.1f, .15f, .4f, .55f, .65f, .82f, 1f, .82f, .4f, .15f, .1f)) {
+                touch(MotionEvent.ACTION_MOVE, p)
+                val panel = root.tree().filterIsInstance<TimerPanel>().single()
+                assertEquals(p, panel.opening, .001f)
+                assertEquals(1f, panel.alpha, 0f)
+                assertEquals((1f - 3f * p).coerceAtLeast(0f), bar.alpha, .001f)
+                assertEquals(bar.alpha, dock.alpha, .001f)
+                val fade = (panel.parent as View).background as android.graphics.drawable.ColorDrawable
+                assertEquals(host.paper and 0xffffff, fade.color and 0xffffff)
+                assertEquals(((p - .15f) * 2).coerceIn(0f, 1f), fade.alpha / 255f, .003f)
+                assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, plan.importantForAccessibility)
+                assertEquals(y, scroll.scrollY)
+            }
+            touch(MotionEvent.ACTION_CANCEL, .1f)
+            main.idleFor(Duration.ofMillis(400))
+            assertEquals(1f, bar.alpha, 0f)
+            assertEquals(1f, dock.alpha, 0f)
+            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, plan.importantForAccessibility)
+            assertEquals(y, scroll.scrollY)
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            app.view = original
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun remotePauseAndReplacementDuringTimerLift() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
@@ -1023,6 +1098,7 @@ class AgendaTest {
             val root = host.window.decorView
             fun checkWindow(toggle: String) {
                 assertTrue(!host.isFinishing)
+                checkPrimary(host, root.findViewWithTag(TimerAction.Toggle))
                 assertEquals(1, root.tree().count { it is SessionClock })
                 val labels = root.tree().flatMap { sequenceOf(it.contentDescription, (it as? TextView)?.text) }
                     .filterNotNull().joinToString()
@@ -1190,6 +1266,8 @@ class AgendaTest {
                         assertTrue(finishes.none { it.sameAs(glyph) })
                         finishes.add(glyph)
                     } else if (action == TimerAction.Toggle) {
+                        checkPrimary(host, compact)
+                        checkPrimary(host, full)
                         assertEquals(if (paused) "Resume" else "Pause", compact.contentDescription)
                         assertEquals(compact.contentDescription, full.contentDescription)
                         // Count antialiased coverage across the middle: two slim bars or solid play.
@@ -2078,6 +2156,8 @@ class AgendaTest {
         }
         val nodes = view.tree().toList()
         val suggested = nodes.first { it.contentDescription?.startsWith("${Design.suggested}. Start Overdue task") == true }
+        assertEquals(activity.accent, (suggested.background as GradientDrawable).color!!.defaultColor)
+        assertTrue(suggested.tree().filterIsInstance<TextView>().all { it.currentTextColor == activity.paper })
         assertTrue(suggested.tree().filterIsInstance<TextView>().any { it.text == Design.startFocus })
         assertTrue(nodes.indexOf(suggested) < nodes.indexOfFirst { it is TextView && it.text == Design.continueFocus })
         val timed = nodes.filterIsInstance<TextView>().first { it.text == "Timed task" }

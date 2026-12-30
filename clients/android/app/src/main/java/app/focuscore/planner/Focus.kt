@@ -184,7 +184,7 @@ internal fun Surfaces.toggleSession(s: JSONObject) {
 internal fun Surfaces.pauseButton(s: JSONObject): LinearLayout {
     val running = s.isNull("pause")
     val title = if (running) Design.pauseTimer else Design.resumeTimer
-    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid, ink, paper) {
+    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid, accent, paper) {
         toggleSession(s)
     }.apply { tag = TimerAction.Toggle; focusPress() }
 }
@@ -338,7 +338,7 @@ fun Agenda.nextTask(
         }
         return row().apply {
             pad(16, 12)
-            controlSurface(if (suggested) actionFill else paper, Design.cardRadius)
+            controlSurface(if (suggested) accent else paper, Design.cardRadius)
             isFocusable = true
             accessibilityDelegate = buttonRole
             val retained = suggested && task.getString("id") == state.optString("continueTask")
@@ -348,16 +348,16 @@ fun Agenda.nextTask(
             add(
                 column().apply {
                     if (suggested) add(label(if (retained)
-                        "Continue this task" else Design.startFocus, 14, Color.WHITE))
+                        "Continue this task" else Design.startFocus, 14, paper))
                     add(label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
-                        if (suggested) Color.WHITE else ink), gap = if (suggested) 6 else 0)
-                    add(label(details, Design.metadata, if (suggested) Color.WHITE else muted), gap = 4)
+                        if (suggested) paper else ink), gap = if (suggested) 6 else 0)
+                    add(label(details, Design.metadata, if (suggested) paper else muted), gap = 4)
                 },
                 1f,
             )
             square(
                 ImageView(this@nextTask).apply {
-                    setImageDrawable(icon(R.drawable.play_solid, if (suggested) Color.WHITE else accent))
+                    setImageDrawable(icon(R.drawable.play_solid, if (suggested) paper else accent))
                 },
                 Design.mobileIcon,
                 10,
@@ -395,8 +395,8 @@ fun Agenda.nextTask(
                     add(others)
                 }
                 add(button(if (defaultCountUp) "Count up without a task" else Design.continueFocus,
-                    if (tasks.isEmpty()) actionFill else secondary,
-                    if (tasks.isEmpty()) Color.WHITE else accent) { startTimer(preferredStart(null), "") }, gap = 14)
+                    if (tasks.isEmpty()) accent else secondary,
+                    if (tasks.isEmpty()) paper else accent) { startTimer(preferredStart(null), "") }, gap = 14)
                 add(button(Design.addTask, Color.TRANSPARENT, accent, create), gap = 8)
             }
         )
