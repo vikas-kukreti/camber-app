@@ -72,6 +72,7 @@ extension View {
 private struct FittingRow: Layout {
     let spacing: CGFloat
     let verticalSpacing: CGFloat
+    let centered: Bool
 
     private func frames(_ views: Subviews, width: CGFloat?) -> [CGRect] {
         guard let first = views.first else { return [] }
@@ -80,6 +81,19 @@ private struct FittingRow: Layout {
         let total = ideal.width + (trailing.map { spacing + $0.width } ?? 0)
         let available = width.flatMap { $0.isFinite ? $0 : nil } ?? total
         let stacked = total > available
+        // Transport controls share spare space, keeping room for both
+        // reserved verbs. Let them use separate lines only as a last resort.
+        if centered, let trailing {
+            if stacked {
+                return [CGRect(x: 0, y: 0, width: available, height: ideal.height),
+                        CGRect(x: 0, y: ideal.height + verticalSpacing, width: available, height: trailing.height)]
+            }
+            let equal = (available - spacing) / 2
+            let firstWidth = min(max(ideal.width, equal), available - spacing - trailing.width)
+            let height = max(ideal.height, trailing.height)
+            return [CGRect(x: 0, y: 0, width: firstWidth, height: height),
+                    CGRect(x: firstWidth + spacing, y: 0, width: available - firstWidth - spacing, height: height)]
+        }
         let room = stacked ? available : available - (total - ideal.width)
         let leading = first.sizeThatFits(.init(width: max(0, room), height: nil))
         guard let trailing else { return [CGRect(origin: .zero, size: leading)] }
@@ -98,8 +112,8 @@ private struct FittingRow: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (view, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       proposal: ProposedViewSize(frame.size))
+            view.place(at: CGPoint(x: bounds.minX + frame.midX, y: bounds.minY + frame.midY),
+                       anchor: .center, proposal: ProposedViewSize(frame.size))
         }
     }
 }
@@ -117,8 +131,9 @@ struct AdaptiveRow<Content: View>: View {
 
     private var layout: AnyLayout {
         #if os(macOS)
-        if stacks && measureFit && typeSize.isAccessibilitySize {
-            return AnyLayout(FittingRow(spacing: spacing, verticalSpacing: verticalSpacing ?? spacing))
+        if stacks && measureFit && (typeSize.isAccessibilitySize || alignment == .center) {
+            return AnyLayout(FittingRow(spacing: spacing, verticalSpacing: verticalSpacing ?? spacing,
+                                        centered: alignment == .center))
         }
         #endif
         return stacks && typeSize.isAccessibilitySize

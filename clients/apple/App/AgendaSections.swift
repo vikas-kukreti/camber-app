@@ -77,14 +77,14 @@ struct PlanSidebar: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.controlActiveState) private var windowState
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Namespace private var selection
     @FocusState private var focused: String?
     @State private var returnFocus: String?
 
-    private var rail: Bool { width == Design.railWidth }
-
-    private func row(_ item: NavigationItem, page: Destination? = nil, action: @escaping () -> Void) -> some View {
-        SidebarButton(item: item, rail: rail, selected: page.map { $0 == destination },
+    private func row(_ item: NavigationItem, presentation: SidebarPresentation,
+                     page: Destination? = nil, action: @escaping () -> Void) -> some View {
+        SidebarButton(item: item, presentation: presentation, selected: page.map { $0 == destination },
                       selection: selection, focus: $focused) {
             if page == nil { returnFocus = focused == item.title ? item.title : nil }
             action()
@@ -94,14 +94,16 @@ struct PlanSidebar: View {
     private var canRestore: Bool { !showingTool && enabled && windowState == .key }
 
     var body: some View {
+        let presentation = SidebarPresentation(width: width, typeSize: typeSize)
         VStack(spacing: Design.sidebarItemGap) {
             ForEach(Destination.allCases, id: \.self) { item in
-                row(item.navigationItem(inboxCount: inboxCount), page: item) { open(item) }
+                row(item.navigationItem(inboxCount: inboxCount), presentation: presentation, page: item) { open(item) }
             }
             Spacer(minLength: Design.sidebarInset)
-            row(NavigationItem(title: "Suggestions", symbol: "lightbulb", hint: "Suggestions for Today"), action: suggest)
-            row(NavigationItem(title: "Settings", symbol: "slider.horizontal.3"), action: preferences)
-        }.padding(.horizontal, rail ? Design.railInset : Design.sidebarInset)
+            row(NavigationItem(title: SidebarPresentation.suggestions, symbol: "lightbulb", hint: "Suggestions for Today"),
+                presentation: presentation, action: suggest)
+            row(NavigationItem(title: "Settings", symbol: "slider.horizontal.3"), presentation: presentation, action: preferences)
+        }.padding(.horizontal, presentation.inset)
             .padding(.top, short ? 12 : 22)
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
