@@ -53,12 +53,13 @@ struct SidebarButton: View {
     let rail: Bool
     let selected: Bool?
     let selection: Namespace.ID
-    let focused: Bool
+    let focus: FocusState<String?>.Binding
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var hovered = false
+    private var focused: Bool { focus.wrappedValue == item.title }
 
     private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous) }
     private var tileWidth: CGFloat? { rail ? 52 : nil }
@@ -129,18 +130,23 @@ struct SidebarButton: View {
             }
         }
         .buttonStyle(Press(scale: 1, brighten: false))
+        // The default activation-only focus policy excludes buttons when
+        // macOS Keyboard Navigation is off. Make the sidebar a keyboard
+        // selection surface and bind focus to each row's own focus node.
+        .focusable(true, interactions: .edit)
+        .focused(focus, equals: item.title)
         .focusEffectDisabled()
+        .onKeyPress(keys: [.return, .space], phases: .down) { key in
+            guard focused, key.modifiers.isEmpty else { return .ignored }
+            action()
+            return .handled
+        }
         .overlay {
             if focused {
                 tile.strokeBorder(accent, lineWidth: 2).frame(width: tileWidth).allowsHitTesting(false)
             }
         }
         .onHover { hovered = $0 }
-        .onKeyPress(.return) {
-            guard focused else { return .ignored }
-            action()
-            return .handled
-        }
         .navigationLabel(item, selected: selected)
         #if FOCUS_SMOKE_TEST
         .onReceive(ClockRenderProbe.previewSidebarHover) { hovered = $0 == item.title }

@@ -16,7 +16,9 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: bash clients/apple/build.sh iphonesimulator
+      - run: |
+          sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=IMMERSIVE_FIXTURE build/' clients/apple/build.sh > clients/apple/verify.sh
+          bash clients/apple/verify.sh iphonesimulator
       - name: Exercise planner in iPhone simulator
         run: |
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[] | .[] | select(.name|startswith("iPhone"))] | last | .udid')
@@ -96,6 +98,31 @@ jobs:
           capture today-end logged-end
           xcrun simctl ui "$device" appearance dark
           capture today-end logged-end-dark
+          immersive() {
+            SIMCTL_CHILD_TEST_IMMERSIVE=timer SIMCTL_CHILD_TEST_CASE="$1" SIMCTL_CHILD_TEST_STEP="$2" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
+            sleep 5
+            xcrun simctl io "$device" screenshot "screens/immersive-$1-$2.png"
+          }
+          immersive paused 0
+          sleep 52
+          xcrun simctl io "$device" screenshot screens/immersive-before.png
+          xcrun simctl io "$device" recordVideo --codec=h264 screens/relocation.mp4 &
+          rec=$!
+          sleep 7
+          kill -INT "$rec"
+          wait "$rec" || true
+          xcrun simctl io "$device" screenshot screens/immersive-shift.png
+          immersive running 0
+          immersive running 1
+          immersive break 2
+          immersive free 3
+          immersive count-up 4
+          xcrun simctl ui "$device" appearance light
+          xcrun simctl ui "$device" content_size accessibility-large
+          immersive long 5
+          immersive long 6
+          immersive hidden 7
+          immersive running 8
       - uses: actions/upload-artifact@v7
         if: always()
         with:
