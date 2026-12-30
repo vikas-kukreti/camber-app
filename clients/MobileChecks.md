@@ -31,6 +31,7 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 - Focus Countdown and Count up with each mode selected in turn. Check at least 4dp between the label and the inside of the focus outline, including the rounded ends. Decrease 1,440 to 1,435 and Tab to the newly enabled increment button.
 - After a short Count up session on iPhone, scroll the complete focused-time summary and Count up button into view while **Time saved** is still visible. Check the space between the button and notice again at 320 × 568 points with enlarged text.
 - Expand, pause and collapse a running timer. Inspect the unfiltered accessibility tree at each endpoint. Only the visible player should report the current duration and timer actions. Check that planner navigation returns on collapse.
+- After collapsing on Upcoming, tap Today and return to Upcoming. Verify the selected tab, calendar and paused reading on each screen. Reopen the timer from the compact reading, then end the session and check that the capture controls return. A visible dock with enabled accessibility labels still needs a tap test.
 
 ## P1
 

@@ -22,6 +22,8 @@ On iOS, collect the surface bounds alongside all child anchors. Replacing the ch
 
 Measure both player layouts during travel. At rest, remove inactive controls and retain their measured space where the planner needs it for scroll clearance. This keeps the draft and scroll position intact without exposing a second clock or transport to assistive technology. Check the first frame after reversing from either endpoint.
 
+On iPhone, remove the expanded scroll view once the compact player lands. A transparent native container above the dock can still block taps. For the next opening, use the planner’s safe bounds minus the timer header height until the expanded view supplies its measurement. Keep both sets of anchors through a reversal and use the same collapse path for the chevron and accessibility escape.
+
 Carry the phase (for example, **Focusing**) and the entire progress strip, including its track, through the transition. Interpolate position, width and opacity continuously. Fade elements that exist at just one endpoint. Follow the displayed fraction in either direction without a first-frame disappearance or final-frame pop. Animate phase and layout changes while keeping the live clock accurate. Respect reduced motion and immediate time hiding.
 
 On Android, reserve the wider of the running and paused phase labels when routing the title. Use spare space at the leading edge for the crossing. If the pair cannot fit, fade the phase through the change of position. Keep the primary capsule at its measured size on a phase update, including a reversal. Update the verb and symbol together while the tint settles.
