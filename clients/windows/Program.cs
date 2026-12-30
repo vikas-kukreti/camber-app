@@ -87,6 +87,7 @@ sealed partial class Agenda : Window
     static string Today => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     void ApplyAppearance()
     {
+        RefreshType();
         refreshBackdrop?.Invoke();
         if (!RefreshTheme()) return;
         UpdateSessionColors(animate: false);
@@ -100,7 +101,9 @@ sealed partial class Agenda : Window
         Title = Brand.Name; MinWidth = 580;
         // Keep a scrollable task area between the heading and stacked player
         // even at the largest Windows text size.
-        MinHeight = Math.Max(480, Math.Min(SystemParameters.WorkArea.Height, 230 + TypeSize(200)));
+        void ResizeForType() => MinHeight = Math.Max(480, Math.Min(SystemParameters.WorkArea.Height, 230 + TypeSize(200)));
+        ResizeForType();
+        OnTypeChange(this, ResizeForType);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Width = Math.Min(740, SystemParameters.WorkArea.Width);
         Height = Math.Min(660, SystemParameters.WorkArea.Height - 24);
@@ -1058,8 +1061,6 @@ sealed partial class Agenda : Window
                 if (meta.Length > 0) metadata.Inlines.Add(" · " + meta);
                 details = $"{Design.Overdue} · {details}";
             }
-            metadata.TextWrapping = TextWrapping.NoWrap;
-            metadata.TextTrimming = TextTrimming.CharacterEllipsis;
             // WPF can defer updating Text after adding a colored date to Inlines.
             bool hasMetadata = overdue || meta.Length > 0;
             if (!active && times.TryGetValue(t["id"]!.ToString(), out var time))
@@ -1070,7 +1071,7 @@ sealed partial class Agenda : Window
                 else
                 {
                     worked.Margin = new Thickness(10, 0, 0, 0);
-                    body.Children.Add(ReadingRow(metadata, metadata, worked));
+                    body.Children.Add(new WrapPanel { Children = { metadata, worked } });
                 }
             }
             else if (hasMetadata) body.Children.Add(metadata);
@@ -1205,8 +1206,8 @@ sealed partial class Agenda : Window
         void ClearValidation(object? sender, RoutedEventArgs _) => ClearError(sender);
         var draftDay = capture ? "" : DayKey(captureDate);
         var draft = t == null ? drafts.GetValueOrDefault(draftDay, "") : "";
-        var title = new TextBox { Text = t?["title"]?.ToString() ?? draft,
-            FontFamily = Body, FontWeight = FontWeights.Normal, FontSize = TypeSize(Design.TaskTitle) };
+        var title = Sized(new TextBox { Text = t?["title"]?.ToString() ?? draft,
+            FontFamily = Body, FontWeight = FontWeights.Normal }, Design.TaskTitle);
         Field(body, "Task", title);
         var fields = new TaskFields(body, t, Reveal, ClearError);
         var resumeNote = new TextBox { Text = t?["resumeNote"]?.ToString() ?? "", AcceptsReturn = true,
@@ -1375,15 +1376,22 @@ sealed partial class Agenda : Window
                 else if (copy || inboxOpen || page == Page.Progress || task.day != draftDay && task.day != t?["day"]?.ToString()) Destination(task.day);
             }
         }, Accent, Paper);
-        if (t != null) Docked(actions, Btn("Delete task", async () =>
+        if (t != null)
         {
-            bool repeating = t["repeat"]!.ToString() != "none";
-            var detail = repeating ? Design.SeriesHint : "";
-            if (FocusPlan.IsActive(session, t))
-                detail += (repeating ? "\n\n" : "") + Design.DeleteTimer;
-            if (!Confirm(dialog, repeating ? Design.DeleteSeries : "Delete this task?", detail, "Delete", destructive: true)) return;
-            await Commit(new { op = "delete", target = t["id"], version = t["version"], today = Today });
-        }, Paper, error.Foreground), TypeSize(Design.ActionLabelSize) > 21 ? Dock.Top : Dock.Left);
+            var delete = Btn("Delete task", async () =>
+            {
+                bool repeating = t["repeat"]!.ToString() != "none";
+                var detail = repeating ? Design.SeriesHint : "";
+                if (FocusPlan.IsActive(session, t))
+                    detail += (repeating ? "\n\n" : "") + Design.DeleteTimer;
+                if (!Confirm(dialog, repeating ? Design.DeleteSeries : "Delete this task?", detail, "Delete", destructive: true)) return;
+                await Commit(new { op = "delete", target = t["id"], version = t["version"], today = Today });
+            }, Paper, error.Foreground);
+            actions.Children.Add(delete);
+            void PlaceDelete() => DockPanel.SetDock(delete, TypeSize(Design.ActionLabelSize) > 21 ? Dock.Top : Dock.Left);
+            PlaceDelete();
+            OnTypeChange(actions, PlaceDelete);
+        }
         Docked(actions, CancelButton(quiet: true), Dock.Left);
         save.IsDefault = true;
         save.ToolTip = "Save (Ctrl+Enter)";
@@ -1414,7 +1422,7 @@ sealed partial class Agenda : Window
         dialog.Owner = this;
         dialog.Title = "Settings";
         dialog.FontFamily = Body;
-        dialog.FontSize = TypeSize(Design.SectionTitle);
+        Sized(dialog, Design.SectionTitle);
         dialog.Foreground = Ink;
         dialog.Resources["PlannerCanvas"] = Paper;
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(); } };

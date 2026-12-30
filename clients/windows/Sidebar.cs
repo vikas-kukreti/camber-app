@@ -99,6 +99,7 @@ sealed partial class Agenda
             arrangePlan?.Invoke();
         };
         viewport.SizeChanged += (_, _) => arrangePlan?.Invoke();
+        Theme.OnTypeChange(shell, () => arrangePlan?.Invoke());
         return shell;
     }
 }

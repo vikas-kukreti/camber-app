@@ -77,8 +77,38 @@ static partial class UI
         };
     }
 
-    internal static Border TaskRow(int index, int count, UIElement leading, Button edit, UIElement? schedule, UIElement? trailing) =>
-        GroupRow(ReadingRow(edit, leading, edit, schedule, trailing), index, count, new Thickness(6, 8, 10, 8));
+    internal static Grid TaskActions(Button edit, FrameworkElement? trailing, FrameworkElement? leading = null, Button? schedule = null)
+    {
+        var row = ReadingRow(edit, leading, edit, schedule, trailing);
+        if (trailing is TimerDisclosure phase)
+        {
+            // At large text sizes let the phase sit under the task instead of
+            // squeezing its name into a column narrower than a single word.
+            var last = Grid.GetColumn(phase);
+            var inset = phase.Margin;
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            void Arrange()
+            {
+                var below = row.ActualWidth < TypeSize(330);
+                Grid.SetRow(phase, below ? 1 : 0);
+                Grid.SetColumn(phase, below ? Grid.GetColumn(edit) : last);
+                Grid.SetColumnSpan(phase, below ? last - Grid.GetColumn(edit) + 1 : 1);
+                phase.HorizontalAlignment = below ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                phase.Margin = below ? new Thickness(2, 0, 0, 0) : inset;
+                var alignment = below ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+                if (leading != null) leading.VerticalAlignment = alignment;
+                if (schedule != null) schedule.VerticalAlignment = alignment;
+            }
+            row.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+            OnTypeChange(row, Arrange);
+        }
+        return row;
+    }
+
+    internal static Border TaskRow(int index, int count, FrameworkElement leading, Button edit,
+        Button? schedule, FrameworkElement? trailing) =>
+        GroupRow(TaskActions(edit, trailing, leading, schedule), index, count, new Thickness(6, 8, 10, 8));
 
     internal static Border Card(UIElement content, Brush? fill = null, Thickness? padding = null,
         double radius = Design.CardRadius, Thickness margin = default) => new()

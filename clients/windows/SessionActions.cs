@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
+using Planner.Components;
 using static Planner.Components.Theme;
 using static Planner.Components.UI;
 
@@ -34,22 +35,18 @@ sealed partial class Agenda
         return check;
     }
 
-    TextBlock ActivePhase(JsonNode shown)
+    TimerDisclosure ActivePhase(JsonNode shown)
     {
-        var label = Text(Phase(shown), Design.Metadata, phaseInk);
-        // Keep scheduling still even when the phase changes to “Break paused”.
-        label.MinWidth = WidestLabel(Design.Metadata, "Starting focus", "Starting break", "Break paused", "Counting up");
-        label.TextAlignment = TextAlignment.Right;
-        label.Margin = new Thickness(Design.GroupActionGap, 0, 10, 0);
-        return label;
+        var button = new TimerDisclosure(Phase(shown), shown["title"]!.ToString(), phaseInk, Expand);
+        TrackFocus(button, (shown["task"]!.ToString(), "expand"));
+        return button;
     }
 
     Button ScheduleButton(JsonNode task, bool overdue)
     {
         var button = SymbolButton(Symbol.Schedule, overdue ? Design.MoveToToday : "Today",
             overdue ? () => MoveToToday(task) : () => Schedule(task), Brushes.Transparent, Accent, out var caption);
-        var fullWidth = Math.Max(Design.PlayerWrapWidth, 200 + TypeSize(250));
-        OnArrangePlan(() => caption.Visibility = viewport.ActualWidth < fullWidth
+        OnArrangePlan(() => caption.Visibility = viewport.ActualWidth < Math.Max(Design.PlayerWrapWidth, 200 + TypeSize(250))
             ? Visibility.Collapsed : Visibility.Visible);
         TrackFocus(button, (task["id"]!.ToString(), "move"));
         button.Padding = new Thickness(8, 6, 8, 6);

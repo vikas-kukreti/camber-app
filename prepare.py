@@ -1,6 +1,15 @@
 from pathlib import Path
 p=Path("clients/windows/Program.cs")
-src=Path("/home/vikas/projects/locked-in/.build/immersive/clients/windows")
+src=Path("../integration-042/clients/windows")
+import shutil
+for pat in ('*.cs','*.xaml','*.csproj','Components/*.cs','tests/*.cs'):
+    for source in src.glob(pat):
+        shutil.copyfile(source, p.parent/source.relative_to(src))
+theme=p.parent/'Components/Theme.cs'
+theme_source=theme.read_text()
+theme.write_text(theme_source[:theme_source.index("    static bool SystemDark()")] +
+    '    static bool SystemDark() => Environment.GetEnvironmentVariable("MODE") == "dark";\n' +
+    theme_source[theme_source.index("    internal static bool Dark"):])
 s=(src/p.name).read_text().replace("ThemeMode = ThemeMode.System","ThemeMode = Dark ? ThemeMode.Dark : ThemeMode.Light")
 s=s[:s.index("            var thread = new Thread")] + '''
             try { await CaptureImmersive(); }
@@ -21,6 +30,9 @@ p=Path("clients/windows/ImmersiveWindow.cs")
 s=(src/p.name).read_text().replace('    void Position(bool animate)','''    internal Viewbox Group => group;
     internal string Digits => digits.Text;
     internal string Topic => topic.Text;
+    internal TextBlock TitleBlock => topic;
+    internal TextBlock NumberBlock => digits;
+    internal Grid ClockBox => clock;
     internal void TestMove(int index,bool animated) { step=index; Position(animated); }
     void Position(bool animate)''')
 s=s.replace('            if (!IsActive)', '''            System.IO.File.AppendAllText("evidence/checks.txt",$"Loaded active={IsActive}\\\\n");

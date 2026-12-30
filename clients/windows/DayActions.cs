@@ -18,7 +18,7 @@ sealed partial class Agenda
     // Keep the same editing control across sync updates. Navigation parks
     // drafts with their original destination, including the undated Inbox.
     readonly Dictionary<string, string> drafts = new();
-    readonly TextBox captureTitle = new() { FontSize = TypeSize(Design.SectionTitle), FontFamily = Body };
+    readonly TextBox captureTitle = Sized(new TextBox { FontFamily = Body }, Design.SectionTitle);
     string? captureDay;
     bool adding;
     StackPanel? actionsBar;
