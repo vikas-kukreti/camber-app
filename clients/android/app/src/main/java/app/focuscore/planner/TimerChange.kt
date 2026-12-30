@@ -15,7 +15,7 @@ internal data class TimerIdentity(val id: String, val hidden: Boolean)
 internal class TimerChange(private val root: ViewGroup) {
     private val compact = root is TimerHandle
     private val keys = arrayOf<Any>("session-caption", "session-phase", "session-clock", "session-rail",
-        "session-context", "session-grip", TimerAction.Toggle, TimerAction.Finish, TimerAction.Add, TimerAction.Options)
+        "session-context", "session-grip", TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)
     private val tint = ArgbEvaluator()
     private var animation: ValueAnimator? = null
     private var before: Frame? = null

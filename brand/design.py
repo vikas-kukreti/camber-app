@@ -26,6 +26,8 @@ def validate(colors, palette, focus):
             raise ValueError(f"Insufficient contrast: {text} on {background}")
 
     for mode, accent in enumerate(palette["focusSignal"]):
+        for role in ("immersiveTopic", "immersiveDigits"):
+            check(palette[role][mode], "#000000")
         check("#FFFFFF", palette["actionFill"][mode])
         # The sidebar icon and label sit on a 13% accent overlay.
         surface = palette["surface"][mode]
@@ -73,6 +75,11 @@ def validate(colors, palette, focus):
             raise ValueError(f"{key} must be distinct, sorted and within 1–1440 minutes")
     if focus["breakPresets"] != [0, 5, 10]:
         raise ValueError("The engine supports Off, 5 and 10 minutes for breaks")
+    positions = focus["immersivePositions"]
+    if sorted(positions) != list(range(9)) or positions[0] != 4:
+        raise ValueError("Immersive mode must start in the center and visit all nine positions")
+    if focus["immersiveShiftSeconds"] <= 0:
+        raise ValueError("Immersive mode must have a positive movement interval")
 
 
 def component_metrics(spec):

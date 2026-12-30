@@ -30,7 +30,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
     private val lettering = Paint()
     private val parts = arrayOf<Any>("session-caption", "session-phase", "session-clock", "session-rail",
         TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)
-    private val compactOnly = arrayOf<Any>("session-grip", "session-context", TimerAction.Add)
+    private val compactOnly = arrayOf<Any>("session-grip", "session-context")
     private val details = mutableListOf<View>()
     private val change = TimerChange(this)
 
@@ -190,7 +190,6 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
             val exit = range(0f, if (key == "session-grip") .45f else .30f)
             if (exit >= 1f) continue
             val anchor = when (key) {
-                TimerAction.Add -> findViewWithTag<View>(TimerAction.Finish)
                 "session-context" -> findViewWithTag<View>("session-rail") ?: findViewWithTag<View>("session-detail")
                 else -> null
             }

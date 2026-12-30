@@ -776,6 +776,9 @@ struct Agenda: View {
     #else
         @State private var player = PlayerMotion()
         @State private var openingSession: String?
+        #if IMMERSIVE_FIXTURE
+            @State private var ranFixture = false
+        #endif
     #endif
     @State private var choicePrompt: String?
     @State private var timerAtTop = true
@@ -1020,6 +1023,13 @@ struct Agenda: View {
                 .sensoryFeedback(.impact(weight: .light), trigger: store.notice?.id) { _, id in
                     id != nil && store.notice?.completed == true && phase == .active
                 }
+                #if IMMERSIVE_FIXTURE
+                .task(id: phase == .active && store.plan.serial > 0) {
+                    guard phase == .active, store.plan.serial > 0, !ranFixture else { return }
+                    ranFixture = true
+                    await runImmersiveFixture(store, expanded: $expanded)
+                }
+                #endif
         #else
             workspace.tint(accent)
                 #if FOCUS_SMOKE_TEST
@@ -1485,21 +1495,23 @@ struct Agenda: View {
                             .frame(minHeight: Design.controlTarget)
                     }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
                 #endif
-                IconButton(label: store.hideTime ? "Show time" : "Hide time", symbol: store.hideTime ? "eye" : "eye.slash") {
+                IconButton(label: Design.immersiveMode, symbol: "eye") {
                     #if os(iOS)
-                        guard player.acceptsControls, expanded, store.current(session) else { return }
+                        guard player.acceptsControls else { return }
                     #endif
-                    store.hideTime.toggle()
+                    guard expanded else { return }
+                    store.immersive.present(store, session: session)
                 }
                     #if os(iOS)
                         .playerPart(.eye, full: true)
                     #endif
-                #if os(iOS)
-                    let active = store.plan.tasks.first { session.isActive($0) }
-                    TimerTools(store: store, session: session, edit: {
-                        if let active { editTask(active) }
-                    }, fullscreen: true).playerPart(.more, full: true)
-                #endif
+                let active = store.plan.tasks.first { session.isActive($0) }
+                TimerTools(store: store, session: session, edit: {
+                    if let active { editTask(active) }
+                }, fullscreen: true)
+                    #if os(iOS)
+                    .playerPart(.more, full: true)
+                    #endif
         }.buttonStyle(Press()).foregroundStyle(muted).padding(.horizontal, desktop ? 16 : 8)
     }
 

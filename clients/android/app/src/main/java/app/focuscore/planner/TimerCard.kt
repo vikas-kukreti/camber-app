@@ -43,6 +43,7 @@ internal data class TimerDisplay(
     val privateMode: Boolean = false,
     val countUp: Boolean = false,
     val syncWarning: String? = null,
+    val hideTime: Boolean = false,
 ) {
     companion object {
         fun from(
@@ -54,6 +55,7 @@ internal data class TimerDisplay(
             nextTask: String? = null,
             privateMode: Boolean = false,
             syncWarning: String? = null,
+            hideTime: Boolean = false,
         ): TimerDisplay {
             val anchor = session.clockAnchor
             val countUp = session.countUp
@@ -75,6 +77,7 @@ internal data class TimerDisplay(
                 privateMode,
                 countUp,
                 syncWarning.takeUnless { privateMode },
+                hideTime,
             )
         }
     }
@@ -92,7 +95,7 @@ internal class TimerCard(
     val timer: TimerDisplay,
 ) {
     // System UI can run a stopwatch indefinitely without waking the service.
-    val animates = timer.enabled && timer.pausedMs == null && (!timer.countUp || timer.textCountdown)
+    val animates = !timer.hideTime && timer.enabled && timer.pausedMs == null && (!timer.countUp || timer.textCountdown)
     private val accent = context.getColor(when {
         timer.pausedMs != null -> R.color.pause_signal
         timer.resting -> R.color.break_signal
@@ -109,10 +112,15 @@ internal class TimerCard(
         val paused = timer.pausedMs != null
         val title = when {
             !timer.resting -> timer.title
+            timer.hideTime -> Design.onBreak
             paused || timer.preparing -> length
             else -> "$length · Ends $finish"
         }
         val detail = when {
+            timer.hideTime && paused -> Design.paused
+            timer.hideTime && timer.preparing -> "Starting soon"
+            timer.hideTime && timer.resting -> Design.breakHint
+            timer.hideTime && !timer.countUp -> Design.focusing
             timer.countUp && paused -> "Paused · ${DateUtils.formatElapsedTime(timer.milliseconds() / 1000)} elapsed"
             timer.countUp -> "Counting up"
             paused -> {
@@ -127,7 +135,7 @@ internal class TimerCard(
         }
         builder.setColor(accent).setContentTitle(title).setContentText(detail)
         if (timer.syncWarning != null && !timer.privateMode) builder.setSubText(timer.syncWarning)
-        else if (!timer.resting && !timer.countUp) builder.setSubText(length)
+        else if (!timer.hideTime && !timer.resting && !timer.countUp) builder.setSubText(length)
         if (Build.VERSION.SDK_INT >= 31) builder.setCategory(Notification.CATEGORY_STOPWATCH)
         if (Build.VERSION.SDK_INT >= 36 && timer.promote) {
             if (Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1) {
@@ -136,7 +144,7 @@ internal class TimerCard(
                 builder.extras.putBoolean("android.requestPromotedOngoing", true)
             }
         }
-        if (!paused) {
+        if (!paused && !timer.hideTime) {
             builder
                 .setShowWhen(true)
                 .setWhen(timer.anchor)
@@ -175,6 +183,8 @@ internal class TimerCard(
     }
 
     fun render(ms: Long): Notification {
+        if (timer.hideTime) return builder.setSmallIcon(R.drawable.status_mark)
+            .setShowWhen(false).build().apply { flags = flags or Notification.FLAG_NO_CLEAR }
         val progress = if (timer.preparing || timer.countUp) 0 else ((timer.duration - ms) * 1000 / timer.duration).toInt()
         val dial = progress / 25
         if (dial != lastDial) {

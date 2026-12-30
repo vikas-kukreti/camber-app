@@ -14,6 +14,8 @@ Follow these priorities in order when revisiting phone interactions. Keep the na
 
 ## P1 — One timer from compact to fullscreen
 
+The expanded timer’s eye enters immersive mode. Keep the topic and clock together as one measured group over an edge-to-edge black canvas. Move the group once per minute through the shared nine positions, using the same quick transition for both labels. With reduced motion, change positions immediately. The clock must continue from the same session. Never animate hidden digits back into view. End the presentation when the session ends or is replaced.
+
 Measure the compact surface and the expanded layout. Drive the surface, title, live tabular digits, controls and progress from one opening fraction. During drag, track the finger directly. On release, settle from that exact position using distance and velocity. Pull down at the top, use Back, or tap the chevron to reverse. Preserve tap-to-expand and prevent a drag from triggering a button. Cancel stale gestures on session replacement.
 
 On iOS, collect the surface bounds alongside all child anchors. Replacing the child preferences leaves the moving surface empty. Leave room for the progress strip to pass the controls. When buttons stack, separate the rows before widening the buttons. Keep both symbols visible throughout the motion. Fade the heading and dock together, then the remaining planner content, before the timer reaches the heading. Keep the planner mounted so reversing restores the same view.

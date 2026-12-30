@@ -248,7 +248,8 @@ class DayApp : Application() {
     internal fun phaseAlert(rest: JSONObject?, nextTask: Boolean): Notification {
         val (title, detail, action) = when {
             rest != null -> Triple(Design.breakTitle,
-                "${durationText(((rest.getLong("end") - rest.getLong("start")) / 60000).toInt())} · ${Design.breakHint}",
+                if (focusPrefs.getBoolean(hideFocusDigits, false)) Design.breakHint else
+                    "${durationText(((rest.getLong("end") - rest.getLong("start")) / 60000).toInt())} · ${Design.breakHint}",
                 "View break")
             nextTask -> Triple(if (view?.isNull("continueTask") == false) "Focus time saved" else Design.breakComplete,
                 "Ready for another focus session?", "Choose next")
@@ -416,6 +417,7 @@ class Live : Service() {
         val session = state?.optJSONObject("session")
         val privateMode = !power.isInteractive || keyguard.isKeyguardLocked
         val timer = session?.let {
+            val hidden = focusPrefs.getBoolean(hideFocusDigits, false)
             val importance = timerImportance()
             val enabled = importance > NotificationManager.IMPORTANCE_NONE
             val promote =
@@ -430,9 +432,10 @@ class Live : Service() {
                 promote,
                 promote && app.textCountdown,
                 if (!privateMode && it.getBoolean("resting"))
-                    upNext(state, it, focusPrefs.getBoolean(hideFocusDigits, false)) else null,
+                    upNext(state, it, hidden) else null,
                 privateMode,
                 syncWarning = state.timerSyncWarning(),
+                hideTime = hidden,
             )
         }
         val ms = timer?.milliseconds() ?: 0L
@@ -530,7 +533,8 @@ class TodayWidget : AppWidgetProvider() {
                 if (Build.VERSION.SDK_INT >= 31) views.setColor(id, "setTextColor", tint)
                 else views.setTextColor(id, app.getColor(tint))
             }
-            views.setTextViewText(R.id.phase, s?.phase() ?: "Today")
+            val hidden = app.focusPrefs.getBoolean(hideFocusDigits, false)
+            views.setTextViewText(R.id.phase, s?.phaseLabel(hidden) ?: "Today")
             views.setTextViewText(
                 R.id.title,
                 if (s?.getBoolean("resting") == true) Design.breakTitle
@@ -540,9 +544,9 @@ class TodayWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.capture, captureButton(app))
             views.setViewVisibility(
                 R.id.timer,
-                if (s != null) View.VISIBLE else View.GONE,
+                if (s != null && !hidden) View.VISIBLE else View.GONE,
             )
-            if (s != null) {
+            if (s != null && !hidden) {
                 val ms = state.remaining(s)
                 views.setChronometerCountDown(R.id.timer, !s.countUp)
                 views.setChronometer(

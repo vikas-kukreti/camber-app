@@ -40,7 +40,7 @@ class FocusScreenTest {
         val session = JSONObject().put("task", "").put("title", "Stopwatch").put("resting", false)
             .put("countUp", true).put("start", start).put("end", 0)
         val clock = SessionClock(host, state, session, compact = true)
-        val compact = host.timer(state, session, clock, "Add task", false, {}, {})
+        val compact = host.timer(state, session, clock, false, {}, {})
         root.addView(compact)
         clock.onVisibilityAggregated(true)
         val main = shadowOf(Looper.getMainLooper())
@@ -72,11 +72,11 @@ class FocusScreenTest {
         fun focus() = host.focusScreen(state, session, "Private task") {}
         fun locked() = host.focusLayout(state, session, "Hide timer", {}) {}
         val timer = focus()
-        assertEquals("Hide time", timer.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
+        assertEquals(Design.immersiveMode, timer.findViewWithTag<View>(TimerAction.Immersive).contentDescription)
         assertEquals("Timer options", timer.findViewWithTag<View>(TimerAction.Options).contentDescription)
         assertNull(timer.findViewWithTag<View>("session-rail"))
         assertTrue(timer.nodes().any { it.contentDescription == "Resume note: Private note" })
-        timer.findViewWithTag<View>(TimerAction.Visibility).performClick()
+        host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
         val hidden = focus()
         assertTrue(hidden.nodes().none { it is SessionClock || it is TextView && it.text == "No time limit" })
         assertEquals(listOf("Private task", "Counting up", "Private note"),
@@ -104,15 +104,15 @@ class FocusScreenTest {
         assertNotNull(paused.findViewWithTag<View>(TimerAction.Options))
         assertEquals("Capture thought", paused.findViewWithTag<View>(TimerAction.Capture).contentDescription)
         assertTrue(paused.nodes().none { it is SessionClock })
-        assertEquals("Show time", paused.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
-        paused.findViewWithTag<View>(TimerAction.Visibility).performClick()
+        assertEquals(Design.immersiveMode, paused.findViewWithTag<View>(TimerAction.Immersive).contentDescription)
+        host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
         val minimal = focus()
         assertEquals("00:12", minimal.nodes().filterIsInstance<SessionClock>().single().text.toString())
         val locked = locked()
         assertTrue(locked.nodes().none {
             it.contentDescription?.contains("Private") == true || it is TextView && it.text.contains("Private")
         })
-        for (action in listOf(TimerAction.Note, TimerAction.Capture, TimerAction.Visibility, TimerAction.Options,
+        for (action in listOf(TimerAction.Note, TimerAction.Capture, TimerAction.Immersive, TimerAction.Options,
             TimerAction.Stop, TimerAction.Finish, "session-caption"))
             assertNull(locked.findViewWithTag<View>(action))
         minimal.findViewWithTag<View>(TimerAction.Capture).performClick()
@@ -120,7 +120,7 @@ class FocusScreenTest {
         controller.pause().stop().destroy()
     }
 
-    @Test fun onlyTaskFocusHasOverflowAndFinishingIsSeparateFromStopping() {
+    @Test fun allTimersHaveVisibilityOptionsButOnlyTasksHaveSeparateStopAndFinish() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
         val task = JSONObject().put("id", "a").put("title", "Brief").put("resumeNote", "Continue here")
@@ -133,7 +133,12 @@ class FocusScreenTest {
         for ((s, action) in listOf(free to Design.endSession, rest to Design.skipBreak)) {
             val timer = host.focusScreen(state, s, "Timer") {}
             assertEquals(action, timer.findViewWithTag<View>(TimerAction.Finish).contentDescription)
-            assertNull(timer.findViewWithTag<View>(TimerAction.Options))
+            timer.findViewWithTag<View>(TimerAction.Options).performClick()
+            val menu = host.currentPage!!
+            assertEquals("Hide time", menu.findViewWithTag<View>(TimerAction.Visibility).contentDescription)
+            assertNull(menu.findViewWithTag<View>(TimerAction.Stop))
+            menu.dismiss()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
             assertTrue(timer.nodes().none { it.contentDescription == "Resume note: Continue here" })
         }
         val timer = host.focusScreen(state, session, "Brief") {}
@@ -142,7 +147,7 @@ class FocusScreenTest {
         assertNull(timer.findViewWithTag<View>(TimerAction.Stop))
         timer.findViewWithTag<View>(TimerAction.Options).performClick()
         val menu = host.currentPage!!
-        assertEquals(listOf(TimerAction.Add, TimerAction.Note, TimerAction.Edit, TimerAction.Stop),
+        assertEquals(listOf(TimerAction.Add, TimerAction.Note, TimerAction.Edit, TimerAction.Visibility, TimerAction.Stop),
             menu.nodes().mapNotNull { it.tag as? TimerAction }.toList())
         assertEquals("Edit resume note", menu.findViewWithTag<View>(TimerAction.Note).contentDescription)
         assertEquals(endKeepingTask, menu.findViewWithTag<View>(TimerAction.Stop).contentDescription)
@@ -159,7 +164,7 @@ class FocusScreenTest {
         val session = JSONObject().put("task", "a").put("resting", false).put("pause", now)
             .put("start", now - 3600000).put("end", now + 3600000)
             .put("title", "Write project brief")
-        val timer = host.timer(state, session, SessionClock(host, state, session, compact = true), "Add task", false, {}, {})
+        val timer = host.timer(state, session, SessionClock(host, state, session, compact = true), false, {}, {})
         timer.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
         timer.layout(0, 0, width, timer.measuredHeight)
@@ -202,7 +207,7 @@ class FocusScreenTest {
             assertTrue(details.last().isClickable && details.last().height >= Design.mobileTarget)
             assertTrue(view.nodes().filterIsInstance<TextView>().any { it.text == "Next step · Outline" })
             for (action in listOf(TimerAction.Back, TimerAction.Toggle, TimerAction.Finish, TimerAction.Options,
-                TimerAction.Capture, TimerAction.Visibility)) {
+                TimerAction.Capture, TimerAction.Immersive)) {
                 val button = view.findViewWithTag<View>(action)
                 assertTrue(button.height >= Design.mobileTarget && button.width >= Design.mobileTarget)
             }

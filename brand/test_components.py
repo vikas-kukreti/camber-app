@@ -47,3 +47,16 @@ class ComponentTests(unittest.TestCase):
     def test_bar_canvas_layer(self):
         self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 50)
         self.assertEqual(self.spec["palette"]["canvas"], ["#FFFFFF", "#000000"])
+
+    def test_immersive_timer_positions(self):
+        focus = self.spec["focus"]
+        self.assertEqual(focus["immersiveShiftSeconds"], 60)
+        path = focus["immersivePositions"]
+        self.assertEqual(path[0], 4)
+        self.assertCountEqual(path, range(9))
+        for a, b in zip(path, path[1:] + path[:1]):
+            self.assertNotEqual(a // 3, b // 3)
+        for role in ("immersiveTopic", "immersiveDigits"):
+            light, dark = self.spec["palette"][role]
+            self.assertEqual(light, dark)
+            self.assertGreaterEqual((design.luminance(light) + .05) / .05, 4.5)
