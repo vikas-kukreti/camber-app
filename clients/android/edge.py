@@ -36,6 +36,8 @@ try:
     tap("Open Today")
     tap("Focus duration")
     capture("maximum-duration")
+    shell("input","swipe",305,1190,305,470,600)
+    capture("maximum-duration-end")
 except Exception:
     capture("failure")
     (out/"failure.xml").write_text(u.device.dump_hierarchy())
