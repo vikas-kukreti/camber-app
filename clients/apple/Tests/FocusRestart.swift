@@ -117,6 +117,51 @@
         }
     }
 
+    private let linear = (0...255).map { channel -> Double in
+        let s = Double(channel) / 255
+        return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+    }
+
+    private func luminance(_ pixels: UnsafePointer<UInt8>, _ i: Int) -> Double {
+        0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i + 1])]
+            + 0.0722 * linear[Int(pixels[i + 2])]
+    }
+
+    // Identify solid date glyphs independently on the opaque reference, then
+    // check their actual contrast against the nearby blur in each live frame.
+    private struct DatePatch {
+        let values: [Double]
+
+        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int) {
+            var samples = [Double]()
+            for y in 89..<104 {
+                for x in 207..<372 {
+                    let i = 4 * ((y * height / 628) * width + x * width / 735)
+                    samples.append(luminance(pixels, i) + 0.05)
+                }
+            }
+            values = samples
+        }
+
+        func contrast(reference: DatePatch, dark: Bool) -> Double {
+            let cutoff = dark ? reference.values.max()! * 0.94 : reference.values.min()! * 1.06
+            var worst = 21.0
+            for (i, ref) in reference.values.enumerated() {
+                guard (dark ? ref >= cutoff : ref <= cutoff) else { continue }
+                let x = i % 165, y = i / 165
+                var field = values[i]
+                for row in max(0, y - 4)...min(14, y + 4) {
+                    for col in max(0, x - 4)...min(164, x + 4) {
+                        let v = values[row * 165 + col]
+                        field = dark ? min(field, v) : max(field, v)
+                    }
+                }
+                worst = min(worst, dark ? values[i] / field : field / values[i])
+            }
+            return worst
+        }
+    }
+
     // Use solid glyph interiors in the sRGB window composite. The prompt
     // follows the measured field; Settings is a fixed 735 × 628 pt fixture.
     private func textContrast(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int,
@@ -139,20 +184,13 @@
             y1 = 76 * height / 628 + 1
         }
         precondition(x1 > x0 && y1 > y0)
-        let linear = (0...255).map { channel -> Double in
-            let s = Double(channel) / 255
-            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
-        }
         var samples = [Double]()
         var background = dark ? 0.0 : 1.0
         for y in y0..<y1 {
             var gap = dark ? 1.0 : 0.0
             for x in x0..<x1 {
                 let i = 4 * (y * width + x)
-                let r = linear[Int(pixels[i])]
-                let g = linear[Int(pixels[i + 1])]
-                let b = linear[Int(pixels[i + 2])]
-                let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                let luma = luminance(pixels, i)
                 if prompt == nil {
                     if x >= 620 * width / 735 { gap = dark ? min(gap, luma) : max(gap, luma) }
                     if y == y0 || y == y1 - 1 {
@@ -210,6 +248,7 @@
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
         let header, footer, featuredField, greenPeak, sharpestStep, playerRed: Int
+        let peakX, shiftedPeak, shiftedX, shiftedStep, idleFooterStep: Int
         let footerStep, settingsStep, headingStep: Int
 
         init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, window: CGSize, dark: Bool, timer: Bool) {
@@ -236,11 +275,27 @@
             footer = distance(right - 235, bottom - (timer ? 81 : 59))
             playerRed = channel(left + 219, bottom - 45, 0)
             featuredField = distance(right - 215, 103)
-            // Below Search, across the featured play circle. A sharp circle
-            // has a steep step at its edge; a solid bar has no peak at all.
-            let profile = ((right - 79)...(right - 9)).map { distance($0, 103) }
-            greenPeak = (profile.max() ?? 0) - (profile.first ?? 0)
-            sharpestStep = contrast((right - 78)...(right - 9), 103...103)
+            // The featured play circle moves from below Search to above it.
+            // A sharp circle has a steep edge; a solid bar has no peak.
+            func signal(_ y: Int) -> (peak: Int, x: Int, step: Int) {
+                let base = distance(right - 79, y)
+                var previous = base, peak = base, position = right - 79, step = 0
+                for x in (right - 78)...(right - 9) {
+                    let value = distance(x, y)
+                    if value > peak { peak = value; position = x }
+                    step = max(step, abs(value - previous))
+                    previous = value
+                }
+                return (peak - base, position, step)
+            }
+            let lower = signal(103), upper = signal(50)
+            greenPeak = lower.peak
+            peakX = lower.x
+            sharpestStep = lower.step
+            shiftedPeak = upper.peak
+            shiftedX = upper.x
+            shiftedStep = upper.step
+            idleFooterStep = contrast((left + 40)...(left + 214), (bottom - 63)...(bottom - 56))
             // Row text under the player and Settings heading must diffuse;
             // foreground Today text above the filter must remain sharp.
             footerStep = contrast((left + 40)...(left + 214), (bottom - 84)...(bottom - 78))
@@ -615,6 +670,7 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
+        var datesByName = [String: DatePatch]()
         var contrastVerified = true
         @discardableResult
         func checkSidebar(size: DynamicTypeSize = .large, badge: String? = nil, stacked: Bool = false) -> SidebarMeasurement {
@@ -687,15 +743,23 @@
             try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
             let dark = appearance == .darkAqua
             let back = name.hasPrefix("settings-scroll-")
-            if back || name.hasPrefix("idle-half-green-") {
+            let shifted = name.hasPrefix("idle-under-header-")
+            let liveScroll = ["scroll-light", "scroll-dark", "scroll-dark-next"].contains(name)
+            if back || name.hasPrefix("idle-half-green-") || shifted || liveScroll {
                 // Observe the production commit without forcing a redraw. Keep
                 // the failing composite and the remaining evidence on timeout.
                 func ready() -> Bool {
                     ClockRenderProbe.liveBackdropsReady(in: target, dark: dark, requireFooter: !back)
                 }
                 let deadline = Date().addingTimeInterval(0.5)
+                if (shifted || liveScroll) && !ready() {
+                    ClockRenderProbe.inspectBackdrops(in: target, name: "\(name) before settling")
+                }
                 while !ready() && Date() < deadline {
                     try! await Task.sleep(for: .milliseconds(16))
+                }
+                if shifted || liveScroll {
+                    print("Backdrop \(name) ready=\(ready()) extra ms:", Int((0.5 - deadline.timeIntervalSinceNow) * 1000))
                 }
                 if !ready() {
                     print("Backdrop appearance did not settle:", name)
@@ -747,6 +811,11 @@
                     let crossed = file.deletingPathExtension().appendingPathExtension("tick-\(attempt).png")
                     try! FileManager.default.moveItem(at: file, to: crossed)
                 }
+            }
+            if shifted {
+                let covered = ClockRenderProbe.hasHeaderFragment(in: target)
+                print("Shifted \(name) renderable covered task:", covered)
+                if !covered { backdropsReady = false }
             }
             if name == "settings" {
                 precondition(window.isKeyWindow && window.attachedSheet == nil)
@@ -816,6 +885,9 @@
                     precondition(left + right > width && top + bottom > height)
                 }
                 return
+            }
+            if shifted || name.hasPrefix("idle-half-green-") || name.hasPrefix("idle-opaque-") {
+                datesByName[name] = withExtendedLifetime(context) { DatePatch(pixels, width: width, height: height) }
             }
             let inbox = name.hasPrefix("inbox-opaque-") || name.hasPrefix("inbox-live-") || name == "inbox-finished-task"
             if back || inbox || name == "today" || name.hasPrefix("idle-") {
@@ -1325,7 +1397,14 @@
             ClockRenderProbe.transparency.send(.transparent)
             if !scrollBy(60) { ClockRenderProbe.scroll.send(rows[2].id) }
             await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
+            let shiftedOffset = stationary.bounds.origin
             await capturePlan("idle-under-header-light", .aqua)
+            let lightOffset = stationary.bounds.origin
+            await capturePlan("idle-under-header-return-dark", .darkAqua, settle: 220)
+            print("Shifted appearance offsets:", shiftedOffset, lightOffset, stationary.bounds.origin)
+            if shiftedOffset == offset || lightOffset != shiftedOffset || stationary.bounds.origin != shiftedOffset {
+                edgesVerified = false
+            }
             for scheme in ["light", "dark"] {
                 let empty = samplesByName["idle-clear-\(scheme)"]!
                 let live = samplesByName["idle-half-green-\(scheme)"]!
@@ -1351,6 +1430,23 @@
                 let legible = live.headingStep > 70 && timer.footerStep < 20 && settingsEdge.settingsStep < 20
                 print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) matching=\(matching) tint=\(tinted) peak ratio=\(ratio) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
                 if !(clearCanvas && matching && tinted && diffuse && underlap && legible) { edgesVerified = false }
+                let dark = scheme == "dark"
+                let reference = datesByName["idle-opaque-\(scheme)"]!
+                let reversal = dark ? "idle-under-header-return-dark" : "idle-half-green-return-light"
+                for name in ["idle-half-green-\(scheme)", "idle-under-header-\(scheme)", reversal] {
+                    let sample = samplesByName[name]!
+                    let moved = name.hasPrefix("idle-under-header-")
+                    let peak = moved ? sample.shiftedPeak : sample.greenPeak
+                    let other = moved ? sample.greenPeak : sample.shiftedPeak
+                    let x = moved ? sample.shiftedX : sample.peakX
+                    let step = moved ? sample.shiftedStep : sample.sharpestStep
+                    let play = peak > 15 && (662...690).contains(x) && peak > other + 10 && step < 12
+                    let fields = (3..<100).contains(sample.header) && (3..<100).contains(sample.footer)
+                    let date = datesByName[name]!.contrast(reference: reference, dark: dark)
+                    print("Live \(name): y=\(moved ? 50 : 103) peak=\(peak) x=\(x) step=\(step) other=\(other) fields=\(fields) date=\(date)")
+                    if !play || !fields || sample.idleFooterStep >= 12 || sample.headingStep <= 70 { edgesVerified = false }
+                    if date < 4.5 { contrastVerified = false }
+                }
             }
             ClockRenderProbe.transparency.send(.opaque)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
@@ -1672,7 +1768,7 @@
             restoreAppearance()
             // Keep all diagnostic captures if the host cannot render the strips.
             precondition(phasesVerified, "Expected player reds 9 → intermediate → 30 → intermediate → 9")
-            precondition(contrastVerified, "Back to plan or quick capture fell below 4.5:1")
+            precondition(contrastVerified, "Date, Back to plan or quick capture fell below 4.5:1")
             precondition(backdropsReady, "Live strips did not finish updating their appearance")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
