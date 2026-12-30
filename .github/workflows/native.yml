@@ -7,7 +7,7 @@ permissions:
 jobs:
   wpf:
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,7 +36,7 @@ jobs:
             $env:C142DARK=if ($mode -eq "dark") { "1" } else { "0" }
             $dir=New-Item -ItemType Directory "evidence/$mode" -Force
             $proc=Start-Process "$pwd\fixture\Camber.Desktop.exe" -WorkingDirectory $dir.FullName -PassThru
-            if (!$proc.WaitForExit(170000)) { $proc.Kill(); $failed=1 }
+            if (!$proc.WaitForExit(240000)) { $proc.Kill(); $failed=1 }
             if (Test-Path "$dir/trace.txt") { Get-Content "$dir/trace.txt" }
             if ($proc.ExitCode -ne 0) { $failed=1 }
           }

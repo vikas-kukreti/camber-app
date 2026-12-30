@@ -14,6 +14,10 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
             File.AppendAllText("trace.txt","PASS\\n");Environment.Exit(0);
         };
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct CheckContrast { public uint Size,Flags; public IntPtr DefaultScheme; }
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)]
+    static extern bool ContrastInfo(uint action,uint size,ref CheckContrast value,uint flags);
 ''' + t[t.index('    void NotifyUpdate'):]
 prog.write_text(t)
 p=src/'Components/Theme.cs'
@@ -25,7 +29,7 @@ p=src/'SlideWindow.cs'
 p.write_text(p.read_text().replace('WindowState = WindowState.Maximized,','WindowState = WindowState.Normal, Width = 1000, Height = 720,').replace('if (Animate && SystemParameters.ClientAreaAnimation)','if (FullScreen && Animate && SystemParameters.ClientAreaAnimation)'))
 p=src/'PlanBackdrop.cs'
 t=p.read_text()
-p.write_text((t[:t.index('            enabled = !')]+'''            enabled = !fixtureOpaque;
+p.write_text((t[:t.index('            enabled = !')]+'''            enabled = !fixtureOpaque && !SystemParameters.HighContrast;
 '''+t[t.index('            if (scroll == viewport) CaptureFill.Opacity'):]).replace('Action? refreshBackdrop;', 'bool fixtureOpaque; Action? refreshBackdrop;'))
 for name in ['Program.cs','SlideWindow.cs','Components/Layout.cs','Components/Navigation.cs','ImmersiveWindow.cs']:
     p=src/name

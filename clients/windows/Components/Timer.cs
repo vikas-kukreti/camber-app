@@ -46,6 +46,8 @@ static partial class UI
     {
         var primary = SymbolButton(running ? Symbol.Pause : Symbol.Play,
             running ? Design.PauseTimer : Design.ResumeTimer, toggle, Accent, Paper);
+        // Keep the canvas-colored ring just inside the filled transport.
+        primary.Resources["ActionFocusInset"] = new Thickness(2);
         var other = SymbolButton(task ? Symbol.Check : rest ? Symbol.Skip : Symbol.Stop,
             task ? Design.FinishTask : rest ? Design.SkipBreak : Design.EndSession, finish, Secondary, Ink);
         other.BorderThickness = new Thickness(0);
@@ -82,6 +84,23 @@ static partial class UI
         summary.Margin = new Thickness(Design.GroupInset, 0, Design.GroupInset, 0);
         var face = new Border { Child = digits };
         var body = ReadingColumn(scroll, scroll, face, timing, controls, secondary);
+        // Soften a partial line at the viewport edge without masking the
+        // scrollbar or changing the measured height of the note or clock.
+        var fade = new Border
+        {
+            Style = (Style)Application.Current.FindResource("TimerOverflowFade"),
+            Background = Paper, Visibility = Visibility.Collapsed
+        };
+        body.Children.Add(fade);
+        void UpdateFade()
+        {
+            fade.Visibility = !summary.IsKeyboardFocusWithin &&
+                scroll.VerticalOffset < scroll.ScrollableHeight ? Visibility.Visible : Visibility.Collapsed;
+            fade.Height = Math.Min(TypeSize(10), scroll.ViewportHeight / 4);
+            fade.Margin = new Thickness(0, 0, Math.Max(0, scroll.ActualWidth - scroll.ViewportWidth), 0);
+        }
+        scroll.ScrollChanged += (_, _) => UpdateFade();
+        summary.IsKeyboardFocusWithinChanged += (_, _) => UpdateFade();
         body.Margin = new Thickness(24, 8, 24, 12);
         var clockRow = body.RowDefinitions[1];
         double pairedWidth = 0;

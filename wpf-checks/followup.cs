@@ -152,6 +152,142 @@
             PhaseFixture(300,rest:true);await Clocks("paused-break");
             PhaseFixture(86400,paused:false,count:true);await Clocks("count-up");
             PhaseFixture(86400,count:true);await Clocks("count-up-paused");
+            async Task TabChecks(int width,double scale){
+                Navigate(Page.Today);await Resize(width,scale);
+                captureTitle.Text="Keep this draft";
+                Rect? first=null;var id=session!["id"]!.ToString();
+                foreach(bool paused in new[]{false,true}){
+                    PhaseFixture(1500,paused:paused);await Task.Delay(340);
+                    var deadline=(long)session!["end"]!;
+                    var startTime=Remaining(session);var oldDigits=clockDigits.Text;
+                    foreach(var target in new[]{Page.Today,Page.Inbox,Page.Upcoming,Page.Progress,Page.Today}){
+                        Navigate(target);await Task.Delay(260);UpdateClock();shell.UpdateLayout();
+                        var main=All(timerRow).OfType<Button>().Single(b=>Name(b)==(paused?"Resume":"Pause"));
+                        var rect=Box(main);first??=rect;
+                        Log($"{width} {scale}x {target} {Name(main)} {rect}, {clockDigits.Text}");
+                        Check(page==target&&main.IsVisible&&main.ActualHeight>=44&&rect.Bottom<=shell.ActualHeight&&
+                            (rect.TopLeft-first.Value.TopLeft).Length<=1&&(rect.BottomRight-first.Value.BottomRight).Length<=1,
+                            $"stationary player {width} {target} {paused}");
+                        Check(session!["id"]!.ToString()==id&&(long)session["end"]! ==deadline,"deadline across tabs");
+                        if(target==Page.Today)Check(captureTitle.Text=="Keep this draft"&&All(rows).OfType<Planner.Components.TimerDisclosure>().Count()==1,"active once and draft restored");
+                        if(width==724||width==1100)Snap($"tabs-{width}-{target}-{Name(main)}");
+                    }
+                    Check(paused?Remaining(session!)==startTime&&clockDigits.Text==oldDigits:Remaining(session!)<startTime-1000&&clockDigits.Text!=oldDigits,"active clock across tabs "+width);
+                }
+                captureTitle.Clear();
+            }
+            void Advance(object? source,EventArgs args)=>UpdateClock();
+            tick.Tick+=Advance;
+            void Replay(JsonNode sample){
+                var next=sample.DeepClone();next["serial"]=(long)state!["serial"]!+1;
+                Accept(next);UpdateClock();
+            }
+            var completePlan=state!.DeepClone();
+            var only=completePlan.DeepClone();
+            var oneList=only["tasks"]!.AsArray();
+            foreach(var t in oneList.ToArray())if(t!["id"]!.ToString()!=item["id"]!.ToString())oneList.Remove(t);
+            Replay(only);
+            await TabChecks(724,1);await TabChecks(747,1);await TabChecks(1100,2.25);
+            Activate();await Resize(724,1,604);
+            PhaseFixture(1297,paused:false);await Task.Delay(330);
+            Rect PauseRect()=>Box(All(timerRow).OfType<Button>().Single(b=>Name(b)=="Pause"));
+            var alonePause=PauseRect();
+            var singlePlan=state!.DeepClone();var withSecond=singlePlan.DeepClone();
+            withSecond["tasks"]!.AsArray().Add(completePlan["tasks"]!.AsArray().First(t=>t!["day"]!.ToString()==Today)!.DeepClone());
+            Replay(withSecond);await Task.Delay(300);Snap("active-second");
+            Check(PauseRect()==alonePause&&taskButtons.Count==2,"second task stability");
+            Replay(singlePlan);await Task.Delay(300);Snap("active-only");
+            Check(PauseRect()==alonePause&&taskButtons.Count==1,"single task stability");
+            foreach(var sourceName in new[]{"Collect samples","Book the train"}){
+                var sample=completePlan.DeepClone();
+                var current=sample["tasks"]!.AsArray().First(t=>t!["title"]!.ToString().StartsWith(sourceName))!;
+                var originalDay=current["day"]!.ToString();
+                sample["session"]=singlePlan["session"]!.DeepClone();
+                sample["session"]!["task"]=current["id"]!.ToString();sample["session"]!["title"]=current["title"]!.ToString();
+                Navigate(originalDay==""?Page.Inbox:Page.Upcoming);Replay(sample);await Task.Delay(290);
+                Navigate(Page.Today);await Task.Delay(280);
+                taskButtons[0].Focus();await SendKeys("{DOWN}");Check(taskButtons[1].IsKeyboardFocused,"next task "+sourceName);
+                await SendKeys("{UP}");Check(taskButtons[0].IsKeyboardFocused,"return to active "+sourceName);
+                Snap(originalDay==""?"active-inbox":"active-future");
+                Log($"Active from '{originalDay}': {Name(RowPhase())}, first {Name(taskButtons[0])}, Pause {PauseRect()}");
+                Check(Name(RowPhase()).Contains(sourceName)&&All(taskButtons[0]).OfType<TextBlock>().Any(t=>t.Text.StartsWith(sourceName))&&
+                    PauseRect()==alonePause&&SessionTask(session!)!["day"]!.ToString()==originalDay,"source "+sourceName);
+            }
+            Replay(completePlan);await Task.Delay(280);
+            foreach(var width in new[]{700,900,1100}){
+                await Resize(width,2.25,820);updateSidebar!(1672);shell.UpdateLayout();
+                var nav=All(sidebar).OfType<Button>().ToList();
+                var inbox=nav.Single(b=>Name(b).StartsWith("Open Inbox"));inbox.Focus();await Task.Delay(150);
+                var number=All(inbox).OfType<TextBlock>().Single(t=>t.Text=="999+");
+                var icon=All(inbox).OfType<System.Windows.Shapes.Path>().Single();
+                Check(nav.Count==6&&Name(inbox).Contains("1672 open")&&inbox.ToolTip.ToString()!.Contains("1672")&&
+                    number.IsVisible&&number.ActualHeight<number.FontSize*1.6&&Box(number).Left>=Box(icon).Right+2,"Inbox "+width);
+                Log($"{width} {Name(inbox)}, displayed {number.Text} {Box(number)}, icon {Box(icon)}");
+                foreach(var button in nav){
+                    var label=All(button).OfType<TextBlock>().Single(t=>t.Text!=""&&t!=number);
+                    Log($"{label.Text} {Box(label)} {label.FontSize:F1} target {Box(button)}");
+                    Check(label.IsVisible&&label.ActualHeight<label.FontSize*1.6&&Box(button).Contains(Box(label))&&button.ActualHeight>=44&&Box(button).Bottom<=shell.ActualHeight,"label "+label.Text+" "+width);
+                }
+                Snap($"sidebar-{width}-225");
+            }
+            Keyboard.ClearFocus();
+            await Resize(724,1,604);PhaseFixture(1297,paused:false);
+            captureTitle.Text="Keep this draft";await Task.Delay(380);
+            void FocusFrame(string key,Button b,FrameworkElement root){
+                root.UpdateLayout();
+                var ring=(Border)b.Template.FindName("Focus",b);
+                var layer=System.Windows.Documents.AdornerLayer.GetAdornerLayer(b);
+                var adorners=layer?.GetAdorners(b)?.Length??0;
+                Log($"{key}: {Name(b)} focused={b.IsKeyboardFocused}, target={Box(b,root)}, ring={Box(ring,root)} thickness={ring.BorderThickness.Left} opacity={ring.Opacity} radius={ring.CornerRadius.TopLeft}, adorners={adorners}, FocusVisualStyle null={b.FocusVisualStyle==null}");
+                if(ring.Opacity>0&&ring.BorderBrush is SolidColorBrush ink){
+                    var bg=(root==shell?phaseField:Paper).Color;
+                    var alpha=ring.Opacity*ink.Opacity*ink.Color.A/255;
+                    double Channel(double value){value/=255;return value<=.04045?value/12.92:Math.Pow((value+.055)/1.055,2.4);}
+                    double Luma(double r,double g,double blue)=>.2126*Channel(r)+.7152*Channel(g)+.0722*Channel(blue)+.05;
+                    double Composite(byte front,byte back)=>front*alpha+back*(1-alpha);
+                    var light=Luma(Composite(ink.Color.R,bg.R),Composite(ink.Color.G,bg.G),Composite(ink.Color.B,bg.B));
+                    var canvas=Luma(bg.R,bg.G,bg.B);
+                    double ratio=Math.Max(light,canvas)/Math.Min(light,canvas);
+                    Log($"{key} ring contrast {ratio:F2}:1 {ink.Color} alpha {alpha} over {bg}");
+                    Check(ratio>=3,key+" ring contrast");
+                }
+                Check(b.IsKeyboardFocused&&b.ActualWidth>=44&&b.ActualHeight>=44&&
+                    ring.Opacity>=.79&&ring.CornerRadius.TopLeft>0&&adorners==0&&b.FocusVisualStyle==null,key+" single visible focus");
+                Snap(key,root);
+                var origin=root.PointToScreen(new Point());
+                if(origin.X<0||origin.Y<0||origin.X+root.ActualWidth>SystemParameters.PrimaryScreenWidth||origin.Y+root.ActualHeight>SystemParameters.PrimaryScreenHeight)return;
+                using var pixels=new System.Drawing.Bitmap((int)root.ActualWidth,(int)root.ActualHeight);
+                using var g=System.Drawing.Graphics.FromImage(pixels);
+                g.CopyFromScreen((int)origin.X,(int)origin.Y,0,0,pixels.Size);
+                pixels.Save(key+"-desktop.png",System.Drawing.Imaging.ImageFormat.Png);
+            }
+            async Task SendKeys(string keys,int wait=240){
+                Forms.SendKeys.SendWait(keys);await Task.Delay(wait);
+            }
+            var finishButton=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Finish task");
+            var moreButton=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
+            finishButton.Focus();await SendKeys("{TAB}");
+            FocusFrame("keyboard-tab",moreButton,shell);
+            await SendKeys("+{TAB}");
+            Check(finishButton.IsKeyboardFocused&&((Border)moreButton.Template.FindName("Focus",moreButton)).Opacity==0,"focus clears when leaving Timer options");
+            await SendKeys("{TAB}");
+            moreButton.Focus();await SendKeys("+{F10}");Check(moreButton.ContextMenu!.IsOpen,"Shift F10");
+            await SendKeys("{ESC}");FocusFrame("keyboard-escape",moreButton,shell);
+            moreButton.Focus();await SendKeys("+{F10}");
+            var activeMenu=moreButton.ContextMenu!.Items.OfType<MenuItem>().ToList();
+            var menuIndex=activeMenu.FindIndex(it=>it.Header.ToString()==Design.ImmersiveMode);
+            Check(menuIndex>=0,"active immersive choice");
+            await SendKeys("{HOME}"+string.Concat(Enumerable.Repeat("{DOWN}",Math.Max(0,menuIndex))));
+            Check(activeMenu[menuIndex].IsKeyboardFocused,"keyboard to immersive mode");
+            if(activeMenu[menuIndex].IsKeyboardFocused)await SendKeys("{ENTER}",410);
+            Check(immersive!=null,"active immersive via keys");
+            if(immersive!=null)Snap("keyboard-immersive",immersive);
+            await SendKeys("{ESC}",430);
+            FocusFrame("keyboard-restored",moreButton,shell);
+            Check(immersive==null&&captureTitle.Text=="Keep this draft"&&session!["pause"]==null,"draft and running on exit");
+            tick.Tick-=Advance;
+            captureTitle.Clear();Keyboard.ClearFocus();
+            await Resize(747);
             PhaseFixture(3600,paused:false);await Task.Delay(320);
             Log($"progress before reversal {miniProgress?.ScaleX}");
             Check(miniProgress?.ScaleX is >.2 and <.4,"partial progress");
@@ -206,9 +342,60 @@
                     Check(view.ScrollableHeight>0&&inset>=16,"scrollbar inset");
                 }else Check(view.ScrollableHeight==0,"expanded sample visible "+id);
                 Check(All(win).OfType<Button>().Where(b=>b.IsVisible).All(b=>Box(b,win).Bottom<=win.ActualHeight+1&&Box(b,win).Right<=win.ActualWidth+1&&b.ActualHeight>=44),"expanded actions "+id);
-                if(view.ScrollableHeight>0){view.ScrollToEnd();await Task.Delay(140);Snap("expanded-"+id+"-end",win);}
+                if(view.ScrollableHeight>0){
+                    var initialDigits=Box(largeClock!,win);
+                    var step=All(view).OfType<CheckBox>().Single(b=>Name(b).StartsWith("Next step"));
+                    var note=All(view).OfType<TextBlock>().Single(b=>b.Text.StartsWith("Resume:"));
+                    var fade=((Grid)view.Parent).Children.OfType<Border>().Single(b=>b.OpacityMask is LinearGradientBrush);
+                    Log($"fade {Box(fade,win)} visible {fade.IsVisible} scroll {view.VerticalOffset} content viewport width {view.ViewportWidth}");
+                    Check(fade.IsVisible&&!fade.IsHitTestVisible&&fade.ActualWidth<=view.ViewportWidth+1&&Math.Abs(Box(fade,win).Bottom-Box(view,win).Bottom)<1,"fade within text area");
+                    using(var picture=File.OpenRead("expanded-scroll.png")){
+                        var source=System.Windows.Media.Imaging.BitmapFrame.Create(picture);
+                        var image=new System.Windows.Media.Imaging.FormatConvertedBitmap(source,PixelFormats.Bgra32,null,0);
+                        var area=new Int32Rect((int)Box(note,win).Left,(int)Box(view,win).Bottom-6,(int)note.ActualWidth,6);
+                        var data=new byte[area.Width*area.Height*4];image.CopyPixels(area,data,area.Width*4,0);
+                        int fragments=0;
+                        for(int i=0;i<data.Length;i+=4)if(Math.Abs(data[i+2]-Paper.Color.R)>2||Math.Abs(data[i+1]-Paper.Color.G)>2||Math.Abs(data[i]-Paper.Color.B)>2)fragments++;
+                        Log($"Initial six-pixel edge {area}: {fragments} non-canvas pixels");
+                        Check(fragments==0,"partial next line");
+                    }
+                    Check(view.VerticalOffset==0&&note.Text.EndsWith("is attached."),"entire note at top");
+                    void Wheel(int delta)=>view.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,delta){RoutedEvent=UIElement.MouseWheelEvent});
+                    Wheel(-120);await Task.Delay(190);Log("wheel down "+view.VerticalOffset);
+                    Check(view.VerticalOffset>0,"wheel down");
+                    view.ScrollToVerticalOffset(view.ScrollableHeight/2);await Task.Delay(140);Snap("expanded-"+id+"-mid",win);
+                    Check(Box(primary,win)==p&&Box(secondary,win)==q&&Box(largeClock!,win)==initialDigits,"mid scroll anchors");
+                    view.Focus();await SendKeys("{PGDN}");Log($"PageDown {view.VerticalOffset}/{view.ScrollableHeight} focus={view.IsKeyboardFocused}");
+                    Check(Math.Abs(view.VerticalOffset-view.ScrollableHeight)<1,"PageDown reaches end");
+                    view.ScrollToEnd();await Task.Delay(140);Snap("expanded-"+id+"-end",win);
+                    Log($"End of note {Box(note,win).Bottom}, step {Box(step,win)}, viewport {Box(view,win)}");
+                    Check(!fade.IsVisible&&Box(step,win).Bottom<=Box(view,win).Bottom+1&&Box(note,win).Bottom<=Box(view,win).Bottom&&Box(note,win).Bottom>Box(view,win).Top,"end and Next step visible");
+                    Check(Box(primary,win)==p&&Box(secondary,win)==q&&Box(largeClock!,win)==initialDigits,"end anchors");
+                    Wheel(120);await Task.Delay(180);Check(view.VerticalOffset<view.ScrollableHeight,"wheel up");
+                    view.Focus();await SendKeys("{PGUP}");Check(view.VerticalOffset==0,"PageUp returns to top");
+                    view.ScrollToTop();await Task.Delay(140);Snap("expanded-"+id+"-return",win);
+                    Check(fade.IsVisible&&view.VerticalOffset==0&&Box(primary,win)==p&&Box(secondary,win)==q&&Box(largeClock!,win)==initialDigits,"top anchors");
+                    step.Focus();step.BringIntoView();await Task.Delay(220);Snap("expanded-scroll-keyboard",win);
+                    Check(step.IsKeyboardFocused&&!fade.IsVisible&&Box(step,win).Bottom<=Box(view,win).Bottom+1&&Box(primary,win)==p&&Box(largeClock!,win)==initialDigits,"Next step focus");
+                }
             }
             await Expanded("focus");PhaseFixture(notes:true);await Expanded("paused");
+            var enlargedCapture=All(overlay!).OfType<Button>().Single(b=>Name(b)=="Capture a distraction");
+            var enlargedEye=All(overlay!).OfType<Button>().Single(b=>Name(b)==Design.ImmersiveMode);
+            var enlargedOptions=All(overlay!).OfType<Button>().Single(b=>Name(b)=="Timer options");
+            enlargedCapture.Focus();await SendKeys("{TAB}");
+            FocusFrame("expanded-tab",enlargedEye,overlay!);
+            await SendKeys("{TAB}");FocusFrame("expanded-options-tab",enlargedOptions,overlay!);
+            await SendKeys("+{TAB}");FocusFrame("expanded-backtab",enlargedEye,overlay!);
+            if(enlargedEye.IsKeyboardFocused){
+                await SendKeys("{ENTER}",350);Check(immersive!=null,"native eye activation");
+                if(immersive!=null){
+                    Snap("expanded-key-immersive",immersive);
+                    await SendKeys("{ESC}",420);
+                    FocusFrame("expanded-restored",enlargedEye,overlay!);
+                    Check(immersive==null&&largeClock!.Text=="1:00:00","native eye return");
+                }
+            }
             PhaseFixture(notes:true,longNote:true);await Expanded("scroll");
             PhaseFixture(300,paused:false,rest:true,retained:true);await Expanded("break");
             Check(All(overlay!).OfType<Button>().Any(b=>Name(b)==FocusPlan.ContinueTask),"continue");
@@ -237,6 +424,7 @@
                 capture.Focus();capture.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                 Check(eye.IsKeyboardFocused,"capture to eye via Tab order "+key);
                 eye.Focus();await Task.Delay(60);Snap(key+"-button",win);
+                FocusFrame(key+"-focused",eye,win);
                 var e=Box(eye,win);var m=Box(options,win);
                 Log($"{key} capture {Box(capture,win)}, eye {e}, options {m}, focus {eye.IsKeyboardFocused}, hidden {hideTime}");
                 Check(e.Width>=44&&e.Height>=44&&m.Width>=44&&m.Height>=44&&e.Left>=Box(capture,win).Right&&m.Left>=e.Right&&m.Right<=win.ActualWidth,"toolbar targets");
@@ -281,6 +469,7 @@
                 await Task.Delay(180);
                 Log($"exit {(escape?"Escape":"UIA Invoke")} to {Name(opener)}, focus {opener.IsKeyboardFocused}, active {Window.GetWindow(opener)?.IsActive}");
                 Check(immersive==null&&opener.IsKeyboardFocused&&session!.ToJsonString()==before,"exit restores opener and session");
+                if(escape&&overlay!=null)FocusFrame("eye-escape",opener,overlay);
                 if(immersive!=null){immersive.Close();await Task.Delay(120);}
             }
             string FocusLocation(){
@@ -408,5 +597,87 @@
             await Task.Delay(330);Check(immersive!=null,"compact Enter");
             if(immersive!=null){ScreenFrame("immersive-from-compact","Focus","59:59");await ExitScreen(true);}
             Snap("compact-return");
+            async Task BackdropFrames(FrameworkElement root,Grid pane,ScrollViewer scroll,string key,int expected){
+                var clips=pane.Children.OfType<Grid>().Where(g=>Panel.GetZIndex(g)<0&&g.ClipToBounds).OrderBy(g=>Box(g,root).Top).ToList();
+                Check(clips.Count==expected,key+" clips");
+                var layers=clips.Select(c=>(Border)c.Children[1]).ToList();
+                byte[] ReadPixels(string label){
+                    Snap(label,root);
+                    using var f=File.OpenRead(label+".png");
+                    var decoded=System.Windows.Media.Imaging.BitmapFrame.Create(f,System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                    var pixels=new System.Windows.Media.Imaging.FormatConvertedBitmap(decoded,PixelFormats.Bgra32,null,0);
+                    var bytes=new byte[pixels.PixelWidth*pixels.PixelHeight*4];pixels.CopyPixels(bytes,pixels.PixelWidth*4,0);return bytes;
+                }
+                foreach(int offset in new[]{108,181}){
+                    scroll.ScrollToVerticalOffset(offset);await Task.Delay(300);
+                    var label=key+"-"+offset;
+                    Check(scroll.VerticalOffset>0&&clips.All(c=>((Border)c.Children[0]).Effect is System.Windows.Media.Effects.BlurEffect e&&e.Radius==36&&c.Children[0].IsVisible)
+                        &&layers.All(t=>t.Opacity==.5&&t.Background==Paper&&!t.IsHitTestVisible&&t.IsVisible),label+" filters");
+                    var tinted=ReadPixels(label+"-tint");
+                    foreach(var l in layers)l.Opacity=0;
+                    var blur=ReadPixels(label+"-blur-only");foreach(var l in layers)l.Opacity=.5;
+                    var regions=clips.Select(c=>Box(c,root)).ToArray();
+                    int outside=0,worst=0,exposed=0;var changed=new int[regions.Length];
+                    for(int i=0;i<tinted.Length;i+=4){
+                        if(tinted[i]==blur[i]&&tinted[i+1]==blur[i+1]&&tinted[i+2]==blur[i+2])continue;
+                        int x=i/4%(int)root.ActualWidth,y=i/4/(int)root.ActualWidth;
+                        int region=-1;
+                        for(int j=0;j<regions.Length;j++)if(regions[j].Contains(x+.5,y+.5))region=j;
+                        if(region<0){outside++;continue;}
+                        changed[region]++;
+                        if(y<8||y>=root.ActualHeight-8){
+                            exposed++;
+                            for(int k=i;k<i+3;k++)worst=Math.Max(worst,Math.Abs(2*tinted[k]-blur[k]-(Dark?0:255)));
+                        }
+                    }
+                    Log($"{label} offset={scroll.VerticalOffset} regions {string.Join(';',regions.Select(r=>r.ToString()))} changed={string.Join(',',changed)} outside={outside} exposed={exposed} max error={worst/2d}");
+                    Check(outside==0&&changed.All(n=>n>0)&&worst<=4&&(expected==1||exposed>0),label+" pixel comparison");
+                    fixtureOpaque=true;ApplyAppearance();await Task.Delay(190);
+                    Check(clips.All(c=>c.Background==Paper&&!c.Children[0].IsVisible&&!c.Children[1].IsVisible)&&CaptureFill.Opacity==1,label+" opaque");
+                    Snap(label+"-opaque",root);
+                    fixtureOpaque=false;ApplyAppearance();await Task.Delay(190);
+                    Check(CaptureFill.Opacity==.6&&layers.All(t=>t.IsVisible),label+" filtering restored");
+                }
+            }
+            await Resize(900,1,680);Navigate(Page.Today);
+            var populated=state!.DeepClone();populated["serial"]=(long)state["serial"]!+1;
+            var tasks=populated["tasks"]!.AsArray();var copy=tasks.First(t=>t!["day"]!.ToString()==Today)!;
+            int sequence=0;
+            foreach(var caption in new[]{"Return books","Call the team","Write tomorrow’s brief","Book a table","Confirm the reservation","Review sketches","Draft an outline","Read meeting notes","Water the plants","Collect supplies","Pick up the package","Schedule check-in","Arrange team lunch","Prepare the presentation","Pack for the conference"}){
+                var row=copy.DeepClone();row["id"]="extra-"+(++sequence);row["title"]=caption;tasks.Add(row);
+            }
+            Accept(populated);await Task.Delay(350);Keyboard.ClearFocus();
+            await BackdropFrames(shell,(Grid)viewport.Parent,viewport,"plan",2);
+            await Resize(900,1.5,680);
+            _=Dispatcher.InvokeAsync(async ()=>{
+                await Task.Delay(480);
+                var settings=settingsPage!;var panel=(Grid)settings.Content;
+                await BackdropFrames(panel,panel,panel.Children.OfType<ScrollViewer>().Single(),"settings",1);
+                settings.Close();
+            });
+            Settings();
+            await Resize(724,1,604);Activate();await Task.Delay(300);
+            // Use the Windows accessibility API only in the ephemeral hosted
+            // desktop. Restore the prior session preference in all cases.
+            var prefs=new CheckContrast {Size=(uint)Marshal.SizeOf<CheckContrast>()};
+            bool readContrast=ContrastInfo(0x42,prefs.Size,ref prefs,0);
+            var high=prefs;high.Flags|=1;high.DefaultScheme=IntPtr.Zero;
+            if(readContrast&&ContrastInfo(0x43,high.Size,ref high,2)){
+                try{
+                    await Task.Delay(1800);ApplyAppearance();await Task.Delay(500);
+                    Log($"Windows High Contrast={SystemParameters.HighContrast}");
+                    Check(SystemParameters.HighContrast&&CaptureFill.Opacity==1,"live high contrast fallback");
+                    var stopButton=All(timerRow).OfType<Button>().Single(b=>Name(b)=="End session");
+                    var highMenu=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
+                    stopButton.Focus();await SendKeys("{TAB}",420);
+                    FocusFrame("contrast-tab",highMenu,shell);
+                    await SendKeys("+{F10}",300);await SendKeys("{ESC}",430);
+                    FocusFrame("contrast-escape",highMenu,shell);
+                }finally{
+                    prefs.DefaultScheme=IntPtr.Zero;
+                    Check(ContrastInfo(0x43,prefs.Size,ref prefs,2),"restore high contrast");
+                    await Task.Delay(1600);
+                }
+            }else Log("High contrast not available: "+Marshal.GetLastWin32Error());
             Log($"completed {failures} failures");
             if(failures>0)throw new Exception("Review trace failures");

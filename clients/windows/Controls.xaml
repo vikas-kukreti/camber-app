@@ -92,12 +92,28 @@
     <ControlTemplate x:Key="PresetGroup" TargetType="GroupBox">
         <ContentPresenter/>
     </ControlTemplate>
-    <Style x:Key="Action" TargetType="ButtonBase">
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="HorizontalContentAlignment" Value="Center"/>
-        <Setter Property="Template">
+    <Style x:Key="TimerOverflowFade" TargetType="Border">
+        <Setter Property="IsHitTestVisible" Value="False"/>
+        <Setter Property="VerticalAlignment" Value="Bottom"/>
+        <Setter Property="OpacityMask">
             <Setter.Value>
-                <ControlTemplate TargetType="ButtonBase">
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,0.65">
+                    <GradientStop Color="Transparent" Offset="0"/>
+                    <GradientStop Color="Black" Offset="1"/>
+                </LinearGradientBrush>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True">
+                <Setter Property="Opacity" Value="0"/>
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="Action" TargetType="ButtonBase">
+        <Style.Resources>
+            <ResourceDictionary>
+                <Thickness x:Key="ActionFocusInset">0</Thickness>
+                <ControlTemplate x:Key="ActionTemplate" TargetType="ButtonBase">
                     <!-- Keep the gutter inside the target so the whole 44-unit
                          cell responds, without growing the visible button. -->
                     <Border x:Name="Target" Background="Transparent" Padding="3">
@@ -108,7 +124,7 @@
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
-                            <Border x:Name="Focus" CornerRadius="26" BorderThickness="2"
+                            <Border x:Name="Focus" CornerRadius="26" BorderThickness="2" Margin="{DynamicResource ActionFocusInset}"
                                 BorderBrush="{TemplateBinding Foreground}" Opacity="0"/>
                         </Grid>
                     </Border>
@@ -142,6 +158,14 @@
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Focus" Property="Opacity" Value="0.8"/>
                         </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource Self}}" Value="True"/>
+                                <Condition Binding="{Binding Path=(SystemParameters.HighContrast)}" Value="True"/>
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="Focus" Property="Opacity" Value="1"/>
+                            <Setter TargetName="Focus" Property="BorderThickness" Value="3"/>
+                        </MultiDataTrigger>
                         <!-- SlideWindow disables input during dismissal. The window
                              owns that fade; keep the actions at their current opacity. -->
                         <MultiDataTrigger>
@@ -153,7 +177,16 @@
                         </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+            </ResourceDictionary>
+        </Style.Resources>
+        <Setter Property="VerticalContentAlignment" Value="Center"/>
+        <Setter Property="HorizontalContentAlignment" Value="Center"/>
+        <Setter Property="Template" Value="{StaticResource ActionTemplate}"/>
+        <Style.Triggers>
+            <!-- Suppress the native adorner before focus, only while this template owns the ring. -->
+            <Trigger Property="Template" Value="{StaticResource ActionTemplate}">
+                <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>
