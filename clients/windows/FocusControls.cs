@@ -6,21 +6,15 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
 sealed partial class Agenda
 {
-    static void MarkChoice(Button choice, bool selected)
-    {
-        choice.Background = selected ? ActionFill : Surface;
-        choice.BorderThickness = new Thickness(selected ? 0 : 1);
-        choice.Foreground = selected ? White : Ink;
-        AutomationProperties.SetItemStatus(choice, selected ? "Selected" : "");
-    }
-
     void DescribeStart(Button button, int minutes, string? title = null)
     {
         var timing = FocusPlan.Preview(state!, minutes);
@@ -30,19 +24,10 @@ sealed partial class Agenda
 
     void DurationField(StackPanel body, TextBox duration, CheckBox? skip = null)
     {
-        if (skip == null) Field(body, "Estimated total focus time in minutes · optional", duration);
-        var presets = new UniformGrid { Rows = 1 };
-        foreach (int n in new[] { 5, 15, 25, 45 })
-        {
-            var chip = Btn($"{n} min", () => duration.Text = n.ToString());
-            chip.Padding = new Thickness(4);
-            AutomationProperties.SetName(chip, $"{n} minutes");
-            void Highlight() => MarkChoice(chip, int.TryParse(duration.Text, out var minutes) && minutes == n);
-            duration.TextChanged += (_, _) => Highlight();
-            Highlight();
-            presets.Children.Add(chip);
-        }
-        body.Children.Add(presets);
+        if (skip == null) Field(body, "Estimate · minutes (optional)", duration, Symbol.Clock);
+        var highlight = MinutePresets(body, skip == null ? Design.Presets : Design.FocusPresets,
+            () => int.TryParse(duration.Text, out var minutes) ? minutes : null, n => duration.Text = n.ToString());
+        duration.TextChanged += (_, _) => highlight();
         if (skip != null && (int)state!["rest"]! > 0) body.Children.Add(skip);
         var preview = Text("", Design.Metadata, Muted);
         if (skip != null) preview.TextAlignment = TextAlignment.Center;
@@ -71,14 +56,7 @@ sealed partial class Agenda
         body.Children.Add(preview);
     }
 
-    Button DurationButton()
-    {
-        var button = Btn(Glyph(Symbol.Down, Ink), ChooseDuration, Surface);
-        button.Padding = new Thickness(4);
-        button.ToolTip = Design.FocusDuration;
-        AutomationProperties.SetName(button, Design.FocusDuration);
-        return button;
-    }
+    Button DurationButton() => IconButton(Symbol.Down, Design.FocusDuration, ChooseDuration, fill: Surface);
 
     void ChooseDuration() => ChooseDuration(null);
 
@@ -89,10 +67,11 @@ sealed partial class Agenda
         var heading = Text(Design.FocusDuration, Design.SummaryTitle);
         heading.TextAlignment = TextAlignment.Center;
         body.Children.Add(heading);
-        var duration = new TextBox { Text = Design.DefaultMinutes.ToString(), FontSize = 38,
+        var duration = new TextBox { Text = Design.DefaultMinutes.ToString(), FontSize = TypeSize(38),
             FontFamily = Body, TextAlignment = TextAlignment.Center, MinHeight = 62 };
         AutomationProperties.SetName(duration, "Focus duration in minutes");
-        var counter = new StackPanel { Width = 146, Margin = new Thickness(12, 0, 12, 0) };
+        var counter = new StackPanel { Width = Math.Max(146, WidestLabel(38, "1440") + 30),
+            Margin = new Thickness(12, 0, 12, 0) };
         counter.Children.Add(InputFrame(duration));
         var unit = Text("minutes", Design.Metadata, Muted);
         unit.TextAlignment = TextAlignment.Center;
@@ -105,11 +84,9 @@ sealed partial class Agenda
         }
         Button Step(int by)
         {
-            var control = Btn(Glyph(by > 0 ? Symbol.Add : Symbol.Minus, Accent), () => Adjust(by), Surface, Accent);
-            control.Padding = new Thickness(5);
+            var control = IconButton(by > 0 ? Symbol.Add : Symbol.Minus,
+                by > 0 ? "Add 5 minutes" : "Subtract 5 minutes", () => Adjust(by), Accent, fill: Surface);
             control.VerticalAlignment = VerticalAlignment.Center;
-            control.ToolTip = by > 0 ? "Add 5 minutes" : "Subtract 5 minutes";
-            AutomationProperties.SetName(control, control.ToolTip.ToString());
             return control;
         }
         duration.PreviewKeyDown += (_, e) =>
@@ -123,18 +100,23 @@ sealed partial class Agenda
         adjust.HorizontalAlignment = HorizontalAlignment.Center;
         adjust.Margin = new Thickness(0, 16, 0, 12);
         timed.Children.Add(adjust);
-        var skip = new CheckBox { Content = "Skip breaks for this session", Foreground = Ink,
+        const string skipLabel = "Skip breaks for this session";
+        var skip = new CheckBox { Content = Text(skipLabel), Foreground = Ink,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            MinHeight = Design.DesktopTarget, FontSize = 15 };
+            MinHeight = Design.DesktopTarget, FontSize = TypeSize(Design.ActionLabelSize) };
+        AutomationProperties.SetName(skip, skipLabel);
         DurationField(timed, duration, skip);
-        var countUp = new CheckBox { Content = "Count up until I stop", IsChecked = preferredMinutes == 0, MinHeight = Design.DesktopTarget,
+        const string countLabel = "Count up until I stop";
+        var countUp = new CheckBox { Content = Text(countLabel), IsChecked = preferredMinutes == 0, MinHeight = Design.DesktopTarget,
             Foreground = Ink, VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        AutomationProperties.SetName(countUp, countLabel);
         body.Children.Add(countUp);
-        body.Children.Add(timed);
+        var durationGroup = Card(timed);
+        body.Children.Add(durationGroup);
         var hint = Text("Starts immediately. No time limit or automatic breaks.", Design.Metadata, Muted);
         void ShowMode()
         {
-            timed.Visibility = countUp.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+            durationGroup.Visibility = countUp.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
             hint.Visibility = countUp.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         }
         countUp.Click += (_, _) => ShowMode();
@@ -162,12 +144,10 @@ sealed partial class Agenda
         Field(body, "Task", picker);
         var actions = new DockPanel();
         var dialog = Sheet(Design.FocusDuration, body, this, actions);
-        var cancel = Btn("Cancel", null, Surface);
-        cancel.IsCancel = true;
-        Docked(actions, cancel, Dock.Left);
+        Docked(actions, CancelButton(), Dock.Left);
         bool busy = false;
         dialog.Closing += (_, e) => e.Cancel = busy;
-        var start = Btn(IconLabel(Symbol.Play, Design.StartFocus, White), async () =>
+        var start = SymbolButton(Symbol.Play, Design.StartFocus, async () =>
         {
             if (busy) return;
             bool unlimited = countUp.IsChecked == true;
@@ -187,8 +167,7 @@ sealed partial class Agenda
             busy = false;
             body.IsEnabled = actions.IsEnabled = true;
             if (success) dialog.DialogResult = true;
-        }, ActionFill, White);
-        AutomationProperties.SetName(start, Design.StartFocus);
+        }, Accent, Paper);
         start.MinHeight = 50;
         start.IsDefault = true;
         actions.Children.Add(start);
@@ -200,42 +179,27 @@ sealed partial class Agenda
         dialog.ShowDialog();
     }
 
-    Action FocusSettings(StackPanel body)
+    Action FocusSettings(StackPanel root)
     {
+        var body = SettingsGroup(root);
         Action refresh = () => { };
         void BreakLength()
         {
-            var group = new UniformGrid { Rows = 1 };
-            Field(body, Design.BreakAfter, group);
+            body.Children.Add(Text(Design.BreakAfter));
             bool saving = false;
-            foreach (var minutes in new[] { 0, 5, 10 })
+            refresh += MinutePresets(body, Design.BreakPresets, () => (int)state!["rest"]!, async minutes =>
             {
-                var label = minutes == 0 ? "Off" : $"{minutes} min";
-                var choice = Btn(label, async () =>
-                {
-                    if (saving || (int)state!["rest"]! == minutes) return;
-                    saving = true;
-                    await Send(new { op = "rest", minutes });
-                    saving = false;
-                });
-                AutomationProperties.SetName(choice, $"{Design.BreakAfter}, {label}");
-                group.Children.Add(choice);
-                refresh += () => MarkChoice(choice, (int)state!["rest"]! == minutes);
-            }
+                if (saving || (int)state!["rest"]! == minutes) return;
+                saving = true;
+                await Send(new { op = "rest", minutes });
+                saving = false;
+            }, Design.BreakAfter);
         }
         void Goal()
         {
             int Selected() => (int?)state!["goal"] ?? 0;
             var goals = new[] { 0, 25, 30, 60, 90, 120, 180, 240, Selected() }.Distinct().Order();
-            var box = new ComboBox
-            {
-                ItemsSource = goals.Select(n => new { Value = n, Label = n == 0 ? "Off" : $"{n} min" }),
-                DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = Selected(),
-                MinHeight = Design.DesktopTarget, MinWidth = 130, VerticalContentAlignment = VerticalAlignment.Center
-            };
-            AutomationProperties.SetName(box, FocusPlan.Goal);
-            var label = Text(FocusPlan.Goal);
-            body.Children.Add(ReadingRow(label, label, box));
+            var box = MinutePicker(body, FocusPlan.Goal, goals, Selected(), "Off");
             bool saving = false;
             box.SelectionChanged += async (_, _) =>
             {
@@ -249,25 +213,25 @@ sealed partial class Agenda
         }
         void ToggleSetting(string op, string label, string? hint = null)
         {
-            var control = new CheckBox
-            {
-                Content = label, MinHeight = Design.DesktopTarget, VerticalContentAlignment = VerticalAlignment.Center,
-                Foreground = Ink, FontSize = 15
-            };
+            var control = SettingSwitch(label);
             bool saving = false;
             void Update()
             {
                 if (!saving) control.IsChecked = (bool?)state![op] == true;
                 control.IsEnabled = op != "intervals" || (int)state!["rest"]! > 0;
             }
-            control.Click += async (_, _) =>
+            // UI Automation's Toggle pattern changes IsChecked without
+            // raising Click. Ignore refreshes that reflect the saved value.
+            async void Changed(object sender, RoutedEventArgs e)
             {
-                if (saving) return;
+                if (saving || control.IsChecked == ((bool?)state![op] == true)) return;
                 saving = true;
                 await Send(new { op, value = control.IsChecked == true });
                 saving = false;
                 Update();
-            };
+            }
+            control.Checked += Changed;
+            control.Unchecked += Changed;
             refresh += Update;
             body.Children.Add(control);
             if (hint == null) return;
@@ -276,16 +240,9 @@ sealed partial class Agenda
             detail.Margin = new Thickness(0, 0, 0, 6);
             body.Children.Add(detail);
         }
-        var defaults = new ComboBox
-        {
-            ItemsSource = DefaultChoices.Select(n => new { Value = n, Label = n == 0 ? "Count up" : $"{n} min" }),
-            DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = preferredMinutes,
-            VerticalContentAlignment = VerticalAlignment.Center, MinWidth = 130, MinHeight = Design.DesktopTarget
-        };
-        AutomationProperties.SetName(defaults, "Default timer");
-        var timerLabel = Text("Default timer");
-        body.Children.Add(ReadingRow(timerLabel, timerLabel, defaults));
+        var defaults = MinutePicker(body, "Default timer", DefaultChoices, preferredMinutes, "Count up");
         var description = Text("", Design.Metadata, Muted);
+        description.Margin = new Thickness(0, 6, 0, 4);
         void Describe()
         {
             description.Text = preferredMinutes == 0 ?
@@ -303,15 +260,25 @@ sealed partial class Agenda
             Describe();
             needsDraw = true;
         };
-        var hide = new CheckBox { Content = "Hide timer digits", IsChecked = hideTime, MinHeight = Design.DesktopTarget,
-            VerticalContentAlignment = VerticalAlignment.Center, Foreground = Ink, FontSize = 15 };
-        hide.Click += (_, _) => ToggleTime();
+        Rule(body);
+        var hide = SettingSwitch("Hide timer digits");
+        hide.IsChecked = hideTime;
+        hide.Checked += (_, _) => { if (!hideTime) ToggleTime(); };
+        hide.Unchecked += (_, _) => { if (hideTime) ToggleTime(); };
         body.Children.Add(hide);
+        Rule(body);
         BreakLength();
         ToggleSetting("intervals", "Break every 30 min", "Choose a break length above. Longer sessions resume automatically between breaks.");
+        Rule(body);
         ToggleSetting("keepOpen", "Keep tasks open", "When time runs out, leave the task open until you finish it.");
-        Goal();
+        body = SettingsGroup(root);
         ToggleSetting("sounds", Design.TimerSounds);
+        Rule(body);
+        WindowsNotifications(body);
+        body = SettingsGroup(root);
+        Goal();
+        Rule(body);
+        ReminderSetting(body);
         return refresh;
     }
 
@@ -332,7 +299,7 @@ sealed partial class Agenda
             {
                 ShowProblem("Open Windows Settings → System → " + (windows11 ? "Notifications." : "Focus assist."), feature);
             }
-        }, Paper, Accent);
+        }, Brushes.Transparent, Accent);
         open.Padding = new Thickness(0);
         open.HorizontalAlignment = HorizontalAlignment.Left;
         body.Children.Add(open);

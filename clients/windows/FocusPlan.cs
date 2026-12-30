@@ -14,9 +14,45 @@ static class FocusPlan
     public const string Goal = "Daily focus goal";
 
     public static int Remaining(JsonNode s) => (int?)s["remainingFocus"] ?? 0;
+
+    // The occurrence stays active between intervals. A final break may
+    // still offer Continue, but no longer owns a row in the planner.
+    public static bool IsActive(JsonNode? s, JsonNode task) =>
+        s != null && (!(bool)s["resting"]! || Remaining(s) > 0) &&
+        !(bool)task["done"]! && task["id"]!.ToString() == s["task"]!.ToString();
+
+    public static bool IsOverdue(string date, string today) =>
+        date.Length > 0 && string.CompareOrdinal(date, today) < 0;
+
+    // Visibility on Today does not change a task's date or estimate.
+    public static bool ShowsOnToday(JsonNode task, string today, JsonNode? pinned)
+    {
+        var day = task["day"]!.ToString();
+        return day == today || task == pinned || IsOverdue(day, today) && !(bool)task["done"]!;
+    }
+
     public static int Minutes(JsonNode task, int fallback = Design.DefaultMinutes) =>
         (int)task["minutes"]! is > 0 and var minutes ? minutes : fallback;
     public static bool CountingUp(JsonNode s) => (bool?)s["countUp"] == true;
+    public static string Topic(JsonNode s)
+    {
+        if ((bool)s["resting"]!) return Design.OnBreak;
+        var title = s["title"]?.ToString().Trim();
+        return s["task"]?.ToString() is { Length: > 0 } && !string.IsNullOrEmpty(title) ? title : "Focus";
+    }
+
+    // The engine appends "-rest" and ":<remaining minutes>" to the starting
+    // event UUID during automatic breaks and subsequent intervals.
+    public static bool SameTimer(JsonNode? previous, JsonNode? current)
+    {
+        static string Root(JsonNode s)
+        {
+            var id = s["id"]!.ToString().Split(':', 2)[0];
+            return id.EndsWith("-rest", StringComparison.Ordinal) ? id[..^5] : id;
+        }
+        return previous != null && current != null && Root(previous) == Root(current);
+    }
+
     public static long Elapsed(JsonNode s, long now) =>
         Math.Max(0, ((long?)s["pause"] ?? now) - (long)s["start"]!);
 

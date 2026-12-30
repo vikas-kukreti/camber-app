@@ -11,7 +11,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
-using IconPath = System.Windows.Shapes.Path;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
@@ -29,10 +30,12 @@ sealed partial class Agenda
     Action? updateFocusTime;
     readonly List<Button> taskButtons = new();
 
-    void TrackTask(Button edit, JsonNode task, bool preview = false, bool active = false)
+    Button TaskButton(UIElement content, Action action, JsonNode task, bool preview = false, bool active = false)
     {
+        var edit = RowButton(content, action, new Thickness(6, 3, 9, 3));
+        if (foundId == task["id"]!.ToString()) foundRow = edit;
         taskButtons.Add(edit);
-        if (!active) TrackFocus(edit, (task["id"]!.ToString(), preview ? "preview" : "edit"));
+        TrackFocus(edit, (task["id"]!.ToString(), preview ? "preview" : "edit"));
         edit.PreviewKeyDown += (_, e) =>
         {
             if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down)
@@ -52,20 +55,7 @@ sealed partial class Agenda
             else return;
             e.Handled = true;
         };
-    }
-
-    static IconPath Chevron(bool open)
-    {
-        var arrow = Glyph(open ? Symbol.Down : Symbol.Right, Muted, 18);
-        arrow.Margin = new Thickness(10, 0, 0, 0);
-        return arrow;
-    }
-
-    static void HighlightArrow(Button button, IconPath arrow)
-    {
-        button.Tag = "Disclosure";
-        button.MouseEnter += (_, _) => arrow.Stroke = Accent;
-        button.MouseLeave += (_, _) => arrow.Stroke = Muted;
+        return edit;
     }
 
     void TrackTime(TextBlock label, long elapsed, bool running, JsonNode log, Func<long, string> caption)
@@ -95,9 +85,10 @@ sealed partial class Agenda
         int goal = ShowGoal ? (int)state!["goal"]! : 0;
         var ring = goal == 0 ? null : new Dial(24, 3, Accent)
         {
-            VerticalAlignment = VerticalAlignment.Center, Track = new Pen(CalendarMuted, 2)
+            VerticalAlignment = VerticalAlignment.Center, Track = new Pen(Ink, 2.5),
+            Children = { new Border { Width = 6, Height = 6, CornerRadius = new CornerRadius(3), Background = Accent } }
         };
-        var button = Btn(ring is null ? Glyph(Symbol.Info, Muted) : ring, null, Paper, Accent);
+        var button = Btn(ring is null ? Glyph(Symbol.Info, Muted) : ring, null, Brushes.Transparent, Accent);
         button.Padding = new Thickness(6);
         TrackFocus(button, ("Day summary", selected));
         void Show(bool visible)
@@ -129,51 +120,6 @@ sealed partial class Agenda
     void StartPomodoro() => _ = preferredMinutes == 0
         ? Send(new { op = "free", countUp = true, today = Today })
         : Send(new { op = "free", minutes = preferredMinutes, today = Today });
-
-    // The owning control supplies the accessible name. Use a 24-unit drawing
-    // area so the outlines keep their spacing even on older Windows versions.
-    static class Symbol
-    {
-        public const string Add = "M12,3V21 M3,12H21", Close = "M5,5L19,19 M5,19L19,5",
-            More = "M3.25,12h0.01 M12,12h0.01 M20.75,12h0.01",
-            Calendar = "M6.5,5H17.5Q21,5 21,8.5V17.5Q21,21 17.5,21H6.5Q3,21 3,17.5V8.5Q3,5 6.5,5Z M8,3V7 M16,3V7 M3,10H21",
-            Schedule = Calendar + " M9.5,15.5H14.5 M12,13V18",
-            Progress = "M3,20H21 M6,16V10 M12,16V4 M18,16V7",
-            Minus = "M3,12H21", Edit = "M4,16L16,4Q18,2 20,4Q22,6 20,8L8,20L3,21Z M14,6L18,10",
-            Bulb = "M9,16C9,13 5.5,12.5 5.5,8A6.5,6.5 0 1 1 18.5,8C18.5,12.5 15,13 15,16Z M9.5,19H14.5 M11,22H13",
-            Check = "M5,12L9.5,16.5 19,7", Play = "M6,5Q6,3 8,4L20,11Q21.5,12 20,13L8,20Q6,21 6,19Z",
-            Ring = "M12,1.5A10.5,10.5 0 1 0 12,22.5A10.5,10.5 0 1 0 12,1.5Z",
-            Checked = Ring + " M6.5,12L10,15.5 17.5,8",
-            Pause = "M8,5V19 M16,5V19", Down = "M6,9L12,15 18,9", Up = "M6,15L12,9 18,15",
-            Left = "M15,6L9,12 15,18", Right = "M9,6L15,12 9,18",
-            Clock = "M12,2.5A9.5,9.5 0 1 0 12,21.5A9.5,9.5 0 1 0 12,2.5Z M12,6.5V12.5L16,16",
-            Info = "M12,2.5A9.5,9.5 0 1 0 12,21.5A9.5,9.5 0 1 0 12,2.5Z M12,7.5V7.7 M12,11V16.5",
-            Search = "M18,10.5A7.5,7.5 0 1 1 3,10.5A7.5,7.5 0 1 1 18,10.5Z M16,16L21,21",
-            Inbox = "M3,13L5.5,6Q6,4.5 8,4.5H16Q18,4.5 18.5,6L21,13V17Q21,20 18,20H6Q3,20 3,17Z M3,13H8L10,16H14L16,13H21",
-            Repeat = "M4,11V9Q4,6 7,6H20 M17,3L20,6 17,9 M20,13V15Q20,18 17,18H4 M7,15L4,18 7,21",
-            Sun = "M12,7A5,5 0 1 0 12,17A5,5 0 1 0 12,7 M12,2V4 M12,20V22 M2,12H4 M20,12H22 M5,5L6.5,6.5 M19,19L17.5,17.5 M5,19L6.5,17.5 M19,5L17.5,6.5",
-            Settings = "M3,7H7 M13,7H21 M3,17H12 M18,17H21 M7,7A3,3 0 1 0 13,7A3,3 0 1 0 7,7 M12,17A3,3 0 1 0 18,17A3,3 0 1 0 12,17";
-    }
-    static IconPath Glyph(string symbol, Brush color, double size = 21) => new()
-    {
-        Data = Geometry.Parse(symbol), Stroke = color, Fill = symbol == Symbol.Play ? color : null,
-        StrokeThickness = symbol switch { Symbol.More => 2.2, Symbol.Pause => 2, _ => 1.4 },
-        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
-        Width = 24, Height = 24, LayoutTransform = new ScaleTransform(size / 24, size / 24),
-        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
-    };
-
-    static IconPath TaskMark(bool done) => Glyph(done ? Symbol.Checked : Symbol.Ring, done ? Muted : TaskDetail);
-
-    static StackPanel IconLabel(string icon, string title, Brush color)
-    {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal };
-        panel.Children.Add(Glyph(icon, color));
-        var label = Text(title, 15, color);
-        label.Margin = new Thickness(7, 0, 0, 0);
-        panel.Children.Add(label);
-        return panel;
-    }
 
     Action? refreshSync, refreshOverlaySync;
     void OpenSync()
@@ -225,17 +171,20 @@ sealed partial class Agenda
 
     Button SearchButton()
     {
-        var search = Btn(Glyph(Symbol.Search, Ink), FindTask, Paper);
-        search.Padding = new Thickness(6);
-        search.ToolTip = $"{Design.SearchTasks} (Ctrl+F)";
-        AutomationProperties.SetName(search, Design.SearchTasks);
-        AutomationProperties.SetAcceleratorKey(search, "Ctrl+F");
+        var search = IconButton(Symbol.Search, Design.SearchTasks, FindTask, shortcut: "Ctrl+F");
         TrackFocus(search, Design.SearchTasks);
         return search;
     }
 
+    void PageHeader(string name)
+    {
+        var heading = Text(name, Design.PageTitle);
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
+        header.Children.Add(ReadingRow(heading, heading, SearchButton()));
+    }
+
     bool shortPlan;
-    bool compactPlan => shortPlan || viewport.ActualWidth < 520;
+    bool compactPlan => shortPlan || viewport.ActualWidth < Design.PlayerWrapWidth;
     Action? arrangePlan;
 
     void OnArrangePlan(Action arrange)
@@ -246,21 +195,29 @@ sealed partial class Agenda
 
     void DayHeader(string planned, JsonNode log)
     {
+        // Give the date and totals above moving content a little more
+        // contrast than metadata on a solid row.
+        static TextBlock Detail(string value)
+        {
+            var text = Text(value, Design.Metadata);
+            text.Opacity = .84;
+            return text;
+        }
         var today = page == Page.Today;
         var title = Text(today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year
-            ? "ddd, MMM d" : "ddd, MMM d, yyyy"), today ? Design.PageTitle + 2 : Design.EmptyTitle);
+            ? "ddd, MMM d" : "ddd, MMM d, yyyy"), today ? Design.DayTitle : Design.EmptyTitle);
+        if (today) title.FontWeight = FontWeights.SemiBold;
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
         Button? back = null;
-        if (today) caption.Children.Add(Text(selected.ToString("dddd, MMMM d"), Design.Metadata, Muted));
+        if (today) caption.Children.Add(Detail(selected.ToString("dddd, MMMM d")));
         else
         {
-            back = Btn(IconLabel(Symbol.Left, "All upcoming", Accent), AllUpcoming, Paper, Accent);
+            back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent);
             back.Padding = new Thickness(4);
-            AutomationProperties.SetName(back, "All upcoming");
             TrackFocus(back, "All upcoming");
         }
-        var details = Text("", Design.Metadata, Muted);
+        var details = Detail("");
         var bar = ReadingRow(caption, caption, back, DaySummary(planned, log, details), SearchButton());
         var group = new StackPanel { Children = { bar, details } };
         if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
@@ -282,7 +239,7 @@ sealed partial class Agenda
         var busy = tasks.Where(t => !(bool)t["done"]!).Select(t => t["day"]!.ToString()).ToHashSet();
         if (repeats?["busy"] is JsonArray projected) busy.UnionWith(projected.Select(d => d!.ToString()));
         var strip = new StackPanel { Background = Brushes.Transparent };
-        var labels = new UniformGrid { Rows = 1, Columns = 7, Height = Design.WeekdayHeight };
+        var labels = new UniformGrid { Rows = 1, Columns = 7, MinHeight = Design.WeekdayHeight };
         for (int i = 0; i < 7; i++)
         {
             var label = Text(start.AddDays(i).ToString("ddd"), Design.Weekday, CalendarMuted);
@@ -290,7 +247,9 @@ sealed partial class Agenda
             labels.Children.Add(label);
         }
         strip.Children.Add(labels);
-        const double row = Design.DesktopTarget, travel = 5 * row;
+        var circle = Math.Max(Design.DayCircle, Math.Ceiling(TypeSize(Design.DayNumber) * 1.3) + 10);
+        var row = Math.Max(Design.DesktopTarget, circle + 6);
+        var travel = 5 * row;
         var clip = new Canvas { ClipToBounds = true, Height = monthOpen ? 6 * row : row };
         var slide = new TranslateTransform(0, monthOpen ? 0 : -anchor * row);
         var grid = new StackPanel { RenderTransform = slide };
@@ -304,12 +263,11 @@ sealed partial class Agenda
         heading.HorizontalAlignment = HorizontalAlignment.Left;
         heading.Padding = new Thickness(1, 0, 6, 0);
         AutomationProperties.SetAcceleratorKey(heading, "Ctrl+Shift+M");
-        var previous = Btn(Glyph(Symbol.Left, Muted), () => Browse(-1), Paper);
-        var next = Btn(Glyph(Symbol.Right, Muted), () => Browse(1), Paper);
+        var previous = IconButton(Symbol.Left, "Previous week", () => Browse(-1), Muted);
+        var next = IconButton(Symbol.Right, "Next week", () => Browse(1), Muted);
         TrackFocus(heading, "Calendar month");
         TrackFocus(previous, "Calendar previous");
         TrackFocus(next, "Calendar next");
-        previous.Padding = next.Padding = new Thickness(0);
         var panel = new StackPanel { Margin = new Thickness(0, 0, 0, 8),
             Children = { ReadingRow(heading, heading, previous, next), strip } };
         void Browse(int step)
@@ -346,7 +304,7 @@ sealed partial class Agenda
                     var d = start.AddDays(w * 7 + i);
                     bool active = d == location.Agenda, today = d == DateTime.Today;
                     bool marked = busy.Contains(d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-                    var face = new Grid { Width = Design.DayCircle, Height = Design.DayCircle };
+                    var face = new Grid { Width = circle, Height = circle };
                     if (active || today)
                         face.Children.Add(new System.Windows.Shapes.Ellipse {
                             Fill = active ? ActionFill : null, Stroke = active ? null : Accent
@@ -358,7 +316,7 @@ sealed partial class Agenda
                     if (marked && !active) face.Children.Add(new System.Windows.Shapes.Ellipse
                     {
                         Width = Design.DayDot, Height = Design.DayDot, Fill = today || d.Month == date.Month ? Accent : CalendarMuted,
-                        RenderTransform = new TranslateTransform(0, 13)
+                        RenderTransform = new TranslateTransform(0, circle / 2 - Design.DayDot)
                     });
                     var button = Btn(face, () => SelectDay(d), Paper);
                     TrackFocus(button, d);
@@ -550,7 +508,7 @@ sealed partial class Agenda
 
     void LoadDesk()
     {
-        var suffix = dark ? "_dark" : "";
+        var suffix = Dark ? "_dark" : "";
         foreach (var layer in new[] { "desk", "plan", "done", "open", "closed", "rays", "check" })
             Resources["pip_" + layer] = new BitmapImage(new Uri($"pack://application:,,,/companion_{layer}{suffix}.png"));
     }
@@ -632,87 +590,14 @@ sealed partial class Agenda
             hint.TextAlignment = TextAlignment.Center;
             body.Children.Add(hint);
             var label = preferredMinutes == 0 ? "Start counting up" : $"Start {preferredMinutes} min";
-            var start = Btn(IconLabel(Symbol.Play, label, White), StartPomodoro, ActionFill, White);
+            var start = SymbolButton(Symbol.Play, label, StartPomodoro, Accent, Paper);
             DescribeFreeTimer(start);
             TrackFocus(start, (day, "free"));
-            body.Children.Add(new StackPanel
-            {
-                Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 10, 0, 0), Children = { start, TimerOptions() }
-            });
+            start.HorizontalAlignment = HorizontalAlignment.Center;
+            start.Margin = new Thickness(0, 10, 0, 0);
+            body.Children.Add(start);
         }
         return body;
-    }
-
-    static TextBlock SectionLabel(string name)
-    {
-        var label = Text(name, Design.Metadata, Muted);
-        label.Margin = new Thickness(4, 8, 0, 7);
-        return label;
-    }
-
-    sealed class Dial : Grid
-    {
-        readonly Pen arc;
-        readonly bool large;
-        public Pen? Track { get; init; }
-        static readonly DependencyProperty RevealProperty = DependencyProperty.Register(
-            "Reveal", typeof(double), typeof(Dial),
-            new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.AffectsRender));
-        double value;
-        public double Fraction
-        {
-            set { if (this.value != value) { this.value = value; InvalidateVisual(); } }
-        }
-        public Dial(int size, int stroke, Brush signal, bool reveal = false)
-        {
-            Width = Height = size;
-            large = size == Design.DialSize;
-            arc = new Pen(signal, stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            if (reveal && SystemParameters.ClientAreaAnimation)
-                BeginAnimation(RevealProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(Design.DialMs))
-                {
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
-                    FillBehavior = FillBehavior.Stop
-                });
-        }
-        protected override void OnRender(DrawingContext dc)
-        {
-            var c = Width / 2;
-            var r = c - (large ? Design.DialInset : arc.Thickness / 2);
-            dc.PushOpacity(value >= 1 || Track != null ? 1 : .21);
-            dc.DrawEllipse(null, value >= 1 ? arc : Track ?? arc, new Point(c, c), r, r);
-            dc.Pop();
-            var angle = value * Math.Tau;
-            Point At(double length) => new(c + length * Math.Sin(angle), c - length * Math.Cos(angle));
-            if (value < 1 && value * Math.Tau * r >= 1)
-            {
-                var path = new StreamGeometry();
-                using (var context = path.Open())
-                {
-                    context.BeginFigure(new Point(c, c - r), false, false);
-                    context.ArcTo(At(r), new Size(r, r), 0, value > .5, SweepDirection.Clockwise, true, false);
-                }
-                dc.DrawGeometry(null, arc, path);
-            }
-            if (!large) return;
-            var reveal = (double)GetValue(RevealProperty);
-            var tick = new Pen(arc.Brush, 2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-            var edge = r - 18 + 6 * reveal;
-            for (int i = 0; i < 12; i++)
-            {
-                bool major = i % 3 == 0;
-                dc.PushTransform(new RotateTransform(30 * i, c, c));
-                dc.PushOpacity((major ? .49 : .27) * reveal);
-                dc.DrawLine(tick, new Point(c, c - edge), new Point(c, c - edge + (major ? 6 : 3)));
-                dc.Pop();
-                dc.Pop();
-            }
-            if (value <= 0) return;
-            dc.DrawEllipse(Paper, null, At(r), 9, 9);
-            var dot = 4 + reveal * 2;
-            dc.DrawEllipse(arc.Brush, null, At(r), dot, dot);
-        }
     }
 
     static string PlannedDuration(int minutes) => minutes < 60 ? $"{minutes} min" :
