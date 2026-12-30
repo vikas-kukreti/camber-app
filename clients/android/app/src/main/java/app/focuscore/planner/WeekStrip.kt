@@ -41,6 +41,9 @@ internal class WeekStrip(
     private val calendarMuted = Design.calendarMuted(host.dark)
     private val full = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
     private val rowHeight = host.dp(Design.mobileTarget)
+    private val enlarged = host.resources.configuration.fontScale > 1.3f
+    private val dayDiameter = host.dp(Design.dayCircle + if (enlarged) 4 else 0)
+    private val markerSpace = if (enlarged) host.dp(6) else 0
     val travel = rowHeight * 5
     private val viewport = FrameLayout(host)
     private val grid = host.column()
@@ -49,6 +52,12 @@ internal class WeekStrip(
     private var paging: ValueAnimator? = null
     private var pageFraction = 0f
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val chooseDate = with(host) {
+        textButton("Choose date", action = ::showDateList).apply {
+            leading(R.drawable.calendar, accent)
+            visibility = GONE
+        }
+    }
     private lateinit var selection: Day
     private var animation: ValueAnimator? = null
     var expanded = open
@@ -58,7 +67,7 @@ internal class WeekStrip(
 
     init {
         orientation = VERTICAL
-        val short = DateTimeFormatter.ofPattern(if (host.resources.configuration.fontScale > 1.3f) "EEEEE" else "EEE")
+        val short = DateTimeFormatter.ofPattern(if (enlarged) "EEEEE" else "EEE")
         val names = host.row()
         for (n in 0L..6L) {
             val name = host.label(first.plusDays(n).format(short), Design.weekday, calendarMuted)
@@ -73,7 +82,29 @@ internal class WeekStrip(
         grid.addView(week(weekStart))
         viewport.addView(grid, FrameLayout.LayoutParams(-1, rowHeight * 6))
         addView(viewport, LayoutParams(-1, rowHeight))
+        addView(chooseDate, LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         if (open) reveal(1f)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Seven overlapping TouchDelegates would make boundary taps ambiguous.
+        // Offer the same dates as full-width rows when each cell gets less than 48dp.
+        chooseDate.visibility = if (MeasureSpec.getSize(widthMeasureSpec) < 7 * rowHeight) VISIBLE else GONE
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun showDateList() {
+        val sheet = ActionSheet(host, "Choose date")
+        val start = if (expanded) first else weekStart
+        repeat(if (expanded) 42 else 7) { index ->
+            val day = start.plusDays(index.toLong())
+            val name = day.format(full)
+            val details = listOfNotNull("Today".takeIf { day == today },
+                "Has open tasks".takeIf { day.toString() in busy })
+            sheet.option((listOf(name) + details).joinToString(" · "), day) { choose(day) }
+            sheet.items.getChildAt(index).isSelected = day == selected
+        }
+        sheet.show()
     }
 
     private fun week(start: LocalDate, page: LocalDate = date) = host.row().apply {
@@ -97,7 +128,10 @@ internal class WeekStrip(
             // Keep the canvas in cell coordinates. Single-line TextView enables
             // horizontal scrolling, which also shifts custom drawing offscreen.
             maxLines = 1
-            setAutoSizeTextTypeUniformWithConfiguration(12, Design.dayNumber, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            // Reserve the same space for every two-digit date, including days
+            // without a ring. The dot has its own space below enlarged circles.
+            setPadding(0, 0, 0, markerSpace)
+            textSize = Design.dayNumber.toFloat()
             setTextColor(when {
                 selectedDay -> Color.WHITE
                 current -> host.accent
@@ -118,10 +152,18 @@ internal class WeekStrip(
             setOnClickListener { choose(day) }
         }
 
+        private fun diameter(w: Int) = min(dayDiameter, (w - host.dp(4)).coerceAtLeast(0))
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val size = min(host.sp(Design.dayNumber).toFloat(), diameter(MeasureSpec.getSize(widthMeasureSpec)) * .58f)
+            if (size > 0 && textSize != size) setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
         override fun onDraw(canvas: Canvas) {
             val x = width / 2f
-            val y = height / 2f
-            val radius = min(host.dp(Design.dayCircle) / 2f, x - 1)
+            val y = (height - markerSpace) / 2f
+            val radius = diameter(width) / 2f
             if (selectedDay) {
                 marker.color = host.actionFill
                 canvas.drawCircle(x, y, radius, marker)
@@ -135,7 +177,8 @@ internal class WeekStrip(
             super.onDraw(canvas)
             if (marked && !selectedDay) {
                 marker.color = if (current || inMonth) host.accent else calendarMuted
-                canvas.drawCircle(x, y + host.dp(13), host.dp(Design.dayDot) / 2f, marker)
+                val dotY = if (enlarged) height - host.dp(4).toFloat() else y + host.dp(13)
+                canvas.drawCircle(x, dotY, host.dp(Design.dayDot) / 2f, marker)
             }
         }
     }

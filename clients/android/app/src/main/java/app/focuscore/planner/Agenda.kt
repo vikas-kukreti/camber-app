@@ -1789,7 +1789,7 @@ class Agenda : Surfaces() {
     private val denseRows get() = resources.configuration.run { screenWidthDp < 350 || fontScale > 1.15f }
 
     private inner class TaskRow(
-        val view: View, val task: JSONObject, val title: TextView, val caption: TextView,
+        val view: View, val task: JSONObject, val title: TextView, val caption: PairedCaption,
         val play: ImageButton?, val work: TextView?, val metadata: TextView?,
         val completion: CompletionButton?, val resume: TextView?,
     ) {
@@ -1833,11 +1833,8 @@ class Agenda : Surfaces() {
                 else -> durationText(minutes)
             }
             caption.visibility = if (primary) View.VISIBLE else View.GONE
-            if (primary) caption.text = when {
-                dense && minutes > 0 -> "${Design.nextUp} · ${plannedDuration(minutes)}"
-                dense -> "${Design.nextUp} · $timing"
-                else -> "${Design.nextUp}  ·  $timing"
-            }
+            if (primary) caption.bind(Design.nextUp, if (dense) " · " else "  ·  ",
+                if (dense && minutes > 0) plannedDuration(minutes) else timing)
             title.paint.isFakeBoldText = feature
             title.textSize = if (feature && !dense) 21f else Design.mobileTaskTitle.toFloat()
             if (metadata != null && (primary || previous?.mode != null)) {
@@ -1857,7 +1854,7 @@ class Agenda : Surfaces() {
         var completion: CompletionButton? = null
         var resume: TextView? = null
         val titleLabel = label(title, Design.mobileTaskTitle, if (t.getBoolean("done")) muted else ink)
-        val caption = label("", Design.metadata, Design.featuredSignal(dark)).apply {
+        val caption = PairedCaption(this, Design.featuredSignal(dark)).apply {
             paint.isFakeBoldText = true
             setPadding(0, 0, 0, dp(if (compactHeight) 2 else 4))
             visibility = View.GONE
