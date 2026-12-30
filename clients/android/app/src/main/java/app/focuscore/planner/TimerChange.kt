@@ -76,8 +76,15 @@ internal class TimerChange(private val root: ViewGroup) {
         phase.animate().cancel()
         phase.translationY = 0f
         phase.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        // A paused countdown can replace a short phase with a wider phrase,
+        // even moving the clock to a second line. Fade that new pair in place:
+        // translating the digits from their old slot would cover the words.
+        val priorPhase = old.positions["session-phase"]
+        val reflow = compact && priorPhase != null &&
+            (priorPhase.width() != phase.width || priorPhase.height() != phase.height)
         val moves = old.positions.mapNotNull { (key, from) ->
             val view = content.findViewWithTag<View>(key) ?: return@mapNotNull null
+            if (reflow && (view === phase || view === clock)) return@mapNotNull null
             val to = bounds(content, view)
             val x = from.left - to.left
             val y = from.top - to.top
@@ -102,6 +109,7 @@ internal class TimerChange(private val root: ViewGroup) {
                     view.translationY = y * (1f - p)
                 }
                 phase.alpha = initialAlpha + (1f - initialAlpha) * p
+                if (reflow) clock?.alpha = phase.alpha
                 // Move the live pair together as the caption changes width.
                 // Never paint the previous verb beside the new symbol.
                 icon?.translationX = shift * (1f - p)

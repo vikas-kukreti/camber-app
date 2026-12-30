@@ -46,6 +46,8 @@ fun JSONObject.remaining(s: JSONObject) =
 
 fun JSONObject.phase() =
     when {
+        !isNull("pause") && optBoolean("preparing") ->
+            if (getBoolean("resting")) "Paused before break" else "Paused before focus"
         !isNull("pause") -> Design.paused
         optBoolean("preparing") -> if (getBoolean("resting")) Design.breakIn else Design.focusIn
         getBoolean("resting") -> Design.onBreak

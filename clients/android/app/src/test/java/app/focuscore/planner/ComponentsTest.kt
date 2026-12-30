@@ -120,7 +120,8 @@ class ComponentsTest {
             val host = Robolectric.buildActivity(Agenda::class.java).get()
             val preview = PairedCaption(host, host.muted).apply {
                 gravity = android.view.Gravity.CENTER
-                breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                if (android.os.Build.VERSION.SDK_INT >= 29)
+                    breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
                 setPadding(0, host.dp(4), 0, host.dp(4))
             }
             val slot = with(host) { column().apply { add(preview) } }

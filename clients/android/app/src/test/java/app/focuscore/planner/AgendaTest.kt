@@ -775,8 +775,19 @@ class AgendaTest {
                 assertFalse(opener.isImportantForAccessibility)
                 assertTrue(input.isImportantForAccessibility)
                 val sheet = page.tree().toSet()
-                val focusable = stack.getFocusables(View.FOCUS_FORWARD)
-                assertTrue(input in focusable && focusable.all { it in sheet })
+                for (direction in listOf(View.FOCUS_FORWARD, View.FOCUS_BACKWARD)) {
+                    val focusable = stack.getFocusables(direction)
+                    assertTrue(input in focusable && focusable.all { it in sheet && it !== page })
+                    val finder = android.view.FocusFinder.getInstance()
+                    val stops = mutableSetOf<View>()
+                    var current: View = input
+                    while (stops.add(current)) {
+                        current = checkNotNull(finder.findNextFocus(stack, current, direction))
+                        assertTrue("Unexpected sheet stop: $current", current in focusable && current !== page)
+                    }
+                    assertEquals(input, current)
+                    assertTrue(skip in stops)
+                }
                 val accessible = arrayListOf<View>()
                 stack.addChildrenForAccessibility(accessible)
                 assertTrue(accessible.isNotEmpty() && accessible.all { it in sheet })
@@ -802,6 +813,9 @@ class AgendaTest {
                         bounds(skip).bottom + 12 <= bounds(start).top && bounds(start).bottom <= 780 - ime)
                 assertEquals("1440", input.text.toString())
             }
+            page.endEditing()
+            assertTrue(page.isFocused && !input.isFocused)
+            assertFalse(page in stack.getFocusables(View.FOCUS_FORWARD))
             page.cancel()
             until { host.currentPage == null }
             assertTrue(opener.isImportantForAccessibility && opener.isFocused)
@@ -948,6 +962,7 @@ class AgendaTest {
                 return sheet
             }
             val week = list(7)
+            assertTrue(week.items.tree().filter { it.tag is LocalDate }.none { it.isSelected })
             val choice = week.items.getChildAt(3)
             val date = choice.tag as LocalDate
             choice.performClick()
@@ -955,7 +970,15 @@ class AgendaTest {
             calendar().settle(true)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
             val month = list(42)
-            assertTrue(month.items.findViewWithTag<View>(date).isSelected)
+            val rows = month.items.tree().filterIsInstance<TextView>().filter { it.tag is LocalDate }.toList()
+            val selected = rows.single { it.isSelected }
+            assertEquals(date, selected.tag)
+            assertEquals(host.accent, selected.currentTextColor)
+            assertEquals(Design.focusField(host.dark), (selected.background as GradientDrawable).color!!.defaultColor)
+            assertTrue(selected.compoundDrawablesRelative[0] != null)
+            assertTrue(rows.filterNot { it.isSelected }.all {
+                it.currentTextColor == host.ink && it.compoundDrawablesRelative[0] == null
+            })
             month.dismiss()
             until { host.currentPage == null }
             assertEquals(date, host.app.selectedDate)
@@ -2219,7 +2242,7 @@ class AgendaTest {
         assertEquals(activity.muted, (switch as ImageButton).imageTintList!!.defaultColor)
         assertTrue(action("Pause")!!.requestFocusFromTouch())
         action("Pause")!!.performClick()
-        until { action("Paused · Outline") != null }
+        until { action("Paused before focus · Outline") != null }
         assertTrue(action("Resume")!!.isFocused)
         assertTrue(switch === action("Switch focus to Draft"))
         assertTrue(section === (switch.parent as View).parent)
@@ -2297,10 +2320,10 @@ class AgendaTest {
         until { control("Resume") != null }
         assertTrue(control(Design.backToPlan) == null)
         assertTrue(root.tree().filterIsInstance<TextView>().any {
-            it.contentDescription == "Paused · Review" && it.text in listOf("Paused", "Review")
+            it.contentDescription == "Paused before focus · Review" && it.text == "Review"
         })
         control("Expand timer")!!.performClick()
-        assertTrue(text("Paused") != null)
+        assertTrue(text("Paused before focus") != null)
         val keyguard = shadowOf(activity.getSystemService(android.app.KeyguardManager::class.java))
         shadowOf(activity).clearNextStartedActivities()
         keyguard.setKeyguardLocked(true)
