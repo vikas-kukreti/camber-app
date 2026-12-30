@@ -439,7 +439,6 @@ struct Companions: View {
         if compact {
             image("header").frame(width: 62, height: 53).accessibilityHidden(true)
         } else {
-            let settled = appeared || reduced
             let origin = finished ? UnitPoint(x: 323.0 / 480, y: 45.0 / 144) : UnitPoint(x: 150.0 / 480, y: 65.0 / 144)
             ZStack {
                 image("desk")
@@ -452,12 +451,34 @@ struct Companions: View {
                         CubicKeyframe(finished ? 1.0 : -8.0, duration: finished ? 0.32 : 1.1)
                         CubicKeyframe(0.0, duration: finished ? 0.3 : 0.8)
                     }
+                #if os(iOS)
+                // The first bar measurement can resize the desk on the same
+                // update as onAppear. Animate only local scales, never the
+                // images' layout frames. Both books meet the desk at y=125
+                // in the shared 480 × 144 artwork.
+                let bookScale: CGFloat = reduced ? 1 : (finished ? 1.42 : 0.8)
+                image(finished ? "closed" : "open")
+                    .keyframeAnimator(initialValue: bookScale, trigger: appeared) { book, scale in
+                        book.scaleEffect(x: 1, y: reduced ? 1 : scale, anchor: UnitPoint(x: 0.5, y: 125.0 / 144))
+                    } keyframes: { _ in
+                        LinearKeyframe(CGFloat(1), duration: 0.43, timingCurve: .easeInOut)
+                    }
+                image(finished ? "check" : "rays")
+                    .keyframeAnimator(initialValue: CGFloat(reduced ? 1 : 0), trigger: appeared) { accent, scale in
+                        accent.scaleEffect(reduced ? 1 : scale, anchor: origin)
+                    } keyframes: { _ in
+                        LinearKeyframe(CGFloat.zero, duration: finished ? 0.35 : 0.15)
+                        SpringKeyframe(CGFloat(1), spring: Spring(duration: 0.48, bounce: 0.22))
+                    }
+                #else
+                let settled = appeared || reduced
                 image(finished ? "closed" : "open")
                     .scaleEffect(x: 1, y: settled ? 1 : (finished ? 1.42 : 0.8), anchor: UnitPoint(x: 0.5, y: 0.86))
                     .animation(reduced ? nil : .easeInOut(duration: 0.43), value: appeared)
                 image(finished ? "check" : "rays")
                     .scaleEffect(settled ? 1 : 0, anchor: origin)
                     .animation(reduced ? nil : .spring(duration: 0.48, bounce: 0.22).delay(finished ? 0.35 : 0.15), value: appeared)
+                #endif
             }
             .aspectRatio(10.0 / 3.0, contentMode: .fit)
             .frame(maxWidth: 480)
