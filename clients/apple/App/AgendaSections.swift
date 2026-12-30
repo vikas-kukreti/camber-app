@@ -75,6 +75,8 @@ struct PlanSidebar: View {
     let preferences: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.controlActiveState) private var windowState
+    @Environment(\.isEnabled) private var enabled
     @Namespace private var selection
     @FocusState private var focused: String?
     @State private var returnFocus: String?
@@ -83,11 +85,13 @@ struct PlanSidebar: View {
 
     private func row(_ item: NavigationItem, page: Destination? = nil, action: @escaping () -> Void) -> some View {
         SidebarButton(item: item, rail: rail, selected: page.map { $0 == destination },
-                      selection: selection, focused: focused == item.title) {
+                      selection: selection, focus: $focused) {
             if page == nil { returnFocus = focused == item.title ? item.title : nil }
             action()
-        }.focused($focused, equals: item.title)
+        }
     }
+
+    private var canRestore: Bool { !showingTool && enabled && windowState == .key }
 
     var body: some View {
         VStack(spacing: Design.sidebarItemGap) {
@@ -106,14 +110,23 @@ struct PlanSidebar: View {
                 Rectangle().fill(Design.edge(scheme)).frame(width: 1).ignoresSafeArea()
             }
             .onChange(of: showingTool) { _, showing in
-                if !showing, let returnFocus {
-                    focused = returnFocus
-                    self.returnFocus = nil
-                }
+                if showing && returnFocus != nil { focused = nil }
+            }
+            .task(id: canRestore) {
+                // A sheet can still own the key window when its presentation
+                // binding clears. Settings also disables the entire planner.
+                guard canRestore, let returnFocus else { return }
+                await Task.yield()
+                guard !Task.isCancelled, canRestore else { return }
+                focused = returnFocus
+                self.returnFocus = nil
             }
             #if FOCUS_SMOKE_TEST
             .onReceive(ClockRenderProbe.requestSidebarFocus) { focused = $0 }
-            .onChange(of: focused, initial: true) { _, item in ClockRenderProbe.sidebarFocus = item }
+            .onChange(of: focused, initial: true) { _, item in
+                ClockRenderProbe.sidebarFocus = item
+                print("Sidebar keyboard focus:", item ?? "none", "key:", windowState == .key, "enabled:", enabled)
+            }
             #endif
             .animation(reduced ? nil : Design.arrivalMotion, value: destination)
     }

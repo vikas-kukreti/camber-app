@@ -756,6 +756,10 @@ struct Agenda: View {
     @State private var captureSource: (day: String, text: String, overview: Bool, selected: Bool)?
     @State private var searching = false
     @State private var suggestions = false
+    #if os(macOS)
+        // The sheet keeps keyboard focus through its dismissal animation.
+        @State private var sidebarSheetPresented = false
+    #endif
     @State private var drafts = CaptureDrafts()
     @State private var capturePresented = false
     @FocusState private var capturing: Bool
@@ -1165,7 +1169,11 @@ struct Agenda: View {
                     .dynamicTypeSize(enlargedDuration ? .accessibility5 : .large)
                     #endif
             }
-            .sheet(isPresented: $suggestions) {
+            .sheet(isPresented: $suggestions, onDismiss: {
+                #if os(macOS)
+                sidebarSheetPresented = false
+                #endif
+            }) {
                 DaySuggestions(store: store, added: { task in
                     openDestination(.day)
                     found = task
@@ -2155,8 +2163,12 @@ struct Agenda: View {
                 HStack(spacing: 0) {
                     PlanSidebar(width: layout.sidebar, short: short, destination: destination,
                                 inboxCount: count, open: openDestination,
-                                showingTool: suggestions || settings,
-                                suggest: { capturing = false; suggestions = true },
+                                showingTool: sidebarSheetPresented || suggestions || settings,
+                                suggest: {
+                                    capturing = false
+                                    sidebarSheetPresented = true
+                                    suggestions = true
+                                },
                                 preferences: { capturing = false; settings = true })
                     MacScrollStage {
                         heading(destination, narrow: narrow, log: store.dayLog(.now), active: true)
