@@ -202,7 +202,7 @@
                             (Box(primary).TopLeft-action.Value.TopLeft).Length<=1&&Box(RowPhase())==disclosure.Value&&Box(ScheduleAction())==scheduleBounds.Value,key+" stable paused preparation");
                         Check(sample.DesiredSize.Width<=clock.ActualWidth+1&&Box(RowPhase()).Left-Box(ScheduleAction()).Right>=12,key+" no clipping");
                         PhaseFixture(rest?300:1500,rest:rest);await Task.Delay(280);
-                        if(client==564||client==747)Snap(key+"-interval");
+                        Snap(key+"-interval");
                         Check(Phase(session!)==(rest?"Break paused":"Paused")&&Name(clock).StartsWith(Phase(session!))&&
                             (Box(Transport()).TopLeft-action.Value.TopLeft).Length<=1&&Box(RowPhase())==disclosure.Value,key+" distinct active pause");
                     }

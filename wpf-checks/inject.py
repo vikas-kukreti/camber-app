@@ -2,12 +2,22 @@ from pathlib import Path
 src=Path('clients/windows')
 prog=src/'Program.cs'
 fixture=Path('wpf-checks/followup.cs').read_text()
+def between(start,end):
+    a=fixture.index(start)
+    return fixture[a:fixture.index(end,a)]
+if Path('wpf-checks/engine-only').exists():
+    fixture=(
+        between('            void Log(', '            await Resize(750);')+
+        '            await Resize(740);Accept(Call(new{op="rest",minutes=5}));\n'+
+        between('            var item=state!', '            // Exercise fixed').replace('minutes=60','minutes=1')+
+        '            var nativeSession=state!.DeepClone();\n'+
+        between('            void PhaseFixture(', '            PhaseFixture(paused:false,rest:true,prep:true);')+
+        between('            async Task PreparationChecks(', '            async Task TabChecks(')+
+        Path('wpf-checks/break.cs').read_text()+
+        fixture[fixture.index('            Log($"completed '):])
 if Path('wpf-checks/note-only').exists():
     # Reuse the same session, layout and keyboard checks with the original
     # production bindings, avoiding another 60-second wait in each theme.
-    def between(start,end):
-        a=fixture.index(start)
-        return fixture[a:fixture.index(end,a)]
     fixture=(
         between('            void Log(', '            await Resize(750);')+
         between('            var item=state!', '            Button RowPhase()')+
