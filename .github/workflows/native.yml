@@ -22,19 +22,8 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: android-debug
-          run-id: 52788804370
+          run-id: 52808851392
           github-token: ${{ github.token }}
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-          cache: gradle
-      - run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;37.0.0"
-          mkdir -p clients/android/app/src/main/jniLibs/x86_64
-          unzip -p app-debug.apk lib/x86_64/libplanner_engine.so > clients/android/app/src/main/jniLibs/x86_64/libplanner_engine.so
-          clients/android/gradlew -p clients/android assembleDebug
-          cp clients/android/app/build/outputs/apk/debug/app-debug.apk .
       - name: Enable KVM on the ephemeral runner
         run: |
           sudo chown "$USER" /dev/kvm
