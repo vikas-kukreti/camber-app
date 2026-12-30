@@ -11,12 +11,11 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: rust
         with:
           path: engine/target/debug/planner_engine.dll
           key: immersive-engine-${{ hashFiles('engine/src/**','engine/Cargo.lock') }}
-          save-always: true
       - name: Test and build
         run: |
           dotnet run --file clients/windows/tests/Navigation.cs
@@ -29,6 +28,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item engine/target/debug/planner_engine.dll app
           mkdir evidence
+      - uses: actions/cache/save@v4
+        if: steps.rust.outputs.cache-hit != 'true'
+        with:
+          path: engine/target/debug/planner_engine.dll
+          key: immersive-engine-${{ hashFiles('engine/src/**','engine/Cargo.lock') }}
       - name: Collect native display captures
         run: |
           foreach ($mode in "light","dark") {

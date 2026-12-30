@@ -579,7 +579,7 @@ sealed partial class Agenda : Window
         window.Activated += (_, _) => File.AppendAllText("evidence/checks.txt","Activated\n");
         window.Deactivated += (_, _) => File.AppendAllText("evidence/checks.txt","Deactivated\n");
         window.Closed += (_, _) => File.AppendAllText("evidence/checks.txt","Closed\n");
-        window.Show();
+        window.Present();
         File.AppendAllText("evidence/checks.txt",$"Shown active={window.IsActive}\n");
     }
     // The plan and fullscreen timer share the phase brushes. Reversing a

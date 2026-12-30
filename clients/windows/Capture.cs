@@ -200,6 +200,18 @@ sealed partial class Agenda
         w.TestMove(2,false);
         await Task.Delay(140);
         Snap("large-shifted");
+        w.Width=480;w.Height=320;
+        await Task.Delay(120);
+        var narrow=w.Group.TransformToAncestor(w).TransformBounds(new Rect(w.Group.RenderSize));
+        Check(narrow.X>=23.99 && narrow.Y>=23.99 && narrow.Right<=w.ActualWidth-23.99 && narrow.Bottom<=w.ActualHeight-23.99 && w.ActualWidth==480,"Resize: 480x320 at 225%, measured bounds "+narrow);
+        var frame=new System.Windows.Media.Imaging.RenderTargetBitmap(720,480,144,144,PixelFormats.Pbgra32);
+        frame.Render(w);
+        var png=new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(frame));
+        using(var output=File.Create($"evidence/{prefix}narrow-150pct.png"))png.Save(output);
+        w.Width=monitor.Width;w.Height=monitor.Height;
+        await Task.Delay(180);
+        Snap("large-restored");
         var other=new Window{Title="Other window",Height=240,Width=340};
         other.Show();
         await Task.Delay(340);

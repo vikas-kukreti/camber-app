@@ -94,31 +94,35 @@ sealed class ImmersiveWindow : Window
         };
         SourceInitialized += (_, _) => CoverMonitor();
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(CoverMonitor);
-        Loaded += (_, _) =>
-        {
-            if (closing) return;
-            System.IO.File.AppendAllText("evidence/checks.txt",$"Loaded active={IsActive}\n");
-            if (!IsActive) { Close(); return; }
-            CoverMonitor();
-            exit.Focus();
-            System.IO.File.AppendAllText("evidence/checks.txt",$"Display acquired: previous {SetThreadExecutionState(Continuous | DisplayRequired):x}\n");
-            shift.Start();
-            SystemEvents.DisplaySettingsChanged += DisplayChanged;
-            SystemEvents.SessionSwitch += SessionChanged;
-            SystemEvents.PowerModeChanged += PowerChanged;
-        };
         Deactivated += (_, _) => Dismiss();
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Dismiss(); };
         Closing += (_, _) => closing = true;
         Closed += (_, _) =>
         {
             closing = true;
+            if (!shift.IsEnabled) return;
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.SessionSwitch -= SessionChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             shift.Stop();
             System.IO.File.AppendAllText("evidence/checks.txt",$"Display released: previous {SetThreadExecutionState(Continuous):x}\n");
         };
+    }
+
+    internal void Present()
+    {
+        // Initial monitor sizing can raise Loaded before Show has activated
+        // this HWND. Check activation once the native show operation returns.
+        Show();
+        if (closing) return;
+        if (!IsActive) { Close(); return; }
+        CoverMonitor();
+        exit.Focus();
+        System.IO.File.AppendAllText("evidence/checks.txt",$"Display acquired: previous {SetThreadExecutionState(Continuous | DisplayRequired):x}\n");
+        shift.Start();
+        SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        SystemEvents.SessionSwitch += SessionChanged;
+        SystemEvents.PowerModeChanged += PowerChanged;
     }
 
     // Native monitor coordinates cover the taskbar, including on a display
