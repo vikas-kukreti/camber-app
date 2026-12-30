@@ -1,0 +1,154 @@
+using System;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using static Planner.Components.Theme;
+
+namespace Planner.Components;
+
+static partial class UI
+{
+    internal static double WidestLabel(int size, params string[] choices)
+    {
+        var sample = Text("", size);
+        double width = 0;
+        foreach (var choice in choices)
+        {
+            sample.Text = choice;
+            sample.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            width = Math.Max(width, sample.DesiredSize.Width);
+        }
+        return Math.Ceiling(width);
+    }
+
+    internal static void Docked(DockPanel row, UIElement view, Dock side)
+    {
+        DockPanel.SetDock(view, side); row.Children.Add(view);
+    }
+
+    // DockPanel requires trailing actions first. Lay out controls in reading
+    // order instead, so Tab and UI Automation follow the visible sequence.
+    internal static Grid ReadingRow(UIElement stretch, params UIElement?[] items)
+    {
+        var grid = new Grid();
+        foreach (var item in items)
+        {
+            if (item == null) continue;
+            Grid.SetColumn(item, grid.ColumnDefinitions.Count);
+            grid.ColumnDefinitions.Add(item == stretch ? new ColumnDefinition() : new ColumnDefinition { Width = GridLength.Auto });
+            grid.Children.Add(item);
+        }
+        return grid;
+    }
+
+    internal static Grid ReadingColumn(UIElement stretch, params UIElement[] items)
+    {
+        var grid = new Grid();
+        foreach (var item in items)
+        {
+            Grid.SetRow(item, grid.RowDefinitions.Count);
+            grid.RowDefinitions.Add(item == stretch ? new RowDefinition() : new RowDefinition { Height = GridLength.Auto });
+            grid.Children.Add(item);
+        }
+        return grid;
+    }
+
+    internal static void Appear(UIElement view)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var time = TimeSpan.FromMilliseconds(Design.ArrivalMs);
+        view.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.55, 1, time) { FillBehavior = FillBehavior.Stop });
+    }
+
+    internal static Thickness GroupPadding => new(Design.GroupInset, Design.GroupVerticalInset,
+        Design.GroupInset, Design.GroupVerticalInset);
+
+    internal static Border GroupRow(UIElement child, int index, int count, Thickness padding = default)
+    {
+        var top = index == 0 ? Design.RowOuter : Design.RowInner;
+        var bottom = index == count - 1 ? Design.RowOuter : Design.RowInner;
+        return new Border
+        {
+            Child = child, Background = TaskField, Padding = padding,
+            CornerRadius = new CornerRadius(top, top, bottom, bottom),
+            Margin = new Thickness(0, index == 0 ? 0 : Design.RowGap, 0, 0)
+        };
+    }
+
+    internal static Grid TaskActions(Button edit, FrameworkElement? trailing, FrameworkElement? leading = null, Button? schedule = null)
+    {
+        var row = ReadingRow(edit, leading, edit, schedule, trailing);
+        if (trailing is TimerDisclosure phase)
+        {
+            // At large text sizes let the phase sit under the task instead of
+            // squeezing its name into a column narrower than a single word.
+            var last = Grid.GetColumn(phase);
+            var inset = phase.Margin;
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            void Arrange()
+            {
+                var below = row.ActualWidth < TypeSize(330);
+                Grid.SetRow(phase, below ? 1 : 0);
+                Grid.SetColumn(phase, below ? Grid.GetColumn(edit) : last);
+                Grid.SetColumnSpan(phase, below ? last - Grid.GetColumn(edit) + 1 : 1);
+                phase.HorizontalAlignment = below ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                phase.Margin = below ? new Thickness(2, 0, 0, 0) : inset;
+                var alignment = below ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+                if (leading != null) leading.VerticalAlignment = alignment;
+                if (schedule != null) schedule.VerticalAlignment = alignment;
+            }
+            row.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+            OnTypeChange(row, Arrange);
+        }
+        return row;
+    }
+
+    internal static Border TaskRow(int index, int count, FrameworkElement leading, Button edit,
+        Button? schedule, FrameworkElement? trailing) =>
+        GroupRow(TaskActions(edit, trailing, leading, schedule), index, count, new Thickness(6, 8, 10, 8));
+
+    internal static Border Card(UIElement content, Brush? fill = null, Thickness? padding = null,
+        double radius = Design.CardRadius, Thickness margin = default) => new()
+    {
+        Child = content, Background = fill ?? Surface, CornerRadius = new CornerRadius(radius),
+        Padding = padding ?? GroupPadding, Margin = margin
+    };
+
+    internal static StackPanel SettingsGroup(StackPanel body)
+    {
+        var group = new StackPanel();
+        body.Children.Add(Card(group, margin: new Thickness(0, 0, 0, 14)));
+        return group;
+    }
+
+    internal static StackPanel DetailLabel(string title, string description, out TextBlock detail)
+    {
+        detail = Text(description, Design.Metadata, TaskDetail);
+        detail.Margin = new Thickness(0, 4, 0, 0);
+        if (description.Length == 0) detail.Visibility = Visibility.Collapsed;
+        return new StackPanel { VerticalAlignment = VerticalAlignment.Center,
+            Children = { Text(title, Design.TaskTitle), detail } };
+    }
+
+    internal static Grid ActionRow(FrameworkElement content, UIElement action)
+    {
+        content.Margin = new Thickness(0, 0, Design.GroupActionGap, 0);
+        return ReadingRow(content, content, action);
+    }
+
+    internal static void Rule(StackPanel group) => group.Children.Add(new Border
+    {
+        Height = 1, Margin = new Thickness(0, 7, 0, 7), Background = Edge, Opacity = .7
+    });
+
+    internal static TextBlock SectionLabel(string name)
+    {
+        var label = Text(name, Design.Metadata, Muted);
+        AutomationProperties.SetHeadingLevel(label, AutomationHeadingLevel.Level2);
+        label.Margin = new Thickness(4, 8, 0, 7);
+        return label;
+    }
+}
