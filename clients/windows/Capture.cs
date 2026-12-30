@@ -49,6 +49,8 @@ sealed partial class Agenda
                 var exit=(Button)w.Content;
                 Log($"{name} HWND {b} group {g} active {w.IsActive} focused {exit.IsKeyboardFocused}, status {AutomationProperties.GetItemStatus(exit)}");
                 Check(g.X>=23.99 && g.Y>=23.99 && g.Right<=w.ActualWidth-23.99 && g.Bottom<=w.ActualHeight-23.99 && w.IsActive,"Group safe "+name);
+                Check(exit.ActualWidth==w.ActualWidth && exit.ActualHeight==w.ActualHeight,"Full exit target");
+                if(name=="center" || name=="large" || name=="hidden")Check(Math.Abs(g.X+g.Width/2-w.ActualWidth/2)<.1 && Math.Abs(g.Y+g.Height/2-w.ActualHeight/2)<.1,"Measured center");
                 Check(b.x==monitor.X && b.y==monitor.Y && b.r==monitor.Right && b.b==monitor.Bottom,"Full native bounds "+name);
             }
         }

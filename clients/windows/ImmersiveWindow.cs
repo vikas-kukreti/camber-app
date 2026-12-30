@@ -76,6 +76,7 @@ sealed class ImmersiveWindow : Window
             Position(false);
         };
         exit = new Button { Content = group, Template = (ControlTemplate)FindResource("ImmersiveExit"),
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             FocusVisualStyle = null };
         AutomationProperties.SetName(exit, Design.ExitImmersive);
         AutomationProperties.SetAcceleratorKey(exit, "Esc");
@@ -94,7 +95,14 @@ sealed class ImmersiveWindow : Window
         };
         SourceInitialized += (_, _) => CoverMonitor();
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(CoverMonitor);
-        Deactivated += (_, _) => Dismiss();
+        Deactivated += (_, _) =>
+        {
+            if (closing) return;
+            // Blank immediately. Destroying an owned HWND inside WM_ACTIVATE
+            // can give its owner focus before the new foreground window gets it.
+            Content = null;
+            Dispatcher.InvokeAsync(Dismiss);
+        };
         StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Dismiss(); };
         Closing += (_, _) => closing = true;
         Closed += (_, _) =>
