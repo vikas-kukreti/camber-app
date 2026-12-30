@@ -397,7 +397,6 @@ final class Store: ObservableObject {
         let id = UUID()
         let message: String
         var undo: Item?
-        var returnToInbox: Item?
         var destination: String?
         var completed = false
     }
@@ -652,55 +651,68 @@ final class Store: ObservableObject {
     #endif
 
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {
-        #if os(iOS)
-            if let target = fields["target"] as? String,
-               ["pause", "resume", "stop", "step", "finish", "done", "moveToday", "undoRepeat"].contains(op) {
-                let row = op == "done" || op == "moveToday" || op == "undoRepeat"
-                let key = (row ? "row:" : "timer:") + target
-                guard (row || plan.session?.id == target), pendingControls.insert(key).inserted else { return }
-                send(op, fields, success: {
-                    self.pendingControls.remove(key)
-                    success?()
-                }, failure: { message in
-                    self.pendingControls.remove(key)
-                    self.error = message
-                })
-                return
-            }
-        #endif
         send(op, fields, success: success, failure: { self.error = $0 })
     }
 
     func send(_ op: String, _ fields: [String: Any], success: (() -> Void)?,
               failure: @escaping (String) -> Void) {
+        command(op, fields, failure: failure) { _ in success?() }
+    }
+
+    // The wait thread can publish a newer edit before this command's callback.
+    // Undo must use the command's own result, never that later task version.
+    private func command(_ op: String, _ fields: [String: Any], failure: @escaping (String) -> Void,
+                         success: @escaping (Plan) -> Void) {
+        #if os(iOS)
+            var pending: String?
+            if let target = fields["target"] as? String,
+               ["pause", "resume", "stop", "step", "finish", "done", "moveToday", "undoRepeat"].contains(op) {
+                let row = op == "done" || op == "moveToday" || op == "undoRepeat"
+                let key = (row ? "row:" : "timer:") + target
+                guard row || plan.session?.id == target else { return }
+                guard pendingControls.insert(key).inserted else { return }
+                pending = key
+            }
+            let pendingKey = pending
+        #endif
         let payload = fields.merging(["op": op, "today": Date.now.day]) { _, new in new }
         commands.async {
             let result = Store.call(payload)
             DispatchQueue.main.async {
+                #if os(iOS)
+                    if let pendingKey { self.pendingControls.remove(pendingKey) }
+                #endif
                 switch result {
                 case .failure(let error): failure(error.localizedDescription)
-                case .success:
+                case .success(let response):
                     self.accept(result)
-                    success?()
+                    success(response)
                 }
             }
         }
     }
     func show(_ value: Notice) {
+        if let task = value.undo, !plan.tasks.contains(where: { $0.id == task.id && $0.version == task.version }) {
+            return
+        }
         notice = value
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             if self?.notice?.id == value.id { self?.notice = nil }
         }
     }
 
-    func offerReturnToInbox(_ scheduled: Item) {
-        guard var item = plan.tasks.first(where: { $0.id == scheduled.id }),
-            item.day == scheduled.day, !item.done, item.minute == nil, item.repeat == "none"
-        else { return }
-        item.day = ""
-        let target = scheduled.day == Date.now.day ? "Today" :
-            Date.localDay.date(from: scheduled.day)?.formatted(.dateTime.month().day()) ?? scheduled.day
-        show(Notice(message: "Added to \(target)", returnToInbox: item))
+    func undoNotice(_ value: Notice, returnedToInbox: @escaping () -> Void = {}) {
+        guard notice?.id == value.id, let task = value.undo else { return }
+        notice = nil
+        if value.completed {
+            act(task.repeat == "none" ? "done" : "undoRepeat", task)
+        } else if task.day.isEmpty {
+            save(task, done: returnedToInbox)
+        } else {
+            // Restoring a February occurrence must retain its original
+            // month-end anchor. Ordinary date edits start a new schedule.
+            saveWithResponse(task, restoreAnchor: true, failure: nil) { _ in }
+        }
     }
 
     func destination(_ day: String, recurring: Bool = false, undo: Item? = nil) {
@@ -756,32 +768,67 @@ final class Store: ObservableObject {
         }
     }
 
-    func act(_ op: String, _ t: Item, session: Session? = nil) {
+    func act(_ op: String, _ t: Item, session: Session? = nil,
+             failure: ((String) -> Void)? = nil, success: (() -> Void)? = nil) {
         #if os(iOS)
             if let session, !current(session, task: t) { return }
+            if op == "moveToday", pendingControls.contains("row:" + t.id) {
+                failure?("This task is already being updated.")
+                return
+            }
         #endif
-        send(op, ["target": session?.id ?? t.id, "version": t.version]) {
-            guard op == "done" || op == "finish" else { return }
+        command(op, ["target": session?.id ?? t.id, "version": t.version],
+                failure: failure ?? { self.error = $0 }) { response in
+            defer { success?() }
+            guard op == "done" || op == "finish" || op == "moveToday" else { return }
             self.notice = nil
-            guard !t.done, let updated = self.plan.tasks.first(where: { $0.id == t.id }) else { return }
-            if t.repeat != "none" {
-                let reversible = self.plan.repeatUndo?[t.id] == t.version
+            guard !t.done, let updated = response.tasks.first(where: { $0.id == t.id }) else { return }
+            if op == "moveToday" {
+                guard !updated.done, !updated.version.isEmpty, updated.version != t.version, updated.day > t.day else { return }
+                var original = t
+                original.version = updated.version
+                self.show(Notice(message: Design.movedToToday, undo: original))
+            } else if t.repeat != "none" {
+                let reversible = response.repeatUndo?[t.id] == t.version
                 self.destination(updated.day, recurring: true, undo: reversible ? updated : nil)
             } else if updated.done {
                 self.show(Notice(message: "Task completed", undo: updated, completed: true))
             }
         }
     }
+
+    func scheduleFromInbox(_ item: Item, on day: String, failure: ((String) -> Void)? = nil,
+                           done: @escaping () -> Void) {
+        var scheduled = item
+        scheduled.day = day
+        saveWithResponse(scheduled, failure: failure) { response in
+            defer { done() }
+            guard var task = response.tasks.first(where: { $0.id == item.id }),
+                  task.day == day, !task.done, task.minute == nil, task.repeat == "none" else { return }
+            task.day = ""
+            let target = day == Date.now.day ? "Today" :
+                Date.localDay.date(from: day)?.formatted(.dateTime.month().day()) ?? day
+            self.show(Notice(message: "Added to \(target)", undo: task))
+        }
+    }
+
     func save(_ task: Item, failure: ((String) -> Void)? = nil, done: @escaping () -> Void) {
+        saveWithResponse(task, failure: failure) { _ in done() }
+    }
+
+    private func saveWithResponse(_ task: Item, restoreAnchor: Bool = false, failure: ((String) -> Void)?,
+                                  done: @escaping (Plan) -> Void) {
         func failed(_ message: String) {
             if let failure { failure(message) } else { self.error = message }
         }
-        let task = task.cleaned
+        let task = restoreAnchor ? task : task.cleaned
         guard !task.nameTooLong else { return failed(Design.shortenTitle) }
         if let message = task.contentError { return failed(message) }
         do {
             let item = try JSONSerialization.jsonObject(with: JSONEncoder().encode(task))
-            send("save", ["task": item], success: done, failure: failed)
+            var fields: [String: Any] = ["task": item]
+            if restoreAnchor { fields["restoreAnchor"] = true }
+            command("save", fields, failure: failed, success: done)
         } catch { failed(error.localizedDescription) }
     }
 
@@ -834,6 +881,9 @@ final class Store: ObservableObject {
             }
             logs.removeAll(keepingCapacity: true)
             plan = update
+            if let task = notice?.undo, !update.tasks.contains(where: { $0.id == task.id && $0.version == task.version }) {
+                notice = nil
+            }
             if old.url.isEmpty != update.url.isEmpty { watchConnection(!update.url.isEmpty) }
             #if os(iOS)
                 let oldPreview = breakPreview

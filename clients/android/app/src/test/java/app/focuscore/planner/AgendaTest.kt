@@ -202,13 +202,21 @@ class AgendaTest {
         assertEquals("Keep in Inbox", input.text.toString())
         tab("Upcoming").performClick()
         assertTrue(host.currentPage == null && tab("Upcoming").isSelected)
+        assertTrue(input.isShown && input.text.isEmpty())
+        assertEquals(Design.addToTomorrow, input.hint)
+        input.setText("Shared tomorrow")
         tab("Progress").performClick()
         assertTrue(host.currentPage == null && tab("Progress").isSelected)
+        assertFalse(input.isShown)
         assertTrue(root.tree().filterIsInstance<TextView>().any { it.isShown && it.text == "This week" })
         tab("Upcoming").performClick()
+        assertEquals("Shared tomorrow", input.text.toString())
         root.tree().single { it.contentDescription == "Plan tomorrow" }.performClick()
-        assertTrue(root.tree().any { it.contentDescription == Design.addTask })
-        assertTrue(input.text.isEmpty())
+        assertEquals("Shared tomorrow", input.text.toString())
+        input.setText("")
+        val dated = addOn(LocalDate.now().plusDays(1))
+        assertTrue(root.tree().any { it.contentDescription == dated })
+        assertEquals(dated, input.hint)
         tab("Today").performClick()
         assertEquals("Only today", input.text.toString())
         controller.pause().stop().destroy()
@@ -240,13 +248,107 @@ class AgendaTest {
         assertEquals(listOf("Warm up", "Studio", "Unscheduled"), tags.filter { it.first == tomorrow }.map { it.second })
         assertEquals(7, tags.count { it.second == "Warm up" })
         assertEquals(tomorrow.plusDays(14) to "Book tickets", tags.last())
+        assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up").stateDescription?.endsWith("Daily") == true)
+        assertEquals("Weekly preview", task("Standup", tomorrow, repeat = "weekly").repeatLabel(true))
         schedule.bind(tasks, "Warm up")
         assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up") == null)
         val preview = tomorrow.plusDays(1) to "Warm up"
+        assertTrue(list.findViewWithTag<View>(preview).stateDescription?.endsWith("Daily preview") == true)
         list.findViewWithTag<View>(preview).performClick()
         assertEquals(preview, opened)
         schedule.bind(tasks)
         assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up") != null)
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun largeTypeScalesTheToolbarAndStacksScheduleControls() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(1.8f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        try {
+            until { root.tree().any { it.contentDescription == Design.addTask } }
+            val heading = root.tree().filterIsInstance<TabHeadings>().single().tree().filterIsInstance<TextView>()
+                .first { it.text == "Today" }
+            assertTrue(heading.autoSizeMaxTextSize > host.dp(32))
+            root.menu("Upcoming")
+            root.tree().single { it.contentDescription == Design.addToTomorrow }.performClick()
+            val page = host.currentPage!!
+            val summary = page.tree().filterIsInstance<TextView>().single { it.text == "Tomorrow · No estimate" }
+            summary.performClick()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
+            val date = page.tree().single { it.contentDescription == "Date: Tomorrow" }
+            val time = page.tree().single { it.contentDescription == "Time: Anytime" }
+            assertTrue(date.isShown && time.isShown && date.width >= host.dp(240))
+            assertTrue(date.bottom <= time.top && time.height >= host.dp(Design.mobileTarget))
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun previousWeekAndFilterSurviveRotationUntilShowWeek() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        fun root() = controller.get().window.decorView
+        fun button(name: String) = root().tree().single { it.contentDescription == name }
+        fun bars() = root().tree().filter { it.isShown && it.tag is LocalDate && it.isClickable }
+        until { root().tree().any { it.contentDescription == "Open Progress" } }
+        button("Open Progress").selectTab()
+        button("Previous week").performClick()
+        val bar = bars().last()
+        val target = bar.tag
+        bar.performClick()
+        controller.recreate()
+        until { bars().any { it.isSelected } }
+        assertEquals(target, bars().single { it.isSelected }.tag)
+        assertTrue(button("Next week").isEnabled)
+        root().tree().filterIsInstance<TextView>().single { it.text == Design.showWeek && it.isShown }.performClick()
+        assertTrue(bars().none { it.isSelected })
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun dockCaptionsFollowReversalsWithoutCrossingAdjacentIcons() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val dock = host.window.decorView.tree().filterIsInstance<PlanDock>().single()
+        until { dock.isLaidOut }
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            dock.layoutDirection = direction
+            dock.measure(View.MeasureSpec.makeMeasureSpec(284, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(58, View.MeasureSpec.EXACTLY))
+            dock.layout(0, 0, 284, 58)
+            for (from in PlanTab.entries) for (to in PlanTab.entries) {
+                if (from == to) continue
+                dock.transition(from, from, 1f)
+                val tabs = PlanTab.entries.map { dock.getChildAt(it.ordinal) as ViewGroup }
+                for (step in 0..100) {
+                    val fraction = step / 100f
+                    dock.transition(from, to, fraction)
+                    val labels = tabs.map { it.getChildAt(1) }.filter { it.isShown }
+                    assertTrue(labels.size <= 1)
+                    if (step < 40 || step > 60) assertEquals(1, labels.size)
+                    val bounds = tabs.flatMap { tab ->
+                        (0..1).map { tab.getChildAt(it) }.filter { it.isShown }.map {
+                            val left = tab.left + it.x
+                            left to left + it.width
+                        }
+                    }.sortedBy { it.first }
+                    assertTrue("$direction: $from → $to at $fraction: $bounds",
+                        bounds.first().first >= 0 && bounds.last().second <= dock.width &&
+                            bounds.zipWithNext().all { (a, b) -> a.second <= b.first + .01f })
+                    val positions = tabs.map { it.getChildAt(0).x }
+                    dock.transition(to, from, 1f - fraction)
+                    tabs.forEachIndexed { i, tab -> assertEquals(positions[i], tab.getChildAt(0).x, .01f) }
+                }
+            }
+        }
         controller.pause().stop().destroy()
     }
 
@@ -465,6 +567,11 @@ class AgendaTest {
         if (this@tree is ViewGroup) for (i in 0 until childCount) yieldAll(getChildAt(i).tree())
     }
 
+    private fun addOn(date: LocalDate): String {
+        val pattern = if (date.year == LocalDate.now().year) "MMM d" else "MMM d, uuuu"
+        return "Add to ${date.format(java.time.format.DateTimeFormatter.ofPattern(pattern))}"
+    }
+
     private fun until(check: () -> Boolean) {
         val limit = System.nanoTime() + 5_000_000_000L
         while (!check() && System.nanoTime() < limit) {
@@ -563,6 +670,9 @@ class AgendaTest {
         fun save() = controller.get().currentPage!!.fieldAction!!.navigateBack()
         until { control(Design.addTask) != null }
         controller.get().focusDefault = FocusDefault.CountUp
+        view().menu("Upcoming")
+        view().tree().filterIsInstance<EditText>().single().setText("Check reading list")
+        view().menu("Today")
         view().tree().filterIsInstance<EditText>().single().setText("Study trees")
         control("Save task")!!.performClick()
         until { control("Start Study trees") != null }
@@ -599,7 +709,7 @@ class AgendaTest {
         assertEquals(1, view().tree().filterIsInstance<TextView>().count { it.isShown && it.text == "Study trees" })
         val player = view().tree().filterIsInstance<TimerHandle>().single()
         for ((destination, add) in listOf(
-            "Inbox" to Design.addToInbox, "Upcoming" to "Add task for tomorrow",
+            "Inbox" to Design.addToInbox, "Upcoming" to Design.addToTomorrow,
             "Progress" to "Add task for today", "Today" to Design.addTask,
         )) {
             view().menu(destination)
@@ -609,9 +719,11 @@ class AgendaTest {
             val options = controller.get().currentPage!!
             val capture = options.findViewWithTag<View>(TimerAction.Add)
             assertEquals(add, capture.contentDescription)
-            if (destination == "Inbox") {
+            if (destination == "Inbox" || destination == "Upcoming") {
                 capture.performClick()
-                until { controller.get().currentPage?.tree()?.any { it is TextView && it.text == "Inbox · No estimate" } == true }
+                val target = if (destination == "Upcoming") "Tomorrow" else "Inbox"
+                until { controller.get().currentPage?.tree()?.any { it is TextView && it.text == "$target · No estimate" } == true }
+                assertEquals(if (destination == "Upcoming") "Check reading list" else "", input().text.toString())
                 controller.get().currentPage!!.dismiss()
             } else options.dismiss()
             until { controller.get().currentPage == null }
@@ -1267,7 +1379,7 @@ class AgendaTest {
     private fun verifyPauseAndSwitch(activity: Agenda) {
         val root = activity.window.decorView
         fun action(name: String) = root.tree().firstOrNull { it.contentDescription == name }
-        until { activity.currentPage == null && action("Add task") != null }
+        until { activity.currentPage == null && action(addOn(LocalDate.now().plusDays(8))) != null }
         // The recurring draft scenario ends on the next occurrence, eight days away.
         root.tree().filterIsInstance<TextView>().first { it.text == "Today" && it.isClickable }.performClick()
         until { action("Start Review") != null }
@@ -1480,13 +1592,12 @@ class AgendaTest {
         assertTrue(text("Inbox idea") == null)
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
-        assertTrue(control("Reopen Review") == null && control("Show completed tasks") != null)
+        assertTrue(control("Reopen Review") != null && control("Hide completed tasks") != null)
         assertTrue(text("All caught up") == null)
         text("Undo")!!.performClick()
         until { control("Start Review") != null }
         control("Complete Review")!!.performClick()
         until { text(Design.allDone) != null }
-        control("Show completed tasks")!!.performClick()
         until { control("Reopen Review") != null }
         control("Hide completed tasks")!!.performClick()
         assertTrue(control("Reopen Review") == null)
@@ -1671,6 +1782,15 @@ class AgendaTest {
         assertEquals(today.plusDays(1).toString(), review()!!.getString("day"))
         root().menu("Upcoming")
         assertEquals(null, controller.get().currentPage)
+        val capture = root().tree().filterIsInstance<EditText>().single()
+        assertTrue(capture.isShown && capture.hint == Design.addToTomorrow)
+        capture.setText("Tickets")
+        root().button("Save task").performClick()
+        until { root().tree().any { it.contentDescription == "Open Tomorrow: Tickets" } && capture.text.isEmpty() }
+        val tickets = app.view!!.tasks().single { it.getString("title") == "Tickets" }
+        assertEquals(today.plusDays(1).toString(), tickets.getString("day"))
+        controller.get().taskAction("delete", tickets)
+        until { root().tree().none { it.contentDescription == "Open Tomorrow: Tickets" } }
         root().button("Open Tomorrow: Weekly review").performClick()
         root().button("Complete Weekly review").performClick()
         until { review()?.getString("day") == today.plusDays(8).toString() }
@@ -1861,6 +1981,46 @@ class AgendaTest {
     }
 
     @Test
+    fun moveToTodayUndoRestoresMonthlyAnchorAndRejectsNewerVersions() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val app = controller.get().app
+        val today = LocalDate.now()
+        val february = today.minusYears(1).withDayOfMonth(1).withMonth(3).minusDays(1)
+        val name = "Close monthly accounts"
+        fun current() = app.view?.tasks()?.find { it.getString("title") == name }
+        until { app.view != null }
+        val item = JSONObject().put("title", name).put("day", february.toString())
+            .put("minutes", 15).put("repeat", "monthly").put("anchor", 31)
+        app.send(command("save").put("task", item))
+        until { current() != null }
+        fun move(): JSONObject {
+            var restore: JSONObject? = null
+            app.scheduleToday(current()!!) { restore = it }
+            until { restore != null }
+            assertEquals(today.toString(), current()!!.getString("day"))
+            val undo = checkNotNull(restore)
+            assertTrue(undo.getBoolean("restoreAnchor"))
+            assertEquals(31, undo.getJSONObject("task").getInt("anchor"))
+            assertEquals(current()!!.getString("version"), undo.getJSONObject("task").getString("version"))
+            return undo
+        }
+        app.send(move())
+        until { current()!!.getString("day") == february.toString() }
+        assertEquals(31, current()!!.getInt("anchor"))
+        val stale = move()
+        app.send(command("save").put("task", JSONObject(current().toString()).put("minutes", 45)))
+        until { current()!!.getInt("minutes") == 45 }
+        var rejected = false
+        app.send(stale, failure = { rejected = true })
+        until { rejected }
+        assertEquals(45, current()!!.getInt("minutes"))
+        assertEquals(today.toString(), current()!!.getString("day"))
+        controller.get().taskAction("delete", current()!!)
+        until { current() == null }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun completedDayKeepsArtworkAboveExpandedHistory() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
@@ -1898,16 +2058,62 @@ class AgendaTest {
         root.tree().first { it.contentDescription == "Complete Only task" }.performClick()
         until { text(Design.allDone) != null }
         val desk = root.tree().filterIsInstance<Desk>().single()
-        assertTrue(text("Only task") == null)
-        root.tree().first { it.contentDescription == "Show completed tasks" }.performClick()
         val views = root.tree().toList()
         val order = listOf(desk, text(Design.allDone)!!, text("Completed")!!, text("Only task")!!).map(views::indexOf)
         assertTrue(order.zipWithNext().all { (a, b) -> a < b })
         assertTrue(root.tree().any { it.contentDescription == "Reopen Only task" })
         root.tree().first { it.contentDescription == "Hide completed tasks" }.performClick()
+        app.listener!!.invoke(app.view!!)
+        root.menu("Inbox")
+        root.menu("Today")
         assertTrue(text(Design.allDone) != null && text("Only task") == null)
         root.tree().first { it.contentDescription == "Show completed tasks" }.performClick()
         assertTrue(text("Only task") != null && root.tree().filterIsInstance<Desk>().single() === desk)
+        root.tree().first { it.contentDescription == "Hide completed tasks" }.performClick()
+        controller.recreate()
+        fun current() = controller.get().window.decorView.tree()
+        until { current().any { it.contentDescription == "Show completed tasks" } }
+        assertTrue(current().none { it.contentDescription == "Reopen Only task" })
         controller.pause().stop().destroy()
+        val fresh = Robolectric.buildActivity(Agenda::class.java).setup()
+        until { fresh.get().window.decorView.tree().any { it.contentDescription == "Reopen Only task" } }
+        fresh.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land-mdpi")
+    fun onlyRemainingMixedWorkNeedsSectionHeadingsAndUpNextComesFirst() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        until { app.view != null }
+        val before = app.view!!
+        val today = LocalDate.now().toString()
+        fun task(name: String, timed: Boolean) = JSONObject()
+            .put("id", name).put("title", name).put("day", today).put("version", "1")
+            .put("minute", if (timed) 600 else JSONObject.NULL).put("minutes", 30)
+            .put("done", false).put("repeat", "none")
+        fun render(vararg tasks: JSONObject): List<String> {
+            val state = JSONObject(before.toString()).put("tasks", JSONArray(tasks.toList()))
+                .put("session", JSONObject.NULL).put("breakPrompt", JSONObject.NULL)
+            app.view = state
+            app.listener!!.invoke(state)
+            return root.tree().filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList()
+        }
+        try {
+            val first = task("First", true)
+            val scheduled = task("Scheduled", true)
+            val loose = task("Flexible", false)
+            val oneGroup = render(first, loose)
+            assertTrue(oneGroup.none { it == "Schedule" || it == "Anytime" })
+            val mixed = render(first, scheduled, loose)
+            assertTrue("Schedule" in mixed && "Anytime" in mixed)
+            assertTrue(mixed.indexOfFirst { it.startsWith("Up next") } in 0 until mixed.indexOf("First"))
+            assertTrue(render(first, scheduled).none { it == "Schedule" || it == "Anytime" })
+        } finally {
+            app.view = before
+            controller.pause().stop().destroy()
+        }
     }
 }

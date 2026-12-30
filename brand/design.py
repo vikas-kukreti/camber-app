@@ -27,6 +27,11 @@ def validate(colors, palette, focus):
 
     for mode, accent in enumerate(palette["focusSignal"]):
         check("#FFFFFF", palette["actionFill"][mode])
+        # The sidebar marker and label sit on a 13% accent overlay.
+        surface = palette["surface"][mode]
+        tinted = bytes(round(a * .13 + b * .87) for a, b in
+                       zip(bytes.fromhex(accent[1:]), bytes.fromhex(surface[1:])))
+        check(accent, "#" + tinted.hex())
         for role in ("canvas", "surface"):
             backdrop = palette[role][mode]
             calendar = palette["calendarMuted"][mode]

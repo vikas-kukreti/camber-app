@@ -7,7 +7,7 @@ Use this map when changing a screen, modal, or session transition. Each row desc
 ## Shared checks
 
 - Start with [the design specification](../brand/design.json). Run `python3 brand/design.py --check` to verify generated clients, text contrast and presets. Native pickers, menus and system prompts keep their platform conventions.
-- Check the white canvas in light mode and black in dark mode, muted metadata, blue selection and distinct destructive actions. Use regular weight (400) throughout, thin outline icons and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
+- Check the white canvas in light mode and black in dark mode, muted metadata, blue selection and distinct destructive actions. Use regular weight for ordinary text, restrained emphasis for Today, the featured task and primary action, thin outline icons and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
 - Check meaningful names, roles, enabled/selected states, keyboard or swipe order and the return destination. Test Escape/Back, system dismissal and cancellation while an edit or session is active. Verify hidden surfaces don't absorb input.
 - Compare hover (130 ms), arrival (190 ms), phase (260 ms) and dial (480 ms) against the shared motion tokens. Keep ordinary taps quiet: no ripple, bounce or tap haptic. Navigation, IME and predictive gestures follow the OS. Reduced motion must leave the final state legible. Only the affected content should animate.
 - Sample both clocks from the same native frames. Check entry, pause, resume, switching, expiry and the hour boundary. Count missing samples separately. Compare equivalent scrolling and phase changes with recording off; distinguish app CPU, layout, draw and compositor waits.
@@ -23,13 +23,18 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Agenda alignment | Android | Date and Settings have matching outer margins. Idle rows share the same background and outline play icon. Repeat previews have a bare repeat icon with space before the title |
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Only the dates follow an Android swipe; the list shifts slightly on selection unless motion is reduced. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
-| Plan | Date heading | all | Start with seven dates. The date and chevron expand to the month and return to the selected week. No separate mode button. |
+| Plan | Date heading | all | Start with the calendar hidden. Reveal seven dates, switch to the month and back, then hide the calendar. Check the selected date and accessible action each time. |
+| Plan | Task hierarchy | all | Up next caption above the title. Remove the active and featured rows before testing whether Schedule and Anytime both need headings. Keep overdue dates readable with and without other details. |
+| Plan | Move to today | all | Undo restores the original date, monthly anchor, notes and checks. Confirm the second device sees both changes. Edit remotely before Undo and verify the edit survives. |
+| Plan | Capture destination | all | Switch between Today, another date, Inbox and populated Upcoming with drafts. Check the hint and saved date from both the idle plan and active timer. |
+| Progress | Week and day | all | Check a week spanning New Year, ordinary and repeating completions, free focus and a running timer. Tap a bar, verify the filtered total and rows survive a refresh, then test repeat tap, Show week, previous/next and Open day. |
+| Focus | Action hierarchy | all | At minimum and default widths, Pause and Resume have primary emphasis, Finish task and End session stay separate. Check task, free focus, stopwatch and break states in both appearances. |
 | Plan | Overdue | all | Always expanded on Today below Up next, or first without it. Heading, count and date highlighted, including on tasks with no time, estimate or notes. Check that today's tasks are distinct from overdue work during a timer. Verify Start, Move to today, Complete and Undo. No empty state while work remains |
 | Plan | Left sidebar | desktop | Resize across 700, 900 and 1100 with a draft and active timer. Verify centered icons and tooltips below 700, labels and Inbox count above, visible selection, keyboard focus and no bottom navigation. Check Upcoming → task and Progress → previous week during sync. Expanded focus covers navigation; returning restores it. |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |
 | Plan | Long agenda | all | Scroll without replaying unrelated rows or losing selection |
-| Plan | All tasks completed | all | Pip nods over the closed book. Show All done with one task count and focus total. Expand for individual tasks and other focus time, including yesterday's comparison on desktop only |
+| Plan | All tasks completed | all | On phones, finish the last task and reload a finished day. Completed opens automatically; toggling it keeps Pip and All done visible. Preserve an explicit collapse through refresh. Desktop starts with a compact disclosure. |
 | Plan | Completed expanded or folded | all | Count, disclosure state and reopen where permitted |
 | Plan | Future repeat preview | all | View task leads to actual occurrence; no phantom completion |
 | Inbox | Empty | all | Distinct from empty day; clear destination for new work |

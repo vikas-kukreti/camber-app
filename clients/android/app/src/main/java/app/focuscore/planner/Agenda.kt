@@ -82,7 +82,7 @@ class Agenda : Surfaces() {
     private var suggestAnytime = false
     private var requestedTimer: String? = null
     private var folded = true
-    private var finishedFolded = true
+    private var collapsedFinishedDay: String? = null
     private var inboxFolded = true
     internal var nextChoices = false
     private var lastPrompt: String? = null
@@ -190,7 +190,7 @@ class Agenda : Surfaces() {
             add(warning)
         }
         var clock: SessionClock? = null
-        val capture = CaptureBar(this@Agenda) { edit(initialName = it) }
+        val capture = CaptureBar(this@Agenda) { day, text -> edit(initialName = text, day = day) }
         val actions = capture.root
         val undo = row().apply { visibility = View.GONE }
         val progress = lazy { WeekProgress(this@Agenda) { if (tab == PlanTab.Progress) clock else null } }
@@ -346,9 +346,14 @@ class Agenda : Surfaces() {
     }
 
     private fun addLabel(destination: PlanTab) = when (destination) {
-        PlanTab.Day -> Design.addTask
+        PlanTab.Day -> {
+            val date = selected
+            val today = LocalDate.now()
+            val pattern = if (today.year == date.year) "MMM d" else "MMM d, uuuu"
+            if (date == today) Design.addTask else "Add to ${date.format(DateTimeFormatter.ofPattern(pattern))}"
+        }
         PlanTab.Inbox -> Design.addToInbox
-        PlanTab.Upcoming -> "Add task for tomorrow"
+        PlanTab.Upcoming -> Design.addToTomorrow
         PlanTab.Progress -> "Add task for today"
     }
 
@@ -362,6 +367,7 @@ class Agenda : Surfaces() {
             ?: if (saved?.getBoolean("inbox") == true) PlanTab.Inbox else PlanTab.Day
         scrollPositions = saved?.getBundle("scrollPositions") ?: Bundle()
         saved?.getString("week")?.let { plan.progress.value.start = LocalDate.parse(it) }
+        saved?.getString("progressDay")?.let { plan.progress.value.selectedDay = LocalDate.parse(it) }
         inboxFolded = saved?.getBoolean("inboxFolded", true) ?: true
         if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
         monthOpen = saved?.getBoolean("monthOpen") == true
@@ -371,7 +377,7 @@ class Agenda : Surfaces() {
         if (saved == null && intent.getBooleanExtra("showPlan", false)) app.selectedDate = null
         suggestAnytime = saved == null && intent.getBooleanExtra("anytime", false)
         folded = saved?.getBoolean("folded") ?: true
-        finishedFolded = saved?.getBoolean("finishedFolded") ?: true
+        collapsedFinishedDay = saved?.getString("collapsedFinishedDay")
         pending = saved?.getBundle("draft")
         saved?.getBundle("inline")?.let { plan.capture.drafts = it }
         incoming = if (saved == null) captureIntent(intent) else saved.getString("incoming")
@@ -477,14 +483,17 @@ class Agenda : Surfaces() {
         out.putString("tab", tab.name)
         plan.panes.forEach { (item, pane) -> scrollPositions.putInt(item.name, pane.position) }
         out.putBundle("scrollPositions", Bundle(scrollPositions))
-        if (plan.progress.isInitialized()) out.putString("week", plan.progress.value.start?.toString())
+        if (plan.progress.isInitialized()) {
+            out.putString("week", plan.progress.value.start?.toString())
+            out.putString("progressDay", plan.progress.value.selectedDay?.toString())
+        }
         out.putBoolean("inboxFolded", inboxFolded)
         out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
         out.putBoolean("calendarOpen", calendarOpen)
         out.putBoolean("immersive", immersive && !lifting && !focusSlide.closing)
         out.putBoolean("folded", folded)
-        out.putBoolean("finishedFolded", finishedFolded)
+        out.putString("collapsedFinishedDay", collapsedFinishedDay)
         out.putBundle("inline", plan.capture.drafts)
         out.putString("incoming", incoming)
         out.putBundle("jot", jotDraft?.invoke() ?: pendingJot)
@@ -567,7 +576,7 @@ class Agenda : Surfaces() {
         if (!immersive && app.view != null && event.isCtrlPressed && !event.isAltPressed) {
             when {
                 keyCode == KeyEvent.KEYCODE_F -> findTask()
-                keyCode == KeyEvent.KEYCODE_N -> edit()
+                keyCode == KeyEvent.KEYCODE_N -> addTask()
                 keyCode == KeyEvent.KEYCODE_M && event.isShiftPressed && tab == PlanTab.Day -> {
                     if (!calendarOpen) showCalendar(true)
                     plan.scroll.strip?.settle(!monthOpen)
@@ -721,14 +730,14 @@ class Agenda : Surfaces() {
         if (task != null) plan.root.findViewWithTag<View>(task)?.let(::highlight)
     }
 
-    private fun select(value: LocalDate) {
+    internal fun select(value: LocalDate) {
         val previous = selected
         val fromDay = tab == PlanTab.Day
         if (tab != PlanTab.Day || value != previous) plan.capture.blur()
         tab = PlanTab.Day
         if (value != previous) {
             folded = true
-            finishedFolded = true
+            collapsedFinishedDay = null
         }
         app.selectedDate = value.takeUnless { it == LocalDate.now() }
         val state = app.view
@@ -749,11 +758,19 @@ class Agenda : Surfaces() {
         plan.scroll.scrollTo(0, 0)
     }
 
-    private fun edit(task: JSONObject? = null, restore: Bundle? = null, initialName: String = "") {
-        draft = taskEditor(task, selectedDay(), restore, initialName) { draft = null }
+    private fun edit(task: JSONObject? = null, restore: Bundle? = null, initialName: String = "", day: String = selectedDay()) {
+        draft = taskEditor(task, restore?.getString("destination") ?: day, restore, initialName) { draft = null }
     }
 
-    internal fun editTimerTask(task: JSONObject?) = edit(task)
+    private fun addTask() = plan.capture.openEditor(selectedDay())
+
+    internal fun editTimerTask(task: JSONObject?) = if (task == null) addTask() else edit(task)
+
+    private fun restoreEditor() {
+        val saved = pending ?: return
+        pending = null
+        edit(saved.getString("task")?.let(::JSONObject), saved)
+    }
 
     private fun deliverCapture() {
         if (app.view == null || isDestroyed || currentPage != null) return
@@ -910,7 +927,8 @@ class Agenda : Surfaces() {
         letterSpacing = -.025f
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
         maxLines = 1
-        setAutoSizeTextTypeUniformWithConfiguration(14, 32, 1, TypedValue.COMPLEX_UNIT_DIP)
+        setAutoSizeTextTypeUniformWithConfiguration(14, 32, 1, TypedValue.COMPLEX_UNIT_SP)
+        ellipsize = TextUtils.TruncateAt.END
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
 
@@ -939,6 +957,12 @@ class Agenda : Surfaces() {
         // Only the active page can move the shared tab indicator.
         if (destination == tab) {
             plan.dock.bind(destination, count, value)
+            val label = addLabel(destination)
+            if (destination != PlanTab.Progress) plan.capture.bind(selectedDay(), label, !state.isNull("session"), dayTab)
+            plan.player.findViewWithTag<View>(TimerAction.Add)?.apply {
+                contentDescription = label
+                tooltipText = label
+            }
             val warning = state.syncWarning()
             if (plan.warning.text != warning) {
                 plan.warning.visibility = if (warning.isEmpty()) View.GONE else View.VISIBLE
@@ -954,6 +978,9 @@ class Agenda : Surfaces() {
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         val toolbar = surface.toolbar
+        val titleHeight = maxOf(dp(38), sp(32) * 6 / 5)
+        val dateHeight = maxOf(dp(18), sp(14) * 13 / 10)
+        val headerHeight = titleHeight + dateHeight
         toolbar.removeAllViews()
         toolbar.setPaddingRelative(if (dayTab || !compactHeight) dp(Design.mobileGutter) else 0, 0, 0, 0)
         headingArea.removeAllViews()
@@ -963,12 +990,12 @@ class Agenda : Surfaces() {
             toolbar.add(row().apply {
                 if (compactHeight) square(pageBack(::back), Design.mobileTarget)
                 add(row().apply {
-                    addView(heading(destination.title), LinearLayout.LayoutParams(-2, dp(56)))
+                    addView(heading(destination.title), LinearLayout.LayoutParams(-2, headerHeight))
                     if (destination == PlanTab.Inbox && count > 0) {
                         add(label("$count open", Design.metadata, muted).apply {
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
-                            setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
+                            setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP)
                         }, 1f, 10)
                     }
                 }, 1f)
@@ -978,8 +1005,11 @@ class Agenda : Surfaces() {
         val otherYear = value.year != today.year
         val date = value.format(DateTimeFormatter.ofPattern(if (otherYear) "MMM d, uuuu" else "MMM d"))
         val title = if (value == today) "Today · $date" else date
-        val compact = resources.configuration.screenWidthDp < 350
-        val jumpWidth = if (compact) 52 else 58
+        val compact = resources.configuration.run { screenWidthDp < 350 || fontScale > 1.15f }
+        val stack = resources.configuration.run {
+            fontScale > 1.15f && (calendarOpen && screenWidthDp < 360 * fontScale ||
+                value != today && screenWidthDp < 285 * fontScale)
+        }
         val arrow = RotateDrawable().apply {
             drawable = icon(R.drawable.chevron, muted)
             toDegrees = 180f
@@ -995,14 +1025,19 @@ class Agenda : Surfaces() {
             accessibilityDelegate = buttonRole
             buttonFocus(accent, 12)
             gravity = Gravity.CENTER_VERTICAL
-            addView(heading, LinearLayout.LayoutParams(-2, if (value == today) dp(38) else dp(52)))
+            addView(heading, LinearLayout.LayoutParams(-2, if (value == today) titleHeight else maxOf(dp(52), titleHeight)))
             if (value == today) {
-                val pattern = if (compact) "EEE, MMM d" else "EEEE, MMM d"
+                val pattern = when {
+                    resources.configuration.fontScale > 1.5f -> "MMM d"
+                    compact -> "EEE, MMM d"
+                    else -> "EEEE, MMM d"
+                }
                 addView(label(today.format(DateTimeFormatter.ofPattern(pattern)), 14, muted).apply {
                     maxLines = 1
-                    setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
+                    setAutoSizeTextTypeUniformWithConfiguration(11, 14, 1, TypedValue.COMPLEX_UNIT_SP)
+                    ellipsize = TextUtils.TruncateAt.END
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(-2, dp(18)))
+                }, LinearLayout.LayoutParams(-2, dateHeight))
             }
         }
         arrow.level = if (calendarOpen) 10000 else 0
@@ -1013,27 +1048,22 @@ class Agenda : Surfaces() {
         }.apply {
             pad(4, 0)
             contentDescription = if (monthOpen) Design.showWeek else Design.showMonth
-            maxLines = 1
-            setAutoSizeTextTypeUniformWithConfiguration(12, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
+            minWidth = dp(58)
         }
         (surface.goal.parent as? ViewGroup)?.removeView(surface.goal)
-        toolbar.add(
-            row().apply {
-                add(FrameLayout(this@Agenda).apply {
-                    addView(month, FrameLayout.LayoutParams(-2, dp(56)))
-                }, 1f)
-                if (value != today) {
-                    val jump = button("Today", Color.TRANSPARENT) { select(LocalDate.now()) }.apply {
-                        pad(4, 0)
-                        maxLines = 1
-                        setAutoSizeTextTypeUniformWithConfiguration(13, 15, 1, TypedValue.COMPLEX_UNIT_DIP)
-                    }
-                    addView(jump, LinearLayout.LayoutParams(dp(jumpWidth), dp(Design.mobileTarget)))
-                }
-                if (calendarOpen) addView(mode, LinearLayout.LayoutParams(dp(58), dp(Design.mobileTarget)))
-                else if (value == today) square(surface.goal, Design.mobileTarget)
-            },
-        )
+        val dateArea = FrameLayout(this).apply {
+            addView(month, FrameLayout.LayoutParams(-2, headerHeight))
+        }
+        if (stack) toolbar.add(dateArea)
+        toolbar.add(row().apply {
+            if (!stack) add(dateArea, 1f)
+            if (value != today) add(button("Today", Color.TRANSPARENT) { select(LocalDate.now()) }.apply {
+                pad(4, 0)
+                minWidth = dp(if (compact) 52 else 58)
+            }, if (stack) 1f else 0f)
+            if (calendarOpen) add(mode, if (stack) 1f else 0f)
+            else if (value == today) square(surface.goal, Design.mobileTarget)
+        })
         surface.scroll.strip = null
         if (!calendarOpen) return
         val calendar = WeekStrip(this, value, busy, monthOpen, {
@@ -1175,6 +1205,7 @@ class Agenda : Surfaces() {
                 focusPanel.place(focusPanel.opening)
             }
             restorePreferences()
+            restoreEditor()
             deliverCapture()
             return
         }
@@ -1191,10 +1222,7 @@ class Agenda : Surfaces() {
             pendingQuery = null
             findTask(it)
         }
-        pending?.let {
-            pending = null
-            edit(it.getString("task")?.let(::JSONObject), it)
-        }
+        restoreEditor()
         pendingDuration?.let {
             pendingDuration = null
             if (s == null) quickDuration(it)
@@ -1224,12 +1252,11 @@ class Agenda : Surfaces() {
             surface.pendingScroll = null
             surface.scroll.scrollTo(0, 0)
         }
-        val hasCapture = destination == PlanTab.Day || destination == PlanTab.Inbox
+        val hasCapture = destination != PlanTab.Progress
         val returnToCapture = surface.actions.visibility == View.GONE && changed && !switching && s == null
         surface.actions.visibility = if (hasCapture && (s == null || surface.capture.field.hasFocus()))
             View.VISIBLE else View.GONE
         if (returnToCapture && surface.actions.visibility == View.VISIBLE) surface.actions.revealControl(dp(10))
-        val addLabel = addLabel(destination)
         // A tab switch on the same published snapshot only changes where Add
         // goes. Leave the clock, ring and keyboard targets attached.
         if (s !== surface.playerSession ||
@@ -1246,9 +1273,9 @@ class Agenda : Surfaces() {
             surface.clock = clock
             val entering = switching || changed
             if (active != null) {
-                surface.player.addView(currentTask(active, s, clock, ::expandTimer, { edit(active) }) { edit() })
+                surface.player.addView(currentTask(active, s, clock, ::expandTimer, { edit(active) }, ::addTask))
             } else {
-                surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
+                surface.player.addView(timer(state, s, clock, addLabel(destination), phaseChanged && !entering, ::addTask, ::expandTimer))
             }
             if (changed && !switching) surface.player.revealControl(dp(10))
             if (phaseChanged && !entering && active != null) {
@@ -1258,10 +1285,6 @@ class Agenda : Surfaces() {
         } else if (s != null) {
             surface.clock?.onGoal = null
             surface.clock?.onTick = null
-            surface.player.findViewWithTag<View>(TimerAction.Add)?.apply {
-                contentDescription = addLabel
-                tooltipText = addLabel
-            }
         }
         renderPane(pane, state, value, !moved && !switching && !changed)
         surface.pager.show(destination, pane.scroll, !immersive && !switching && currentPage == null)
@@ -1361,9 +1384,9 @@ class Agenda : Surfaces() {
         val estimate = open.sumOf { it.getInt("minutes") }
         surface.totals = if (estimate > 0) "$count · ${plannedDuration(estimate)} estimated" else count
         header(surface, if (inbox) PlanTab.Inbox else PlanTab.Day, state, value, all, projected("busy"))
-        if (surface.destination == tab) plan.capture.bind(day, s != null)
         val empty = !inbox && items.isEmpty() && s == null
         if (empty) {
+            collapsedFinishedDay = null
             content.list.gravity = Gravity.CENTER_VERTICAL
             val key = value to (log?.optLong("total") ?: 0L)
             if (content.emptyState == key) {
@@ -1503,13 +1526,15 @@ class Agenda : Surfaces() {
         val open = tasks.filterNot { it.getBoolean("done") }
         val allDone = !inbox && tasks.isNotEmpty() && open.isEmpty()
         val previous = surface.layout
-        if (surface === plan.current.day && allDone && previous?.day == day && !previous.allDone) {
-            finishedFolded = true
-            plan.scroll.scrollTo(0, 0)
+        if (!inbox && (!allDone || collapsedFinishedDay != day)) collapsedFinishedDay = null
+        if (allDone && previous?.day == day && !previous.allDone) {
+            val pane = plan.pane(PlanTab.Day)
+            pane.pendingScroll = null
+            pane.scroll.scrollTo(0, 0)
         }
         val collapsed = when {
             inbox -> inboxFolded
-            allDone -> finishedFolded
+            allDone -> collapsedFinishedDay == day
             else -> folded
         }
         val finishedMinutes = if (allDone && session == null) {
@@ -1579,6 +1604,7 @@ class Agenda : Surfaces() {
             }
         }
         val dense = denseRows
+        val mixedSchedule = "Anytime" in groups && "Schedule" in groups
         for (heading in listOf(Design.nextUp, Design.overdue, "Schedule", "Anytime", Design.inbox, "Completed")) {
             val items = groups[heading] ?: continue
             val completed = heading == "Completed"
@@ -1586,8 +1612,7 @@ class Agenda : Surfaces() {
                 list.add(label("$heading · ${items.size}", Design.sectionTitle, danger).apply {
                     if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 }, gap = if (dense) 8 else 18)
-            } else if (rebuild && heading != Design.inbox && heading != Design.nextUp && (completed ||
-                    groups.keys.containsAll(listOf("Anytime","Schedule"))))
+            } else if (rebuild && (completed || mixedSchedule && (heading == "Anytime" || heading == "Schedule")))
                 list.add(
                     row().apply {
                         add(
@@ -1619,7 +1644,7 @@ class Agenda : Surfaces() {
                             setOnClickListener {
                                 when {
                                     inbox -> inboxFolded = !inboxFolded
-                                    allDone -> finishedFolded = !finishedFolded
+                                    allDone -> collapsedFinishedDay = if (collapsed) null else day
                                     else -> folded = !folded
                                 }
                                 draw()
@@ -1687,7 +1712,6 @@ class Agenda : Surfaces() {
     }
 
     private val denseRows get() = resources.configuration.run { screenWidthDp < 350 || fontScale > 1.15f }
-    private val sideTiming get() = compactHeight && resources.configuration.screenWidthDp >= 480
 
     private inner class TaskRow(
         val view: View, val task: JSONObject, val title: TextView, val caption: TextView,
@@ -1721,7 +1745,6 @@ class Agenda : Surfaces() {
             }
             caption.visibility = if (primary) View.VISIBLE else View.GONE
             if (primary) caption.text = when {
-                sideTiming -> timing
                 dense && minutes > 0 -> "${Design.nextUp} · ${plannedDuration(minutes)}"
                 dense -> "${Design.nextUp} · $timing"
                 else -> "${Design.nextUp}  ·  $timing"
@@ -1756,8 +1779,7 @@ class Agenda : Surfaces() {
         val titleLabel = label(title, Design.mobileTaskTitle, if (t.getBoolean("done")) muted else ink)
         val caption = label("", Design.metadata, accent).apply {
             paint.isFakeBoldText = true
-            if (sideTiming) maxWidth = dp(resources.configuration.screenWidthDp / 3)
-            else setPadding(0, 0, 0, dp(4))
+            setPadding(0, 0, 0, dp(if (compactHeight) 2 else 4))
             visibility = View.GONE
         }
         var metadata: TextView? = null
@@ -1812,7 +1834,7 @@ class Agenda : Surfaces() {
                         else if (!archived) edit(t)
                         else series(t)?.let { edit(it) } ?: notice("This series is no longer available.")
                     }
-                    if (!sideTiming) add(caption)
+                    add(caption)
                     add(
                         titleLabel.apply {
                             setLineSpacing(dp(2).toFloat(), 1f)
@@ -1830,7 +1852,7 @@ class Agenda : Surfaces() {
                             ellipsize = TextUtils.TruncateAt.END
                         }, gap = 4)
                         val info = label("", Design.metadata, Design.taskDetail(dark))
-                        info.showDetails(taskDetails(t, overdue), t, overdueOn = if (overdue) selected else null)
+                        info.showDetails(taskDetails(t, overdue, preview), t, overdueOn = if (overdue) selected else null)
                         if (info.text.isNotBlank()) {
                             metadata = info
                             add(info, gap = 4)
@@ -1841,17 +1863,12 @@ class Agenda : Surfaces() {
                 1f,
                 gap = 4,
             )
-            if (sideTiming) add(caption, gap = 4)
             if (overdue) {
-                square(iconButton(R.drawable.calendar, "Move to today: $title", Color.TRANSPARENT, accent) {
-                    taskAction("moveToday", t) {
-                        val updated = app.view?.tasks()?.find { it.getString("id") == t.getString("id") }
-                            ?: return@taskAction
-                        if (updated.getString("day") == LocalDate.now().toString())
-                            notice("Moved to today", "Undo") {
-                                val restore = JSONObject(updated.toString()).put("day", t.getString("day"))
-                                app.send(command("save").put("task", restore))
-                            }
+                square(iconButton(R.drawable.calendar, "${Design.moveToToday}: $title", Color.TRANSPARENT, accent) {
+                    app.scheduleToday(t) { restore ->
+                        if (app.listener === observe) notice(Design.movedToToday, "Undo") {
+                            app.send(restore)
+                        }
                     }
                 }, Design.mobileTarget)
             }

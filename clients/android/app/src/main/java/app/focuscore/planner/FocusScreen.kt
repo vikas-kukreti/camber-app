@@ -91,7 +91,7 @@ internal fun Surfaces.focusLayout(
         textDirection = View.TEXT_DIRECTION_LTR
         letterSpacing = -.035f
         val size = if (wide) 52 else if (tight) 92 else 108
-        setAutoSizeTextTypeUniformWithConfiguration(dp(16), dp(size), 1, TypedValue.COMPLEX_UNIT_PX)
+        setAutoSizeTextTypeUniformWithConfiguration(16, size, 1, TypedValue.COMPLEX_UNIT_SP)
     }
     val contextGap = if (wide) 6 else if (hideTime) 12 else if (tight) 16 else 24
     val contextLines = if (wide) 1 else 2

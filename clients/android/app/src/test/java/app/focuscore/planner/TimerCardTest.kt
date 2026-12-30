@@ -150,8 +150,10 @@ class TimerCardTest {
             TodayWidget.update(app, state)
             assertEquals("00:15", clock().text.toString())
         } finally {
-            service.destroy()
+            // Destroy drains the main looper, including pending widget reads.
+            // Publish those against the real serial, never this fixture.
             app.view = before
+            service.destroy()
         }
     }
 

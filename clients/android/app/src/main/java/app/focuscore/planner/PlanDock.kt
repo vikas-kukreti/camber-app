@@ -10,6 +10,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class PlanTab(val title: String, val icon: Int) {
@@ -36,6 +37,13 @@ internal class PlanDock(
     private var from = PlanTab.Day
     private var to = PlanTab.Day
     private var progress = 1f
+    // Move the extra space only as the two captions trade places. This must be
+    // symmetric: catching a glide can swap its endpoints at the same frame.
+    private val shift: Float
+        get() {
+            val t = ((progress - .36f) / .28f).coerceIn(0f, 1f)
+            return t * t * (3 - 2 * t)
+        }
     private val tabs = PlanTab.entries.map { destination ->
         with(host) {
             row().apply {
@@ -47,7 +55,7 @@ internal class PlanDock(
                 accessibilityDelegate = buttonRole
                 isFocusable = true
                 buttonFocus(accent)
-                pad(10, 0)
+                pad(if (resources.configuration.fontScale > 1.3f) 4 else 10, 0)
                 square(ImageView(host).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     setImageDrawable(host.icon(destination.icon, host.muted))
@@ -58,6 +66,8 @@ internal class PlanDock(
                     visibility = INVISIBLE
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
+                    if (resources.configuration.fontScale > 1.15f)
+                        setAutoSizeTextTypeUniformWithConfiguration(10, Design.metadata, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                     setPaddingRelative(gap, 0, 0, 0)
                 })
                 setOnClickListener { open(destination) }
@@ -157,6 +167,7 @@ internal class PlanDock(
 
     private fun place() {
         if (width == 0) return
+        val position = shift
         for (i in tabs.indices) {
             val tab = tabs[i]
             val emphasis = when (i) {
@@ -167,12 +178,12 @@ internal class PlanDock(
             val icon = tab.getChildAt(0) as ImageView
             val label = tab.getChildAt(1)
             // Keep the word at its reading size throughout a reversible swipe.
-            val x = center(i, from) * (1f - progress) + center(i, to) * progress
-            val shift = x - tab.left - tab.width * .5f
-            val collapse = (1f - emphasis * 1.5f).coerceAtLeast(0f)
-            icon.translationX = shift + (tab.width - icon.left - icon.right) * .5f * collapse
-            val opacity = ((emphasis - .65f) / .35f).coerceIn(0f, 1f)
-            label.translationX = shift
+            val x = center(i, from) * (1f - position) + center(i, to) * position
+            val offset = x - tab.left - tab.width * .5f
+            val collapse = ((.56f - emphasis) / .15f).coerceIn(0f, 1f)
+            icon.translationX = offset + (tab.width - icon.left - icon.right) * .5f * collapse
+            val opacity = ((emphasis - .56f) / .15f).coerceIn(0f, 1f)
+            label.translationX = offset
             icon.scaleX = 1f + .06f * emphasis
             icon.scaleY = icon.scaleX
             icon.drawable?.setTint(tint.evaluate(emphasis, host.muted, host.accent) as Int)
@@ -185,16 +196,37 @@ internal class PlanDock(
         super.onDraw(canvas)
         val a = tabs[from.ordinal]
         val b = tabs[to.ordinal]
+        val radius = (height - paddingTop - paddingBottom) / 2f
+        val position = shift
+        fun draw(center: Float, half: Float, opacity: Float) {
+            pill.alpha = (34 * opacity).roundToInt()
+            canvas.drawRoundRect(center - half, paddingTop.toFloat(), center + half,
+                (height - paddingBottom).toFloat(), radius, radius, pill)
+        }
+        if (abs(from.ordinal - to.ordinal) > 1) {
+            // A direct jump never selects the intervening tabs. Crossfade
+            // between the two actual controls, keeping each tint on its icon.
+            fun highlight(tab: LinearLayout, opacity: Float) {
+                if (opacity <= 0f) return
+                val icon = tab.getChildAt(0)
+                val label = tab.getChildAt(1)
+                val extension = label.width * label.alpha * .5f
+                val x = tab.left + icon.x + icon.width * .5f
+                val half = radius + (tab.measuredWidth * .5f - radius) * label.alpha
+                draw(if (layoutDirection == LAYOUT_DIRECTION_RTL) x - extension else x + extension, half, opacity)
+            }
+            highlight(a, 1f - position)
+            highlight(b, position)
+            return
+        }
         val start = center(from.ordinal, from)
         val end = center(to.ordinal, to)
-        val center = start + (end - start) * progress
-        val radius = (height - paddingTop - paddingBottom) / 2f
+        val center = start + (end - start) * position
         // Contract in transit, then expand to fit the incoming caption.
-        val width = a.measuredWidth * (1f - progress) + b.measuredWidth * progress
+        val width = a.measuredWidth * (1f - position) + b.measuredWidth * position
         // Ease the width at both ends so two consecutive legs meet smoothly.
-        val contraction = if (from == to) 0f else 4f * progress * (1f - progress)
+        val contraction = if (from == to) 0f else 4f * position * (1f - position)
         val half = width * .5f + (radius - width * .5f) * contraction * contraction
-        canvas.drawRoundRect(center - half, paddingTop.toFloat(), center + half, (height - paddingBottom).toFloat(),
-            radius, radius, pill)
+        draw(center, half, 1f)
     }
 }

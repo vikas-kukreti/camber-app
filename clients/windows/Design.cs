@@ -114,6 +114,12 @@ static class Design
     public const string HideOtherTasks = "Hide other tasks";
     public const string NextUp = "Up next";
     public const string Overdue = "Overdue";
+    public const string MoveToToday = "Move to today";
+    public const string MovedToToday = "Moved to today";
+    public const string AddToTomorrow = "Add to tomorrow";
+    public const string Preview = "preview";
+    public const string FocusByTask = "Focus by task";
+    public const string OpenDay = "Open day";
     public const string AllDone = "All done";
     public const string Yesterday = "Yesterday";
     public const string ViewTask = "View task";

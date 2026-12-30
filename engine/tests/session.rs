@@ -546,6 +546,47 @@ fn repeat_undo_retracts_only_the_last_completion_and_keeps_time_and_anchor() {
 }
 
 #[test]
+fn undo_overdue_move_keeps_short_month_anchor_and_rejects_stale_snapshot() {
+    let mut b = plan("monthly");
+    action(&mut b, "done", 61_000, "write").unwrap();
+    let mut original = b.tasks["write"].clone();
+    assert_eq!(original.day, "2026-02-28");
+    let mut moved = original.clone();
+    moved.day = "2026-03-04".into();
+    let save = |task, at, restore_anchor| Event {
+        command: Command {
+            op: "save".into(),
+            task: Some(task),
+            restore_anchor,
+            ..Default::default()
+        },
+        at,
+        seq: 0,
+        key: id(),
+    };
+    b.apply(&save(moved, 62_000, false)).unwrap();
+    original.version.clone_from(&b.tasks["write"].version);
+    let mut edited = b.clone();
+    edited
+        .apply(&save(original.clone(), 63_000, false))
+        .unwrap();
+    action(&mut edited, "done", 64_000, "write").unwrap();
+    assert_eq!(edited.tasks["write"].day, "2026-03-28");
+    let undo = save(original.clone(), 63_000, true);
+    let wire = serde_json::to_vec(&undo).unwrap();
+    b.apply(&serde_json::from_slice(&wire).unwrap()).unwrap();
+    assert_eq!(b.tasks["write"].day, "2026-02-28");
+    action(&mut b, "done", 64_000, "write").unwrap();
+    assert_eq!(b.tasks["write"].day, "2026-03-31");
+    assert!(b.apply(&save(original, 65_000, true)).is_err());
+    assert_eq!(b.tasks["write"].day, "2026-03-31");
+    assert_eq!(
+        b.day_log("2026-01-31", 0, 86_400_000, 66_000)["total"],
+        60_000
+    );
+}
+
+#[test]
 fn focus_labels_add_up_across_live_ticks_and_pause_without_rounding_the_ledger() {
     let mut b = plan("none");
     let sid = b.session.as_ref().unwrap().id.clone();

@@ -61,12 +61,6 @@ enum Destination: String, CaseIterable {
         }
     }
 
-    private struct DockBounds: PreferenceKey {
-        static let defaultValue: [Destination: Anchor<CGRect>] = [:]
-        static func reduce(value: inout [Destination: Anchor<CGRect>], nextValue: () -> [Destination: Anchor<CGRect>]) {
-            value.merge(nextValue()) { _, new in new }
-        }
-    }
 #endif
 
 #if os(macOS)
@@ -124,6 +118,9 @@ struct PlanSidebar: View {
                         .background {
                             if active {
                                 RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.13))
+                                    .overlay(alignment: .leading) {
+                                        Capsule().fill(accent).frame(width: 3, height: 20).padding(.leading, 4)
+                                    }
                                     .matchedGeometryEffect(id: "selected", in: selection)
                             } else if hovered == item {
                                 RoundedRectangle(cornerRadius: 9).fill(Design.selection(scheme))
@@ -164,67 +161,58 @@ struct PlanDock: View {
         return drag.selection(from: destination, rtl: direction == .rightToLeft)
     }
 
-    // The selected label makes the slots unequal. Follow their actual
-    // centers and widths without moving the buttons under the user's hand.
-    private func indicator(_ bounds: DockBounds.Value) -> some View {
-        let pages = Destination.allCases
-        let lower = Int(position)
-        let upper = min(lower + 1, pages.count - 1)
-        let fraction = position - CGFloat(lower)
-        return GeometryReader { geometry in
-            if let start = bounds[pages[lower]], let end = bounds[pages[upper]] {
-                let a = geometry[start]
-                let b = geometry[end]
-                Capsule().fill(Design.focusSignal(scheme).opacity(0.13))
-                    .frame(width: a.width + (b.width - a.width) * fraction, height: a.height)
-                    .position(x: a.midX + (b.midX - a.midX) * fraction, y: a.midY)
+    private func label(_ item: Destination, highlighted: Bool) -> some View {
+        let name = item == .day && highlighted && !today ? "Day" : item.rawValue
+        let index = CGFloat(Destination.allCases.firstIndex(of: item)!)
+        let emphasis = max(0, 1 - abs(position - index))
+        return HStack(spacing: 5) {
+            Image(systemName: item.symbol)
+                .font(.system(size: Design.mobileIcon)).controlSymbol()
+            if desktop || highlighted {
+                Text(name).font(Design.actionLabel).lineLimit(1)
+                    .minimumScaleFactor(0.4).allowsTightening(true)
+                    .transition(.opacity)
             }
-        }.environment(\.layoutDirection, .leftToRight)
-            .allowsHitTesting(false).accessibilityHidden(true)
-    }
-
-    private func label(_ item: Destination, active: Bool) -> some View {
-        let name = item == .day && active && !today ? "Day" : item.rawValue
-        let icon = Image(systemName: item.symbol)
-            .font(.title3).controlSymbol()
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                icon
-                if desktop || active {
-                    Text(name)
-                        .font(Design.actionLabel)
-                        .lineLimit(1).transition(.opacity)
-                }
-            }.padding(.horizontal, 6)
-            icon
-        }
+        }.padding(.horizontal, 4)
+            .foregroundStyle(highlighted ? Design.focusSignal(scheme) : Design.muted(scheme))
+            .frame(minWidth: Design.controlTarget, maxWidth: highlighted && !desktop ? 142 : .infinity,
+                   minHeight: height)
+            .background(Design.focusSignal(scheme).opacity(0.13 * Double(emphasis)), in: Capsule())
     }
 
     var body: some View {
+        let preview = Destination.allCases[Int(position.rounded())]
         HStack(spacing: 0) {
             ForEach(Destination.allCases, id: \.self) { item in
                 let active = destination == item
                 let restoresDay = UIDevice.current.userInterfaceIdiom == .phone && item == .day && !today
-                let tinted = Destination.allCases[Int(position.rounded())] == item
                 let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" :
                     restoresDay ? "Day" : item.rawValue
                 Button { open(item) } label: {
-                    label(item, active: active)
-                        .foregroundStyle(tinted ? Design.focusSignal(scheme) : Design.muted(scheme))
-                        .frame(minWidth: Design.controlTarget, maxWidth: active && !desktop ? 126 : .infinity,
-                               minHeight: height)
+                    label(item, highlighted: active)
+                        .opacity(preview == destination ? 1 : 0)
                         .contentShape(Rectangle())
                 }.buttonStyle(Press(scale: 0.95))
-                    .anchorPreference(key: DockBounds.self, value: .bounds) { [item: $0] }
                     .layoutPriority(active && !desktop ? 1 : 0)
                     .accessibilityLabel("Open \(name)").help(name)
                     .accessibilityHint(active && restoresDay ? "Return to Today" : "")
                     .accessibilityAddTraits(active && (item != .day || today || restoresDay) ? .isSelected : [])
             }
         }
-            .backgroundPreferenceValue(DockBounds.self) { indicator($0) }
+            // Preview the destination without changing any hit bounds. A
+            // cancelled pan simply reveals the original controls again.
+            .overlay {
+                if preview != destination {
+                    HStack(spacing: 0) {
+                        ForEach(Destination.allCases, id: \.self) { item in
+                            label(item, highlighted: item == preview)
+                                .layoutPriority(item == preview && !desktop ? 1 : 0)
+                        }
+                    }.allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .padding(4).background(Design.surface(scheme), in: Capsule())
-            .animation(reduced ? nil : .smooth(duration: 0.26), value: destination)
+            .animation(reduced ? nil : .smooth(duration: 0.2), value: destination)
     }
 }
 #endif
@@ -376,8 +364,10 @@ struct WeekProgress: View {
     let open: (Date) -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var weeksBack = 0
+    @State private var selectedDay: Date?
     private var muted: Color { Design.muted(scheme) }
     private var accent: Color { Design.focusSignal(scheme) }
+    private var detail: Font { Design.detailLabel }
 
     private var report: WeekReport {
         let calendar = Calendar.current
@@ -398,63 +388,104 @@ struct WeekProgress: View {
     private func period(_ week: WeekReport) -> some View {
         let first = week.days.first?.date ?? Date.now
         let last = week.days.last?.date ?? first
+        let crossYear = !Calendar.current.isDate(first, equalTo: last, toGranularity: .year)
+        let start = crossYear ? first.formatted(.dateTime.month().day().year()) : first.formatted(.dateTime.month().day())
+        let end = crossYear ? last.formatted(.dateTime.month().day().year()) : last.formatted(.dateTime.month().day())
         return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(weeksBack == 0 ? "This week" : weeksBack == 1 ? "Last week" : first.formatted(.dateTime.year()))
                     .font(Design.sectionHeading)
-                Text(first.formatted(.dateTime.month().day()) + " – " + last.formatted(.dateTime.month().day()))
-                    .font(.subheadline).foregroundStyle(muted)
+                Text("\(start) – \(end)").font(detail).foregroundStyle(muted)
             }
             Spacer()
-            Button { weeksBack += 1 } label: {
+            Button { selectedDay = nil; weeksBack += 1 } label: {
                 Image(systemName: "chevron.backward").frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel("Previous week").help("Previous week")
-            Button { weeksBack -= 1 } label: {
+            Button { selectedDay = nil; weeksBack -= 1 } label: {
                 Image(systemName: "chevron.forward").frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel("Next week").help("Next week").disabled(weeksBack == 0).opacity(weeksBack == 0 ? 0.3 : 1)
         }.buttonStyle(Press())
     }
 
-    private func chart(_ week: WeekReport, delta: Int64) -> some View {
-        let peak = max(60_000, week.days.map { $0.log.total }.max() ?? 0)
+    private func column(_ day: WeekReport.Day, time: Int64, peak: Int64) -> some View {
+        let today = Calendar.current.isDateInToday(day.date)
+        let selected = selectedDay == day.date
+        let label = day.date.formatted(.dateTime.weekday(.wide).month().day()) + ", " + duration(time)
+        return Button { selectedDay = selected ? nil : day.date } label: {
+            VStack(spacing: 6) {
+                Capsule().fill(time > 0 ? accent : muted)
+                    .frame(width: 14, height: time == 0 ? 2 : max(5, 76 * CGFloat(time) / CGFloat(peak)))
+                    .frame(height: 76, alignment: .bottom)
+                Text(day.date.formatted(.dateTime.weekday(.narrow))).font(.caption)
+                    .foregroundStyle(today || selected ? accent : muted)
+                Text(day.date.formatted(.dateTime.day())).font(detail)
+                    .foregroundStyle(selected ? Design.canvas(scheme) : today ? accent : Design.ink(scheme))
+                    .frame(minWidth: 26, minHeight: 26)
+                    .background { if selected { Capsule().fill(accent) } }
+            }.lineLimit(1).minimumScaleFactor(0.55)
+                .frame(maxWidth: .infinity, alignment: .bottom).contentShape(Rectangle())
+        }.buttonStyle(Press()).accessibilityLabel(label)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityHint(selected ? Design.showWeek : "Filter focus by task for this day").help(label)
+    }
+
+    private func chart(_ week: WeekReport, live: Date?, delta: Int64) -> some View {
+        let peak = max(60_000, week.days.map { $0.log.total + ($0.date == live ? delta : 0) }.max() ?? 0)
         return HStack(alignment: .bottom, spacing: 0) {
             ForEach(week.days) { day in
-                let today = Calendar.current.isDateInToday(day.date)
-                let time = day.log.total + (day.log.entries.contains(where: \.running) ? delta : 0)
-                let label = day.date.formatted(.dateTime.weekday(.wide).month().day()) + ", " + duration(time)
-                Button { open(day.date) } label: {
-                    VStack(spacing: 7) {
-                        Capsule().fill(time > 0 ? accent.opacity(today ? 1 : 0.54) : Design.divider(scheme))
-                            .frame(width: 14, height: max(2, min(76, 76 * CGFloat(time) / CGFloat(peak))))
-                        Text(day.date.formatted(.dateTime.weekday(.narrow))).font(.caption)
-                            .foregroundStyle(today ? accent : muted)
-                        Text(day.date.formatted(.dateTime.day())).font(.subheadline)
-                    }.frame(maxWidth: .infinity, minHeight: 120, alignment: .bottom).contentShape(Rectangle())
-                }.buttonStyle(Press()).accessibilityLabel(label).accessibilityHint("Open day").help(label)
+                column(day, time: day.log.total + (day.date == live ? delta : 0), peak: peak)
             }
+        }
+    }
+
+    private func dayActions(_ date: Date, time: Int64) -> some View {
+        let title = Text(date.formatted(.dateTime.weekday(.abbreviated).month().day()) + " · " + duration(time))
+            .font(detail).monospacedDigit()
+        let actions = HStack(spacing: 16) {
+            Button { selectedDay = nil } label: {
+                Text(Design.showWeek).frame(minHeight: Design.controlTarget)
+            }
+            Button { open(date) } label: {
+                Text(Design.openDay).frame(minHeight: Design.controlTarget)
+            }
+        }.font(Design.actionLabel).foregroundStyle(accent).buttonStyle(Press())
+        return ViewThatFits(in: .horizontal) {
+            HStack { title; Spacer(minLength: 12); actions }
+            VStack(alignment: .leading, spacing: 0) { title; actions }
         }
     }
 
     var body: some View {
         let week = report
         let live = week.days.first { $0.log.entries.contains(where: \.running) }
+        let selected = week.days.first { $0.date == selectedDay }
+        let breakdown = selected.map { WeekReport(days: [$0], tasks: store.plan.tasks) } ?? week
         VStack(alignment: .leading, spacing: 18) {
             period(week)
             LedgerTime(running: live != nil, log: live?.log ?? DayLog(), offset: store.plan.offset) { delta in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("\(duration(week.total + delta)) focused").font(Design.summaryHeading).monospacedDigit()
-                    Text("\(week.completed) completed").foregroundStyle(muted)
-                    chart(week, delta: delta)
-                }.padding(18).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
-                Text("Focus by task").font(Design.sectionHeading).accessibilityAddTraits(.isHeader)
-                if week.rows.isEmpty {
-                    Text("No focus time recorded this week.").foregroundStyle(muted)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(duration(week.total + delta)) focused").font(Design.summaryHeading).monospacedDigit()
+                        Text("\(week.completed) completed").font(detail).foregroundStyle(muted)
+                    }.padding(.horizontal, 14)
+                    chart(week, live: live?.date, delta: delta)
+                }.padding(.vertical, 16).padding(.horizontal, 4)
+                    .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(Design.focusByTask).font(Design.sectionHeading).accessibilityAddTraits(.isHeader)
+                    if let selected {
+                        dayActions(selected.date, time: selected.log.total + (selected.date == live?.date ? delta : 0))
+                    }
                 }
-                ForEach(week.rows) { row in
+                if breakdown.rows.isEmpty {
+                    Text(selected == nil ? "No focus time recorded this week." : "No focus time recorded on this day.")
+                        .font(detail).foregroundStyle(muted)
+                }
+                ForEach(breakdown.rows) { row in
                     HStack(alignment: .firstTextBaseline) {
                         Text(row.title).font(Design.actionLabel)
                         Spacer()
-                        Text(duration(row.milliseconds + (row.running ? delta : 0))).monospacedDigit()
+                        Text(duration(row.milliseconds + (row.running ? delta : 0))).font(detail).monospacedDigit()
                             .foregroundStyle(row.running ? accent : muted).fixedSize()
                     }
                 }

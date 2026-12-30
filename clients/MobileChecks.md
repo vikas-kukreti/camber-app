@@ -10,6 +10,9 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 - Open search, a nested editor and sync preferences. Move focus to the last field, hide the keyboard and return. Check insets, focus and drafts, including a remote timer start.
 - Hold and reverse a tab swipe and predictive Back. Check one stationary Search and More, stable timer, coordinated title and indicator, correct date and preserved vertical positions. Check horizontal swipes on calendar dates separately.
 - Hold just before and after the midpoint in both directions. The outgoing title and date must fade out before the incoming title appears. Check the same handoff when jumping directly from Progress to Day.
+- Move an overdue task to today, then undo. Check monthly dates at the end of February and verify that a remote edit prevents stale Undo. Complete the last task, toggle Completed twice, and restart on the finished day. Keep Pip and All done visible and Inbox history independent.
+- In Upcoming, check the difference between an open repeat and a preview. Start a draft for tomorrow, switch pages, and return. Confirm that the destination is clear before saving, including from the timer menu.
+- Select each Progress bar. Verify the date and day total, Show week, Open day and the weekly completion count. Change weeks, cross a year boundary and sync a running timer with another day selected.
 
 ## P1
 

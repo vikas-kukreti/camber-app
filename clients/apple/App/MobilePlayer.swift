@@ -158,7 +158,7 @@ struct MobilePlayer: View {
                         guard interactive, store.current(session, task: task) else { return }
                         store.timerSheet = .note(task, session)
                     } label: {
-                        Label(task.resumeNote, systemImage: "note.text").lineLimit(3)
+                        Label(task.resumeNote, systemImage: "note.text").lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                             .font(.subheadline).foregroundStyle(muted).frame(minHeight: Design.controlTarget)
                     }.accessibilityHint("Edit leave-off note")
                 }
@@ -215,23 +215,27 @@ struct MobilePlayer: View {
     }
 
     private var compact: some View {
-        HStack(spacing: 4) {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
+        let information = stacked ? AnyLayout(HStackLayout(spacing: 8))
+                                  : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+        return layout {
             Button { if interactive { expand?() } } label: {
                 HStack(spacing: 2) {
                     Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal)
                         .frame(width: 24, height: Design.mobileTarget).accessibilityHidden(true)
                         .playerPart(.chevron, full: false)
-                    VStack(alignment: .leading, spacing: 2) {
+                    information {
                         if store.hideTime {
-                            phaseLabel.playerPart(.phase, full: false)
+                            phaseLabel.lineLimit(1).playerPart(.phase, full: false)
                         }
-                        title(0).lineLimit(typeSize >= .xxxLarge ? 2 : 1).playerPart(.title, full: false)
+                        title(0).lineLimit(!stacked && typeSize >= .xxxLarge ? 2 : 1).playerPart(.title, full: false)
                         if !store.hideTime {
                             SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                                 digits(remaining, progress: 0).playerPart(.digits, full: false)
-                            }.privateReading()
+                            }.layoutPriority(stacked ? 1 : 0).privateReading()
                         }
-                        if !running, let task, !task.resumeNote.isEmpty {
+                        if !stacked, !running, let task, !task.resumeNote.isEmpty {
                             note(task).playerPart(.note, full: false)
                         }
                     }
@@ -239,10 +243,12 @@ struct MobilePlayer: View {
                     .contentShape(Rectangle())
             }.buttonStyle(Press(scale: 1)).accessibilityHint(Design.expandTimer)
                 .accessibilityValue(store.hideTime ? "" : phase)
-            action(primary: true, full: false)
-            action(primary: false, full: false)
-            TimerTools(store: store, session: session, edit: edit, add: add)
-                .foregroundStyle(signal).playerPart(.more, full: false)
+            HStack(spacing: stacked ? 24 : 4) {
+                action(primary: true, full: false)
+                action(primary: false, full: false)
+                TimerTools(store: store, session: session, edit: edit, add: add)
+                    .foregroundStyle(signal).playerPart(.more, full: false)
+            }
         }.padding(.horizontal, 4).padding(.vertical, 7)
             .overlay(alignment: .bottom) {
                 if timed {

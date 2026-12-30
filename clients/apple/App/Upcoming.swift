@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension Item {
+    func recurrenceLabel(preview: Bool) -> String {
+        self.repeat.capitalized + (preview ? " " + Design.preview : "")
+    }
+}
+
 struct UpcomingList: View {
     let days: [UpcomingDay]
     let height: CGFloat
@@ -10,13 +16,13 @@ struct UpcomingList: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var muted: Color { Design.muted(scheme) }
     private var accent: Color { Design.focusSignal(scheme) }
-    private var detail: Font { .custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline) }
+    private var detail: Font { Design.detailLabel }
 
     var body: some View {
         if days.isEmpty {
             VStack(spacing: 14) {
                 Text("No upcoming tasks")
-                    .font(height < 350 ? Design.summaryHeading : .custom("GoogleSans-Regular", size: Design.emptyTitle, relativeTo: .title))
+                    .font(height < 350 ? Design.summaryHeading : Design.emptyHeading)
                     .multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                 planTomorrow
             }
@@ -136,7 +142,7 @@ struct UpcomingList: View {
             parts.append(time.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .gmt)))
         }
         if task.minutes > 0 { parts.append(Design.durationText(task.minutes)) }
-        if task.repeat != "none" { parts.append(task.repeat.capitalized + (preview ? " preview" : "")) }
+        if task.repeat != "none" { parts.append(task.recurrenceLabel(preview: preview)) }
         return parts.joined(separator: " · ")
     }
 }

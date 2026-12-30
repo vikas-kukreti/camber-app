@@ -1,0 +1,25 @@
+# Camber 0.10.36 · cross-platform design checklist
+
+## P0 · Safe actions and accessibility
+
+- [x] Prioritize Pause and Resume in Windows compact and expanded timers. Keep Finish task and End session distinct.
+- [x] Offer Move to today with immediate Undo on every client. Preserve dates, repeat details and history, and protect intervening edits.
+- [x] Check selected-state contrast, goal rings, Mac settings, and control targets. Make the current desktop destination recognizable without relying on color.
+
+## P1 · Consistent flows
+
+- [x] Give Progress one weekly summary, date range, focused time, completion count, chart dates and Focus by task. Select a day to filter; offer Show week and Open day.
+- [x] Put Up next above its title. Keep Overdue expanded and label Schedule and Anytime when both groups remain.
+- [x] On phones, show completed rows after the last task and retain Pip and All done when history is toggled.
+- [x] Identify projected repeat previews in Upcoming.
+- [x] Make capture destinations explicit, including tomorrow on populated Upcoming. Preserve per-destination drafts.
+
+## P2 · Polish
+
+- [x] Align heading, task and metadata hierarchy and accommodate enlarged text.
+- [x] Keep tab selections legible through reversible swipes, direct jumps and reduced motion.
+- [x] Reconcile the design guide with the collapsed calendar, week and month controls, and shared interaction rules.
+
+## Release gate
+
+Before publishing build 71, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).

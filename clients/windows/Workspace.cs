@@ -92,7 +92,10 @@ sealed partial class Agenda
     FrameworkElement GoalProgress(JsonNode log)
     {
         int goal = (int)state!["goal"]!;
-        var ring = new Dial(24, 3, Accent) { VerticalAlignment = VerticalAlignment.Center };
+        var ring = new Dial(24, 3, Accent)
+        {
+            VerticalAlignment = VerticalAlignment.Center, Track = new Pen(CalendarMuted, 2)
+        };
         var progress = Text("", Design.Metadata, Muted);
         progress.Margin = new Thickness(0, 0, 8, 0);
         progress.Visibility = Visibility.Collapsed;
@@ -417,7 +420,6 @@ sealed partial class Agenda
                         : (marked ? "Has open tasks" : ""));
                     if (marked && !active) AutomationProperties.SetHelpText(button, "Has open tasks");
                     button.Padding = new Thickness(0);
-                    button.MinWidth = 0;
                     days.Children.Add(button);
                 }
             }
@@ -705,6 +707,7 @@ sealed partial class Agenda
     {
         readonly Pen arc;
         readonly bool large;
+        public Pen? Track { get; init; }
         public bool MinuteMarks { get; init; }
         static readonly DependencyProperty RevealProperty = DependencyProperty.Register(
             "Reveal", typeof(double), typeof(Dial),
@@ -745,8 +748,8 @@ sealed partial class Agenda
                 dc.Pop();
                 if (value <= 0) return; // Count up has no duration arc or track.
             }
-            dc.PushOpacity(value >= 1 ? 1 : .21);
-            dc.DrawEllipse(null, arc, new Point(c, c), r, r);
+            dc.PushOpacity(value >= 1 || Track != null ? 1 : .21);
+            dc.DrawEllipse(null, value >= 1 ? arc : Track ?? arc, new Point(c, c), r, r);
             dc.Pop();
             var angle = value * Math.Tau;
             Point At(double length) => new(c + length * Math.Sin(angle), c - length * Math.Cos(angle));
@@ -792,6 +795,7 @@ sealed partial class Agenda
 
     void DismissNotice()
     {
+        noticeMove = null;
         clearNotice.Stop();
         notice.Visibility = Visibility.Collapsed;
         notice.Child = null;

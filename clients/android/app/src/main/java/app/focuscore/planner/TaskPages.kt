@@ -29,7 +29,14 @@ fun Agenda.clockText(value: LocalTime): String =
         DateTimeFormatter.ofPattern(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a")
     )
 
-fun Agenda.taskDetails(task: JSONObject, showDay: Boolean): String {
+internal fun JSONObject.repeatLabel(preview: Boolean): String? {
+    val rule = getString("repeat")
+    if (rule == "none") return null
+    val label = rule.replaceFirstChar(Char::uppercase)
+    return if (preview) "$label ${Design.preview}" else label
+}
+
+fun Agenda.taskDetails(task: JSONObject, showDay: Boolean, preview: Boolean = false): String {
     val parts = mutableListOf<String>()
     if (showDay) {
         val day = task.getString("day")
@@ -48,8 +55,7 @@ fun Agenda.taskDetails(task: JSONObject, showDay: Boolean): String {
             else "${clockText(start)}–${clockText(start.plusMinutes(minutes))}$suffix"
     }
     if (minutes > 0) parts += "$minutes min"
-    if (task.getString("repeat") != "none")
-        parts += task.getString("repeat").replaceFirstChar(Char::uppercase)
+    task.repeatLabel(preview)?.let(parts::add)
     task.optJSONArray("subtasks")?.takeIf { it.length() > 0 }?.let { steps ->
         val done = (0 until steps.length()).count { steps.getJSONObject(it).optBoolean("done") }
         parts += "$done/${steps.length()} " + if (steps.length() == 1) "subtask" else "subtasks"
@@ -210,13 +216,22 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     }
     val less = iconButton(R.drawable.minus, "Subtract 5 minutes", paper, ink) { adjust(-5) }.apply { focusPress() }
     val more = iconButton(R.drawable.add, "Add 5 minutes", paper, ink) { adjust(5) }.apply { focusPress() }
-    val presets = row()
+    val enlarged = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 500 }
+    val presets = column()
+    val rows = List(if (enlarged) 2 else 1) { index ->
+        row().also { presets.add(it, gap = if (index == 0) 0 else 6) }
+    }
     val choices = listOf(5, 15, 25, 45)
     val buttons = choices.mapIndexed { index, length ->
         button("$length min", paper, ink) {
             input.setText(length.toString())
             input.selectAll()
-        }.apply { pad(2, 6); focusPress(); presets.add(this, 1f, if (index > 0) 6 else 0) }
+        }.apply {
+            pad(2, 6)
+            focusPress()
+            val line = rows[if (enlarged) index / 2 else 0]
+            line.add(this, 1f, if (line.childCount == 0) 0 else 6)
+        }
     }
     val task = option(R.drawable.subtask) {
         val options = listOf("Without a task") + tasks.map {
@@ -251,7 +266,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         putBoolean("countUp", countUp)
     } }
     picker.onClosed = { request?.let { startTimer(it, it.optString("target")) } }
-    val modes = row().apply {
+    val modes = (if (enlarged) column() else row()).apply {
         background = shape(secondary, 26)
         pad(4, 0)
     }
@@ -369,8 +384,9 @@ fun Agenda.taskEditor(
     val result = label("", Design.metadata, accent).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
-    val review = row().apply { add(result, 1f) }
-    val schedule = row()
+    val enlarged = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 500 }
+    val review = (if (enlarged) column() else row()).apply { add(result, 1f) }
+    val schedule = if (enlarged) column() else row()
     val lengths = column()
     val preview = label("", Design.metadata, muted)
     val repetition = row()
@@ -550,7 +566,7 @@ fun Agenda.taskEditor(
                     text = options[repeat]
                     contentDescription = "Repeat: ${options[repeat]}"
                     gravity = Gravity.CENTER_VERTICAL
-                    setCompoundDrawablesWithIntrinsicBounds(
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(
                         icon(R.drawable.repeat, accent),
                         null,
                         icon(R.drawable.chevron, muted),
@@ -726,6 +742,7 @@ fun Agenda.taskEditor(
     return {
         if (page.closing) null else title.inputState().apply {
             putString("task", task?.toString())
+            putString("destination", selected)
             putBoolean("interpret", interpret)
             putString("parsedTitle", parsedTitle)
             resume?.let { putBundle("resumeNote", it.inputState()) }
@@ -1021,17 +1038,16 @@ private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit)
         controlSurface(Color.TRANSPARENT, 12)
         pad(0, 12)
         minimumHeight = dp(56)
-        add(
-            textRow().apply {
-                add(label(name, 16), 1f)
-                add(value, gap = 8)
-            },
-            1f,
-        )
+        val stacked = resources.configuration.run { fontScale > 1.15f || screenWidthDp < 360 }
+        val labels = if (stacked) column() else textRow()
+        if (stacked) value.gravity = Gravity.START
+        labels.add(label(name, 16), if (stacked) 0f else 1f)
+        labels.add(value, gap = if (stacked) 4 else 8)
+        add(labels, 1f)
         add(
             ImageView(this@settingRow).apply {
                 setImageDrawable(icon(R.drawable.back, muted))
-                rotation = 180f
+                if (resources.configuration.layoutDirection != View.LAYOUT_DIRECTION_RTL) rotation = 180f
             },
             gap = 6,
         )

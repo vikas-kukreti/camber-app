@@ -55,8 +55,13 @@ sealed partial class Agenda
             var contents = ReadingRow(name, icon, name, count);
             var button = Btn(contents, () => Navigate(target), Brushes.Transparent);
             button.Tag = "Sidebar";
-            button.Margin = new Thickness(0, 0, 0, 4);
-            items.Children.Add(button);
+            var marker = new Border
+            {
+                Width = 3, Height = 20, CornerRadius = new CornerRadius(1.5), Background = Accent,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed
+            };
+            items.Children.Add(new Grid { Margin = new Thickness(0, 0, 0, 4), Children = { button, marker } });
             sidebar.SizeChanged += (_, _) =>
             {
                 bool compact = sidebar.Width == Design.RailWidth;
@@ -78,6 +83,7 @@ sealed partial class Agenda
                 AutomationProperties.SetName(button, $"Open {title}" + (active ? ", selected" : ""));
                 if (active && button.Background != selection) Appear(button);
                 button.Background = active ? selection : Brushes.Transparent;
+                marker.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
                 icon.Stroke = name.Foreground = count.Foreground = button.Foreground = active ? Accent : Muted;
             };
         }

@@ -59,15 +59,15 @@ internal class WeekStrip(
 
     init {
         orientation = VERTICAL
-        val short = DateTimeFormatter.ofPattern("EEE")
+        val short = DateTimeFormatter.ofPattern(if (host.resources.configuration.fontScale > 1.3f) "EEEEE" else "EEE")
         val names = host.row()
         for (n in 0L..6L) {
             val name = host.label(first.plusDays(n).format(short), Design.weekday, calendarMuted)
             name.gravity = Gravity.CENTER
             name.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             name.maxLines = 1
-            name.setAutoSizeTextTypeUniformWithConfiguration(9, Design.weekday, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
-            names.addView(name, LayoutParams(0, host.dp(Design.weekdayHeight), 1f))
+            name.setAutoSizeTextTypeUniformWithConfiguration(9, Design.weekday, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            names.addView(name, LayoutParams(0, maxOf(host.dp(Design.weekdayHeight), host.sp(16)), 1f))
         }
         addView(names)
         // Most visits only need seven buttons. Add the other weeks on the first pull.

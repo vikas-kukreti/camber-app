@@ -42,12 +42,12 @@
             <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14"/>
         </StackPanel>
     </DataTemplate>
-    <Style x:Key="Action" TargetType="Button">
+    <Style x:Key="Action" TargetType="ButtonBase">
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="HorizontalContentAlignment" Value="Center"/>
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="ButtonBase">
                     <!-- Keep the gutter inside the target so the whole 44-unit
                          cell responds, without growing the visible button. -->
                     <Border Background="Transparent" Padding="3">

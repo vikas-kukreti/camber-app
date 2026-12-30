@@ -57,9 +57,34 @@
         precondition(choices.map(\.task.id) == ["series", "afternoon", "anytime", "midnight", "series", "later"])
         precondition(Set(choices.map(\.id)).count == choices.count)
         precondition(choices.compactMap(\.projectedDay) == [saturday] && choices[4].task.day == tomorrow)
+        precondition(choices[0].task.recurrenceLabel(preview: false) == "Daily")
+        precondition(choices[4].task.recurrenceLabel(preview: true) == "Daily preview")
+    }
+
+    private func checkWeekReport() {
+        let first = Date.localDay.date(from: "2026-12-31")!
+        let second = Date.localDay.date(from: "2027-01-01")!
+        let before = DayLog(
+            completed: [Item(id: "history:read", day: first.day, done: true, series: "read")],
+            entries: [.init(task: "history:read", title: "Read", ms: 60_000, displayMs: 60_000, running: false)],
+            total: 60_000)
+        let after = DayLog(entries: [
+            .init(task: "read", title: "Read", ms: 20_000, displayMs: 20_000, running: true),
+            .init(task: "", title: "Other", ms: 30_000, displayMs: 30_000, running: false)
+        ], total: 50_000)
+        let tasks = [Item(id: "single", day: second.day, done: true), Item(id: "read", day: second.day)]
+        let days = [WeekReport.Day(date: first, log: before), WeekReport.Day(date: second, log: after)]
+        let week = WeekReport(days: days, tasks: tasks)
+        precondition(week.total == 110_000 && week.completed == 2)
+        precondition(week.rows.map(\.id) == ["read", ""] && week.rows[0].milliseconds == 80_000)
+        precondition(week.rows[0].running && !week.rows[1].running)
+        let filtered = WeekReport(days: [days[0]], tasks: tasks)
+        precondition(filtered.total == 60_000 && filtered.completed == 1)
+        precondition(filtered.rows.count == 1 && !filtered.rows[0].running)
     }
 
     private func checkFocusOptions() {
+        checkWeekReport()
         for (width, sidebar, content) in [(560, 64, 464), (700, 156, 504), (740, 156, 544),
                                           (900, 184, 660), (1100, 200, 836), (1440, 200, 840)] {
             let layout = DesktopLayout(width: CGFloat(width))
@@ -74,6 +99,15 @@
         ]
         precondition(plan.anytimeSuggestion(today: today)?.id == "open")
         let home = AgendaSections(plan, destination: .day, day: today, today: today)
+        precondition(!home.finished && home.splitRemaining == nil)
+        var mixed = plan
+        mixed.tasks.insert(Item(id: "noon", day: today, minute: 720), at: 2)
+        let groups = AgendaSections(mixed, destination: .day, day: today, today: today).splitRemaining
+        precondition(groups?.scheduled.map(\.id) == ["noon"] && groups?.anytime.map(\.id) == ["open"])
+        mixed.tasks = home.completed
+        precondition(AgendaSections(mixed, destination: .day, day: today, today: today).finished)
+        mixed.tasks += home.overdue
+        precondition(!AgendaSections(mixed, destination: .day, day: today, today: today).finished)
         precondition(home.visible(completedExpanded: false).map(\.id) == ["timed", "late", "open"])
         precondition(home.overdue.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
         precondition(home.visible(completedExpanded: true).map(\.id) == ["timed", "late", "open", "completed:closed"])
@@ -91,6 +125,11 @@
         let estimate = Store.parseCapture("Write 45m", day: today, today: today)
         precondition(estimate.title == "Write" && estimate.minutes == 45 && estimate.day == today)
         precondition(Store.parseCapture("Read", day: "", today: today).day.isEmpty)
+        let upcomingDay = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!.day
+        precondition(Design.captureLabel(day: upcomingDay, upcoming: true) == "Add to tomorrow")
+        precondition(Design.captureLabel(day: upcomingDay).hasPrefix("Add to "))
+        precondition(Design.captureLabel(day: Date.now.day) == Design.addTask)
+        precondition(Design.captureLabel(day: "") == Design.addToInbox)
         plan.continueTask = "open"
         precondition(plan.nextChoices(today: today).map(\.id) == ["open", "timed", "late"])
         plan.continueTask = "inbox"
@@ -447,6 +486,10 @@
         if restarting {
             store.act("finish", store.plan.tasks[0], session: store.plan.session!)
             await waitFor { store.plan.session == nil && store.notice?.undo != nil }
+            store.undoNotice(store.notice!)
+            await waitFor { !store.plan.tasks[0].done }
+            store.act("done", store.plan.tasks[0])
+            await waitFor { store.plan.tasks[0].done && store.notice?.undo != nil }
             let undo = store.notice!.undo!
             store.notice = nil
             await capturePlan("finished-light", .aqua)
@@ -474,10 +517,12 @@
             precondition(following.notes == saved.notes && following.subtasks.map(\.title) == ["Read", "Practice"])
             precondition(!following.subtasks.contains(where: \.done))
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
-            store.act("undoRepeat", store.notice!.undo!)
+            store.undoNotice(store.notice!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
             let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
-            store.save(Item(title: "Reschedule", day: yesterday)) {}
+            store.save(Item(title: "Reschedule", notes: "Keep this", resumeNote: "Page 2",
+                            subtasks: [Subtask(title: "Read", done: true), Subtask(title: "Write")],
+                            day: yesterday, minute: 825, minutes: 35)) {}
             await waitFor { store.plan.tasks.contains { $0.title == "Reschedule" && $0.day == yesterday } }
             let late = store.plan.tasks.first { $0.title == "Reschedule" }!
             await capturePlan("earlier", .aqua)
@@ -493,12 +538,47 @@
             await capturePlan("progress", .aqua)
             destination.wrappedValue = .day
             window.appearance = nil
+            store.save(Item(title: "Month end", day: "2025-02-28", repeat: "monthly", anchor: 31)) {}
+            await waitFor { store.plan.tasks.contains { $0.title == "Month end" } }
+            let monthly = store.plan.tasks.first { $0.title == "Month end" }!
+            precondition(monthly.anchor == 31)
+            store.act("moveToday", monthly)
+            await waitFor { store.notice?.undo?.id == monthly.id }
+            precondition(store.notice?.undo?.anchor == 31)
+            store.undoNotice(store.notice!)
+            await waitFor { store.plan.tasks.contains { $0.id == monthly.id && $0.day == monthly.day } }
+            let restoredMonthly = store.plan.tasks.first { $0.id == monthly.id }!
+            precondition(restoredMonthly.anchor == 31)
+            store.send("delete", ["target": monthly.id, "version": restoredMonthly.version])
             store.act("moveToday", late)
-            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day } }
+            await waitFor { store.notice?.undo?.id == late.id }
+            let move = store.notice!
+            let moved = store.plan.tasks.first { $0.id == late.id }!
+            precondition(moved.day == Date.now.day && moved.version != late.version)
+            var expected = late
+            expected.version = moved.version
+            precondition(move.message == Design.movedToToday && !move.completed && move.undo == expected)
+            store.undoNotice(move)
+            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
+            let restored = store.plan.tasks.first { $0.id == late.id }!
+            expected.version = restored.version
+            precondition(restored == expected && store.notice == nil)
+            store.act("moveToday", restored)
+            await waitFor { store.notice?.undo?.id == late.id }
+            let stale = store.notice!
+            var changed = store.plan.tasks.first { $0.id == late.id }!
+            changed.notes = "A later edit"
+            store.save(changed) {}
+            await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.notes == changed.notes } }
+            precondition(store.notice == nil)
+            store.show(stale)
+            precondition(store.notice == nil, "A delayed move must not offer undo over a newer edit")
+            store.undoNotice(stale)
             store.send("goal", ["minutes": 60])
             store.send("keepOpen", ["value": true])
             store.send("intervals", ["value": true])
             await waitFor { store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
+            precondition(store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day && $0.notes == changed.notes })
             if !window.isKeyWindow { _ = await activatePlan() }
             let original = store.plan.tasks.first { $0.title == "First task" }!
             store.startConfigured(original, minutes: 45, skipBreaks: true, success: {}, failure: { store.error = $0 })

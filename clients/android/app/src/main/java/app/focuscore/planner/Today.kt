@@ -20,11 +20,32 @@ internal fun suggestedFocus(now: ZonedDateTime = ZonedDateTime.now()): JSONObjec
         .put("minute", now.toLocalTime().toSecondOfDay() / 60))
 }
 
+internal fun DayApp.scheduleToday(task: JSONObject, failure: (String) -> Unit = ::message, moved: (JSONObject) -> Unit) {
+    val original = JSONObject(task.toString())
+    val id = original.getString("id")
+    val today = LocalDate.now().toString()
+    val request = if (original.getString("day").isEmpty())
+        command("save").put("task", JSONObject(original.toString()).put("day", today))
+    else command("moveToday").put("target", id).put("version", original.getString("version"))
+    sendResult(request, failure) { state ->
+        val updated = state.tasks().find { it.getString("id") == id }
+        if (updated == null || updated.getString("day") != today) {
+            failure(Design.taskChanged)
+            return@sendResult
+        }
+        // Moving a monthly task can change its anchor. Restore the whole original
+        // occurrence and let save reject Undo if it has since been edited.
+        val undo = command("save").put("task", original.put("version", updated.getString("version")))
+        if (task.getString("day").isNotEmpty()) undo.put("restoreAnchor", true)
+        moved(undo)
+    }
+}
+
 internal class GoalRing(private val host: Agenda, private val tint: Int = host.accent) : View(host) {
+    private val weight = host.dp(3).toFloat()
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeWidth = host.dp(3).toFloat()
     }
     var progress = 0f
         set(value) {
@@ -34,9 +55,11 @@ internal class GoalRing(private val host: Agenda, private val tint: Int = host.a
         }
 
     override fun onDraw(canvas: Canvas) {
-        val inset = pen.strokeWidth / 2
-        pen.color = host.edge
+        val inset = weight / 2
+        pen.strokeWidth = weight / 2
+        pen.color = Design.calendarMuted(host.dark)
         canvas.drawArc(inset, inset, width - inset, height - inset, 0f, 360f, false, pen)
+        pen.strokeWidth = weight
         pen.color = tint
         canvas.drawArc(inset, inset, width - inset, height - inset, -90f, 360f * progress, false, pen)
     }
@@ -65,7 +88,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             val action = when {
                 focus -> Design.startFocus
                 day.isEmpty() -> "Add to today"
-                else -> "Move to today"
+                else -> Design.moveToToday
             }
             val context = when {
                 focus -> "Focus today"
@@ -181,28 +204,22 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             dismiss()
             return
         }
-        val id = task.getString("id")
         val day = task.getString("day")
         if (day == today) {
             selected = task
             dismiss()
             return
         }
-        val request = if (day.isEmpty()) command("save").put("task", JSONObject(task.toString()).put("day", today))
-            else command("moveToday").put("target", id).put("version", task.getString("version"))
         pending = true
-        host.app.send(request, failure = { pending = false; host.app.message(it) }) {
+        host.app.scheduleToday(task, failure = { pending = false; host.app.message(it) }) { undo ->
             pending = false
-            val updated = host.app.view?.tasks()?.find { it.getString("id") == id && it.getString("day") == today }
-                ?: return@send
-            if (!isShowing || closing) return@send
-            feedback.text = "Added to Today · Undo"
+            if (!isShowing || closing) return@scheduleToday
+            feedback.text = if (day.isEmpty()) "Added to Today · Undo" else "${Design.movedToToday} · Undo"
             feedback.visibility = VISIBLE
             feedback.isFocusable = true
             feedback.setOnClickListener {
                 feedback.visibility = GONE
-                val original = JSONObject(updated.toString()).put("day", day)
-                host.app.send(command("save").put("task", original))
+                host.app.send(undo)
             }
         }
     }

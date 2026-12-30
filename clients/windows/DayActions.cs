@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -159,7 +160,8 @@ sealed partial class Agenda
             captureDay = target;
             SetDraft(drafts.GetValueOrDefault(target, ""));
         }
-        var name = inboxOpen ? Design.AddToInbox : captureDate == DateTime.Today ? "Add a task" : $"Add to {captureDate:MMM d}";
+        var name = inboxOpen ? Design.AddToInbox : page == Page.Upcoming ? Design.AddToTomorrow :
+            captureDate == DateTime.Today ? "Add a task" : $"Add to {captureDate:MMM d}";
         placeholder!.Text = name + (session == null ? "  ·  Ctrl+K" : "  ·  Keep focusing");
         AutomationProperties.SetName(captureTitle, name);
         captureTitle.ToolTip = "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
@@ -176,6 +178,40 @@ sealed partial class Agenda
     });
 
     static string? SuggestedTask() => SuggestFocus(DateTime.Now)["task"]?.ToString();
+
+    JsonNode? noticeMove;
+    Action? refreshSuggestionMoves;
+    bool MoveIsCurrent(JsonNode original)
+    {
+        var id = original["id"]!.ToString();
+        var version = original["version"]!.ToString();
+        return state!["tasks"]!.AsArray().OfType<JsonNode>()
+            .Any(t => t["id"]!.ToString() == id && t["version"]!.ToString() == version);
+    }
+
+    async Task<JsonNode?> MoveOverdue(JsonNode source, string today)
+    {
+        var id = source["id"]!.ToString();
+        var result = await Task.Run(() => Call(new { op = "moveToday", target = id, version = source["version"], today }));
+        if (!Accept(result)) return null;
+        // The sync listener can deliver a newer edit before this continuation.
+        // Only the move's own version may authorize restoring the original task.
+        var moved = result["tasks"]!.AsArray().OfType<JsonNode>()
+            .FirstOrDefault(t => t["id"]!.ToString() == id);
+        if (moved?["day"]?.ToString() != today || moved["version"]?.ToString() is not { Length: > 0 } version) return null;
+        var original = source.DeepClone();
+        original["version"] = version;
+        return MoveIsCurrent(original) ? original : null;
+    }
+
+    async void MoveToToday(JsonNode source)
+    {
+        if (await MoveOverdue(source, Today) is not { } original) return;
+        ShowNotice(Design.MovedToToday, undo: () => _ = UndoMove(original));
+        noticeMove = original;
+    }
+
+    Task<bool> UndoMove(JsonNode original) => Send(new { op = "save", task = original, restoreAnchor = true });
 
     void Suggestions()
     {
@@ -236,34 +272,62 @@ sealed partial class Agenda
                 info.Children.Add(detail);
                 var action = Btn(Glyph(start ? Symbol.Play : Symbol.Add, Accent), null, Surface, Accent);
                 action.Padding = new Thickness(6);
-                action.ToolTip = start ? Design.StartFocus : "Add to Today";
+                var overdue = !start && task["day"]!.ToString() != "";
+                action.ToolTip = start ? Design.StartFocus : overdue ? Design.MoveToToday : "Add to Today";
                 AutomationProperties.SetName(action, $"{action.ToolTip}: {label}");
+                JsonNode? undoMove = null;
                 var row = ReadingRow(info, info, action);
                 row.Margin = new Thickness(0, 5, 0, 5);
                 body.Children.Add(row);
                 action.Click += async (_, _) =>
                 {
                     if (saving) return;
-                    if (today != Today) { dialog.Close(); return; }
+                    if (undoMove == null && today != Today) { dialog.Close(); return; }
                     if (start) { focus = task; dialog.Close(); return; }
                     saving = true;
-                    bool added;
-                    if (task["day"]!.ToString() == "")
+                    if (overdue && undoMove == null)
+                    {
+                        undoMove = await MoveOverdue(task, today);
+                        saving = false;
+                        if (undoMove == null) return;
+                        // The modal sheet covers the planner's usual Undo notice.
+                        detail.Text = Design.MovedToToday;
+                        detail.Foreground = Accent;
+                        action.Content = action.ToolTip = "Undo";
+                        AutomationProperties.SetName(action, $"Undo move to today: {label}");
+                        refreshSuggestionMoves += () =>
+                        {
+                            if (!action.IsEnabled || MoveIsCurrent(undoMove)) return;
+                            action.IsEnabled = false;
+                            detail.Text = "Task changed";
+                            action.Visibility = Visibility.Collapsed;
+                        };
+                        return;
+                    }
+                    bool saved;
+                    if (undoMove != null)
+                    {
+                        action.IsEnabled = false;
+                        saved = await UndoMove(undoMove);
+                        action.IsEnabled = true;
+                        if (!saved) refreshSuggestionMoves?.Invoke();
+                    }
+                    else
                     {
                         var copy = task.DeepClone();
                         copy["day"] = today;
-                        added = await Send(new { op = "save", task = copy });
+                        saved = await Send(new { op = "save", task = copy });
                     }
-                    else added = await Send(new { op = "moveToday", target = task["id"], version = task["version"], today });
                     saving = false;
-                    if (!added) return;
+                    if (!saved) return;
                     action.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-                    detail.Text = "Added to Today";
+                    var message = undoMove != null ? "Move undone" : "Added to Today";
+                    detail.Text = message;
                     detail.Foreground = Accent;
                     action.IsEnabled = false;
                     action.Content = Glyph(Symbol.Check, Accent);
-                    action.ToolTip = "Added to Today";
-                    AutomationProperties.SetName(action, $"Added to Today: {label}");
+                    action.ToolTip = message;
+                    AutomationProperties.SetName(action, $"{message}: {label}");
                 };
             }
         }
@@ -272,6 +336,7 @@ sealed partial class Agenda
         if (session == null) Section("Focus today", open.Where(t => t != recommended && t["day"]!.ToString() == today).Take(3), start: true);
         if (body.Children.Count == 0) body.Children.Add(Text("No suggestions for today.", 16, Muted));
         dialog.ShowDialog();
+        refreshSuggestionMoves = null;
         if (focus != null && recommendedMinutes.HasValue) Act("start", focus, minutes: recommendedMinutes);
         else if (focus != null) ChooseDuration(focus);
     }

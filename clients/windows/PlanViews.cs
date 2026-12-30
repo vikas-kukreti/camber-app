@@ -7,6 +7,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Planner;
 
@@ -72,7 +74,7 @@ sealed partial class Agenda
                     { Height = 1, Background = Divider, Margin = new Thickness(16, 0, 16, 0) });
                 var info = new StackPanel();
                 info.Children.Add(Text(task["title"]!.ToString(), Design.TaskTitle));
-                var details = TaskDetails(task, false, compact: true);
+                var details = TaskDetails(task, false, compact: true, preview: task["day"]!.ToString() != key);
                 if (details.Length > 0) info.Children.Add(Text(details, Design.Metadata, Muted));
                 var id = task["id"]!.ToString();
                 var row = Btn(info, () => RevealTask(id, date), System.Windows.Media.Brushes.Transparent);
@@ -105,26 +107,40 @@ sealed partial class Agenda
 
     void DrawProgress()
     {
+        static string Duration(long ms) => ms is > 0 and < 60000 ? "<1 min" : PlannedDuration((int)(ms / 60000));
         var first = CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
         var today = DateTime.Today;
         DateTime WeekStart(DateTime date) => date.AddDays(-((7 + (int)date.DayOfWeek - (int)first) % 7));
         var currentWeek = WeekStart(today);
         var start = WeekStart(progressDate > today ? today : progressDate);
         var heading = Text("Progress", Design.PageTitle);
+        header.Children.Add(ReadingRow(heading, heading, Tools()));
+        var period = Text("", Design.SectionTitle);
+        var range = Text("", Design.Metadata, Muted);
+        var dates = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { period, range } };
         var previous = Btn(Glyph(Symbol.Left, Ink), null, Paper);
         var next = Btn(Glyph(Symbol.Right, Ink), null, Paper);
+        previous.Padding = next.Padding = new Thickness(0);
+        previous.ToolTip = "Previous week";
+        next.ToolTip = "Next week";
         AutomationProperties.SetName(previous, "Previous week");
         AutomationProperties.SetName(next, "Next week");
         TrackFocus(previous, "Previous week");
         TrackFocus(next, "Next week");
-        header.Children.Add(ReadingRow(heading, heading, previous, next, Tools()));
-        var summary = rows;
+        var navigation = ReadingRow(dates, dates, previous, next);
+        navigation.Margin = new Thickness(0, 12, 0, 14);
+        rows.Children.Add(navigation);
+        var summary = new StackPanel();
+        rows.Children.Add(summary);
         previous.Click += (_, _) => { progressDay = null; Load(start.AddDays(-7)); viewport.ScrollToTop(); };
         next.Click += (_, _) => { progressDay = null; Load(start.AddDays(7)); viewport.ScrollToTop(); };
         void Load(DateTime weekStart)
         {
             progressDate = start = weekStart;
             next.IsEnabled = start < currentWeek;
+            period.Text = start == currentWeek ? "This week" : start == currentWeek.AddDays(-7) ? "Last week" : $"{start:yyyy}";
+            var end = start.AddDays(6);
+            range.Text = start.Year == end.Year ? $"{start:MMM d} – {end:MMM d}" : $"{start:MMM d, yyyy} – {end:MMM d, yyyy}";
             summary.Children.Clear();
             var logs = Enumerable.Range(0, 7).Select(n => DayLog(start.AddDays(n))).ToArray();
             long total = logs.Sum(log => (long)log["total"]!);
@@ -132,15 +148,33 @@ sealed partial class Agenda
             var days = logs.Select((_, i) => DayKey(start.AddDays(i))).ToHashSet();
             int completedCount = logs.Sum(log => log["completed"]!.AsArray().Count) +
                 state!["tasks"]!.AsArray().OfType<JsonNode>().Count(t => (bool)t["done"]! && days.Contains(t["day"]!.ToString()));
-            string range = $"{start:MMM d} – {start.AddDays(6):MMM d, yyyy}";
-            var week = Btn("", null, Paper, Accent);
-            TrackFocus(week, "Week summary");
-            week.Padding = new Thickness(0);
-            week.HorizontalAlignment = HorizontalAlignment.Left;
-            week.ToolTip = "Show the whole week";
-            summary.Children.Add(week);
-            var chart = new UniformGrid { Rows = 1 };
-            summary.Children.Add(chart);
+            var week = Text("", Design.SummaryTitle);
+            var completedLabel = Text($"{completedCount} completed", Design.Metadata, Muted);
+            completedLabel.Margin = new Thickness(0, 4, 0, 10);
+            var chart = new UniformGrid { Rows = 1, Columns = 7 };
+            summary.Children.Add(new Border
+            {
+                Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius),
+                Padding = new Thickness(18, 16, 18, 12),
+                Child = new StackPanel { Children = { week, completedLabel, chart } }
+            });
+            var byTask = Text(Design.FocusByTask, Design.SectionTitle);
+            byTask.Margin = new Thickness(0, 18, 0, 8);
+            AutomationProperties.SetHeadingLevel(byTask, AutomationHeadingLevel.Level2);
+            summary.Children.Add(byTask);
+            var selectedDate = Text("", Design.TaskTitle);
+            var dayTotal = Text("", Design.Metadata, Accent);
+            var selection = new StackPanel { Children = { selectedDate, dayTotal }, VerticalAlignment = VerticalAlignment.Center };
+            var showWeek = Btn(Design.ShowWeek, null, Paper, Accent);
+            var openDay = Btn(Design.OpenDay, () =>
+            {
+                if (progressDay is int day) SelectDay(start.AddDays(day));
+            }, Surface);
+            TrackFocus(showWeek, Design.ShowWeek);
+            TrackFocus(openDay, Design.OpenDay);
+            var filter = ReadingRow(selection, selection, showWeek, openDay);
+            filter.Margin = new Thickness(0, 0, 0, 8);
+            summary.Children.Add(filter);
             var list = new StackPanel();
             summary.Children.Add(list);
             Action<long>? adjustRow = null;
@@ -149,13 +183,25 @@ sealed partial class Agenda
             {
                 long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)state["offset"]!;
                 long delta = live == null ? 0 : FocusPlan.LiveDelta(live, now);
-                week.Content = $"{range}  ·  {ClockText((total + delta) / 1000 * 1000)} focused  ·  {completedCount} completed";
+                week.Text = $"{Duration(total + delta)} focused";
+                if (progressDay is int day)
+                {
+                    var log = logs[day];
+                    dayTotal.Text = $"{Duration((long)log["total"]! + (log == live ? delta : 0))} focused";
+                }
                 adjustRow?.Invoke(delta);
                 adjustChart(delta);
             }
             void Show(int? index)
             {
                 progressDay = index;
+                filter.Visibility = index.HasValue ? Visibility.Visible : Visibility.Collapsed;
+                if (index is int day)
+                {
+                    var date = start.AddDays(day);
+                    selectedDate.Text = $"{date:dddd, MMM d}";
+                    AutomationProperties.SetName(openDay, $"{Design.OpenDay}: {date:D}");
+                }
                 list.Children.Clear();
                 adjustRow = null;
                 string? running = null;
@@ -174,43 +220,72 @@ sealed partial class Agenda
                             entries.GetValueOrDefault(key).Ms + (long)entry["ms"]!);
                     }
                 }
-                list.Children.Add(SectionLabel(index is int day ? $"{start.AddDays(day):dddd, MMM d} · By task" : "Week · By task"));
-                if (entries.Count == 0) list.Children.Add(Text("No focus time recorded.", Design.Metadata, Muted));
-                foreach (var (key, (title, ms)) in entries.OrderByDescending(entry => entry.Value.Ms))
+                if (entries.Count == 0) list.Children.Add(Text(index.HasValue ?
+                    "No focus time recorded for this day." : "No focus time recorded this week.", Design.Metadata, Muted));
+                foreach (var (key, (title, ms)) in entries.OrderByDescending(entry => entry.Value.Ms)
+                    .ThenBy(entry => entry.Value.Title).ThenBy(entry => entry.Key))
                 {
                     var label = Text(title, Design.TaskTitle);
                     label.Margin = new Thickness(0, 6, 12, 6);
-                    var worked = Text(ClockText(ms / 1000 * 1000), 15, Muted);
-                    if (running == key) adjustRow = delta => worked.Text = ClockText((ms + delta) / 1000 * 1000);
+                    var worked = Text(Duration(ms), 15, running == key ? Accent : Muted);
+                    if (running == key) adjustRow = delta => worked.Text = Duration(ms + delta);
                     list.Children.Add(ReadingRow(label, label, worked));
                 }
-                foreach (var (n, item) in chart.Children.OfType<Button>().Index())
-                    item.Background = n == index ? FocusField : Surface;
+                foreach (var (n, item) in chart.Children.OfType<ToggleButton>().Index())
+                {
+                    bool active = n == index;
+                    item.IsChecked = active;
+                    item.Background = active ? FocusField : Brushes.Transparent;
+                    item.BorderThickness = new Thickness(active ? 2 : 0);
+                    AutomationProperties.SetItemStatus(item, active ? "Selected" : "");
+                    AutomationProperties.SetHelpText(item, active ? Design.ShowWeek : "Filter focus by this day");
+                }
                 Refresh();
             }
-            week.Click += (_, _) => Show(null);
+            showWeek.Click += (_, _) =>
+            {
+                if (progressDay is int day) chart.Children[day].Focus();
+                Show(null);
+            };
             var peak = Math.Max(60000, logs.Max(log => (long)log["total"]!));
             foreach (var (i, log) in logs.Index())
             {
                 var date = start.AddDays(i);
                 var ms = (long)log["total"]!;
-                var bar = new Grid { Height = 70 };
+                var bar = new Grid { Height = 76, Margin = new Thickness(0, 0, 0, 6) };
                 var fill = new Border { VerticalAlignment = VerticalAlignment.Bottom,
-                    Width = 12, CornerRadius = new CornerRadius(6) };
+                    Width = 14, CornerRadius = new CornerRadius(7) };
                 bar.Children.Add(fill);
-                var label = Text(date.ToString("ddd"), Design.Metadata, Muted);
-                label.TextAlignment = TextAlignment.Center;
-                var value = Text("", 13);
-                value.TextAlignment = TextAlignment.Center;
-                var button = Btn(new StackPanel { Children = { value, bar, label } }, () => Show(i), Surface);
+                var weekday = Text(StringInfo.GetNextTextElement(date.ToString("dddd")), Design.Weekday,
+                    date == today ? Accent : Muted);
+                var number = Text(date.Day.ToString(), Design.Metadata);
+                weekday.TextAlignment = number.TextAlignment = TextAlignment.Center;
+                var button = new ToggleButton
+                {
+                    Style = (Style)Application.Current.FindResource("Action"),
+                    MinWidth = Design.DesktopTarget, MinHeight = Design.DesktopTarget,
+                    Cursor = Cursors.Hand, BorderBrush = Accent, Foreground = Accent,
+                    Padding = new Thickness(0, 8, 0, 8),
+                    Content = new StackPanel { Children = { bar, weekday, number } }
+                };
+                KeyboardNavigation.SetAcceptsReturn(button, true);
+                button.Click += (_, _) =>
+                {
+                    Show(progressDay == i ? null : i);
+                    // In a short window the compact player can leave the
+                    // selected total and both actions below the viewport.
+                    if (progressDay == i) Dispatcher.InvokeAsync(() =>
+                    {
+                        if (filter.IsVisible) filter.BringIntoView();
+                    });
+                };
                 TrackFocus(button, ("Progress", date));
-                button.Padding = new Thickness(0, 8, 0, 8);
                 adjustChart += delta =>
                 {
                     var worked = log == live ? ms + delta : ms;
-                    fill.Background = worked > 0 ? Accent : Divider;
-                    fill.Height = Math.Max(2, 70d * worked / Math.Max(peak, ((long?)live?["total"] ?? 0) + delta));
-                    value.Text = worked is > 0 and < 60000 ? "<1m" : $"{worked / 60000}m";
+                    fill.Background = worked > 0 ? Accent : Muted;
+                    fill.Opacity = worked == 0 || date == today || progressDay == i ? 1 : .68;
+                    fill.Height = Math.Max(2, bar.Height * worked / Math.Max(peak, ((long?)live?["total"] ?? 0) + delta));
                     button.ToolTip = $"{date:D} · {ClockText(worked / 1000 * 1000)} focused";
                     AutomationProperties.SetName(button, button.ToolTip.ToString());
                 };

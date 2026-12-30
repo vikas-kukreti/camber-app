@@ -101,6 +101,8 @@ abstract class Surfaces : Activity() {
     val headerInset get() = if (compactHeight) 6 else Design.mobileGutter
 
     fun dp(n: Int) = (resources.displayMetrics.density * n + .5f).toInt()
+    fun sp(n: Int) = android.util.TypedValue.applyDimension(
+        android.util.TypedValue.COMPLEX_UNIT_SP, n.toFloat(), resources.displayMetrics).toInt()
 
     @Suppress("DEPRECATION")
     internal fun styleBars(edgeToEdge: Boolean) {
@@ -321,7 +323,7 @@ abstract class Surfaces : Activity() {
     fun icon(id: Int, tint: Int) = getDrawable(id)!!.mutate().apply { setTint(tint) }
 
     fun TextView.leading(id: Int, tint: Int, gap: Int = 8) {
-        setCompoundDrawablesWithIntrinsicBounds(icon(id, tint), null, null, null)
+        setCompoundDrawablesRelativeWithIntrinsicBounds(icon(id, tint), null, null, null)
         compoundDrawablePadding = dp(gap)
     }
 
@@ -425,7 +427,9 @@ abstract class Surfaces : Activity() {
         style(AlertDialog.BUTTON_POSITIVE, if (destructive) danger else accent)
     }
 
-    fun pageBack(back: () -> Unit) = iconButton(R.drawable.back, "Back", Color.TRANSPARENT, ink, back)
+    fun pageBack(back: () -> Unit) = iconButton(R.drawable.back, "Back", Color.TRANSPARENT, ink, back).apply {
+        if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL) rotation = 180f
+    }
 
     fun sheetAction(action: String, close: () -> Unit) =
         button(action, Color.TRANSPARENT, muted, close).apply { pad(6, 4) }
@@ -448,7 +452,8 @@ abstract class Surfaces : Activity() {
             letterSpacing = -.015f
             if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             maxLines = 2
-            setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
+            setAutoSizeTextTypeUniformWithConfiguration(16, 24, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }, 1f)
         if (action is ImageButton) {
             square(action, Design.mobileTarget)

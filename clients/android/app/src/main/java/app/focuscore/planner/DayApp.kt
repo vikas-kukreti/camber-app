@@ -148,7 +148,12 @@ class DayApp : Application() {
 
     fun message(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    fun send(cmd: JSONObject, failure: (String) -> Unit = ::message, success: (() -> Unit)? = null) {
+    fun send(cmd: JSONObject, failure: (String) -> Unit = ::message, success: (() -> Unit)? = null) =
+        sendResult(cmd, failure) { success?.invoke() }
+
+    // The observer can publish a later edit before the command callback runs.
+    // Only the version returned by our own write can authorize its Undo.
+    internal fun sendResult(cmd: JSONObject, failure: (String) -> Unit = ::message, success: (JSONObject) -> Unit) {
         io.execute {
             val result = Engine.run(cmd)
             main.post {
@@ -156,7 +161,7 @@ class DayApp : Application() {
                     failure(result.getString("error"))
                 } else {
                     publish(result)
-                    success?.invoke()
+                    success(result)
                 }
             }
         }

@@ -444,6 +444,8 @@ sealed partial class Agenda : Window
         var previous = session;
         bool prompt = next["breakPrompt"] != null && state?["breakPrompt"] == null;
         state = next;
+        if (noticeMove != null && !MoveIsCurrent(noticeMove)) DismissNotice();
+        refreshSuggestionMoves?.Invoke();
         refreshSync?.Invoke();
         refreshOverlaySync?.Invoke();
         ScheduleReminder();
@@ -695,13 +697,13 @@ sealed partial class Agenda : Window
         var signal = SessionSignal(s);
         var title = s["title"]!.ToString();
         var current = SessionTask(s);
-        bool emphasizeToggle = expanded && current == null;
         var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
-            emphasizeToggle ? signal : SessionField(s), emphasizeToggle ? SessionField(s) : signal);
+            signal, SessionField(s));
+        toggle.FontWeight = FontWeights.SemiBold;
         void Stop() => Control("stop", s);
         var finish = current == null
-            ? Btn(rest ? Design.SkipBreak : Design.EndSession, Stop, expanded ? SessionField(s) : Surface, signal)
-            : Btn(Design.FinishTask, () => FinishTask(s), signal, SessionField(s));
+            ? Btn(rest ? Design.SkipBreak : Design.EndSession, Stop, Surface)
+            : Btn(Design.FinishTask, () => FinishTask(s), Surface);
         if (current != null)
         {
             finish.ToolTip = "Mark the task complete and end the timer";
@@ -728,6 +730,10 @@ sealed partial class Agenda : Window
         Track(finish, current == null ? "stop" : "complete");
         if (!expanded)
         {
+            // Reserve the same space for both labels and all timer types.
+            toggle.MinWidth = 94;
+            finish.MinWidth = 112;
+            toggle.Padding = finish.Padding = new Thickness(10, 7, 10, 7);
             var display = clock;
             if (display.Parent is Panel old) old.Children.Remove(display);
             miniDial = new Dial(44, 3, signal);
@@ -764,7 +770,7 @@ sealed partial class Agenda : Window
                 if (current["day"]!.ToString() == "")
                     actions.Add(("Schedule for today", () => { SelectDay(DateTime.Today); Schedule(current, "Today"); }));
                 else if (string.CompareOrdinal(current["day"]!.ToString(), Today) < 0)
-                    actions.Add(("Move to today", () => Act("moveToday", current)));
+                    actions.Add((Design.MoveToToday, () => MoveToToday(current)));
             }
             actions.Add((TimeAction, ToggleTime));
             var more = MenuButton(Symbol.More, "Session options", actions.ToArray());
@@ -785,10 +791,9 @@ sealed partial class Agenda : Window
             strip.Margin = new Thickness(14, 8, 14, 8);
             var card = new StackPanel { Children = { strip } };
             if (continueTask != null) card.Children.Add(continueTask);
-            if (current != null && (!running || current["resumeNote"]?.ToString() is { Length: > 0 }))
+            if (current?["resumeNote"]?.ToString() is { Length: > 0 } noteText)
             {
-                var label = Text(current["resumeNote"]?.ToString() is { Length: > 0 } note ?
-                    "Resume: " + note : "Leave a note for when you resume", Design.Metadata, signal);
+                var label = Text("Resume: " + noteText, Design.Metadata, signal);
                 label.TextWrapping = TextWrapping.NoWrap;
                 label.TextTrimming = TextTrimming.CharacterEllipsis;
                 var resume = Btn(label, () => SessionEntry(current), Brushes.Transparent);
@@ -1078,8 +1083,7 @@ sealed partial class Agenda : Window
                     });
                     if (done && !completedVisible) Appear(groupRows);
                 }
-                if (group is "Schedule" or "Anytime" && (counts.ContainsKey(Design.Overdue) ||
-                    counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime")))
+                if (group is "Schedule" or "Anytime" && counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime"))
                 {
                     var label = SectionLabel(section);
                     label.Margin = new Thickness(18, 12, 18, 0);
@@ -1115,15 +1119,15 @@ sealed partial class Agenda : Window
             Button? move = null;
             if (overdue)
             {
-                move = Btn("Move to today", () => Act("moveToday", t), Brushes.Transparent, Accent);
+                move = Btn(Design.MoveToToday, () => MoveToToday(t), Brushes.Transparent, Accent);
+                TrackFocus(move, (t["id"]!.ToString(), "move"));
                 move.Padding = new Thickness(6);
-                move.ToolTip = "Move to today";
-                System.Windows.Automation.AutomationProperties.SetName(move, $"Move to today: {t["title"]}");
+                move.ToolTip = Design.MoveToToday;
+                System.Windows.Automation.AutomationProperties.SetName(move, $"{Design.MoveToToday}: {t["title"]}");
             }
             var body = new StackPanel();
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
-            body.Children.Add(title);
             if (featuredMinutes is int duration)
             {
                 title.FontWeight = FontWeights.SemiBold;
@@ -1140,6 +1144,7 @@ sealed partial class Agenda : Window
                 body.Children.Add(next);
                 details = details.Length == 0 ? next.Text : $"{next.Text} · {details}";
             }
+            body.Children.Add(title);
             if (!done && !preview && t["resumeNote"]?.ToString() is { Length: > 0 } note)
             {
                 var resume = Text("Resume: " + note, Design.Metadata, Accent);
@@ -1308,7 +1313,8 @@ sealed partial class Agenda : Window
     }
     static readonly string[] RepeatRules = ["none", "daily", "weekdays", "weekly", "monthly", "yearly"];
     static string RepeatName(string rule) => rule == "none" ? "Doesn’t repeat" : char.ToUpperInvariant(rule[0]) + rule[1..];
-    static string TaskDetails(JsonNode task, bool showDay, bool compact = false, int? featuredMinutes = null)
+    static string TaskDetails(JsonNode task, bool showDay, bool compact = false, int? featuredMinutes = null,
+        bool preview = false)
     {
         var parts = new List<string>();
         if (showDay)
@@ -1335,7 +1341,7 @@ sealed partial class Agenda : Window
             else if (!compact || task["minute"] == null) parts.Add($"{minutes} min");
         }
         var rule = task["repeat"]!.ToString();
-        if (rule != "none") parts.Add(RepeatName(rule));
+        if (rule != "none") parts.Add(preview ? $"{RepeatName(rule)} {Design.Preview}" : RepeatName(rule));
         return TaskContent.Describe(task, string.Join(" · ", parts), showResume: !featuredMinutes.HasValue || !compact);
     }
 

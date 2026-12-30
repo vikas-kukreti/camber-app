@@ -181,7 +181,7 @@ internal class TabHeadings(private val host: Agenda) : FrameLayout(host) {
             // superimpose two words, even when their baselines differ.
             val phase = fraction * 2f - 1f
             fun opacity(value: Float): Float {
-                val x = value.coerceIn(0f, 1f)
+                val x = (value * 1.75f).coerceIn(0f, 1f)
                 return x * (2f - x)
             }
             place(from, opacity(-phase), -distance * fraction)

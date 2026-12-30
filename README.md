@@ -35,10 +35,11 @@ the dial open. On an empty day, use the start button to focus without a task.
   On Android use the capture widget, long-press the launcher icon or share
   plain text. On Mac, enable **⌥⌘N** in Settings to capture from any app.
 - **Plan ahead.** **Upcoming** groups future tasks by date, with timed tasks first.
-  Open a day heading or choose **Plan tomorrow** if tomorrow is clear.
+  Use **Add to tomorrow** or open a day heading to plan another date.
+  A repeat marked **preview** links to its next open occurrence.
   On the day page, tap **Today** or the selected date to reveal the week.
   Choose **Month** to see more dates. Tap the heading again to hide the
-  calendar. Pick a day and press **Add task**.
+  calendar. Pick a day to add a task to that date.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
 - **Suggestions.** On Today, open **… → Suggestions** to pick a task to focus on,
@@ -47,7 +48,8 @@ the dial open. On an empty day, use the start button to focus without a task.
   you're having trouble starting.
 - **Overdue.** Unfinished tasks from previous days stay expanded on Today,
   just below **Up next**. The red count and dates show what’s still pending.
-  Start, complete or reschedule a task right from its row.
+  Start, complete or reschedule a task right from its row. Choose **Undo**
+  after **Move to today** to restore its original date.
 - **Anytime reminder.** At 9 AM local time, Camber sends one notification
   counting today's open tasks without a start time. Change the time or turn
   it off in **Settings → Anytime reminder** on each device. Allow notifications
@@ -98,6 +100,8 @@ the dial open. On an empty day, use the start button to focus without a task.
   to split longer sessions. Focus resumes automatically after each intermediate
   break. **Skip break** starts the next interval early.
 - **Focus history.** Open **Progress** to see the week by day and task.
+  Select a bar to see that day's breakdown. Choose **Show week** to clear
+  the filter or **Open day** to see the day's tasks.
   Use the clock to start a session without a task. Camber
   records that time under **Other**. Pauses, countdowns and breaks don't count.
   Open **… → Settings** and set a **Daily focus goal** to see a small ring

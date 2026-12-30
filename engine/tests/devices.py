@@ -646,6 +646,24 @@ with tempfile.TemporaryDirectory() as folder:
         for device in (a, b):
             after = send(device, "dayLog", **bounds)
             assert not after["completed"] and after["total"] == log["total"]
+        # The Undo action belongs to the exact version returned by the move.
+        def find_review(plan):
+            return next(t for t in plan["tasks"] if t["id"] == restored["id"])
+        moved = find_review(send(a, "moveToday", target=restored["id"], version=restored["version"], today="2026-12-15"))
+        expect(b, lambda s: find_review(s) == moved)
+        undo = dict(restored, version=moved["version"])
+        restored = find_review(send(a, "save", task=undo, restoreAnchor=True))
+        assert restored == dict(undo, version=restored["version"])
+        expect(b, lambda s: find_review(s) == restored)
+        assert send(b, "dayLog", **bounds)["total"] == log["total"]
+        moved = find_review(send(a, "moveToday", target=restored["id"], version=restored["version"], today="2026-12-15"))
+        expect(b, lambda s: find_review(s) == moved)
+        changed = find_review(send(b, "save", task=dict(moved, notes="Edited remotely")))
+        expect(a, lambda s: find_review(s) == changed)
+        send(a, "save", task=dict(restored, version=moved["version"]), restoreAnchor=True, reject=True)
+        assert find_review(send(a)) == changed
+        restored = find_review(send(b, "save", task=dict(restored, version=changed["version"])))
+        expect(a, lambda s: find_review(s) == restored)
         # Complete overdue work, restore the scheduled day, then edit the next
         # occurrence from the second device before trying the stale action.
         send(a, "done", target=task["id"], version=restored["version"], today="2026-12-15")
@@ -715,6 +733,22 @@ with tempfile.TemporaryDirectory() as folder:
         finally:
             seed.terminate()
             seed.wait()
+        # February's last day can represent the 31st. Verify the relay
+        # preserves that intent when Undo is applied from the other device.
+        def month_end(view):
+            return next((t for t in view["tasks"] if t["title"] == "Month end"), None)
+        original = month_end(send(a, "save", task=dict(title="Month end", day="2026-02-28",
+                                                        repeat="monthly", anchor=31)))
+        expect(b, lambda s: month_end(s) == original)
+        moved = month_end(send(b, "moveToday", target=original["id"], version=original["version"],
+                               today="2026-03-04"))
+        expect(a, lambda s: month_end(s) == moved)
+        undo = dict(original, version=moved["version"])
+        restored_month = month_end(send(b, "save", task=undo, restoreAnchor=True))
+        assert restored_month["anchor"] == 31
+        expect(a, lambda s: month_end(s) == restored_month)
+        send(a, "done", target=original["id"], version=restored_month["version"], today="2026-03-04")
+        expect(b, lambda s: month_end(s)["day"] == "2026-03-31")
         print("Two devices: notes, subtasks, relay upgrade, timers, intervals, offline restart, repeats and undo passed")
     finally:
         for p in (a, b, relay):

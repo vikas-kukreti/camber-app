@@ -6,18 +6,21 @@ struct DaySuggestions: View {
     let focus: (Item, Int?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var saving = false
     @State private var error = ""
 
     private func recommendation(_ task: Item, _ suggestion: Store.Suggestion) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(Design.suggested).font(.subheadline).foregroundStyle(Design.focusSignal(scheme))
+        let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                                 : AnyLayout(HStackLayout(spacing: 16))
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(Design.suggested).font(Design.detailLabel).foregroundStyle(Design.focusSignal(scheme))
             Text(task.title).font(Design.summaryHeading)
             if !task.resumeNote.isEmpty {
                 Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(Design.actionLabel)
             }
             Text(suggestion.reason).foregroundStyle(Design.muted(scheme))
-            HStack(spacing: 16) {
+            buttons {
                 Button { dismiss(); focus(task, suggestion.minutes) } label: {
                     Label("Start \(suggestion.minutes) min", systemImage: "play")
                         .padding(.horizontal, 16).frame(minHeight: Design.controlTarget)
@@ -44,13 +47,12 @@ struct DaySuggestions: View {
         }
         func saved() {
             dismiss()
-            if task.day.isEmpty { store.offerReturnToInbox(scheduled) }
             added(scheduled)
         }
         if task.day.isEmpty {
-            store.save(scheduled, failure: failed, done: saved)
+            store.scheduleFromInbox(task, on: scheduled.day, failure: failed, done: saved)
         } else {
-            store.send("moveToday", ["target": task.id, "version": task.version], success: saved, failure: failed)
+            store.act("moveToday", task, failure: failed, success: saved)
         }
     }
 
@@ -63,20 +65,24 @@ struct DaySuggestions: View {
                         Text(task.title).font(Design.taskHeading)
                         let detail = [!start && !task.day.isEmpty ? task.dateLabel : "", task.details].filter { !$0.isEmpty }
                         if !detail.isEmpty {
-                            Text(detail.joined(separator: " · ")).font(.subheadline).foregroundStyle(Design.detailInk(scheme))
+                            Text(detail.joined(separator: " · ")).font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        if start { dismiss(); focus(task, nil) }
-                        else { add(task) }
-                    } label: {
-                        Image(systemName: start ? "play" : "plus").font(.title3).controlSymbol()
-                            .frame(width: 38, height: 38).foregroundStyle(Design.focusSignal(scheme))
-                            .background(Design.focusField(scheme), in: Circle())
-                            .frame(width: Design.controlTarget, height: Design.controlTarget)
-                    }.buttonStyle(Press())
-                        .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
-                        .help(start ? Design.startFocus : "Add to Today")
+                    if !start && !task.day.isEmpty {
+                        MoveToToday(task: task) { add(task) }
+                    } else {
+                        Button {
+                            if start { dismiss(); focus(task, nil) }
+                            else { add(task) }
+                        } label: {
+                            Image(systemName: start ? "play" : "plus").font(.title3).controlSymbol()
+                                .frame(width: 38, height: 38).foregroundStyle(Design.focusSignal(scheme))
+                                .background(Design.focusField(scheme), in: Circle())
+                                .frame(width: Design.controlTarget, height: Design.controlTarget)
+                        }.buttonStyle(Press())
+                            .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
+                            .help(start ? Design.startFocus : "Add to Today")
+                    }
                 }.padding(.vertical, 4)
                 Divider()
             }
@@ -92,13 +98,18 @@ struct DaySuggestions: View {
         let suggestion = planned.isEmpty ? nil : store.suggestFocus()
         ScrollSheet {
             HStack {
-                Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
-                    .accessibilityAddTraits(.isHeader)
+                if !typeSize.isAccessibilitySize {
+                    Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Spacer()
                 Button("Done") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
             }
         } footer: { EmptyView() } content: {
             LazyVStack(alignment: .leading, spacing: 8) {
+                if typeSize.isAccessibilitySize {
+                    Text("Suggestions").font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                }
                 if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
                 if overdue.isEmpty && inbox.isEmpty && planned.isEmpty {
                     Text("No suggestions for Today.").foregroundStyle(Design.muted(scheme))
@@ -107,10 +118,10 @@ struct DaySuggestions: View {
                         recommendation(task, suggestion)
                     }
                     group("Today", planned.filter { $0.id != suggestion?.task }, start: true)
-                    if !overdue.isEmpty || !inbox.isEmpty {
-                        Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
-                    }
                     group(Design.overdue, overdue)
+                    if !inbox.isEmpty {
+                        Text("Use + to add an Inbox task to Today.").font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                    }
                     group(Design.inbox, inbox)
                 }
             }
@@ -119,7 +130,7 @@ struct DaySuggestions: View {
             #if os(macOS)
                 .frame(width: 480, height: 430)
             #else
-                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large]).presentationDragIndicator(.visible)
             #endif
     }
 }
@@ -152,7 +163,7 @@ struct TaskSearch: View {
         let results = term.isEmpty ? tasks : tasks.filter { $0.matches(term) }
         let summary = Text(tasks.isEmpty ? Design.noOpenTasks : results.isEmpty ? Design.noMatches :
             "\(Design.searchScope) · \(results.count)")
-            .font(.subheadline).foregroundStyle(Design.muted(scheme))
+            .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         ScrollViewReader { proxy in
@@ -170,11 +181,11 @@ struct TaskSearch: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(task.title).font(Design.taskHeading)
                                     Text(task.dateLabel + (task.details.isEmpty ? "" : "  ·  " + task.details))
-                                        .font(.subheadline).foregroundStyle(Design.muted(scheme))
+                                        .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
-                            }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
+                            }.multilineTextAlignment(.leading).padding(12).frame(minHeight: Design.controlTarget).contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
                             .background(selection == task.id ? Design.selection(scheme) : .clear,
                                         in: RoundedRectangle(cornerRadius: Design.fieldRadius))

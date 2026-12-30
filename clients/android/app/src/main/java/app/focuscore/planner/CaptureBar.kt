@@ -19,10 +19,12 @@ import org.json.JSONObject
 /** Keep a separate draft per destination as the plan changes under a live sync. */
 internal class CaptureBar(
     private val host: Agenda,
-    private val details: (String) -> Unit,
+    private val details: (day: String, text: String) -> Unit,
 ) {
     var drafts = Bundle()
     private var destination: String? = null
+    private var addLabel = Design.addTask
+    private var showTimer = false
     private var saving = false
     val field = host.field("Add a task").apply {
         background = null
@@ -39,16 +41,19 @@ internal class CaptureBar(
             } else false
         }
     }
-    private fun openEditor() {
+    fun openEditor(day: String) {
         if (saving) return
-        val raw = field.text.toString()
-        field.setText("")
+        val raw = drafts.getString(day).orEmpty()
+        drafts.remove(day)
+        if (day == destination) field.setText("")
         blur()
-        details(raw)
+        details(day, raw)
     }
-    private val plus = host.iconButton(R.drawable.add, Design.addTask, Color.TRANSPARENT, host.accent, ::openEditor)
+    private val plus = host.iconButton(R.drawable.add, Design.addTask, Color.TRANSPARENT, host.accent) {
+        destination?.let(::openEditor)
+    }
     private val send = host.iconButton(R.drawable.submit, "Save task", host.actionFill, Color.WHITE, ::submit)
-    private val hint = host.button("", Color.TRANSPARENT, host.accent, ::openEditor).apply {
+    private val hint = host.button("", Color.TRANSPARENT, host.accent) { destination?.let(::openEditor) }.apply {
         textSize = Design.metadata.toFloat()
         maxLines = 2
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -111,13 +116,16 @@ internal class CaptureBar(
         })
     }
 
-    fun bind(day: String, active: Boolean) {
+    fun bind(day: String, label: String, active: Boolean, dayTab: Boolean) {
         running = active
+        showTimer = dayTab && !active
+        addLabel = label
+        val placeholder = if (label == Design.addTask) "Add a task" else label
+        if (field.hint != placeholder) field.hint = placeholder
         if (day != destination) {
             destination = day
             field.setText(drafts.getString(day).orEmpty())
             field.setSelection(field.length())
-            field.hint = if (day.isEmpty()) "Add to Inbox" else "Add a task"
         }
         if (!active) {
             val watch = host.defaultCountUp
@@ -140,12 +148,17 @@ internal class CaptureBar(
                 duration = Design.arrivalMs.toLong()
             })
         }
-        timer.visibility = if (day.isEmpty() || !empty || running) View.GONE else View.VISIBLE
+        timer.visibility = if (showTimer && empty) View.VISIBLE else View.GONE
+        // Let an enlarged date hint wrap; keep a typed task on one scrolling line.
+        val lines = if (field.length() == 0) 3 else 1
+        if (field.maxLines != lines) {
+            field.maxLines = lines
+            field.setHorizontallyScrolling(lines == 1)
+        }
         send.visibility = if (empty) View.GONE else View.VISIBLE
         plus.contentDescription = when {
             running || !empty -> "Edit task details"
-            day.isEmpty() -> Design.addToInbox
-            else -> Design.addTask
+            else -> addLabel
         }
         plus.tooltipText = plus.contentDescription
         plus.setImageDrawable(host.icon(if (empty && !running) R.drawable.add else R.drawable.calendar, host.accent))

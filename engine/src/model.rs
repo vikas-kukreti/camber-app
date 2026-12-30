@@ -522,6 +522,8 @@ pub struct Command {
     pub op: String,
     #[serde(with = "save_task")]
     pub task: Option<Item>,
+    #[serde(rename = "restoreAnchor", skip_serializing_if = "std::ops::Not::not")]
+    pub restore_anchor: bool,
     pub target: String,
     // Timer Finish is conditional on this exact session. Ordinary task-list
     // checkmarks and pre-existing events have no session precondition.
@@ -828,10 +830,22 @@ impl Board {
                     }
                     item.done = old.done;
                     item.completed_on = old.completed_on.clone().filter(|_| item.day == old.day);
+                    // Undoing Move to today saves the earlier occurrence with
+                    // its original anchor. A February 28 occurrence may still
+                    // belong to a series scheduled for the 31st.
+                    let restores_short_month = c.restore_anchor
+                        && item.day < old.day
+                        && item.repeat == old.repeat
+                        && matches!(item.repeat.as_str(), "monthly" | "yearly")
+                        && item.anchor <= 31
+                        && date(&item.day).is_some_and(|d| {
+                            item.anchor > d.day()
+                                && anchored(d.year(), d.month(), item.anchor) == Some(d)
+                        });
                     if old.day == item.day {
-                        item.anchor = old.anchor
-                    } else {
-                        item.anchor = 0
+                        item.anchor = old.anchor;
+                    } else if !restores_short_month {
+                        item.anchor = 0;
                     }
                 }
                 item.omitted_notes = false;
