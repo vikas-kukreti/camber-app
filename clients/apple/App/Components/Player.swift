@@ -64,8 +64,8 @@ struct TimerProgress: View {
 enum PlayerSize {
     case standard, compact, stacked
 
-    init(width: CGFloat, typeSize: DynamicTypeSize = .large) {
-        if width < Design.playerCompactWidth || typeSize >= .xxLarge { self = .stacked }
+    init(width: CGFloat) {
+        if width < Design.playerCompactWidth { self = .stacked }
         else if width < Design.playerWrapWidth { self = .compact }
         else { self = .standard }
     }
@@ -80,7 +80,9 @@ struct PlayerRow: Layout {
 
     private func frames(width: CGFloat, subviews: Subviews) -> (CGRect, CGRect) {
         let readout = subviews[0], actions = subviews[1]
-        let minimum = readout.sizeThatFits(.init(width: 0, height: nil))
+        // A flexible button can accept a zero proposal even when its clock
+        // overflows. Measure the reserved phase and digits independently.
+        let minimum = subviews[2].sizeThatFits(.unspecified)
         let buttons = actions.sizeThatFits(.unspecified)
         let room = width - gap - buttons.width
         if size == .stacked || room < minimum.width {
@@ -108,6 +110,7 @@ struct PlayerRow: Layout {
             view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
                        proposal: ProposedViewSize(frame.size))
         }
+        subviews[2].place(at: bounds.origin, proposal: .unspecified)
     }
 }
 
@@ -135,12 +138,12 @@ private struct TimerActionLabel: View {
                     Text(Design.endSession).hidden()
                 }
                 Text(title)
-            }
+            }.fixedSize()
         }
         .transaction { $0.animation = nil }
         .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
         .padding(.horizontal, expanded ? 12 : size == .compact ? 7 : 10)
-        .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
+        .frame(maxWidth: .infinity, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
         .transportCapsule(primary: primary, scheme: scheme)
         .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
@@ -154,7 +157,8 @@ struct TimerActions: View {
     let finish: () -> Void
 
     var body: some View {
-        AdaptiveRow(spacing: fullscreen ? 10 : size == .compact ? 6 : Design.controlGap, alignment: .center) {
+        AdaptiveRow(spacing: fullscreen ? 10 : size == .compact ? 6 : Design.controlGap,
+                    alignment: .center, measureFit: true) {
             Button(action: toggle) {
                 TimerActionLabel(session: session, primary: true, size: size)
                     #if FOCUS_SMOKE_TEST

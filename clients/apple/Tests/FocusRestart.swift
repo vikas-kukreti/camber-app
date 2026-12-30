@@ -23,6 +23,8 @@
         static var suggestionTitle = CGRect.zero
         static var suggestionMove = CGRect.zero
         static var capturePrompt = CGRect.zero
+        static var captureField = CGRect.zero
+        static var captureLabel = ""
         static var featuredCaption = CGRect.zero
         static var featuredTitle = CGRect.zero
         static var featuredPlay = CGRect.zero
@@ -32,6 +34,7 @@
         static let previewSidebarHover = PassthroughSubject<String?, Never>()
         static var sidebarFocus: String?
         static var player = CGSize.zero
+        static var stripTime = CGRect.zero
         static var pauseFrame = CGRect.zero
         static var finishFrame = CGRect.zero
         static var moreFrame = CGRect.zero
@@ -43,6 +46,7 @@
         static var durationStart = CGRect.zero
         static var upcomingDetails = ""
         static var rowPhase = ""
+        static var rowPhaseFrame = CGRect.zero
         static var draft = ""
         static var selectedRow: String?
         static var page: Destination?
@@ -238,7 +242,6 @@
             precondition(layout.contentLeading - layout.sidebar == CGFloat(width) - layout.contentTrailing)
             let size = PlayerSize(width: layout.content)
             precondition(size == (content < 472 ? .stacked : content < 520 ? .compact : .standard))
-            precondition(PlayerSize(width: layout.content, typeSize: .accessibility1) == .stacked)
         }
         let inbox = Destination.inbox.navigationItem(inboxCount: 123)
         precondition(inbox.name == "Inbox, 123 open" && inbox.badge == "123")
@@ -310,9 +313,9 @@
             return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
         }
         plan.session = session("first", start: 5, end: 1805)
-        precondition(plan.session?.desktopPhase(hideTime: true) == "Starting soon")
+        precondition(plan.session?.desktopPhase(hideTime: true) == "Starting focus")
         precondition(plan.session?.desktopPhase(hideTime: false) == Design.focusIn)
-        precondition(plan.session?.desktopRowPhase == "Starting soon")
+        precondition(plan.session?.desktopRowPhase == "Starting focus")
         precondition(plan.session?.toggleSymbol == "pause.fill" && plan.session?.toggleLabel == "Pause")
         precondition(plan.session?.finishSymbol == "checkmark" && plan.session?.finishLabel == Design.finishTask)
         checkUpcoming(active: plan.session!)
@@ -340,6 +343,9 @@
         precondition(times == [1810, 2115, 3020, 3320])
         precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
         plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
+        precondition(plan.session?.desktopPhase(hideTime: false) == Design.breakIn)
+        precondition(plan.session?.desktopPhase(hideTime: true) == "Starting break")
+        precondition(plan.session?.desktopRowPhase == "Starting break")
         precondition(AgendaSections(plan, destination: .day, day: today, today: today).current == nil)
         precondition(plan.session?.finishSymbol == "forward.end" && plan.session?.finishLabel == Design.skipBreak)
         precondition(plan.session?.isActive(active) == false)
@@ -447,7 +453,7 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
-        func checkSidebar(badge: Bool = false) {
+        func checkSidebar(badge: Bool = false, stacked: Bool = false) {
             let layout = DesktopLayout(width: window.frame.width)
             let rows = (Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"])
                 .compactMap { ClockRenderProbe.sidebarFrames[$0] }
@@ -467,12 +473,20 @@
                 let suggestions = labels["Suggestions"]!
                 let row = ClockRenderProbe.sidebarFrames["Inbox"]!
                 precondition(row.insetBy(dx: -1, dy: -1).contains(count))
-                precondition(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1)
-                precondition(count.minX >= inbox.maxX + Design.controlGap - 1 || count.minY >= inbox.maxY - 1)
+                precondition(count.minX >= inbox.maxX + Design.controlGap - 1)
+                precondition(abs(count.midY - inbox.midY) <= 3)
+                if !stacked { precondition(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1) }
                 for title in Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"] {
                     let label = labels[title]!
-                    precondition(ClockRenderProbe.sidebarFrames[title]!.insetBy(dx: -1, dy: -1).contains(label))
-                    precondition(abs(label.minX - suggestions.minX) <= 1 && label.height >= labels["Today"]!.height - 1)
+                    let button = ClockRenderProbe.sidebarFrames[title]!
+                    precondition(button.insetBy(dx: -1, dy: -1).contains(label))
+                    precondition(abs(label.height - labels["Today"]!.height) <= 1, "Wrapped sidebar label: \(title)")
+                    if stacked {
+                        let line = title == "Inbox" ? label.union(count) : label
+                        precondition(abs(line.midX - button.midX) <= 1 && label.minY >= button.minY + 16)
+                    } else {
+                        precondition(abs(label.minX - suggestions.minX) <= 1)
+                    }
                 }
             }
         }
@@ -613,6 +627,33 @@
             ClockRenderProbe.requestSidebarFocus.send(nil)
             ClockRenderProbe.navigation.send(.draft(""))
         }
+        func enlargedCapturePrompts() async {
+            window.setContentSize(NSSize(width: 560, height: 480))
+            func check(_ name: String, label: String, dark: Bool) async {
+                await waitFor { ClockRenderProbe.captureLabel == label }
+                await capturePlan("prompt-enlarged-\(name)", dark ? .darkAqua : .aqua, settle: 280)
+                let field = ClockRenderProbe.captureField
+                let text = ClockRenderProbe.capturePrompt
+                print("Enlarged capture:", label, text, "field:", field)
+                precondition(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
+                precondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
+                precondition(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
+                precondition(field.maxX <= DesktopLayout(width: window.frame.width).contentTrailing + 1)
+            }
+            destination.wrappedValue = .inbox
+            await check("inbox", label: Design.addToInbox, dark: false)
+            destination.wrappedValue = .upcoming
+            await check("upcoming", label: Design.addToTomorrow, dark: true)
+            // Include a long month and year, then restore the original calendar.
+            let year = Calendar.current.component(.year, from: .now) + 1
+            let date = Calendar.current.date(from: DateComponents(year: year, month: 9, day: 30))!
+            ClockRenderProbe.navigation.send(.reveal(date))
+            await check("date", label: Design.captureLabel(day: date.day, selected: true), dark: false)
+            ClockRenderProbe.navigation.send(.back)
+            await waitFor { ClockRenderProbe.detailDay == nil && upcoming.wrappedValue.selected == nil }
+            destination.wrappedValue = .day
+            await waitFor { ClockRenderProbe.page == .day }
+        }
         func scrollView(in target: NSWindow) -> NSScrollView? {
             func find(_ view: NSView) -> NSScrollView? {
                 guard !view.isHiddenOrHasHiddenAncestor else { return nil }
@@ -731,11 +772,12 @@
             let current = AgendaSections(store.plan, destination: .day, day: today, today: today)
             precondition(current.current == task && current.visible(completedExpanded: true).count == 1)
             await capturePlan("preparing", .darkAqua)
-            precondition(ClockRenderProbe.rowPhase == Session.startingSoon)
+            precondition(ClockRenderProbe.rowPhase == Session.startingFocus)
             let calendarButton = ClockRenderProbe.scheduleFrame
+            let standardPhase = ClockRenderProbe.rowPhaseFrame
             store.hideTime = true
             await capturePlan("preparing-hidden", .darkAqua)
-            precondition(ClockRenderProbe.rowPhase == Session.startingSoon)
+            precondition(ClockRenderProbe.rowPhase == Session.startingFocus)
             store.hideTime = false
             await waitFor { store.plan.session?.preparing == false }
             await capturePlan("active-sole-dark", .darkAqua)
@@ -747,6 +789,7 @@
                 precondition(ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase)
                 precondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
                 precondition(frame.size == calendarButton.size && abs(frame.midX - calendarButton.midX) <= 1)
+                precondition(ClockRenderProbe.rowPhaseFrame.minX >= frame.maxX + Design.groupActionGap - 1)
             }
             checkSchedule()
             print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
@@ -1011,10 +1054,51 @@
             ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility2))
             ClockRenderProbe.scroll.send("top")
             await capturePlan("draft-enlarged-hour", .aqua)
-            let actions = [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]
-            precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
-            precondition(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget })
-            precondition(!actions[0].intersects(actions[1]) && actions[0].maxX <= actions[2].minX)
+            checkSidebar(badge: true, stacked: true)
+            let largePhase = ClockRenderProbe.rowPhaseFrame
+            let largeCalendar = ClockRenderProbe.scheduleFrame
+            precondition(largePhase.height > standardPhase.height * 1.2)
+            precondition(largeCalendar.width >= Design.desktopTarget && largeCalendar.height >= Design.desktopTarget)
+            precondition(largePhase.minX >= largeCalendar.maxX + Design.groupActionGap - 1)
+            let resumedHour = Session(id: longHour.id, title: longHour.title, task: longHour.task,
+                                      start: longHour.start, end: longHour.end, pause: nil, resting: false,
+                                      preparing: false, countdown: true, rest: 0)
+            for width in [700, 900, 1200] {
+                if width != 700 {
+                    window.setContentSize(NSSize(width: CGFloat(width), height: 660))
+                    store.displayFixtureSession(longHour)
+                    await capturePlan("draft-enlarged-hour-\(width)", .aqua)
+                }
+                let layout = DesktopLayout(width: window.frame.width)
+                let actions = [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]
+                let time = ClockRenderProbe.stripTime
+                let player = ClockRenderProbe.player
+                let phase = ClockRenderProbe.rowPhaseFrame
+                let schedule = ClockRenderProbe.scheduleFrame
+                print("Enlarged hour:", width, time, player, actions)
+                precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
+                precondition(player.width == layout.content && !time.isEmpty)
+                precondition(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget &&
+                    $0.minX >= layout.contentLeading && $0.maxX <= layout.contentTrailing && !$0.intersects(time) })
+                precondition(actions[0].maxX <= actions[1].minX && actions[1].maxX <= actions[2].minX)
+                if width == 700 {
+                    precondition(actions[0].minY >= time.maxY)
+                } else {
+                    precondition(time.maxX <= actions[0].minX && actions[0].minY < time.maxY)
+                }
+                store.displayFixtureSession(resumedHour)
+                await capturePlan(width == 700 ? "draft-enlarged-running" : "draft-enlarged-running-\(width)", .darkAqua)
+                precondition(ClockRenderProbe.rowPhase == resumedHour.desktopRowPhase)
+                precondition(abs(ClockRenderProbe.scheduleFrame.midX - schedule.midX) <= 1)
+                precondition(abs(ClockRenderProbe.rowPhaseFrame.midX - phase.midX) <= 1)
+                precondition(ClockRenderProbe.rowPhaseFrame.size == phase.size)
+                precondition(ClockRenderProbe.player == player)
+                for (before, after) in zip(actions, [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]) {
+                    precondition(abs(before.midX - after.midX) <= 1 && abs(before.midY - after.midY) <= 1)
+                }
+            }
+            window.setContentSize(NSSize(width: 700, height: 660))
+            store.displayFixtureSession(longHour)
             expanded.wrappedValue = true
             await capturePlan("expanded-enlarged-hour", .darkAqua, settle: 460)
             let full = ClockRenderProbe.fullActions
@@ -1044,6 +1128,23 @@
             await capturePlan("elapsed-expanded", .darkAqua, settle: 480)
             expanded.wrappedValue = false
             await capturePlan("elapsed-collapsed", .darkAqua, settle: 480)
+            checkAnchor()
+            let breakStart = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset + 5_000
+            var preparingRest = Session(id: "fixture-rest", title: title, task: task.id, start: breakStart,
+                                        end: breakStart + 300_000, pause: nil, resting: true,
+                                        preparing: true, countdown: true, rest: 5)
+            preparingRest.remainingFocus = 30
+            store.hideTime = true
+            store.displayFixtureSession(preparingRest)
+            await waitFor { expanded.wrappedValue }
+            await capturePlan("break-preparing-hidden-expanded", .aqua, settle: 480)
+            expanded.wrappedValue = false
+            await capturePlan("break-preparing-hidden", .darkAqua, settle: 480)
+            precondition(ClockRenderProbe.rowPhase == Session.startingBreak)
+            checkSchedule()
+            store.hideTime = false
+            await capturePlan("break-preparing", .aqua)
+            checkSchedule()
             checkAnchor()
             for paused in [false, true] {
                 let name = paused ? "break-paused" : "break"
@@ -1120,9 +1221,12 @@
                 await sidebarInteractions()
                 ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility5))
                 await capturePlan("sidebar-reflow", .aqua)
-                checkSidebar(badge: true)
-                precondition(ClockRenderProbe.sidebarBadge.minY >= ClockRenderProbe.sidebarLabels["Inbox"]!.maxY - 1)
-                precondition(ClockRenderProbe.sidebarLabels["Suggestions"]!.height > regular.height * 2)
+                checkSidebar(badge: true, stacked: true)
+                precondition(ClockRenderProbe.sidebarLabels["Suggestions"]!.height > regular.height * 1.6)
+                window.setContentSize(NSSize(width: 700, height: 480))
+                await capturePlan("sidebar-reflow-min", .darkAqua, settle: 220)
+                checkSidebar(badge: true, stacked: true)
+                await enlargedCapturePrompts()
                 ClockRenderProbe.navigation.send(.sidebar(count: 123, size: .large))
                 window.setContentSize(NSSize(width: 900, height: 660))
                 await capturePlan("sidebar-medium", .darkAqua)
@@ -1411,7 +1515,7 @@
                 await capturePlan("upcoming-running-task", .aqua)
                 print("Upcoming preparation:", ClockRenderProbe.upcomingDetails)
                 let details = ClockRenderProbe.upcomingDetails
-                precondition(details.hasPrefix(Session.startingSoon + " · " + Design.durationText(next.minutes)))
+                precondition(details.hasPrefix(Session.startingFocus + " · " + Design.durationText(next.minutes)))
                 precondition(focused.desktopPhase(hideTime: false) == Design.focusIn)
                 store.hideTime = true
                 await capturePlan("upcoming-preparing-hidden", .darkAqua)

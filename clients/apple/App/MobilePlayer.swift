@@ -264,7 +264,17 @@ struct MobilePlayer: View {
     }
 
     private var caption: some View {
-        Text(store.plan.phaseDetail(session)).font(.subheadline)
+        let detail = store.plan.phaseDetail(session)
+        // The same measured caption is used in flight and at rest. Keep
+        // each clause together when a single line would split a phrase.
+        return ViewThatFits(in: .horizontal) {
+            if !typeSize.isAccessibilitySize {
+                Text(detail).fixedSize()
+            }
+            Text(detail.replacingOccurrences(of: " · ", with: "\n"))
+                .fixedSize(horizontal: false, vertical: true)
+        }.font(.subheadline)
+            .accessibilityElement(children: .ignore).accessibilityLabel(detail)
             .multilineTextAlignment(.center)
             .playerContent().foregroundStyle(muted)
             .animation(animate ? Design.phaseMotion : nil, value: phase)

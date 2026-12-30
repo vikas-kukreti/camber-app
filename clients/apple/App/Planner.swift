@@ -222,7 +222,8 @@ struct PlannerApp: App {
         var body: some View {
             let label = hidden ? "" : clock.label
             let kind = session.resting ? "Break" : "Focus"
-            let phase = session.pause != nil ? "\(kind) paused" : session.preparing && !hidden ? "\(kind) in" : kind
+            let phase = session.pause != nil ? "\(kind) paused"
+                : session.preparing ? session.desktopPhase(hideTime: hidden) : kind
             // Speak a duration rather than a time of day, including while paused.
             let time = session.timeDescription(session.seconds(clock.remaining))
             let description = "\(appName), \(phase), \(session.displayTitle)" + (hidden ? "" : ", \(time)")
@@ -551,6 +552,50 @@ private final class CaptureDrafts {
     }
 }
 
+#if os(macOS)
+// AppKit dims the native prompt. Size the field with a full-contrast label
+// and drop the shortcut hint before wrapping the destination onto a new line.
+private struct CapturePrompt: ViewModifier {
+    let label: String
+    let empty: Bool
+    let focused: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var prompt: some View {
+        Text(label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.capturePrompt = $0
+                ClockRenderProbe.captureLabel = label
+            }
+            #endif
+    }
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .leading) {
+            content
+            if empty {
+                ViewThatFits(in: .horizontal) {
+                    if !focused {
+                        HStack(spacing: 0) {
+                            prompt.fixedSize()
+                            Spacer(minLength: Design.controlGap)
+                            Text("⌘N").font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                                .fixedSize().padding(.trailing, 4)
+                        }
+                    }
+                    prompt.padding(.leading, focused ? 2 : 0)
+                        .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+                }
+                .foregroundStyle(Design.muted(scheme))
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }.font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+    }
+}
+#endif
+
 private struct QuickCapture<Trailing: View>: View {
     let store: Store
     let drafts: CaptureDrafts
@@ -661,26 +706,12 @@ private struct QuickCapture<Trailing: View>: View {
                       axis: typeSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .textFieldStyle(.plain)
+                .focused(focused)
                 #if os(macOS)
-                // AppKit dims native placeholders even with an explicit
-                // foreground style. Draw the same label once at full contrast.
-                .overlay(alignment: .leading) {
-                    if title.isEmpty {
-                        Text(label).foregroundStyle(Design.muted(scheme))
-                            .padding(.leading, focused.wrappedValue ? 2 : 0)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                            #if FOCUS_SMOKE_TEST
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                                ClockRenderProbe.capturePrompt = $0
-                            }
-                            #endif
-                    }
-                }
-                .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+                .modifier(CapturePrompt(label: label, empty: title.isEmpty, focused: focused.wrappedValue))
                 #else
                 .font(.body)
                 #endif
-                .focused(focused)
                 .padding(.trailing, blank ? 10 : 0).frame(minHeight: target)
                 .background {
                     Color.clear.contentShape(Rectangle()).onTapGesture { focused.wrappedValue = true }
@@ -703,15 +734,13 @@ private struct QuickCapture<Trailing: View>: View {
                         .opacity(fades.draftActions)
                     #endif
             }
-            #if os(macOS)
-                if blank && !focused.wrappedValue {
-                    Text("⌘N").font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
-                        .foregroundStyle(Design.muted(scheme))
-                        .padding(.trailing, 14).accessibilityHidden(true)
-                }
-            #endif
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: target)
             .floatingCapsule(focused: focused.wrappedValue)
+            #if os(macOS) && FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.captureField = $0
+            }
+            #endif
     }
 }
 
@@ -1157,13 +1186,7 @@ struct Agenda: View {
                 if request != nil { openToday() }
             }
             .sheet(isPresented: $store.choosingDuration) {
-                FocusDuration(store: store) {
-                    #if os(iOS)
-                    requestPlayer()
-                    #else
-                    if phase == .active { expanded = true }
-                    #endif
-                }
+                FocusDuration(store: store, started: openStartedTimer)
                     .tint(accent)
                     #if FOCUS_SMOKE_TEST
                     .dynamicTypeSize(enlargedDuration ? .accessibility5 : .large)
@@ -1830,15 +1853,21 @@ struct Agenda: View {
     private let shortcutFont = Font.title3
     #endif
 
-    private func startPomodoro() {
-        store.start(nil) {
-            if store.plan.session?.task == "" && phase == .active {
-                #if os(iOS)
-                requestPlayer()
-                #else
-                expanded = true
-                #endif
-            }
+    private func openStartedTimer() {
+        guard phase == .active, store.plan.session != nil else { return }
+        #if os(iOS)
+        requestPlayer()
+        #else
+        expanded = true
+        #endif
+    }
+
+    private func startPomodoro() { startFreeTimer(minutes: nil) }
+
+    private func startFreeTimer(minutes: Int?) {
+        store.start(nil, minutes: minutes) {
+            guard store.plan.session?.task == "" else { return }
+            openStartedTimer()
         }
     }
 
@@ -1849,10 +1878,10 @@ struct Agenda: View {
                 .keyboardShortcut(floating ? nil : KeyboardShortcut("p", modifiers: [.command, .shift]))
                 #endif
             if store.preferredMinutes != 5 {
-                Button("Start 5 minutes") { store.start(nil, minutes: 5) }
+                Button("Start 5 minutes") { startFreeTimer(minutes: 5) }
             }
             if store.preferredMinutes != 0 {
-                Button("Count up", systemImage: "stopwatch") { store.start(nil, minutes: 0) }
+                Button("Count up", systemImage: "stopwatch") { startFreeTimer(minutes: 0) }
             }
             Divider()
             Button("Choose task or duration…", systemImage: "slider.horizontal.3") { store.choosingDuration = true }
@@ -2481,7 +2510,7 @@ struct Agenda: View {
                 expanded = true
             }, edit: edit, add: add)
         #else
-            let card = TimerCard(store: store, session: session, size: PlayerSize(width: width, typeSize: typeSize),
+            let card = TimerCard(store: store, session: session, size: PlayerSize(width: width),
                                  expand: { expanded = true }, edit: edit, add: TimerAdd(label: captureLabel, show: showCapture))
         #endif
         return card

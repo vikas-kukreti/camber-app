@@ -15,13 +15,14 @@ extension Session {
 #if os(macOS)
 extension Session {
     static let breakPaused = "Break paused"
-    static let startingSoon = "Starting soon"
+    static let startingFocus = "Starting focus"
+    static let startingBreak = "Starting break"
 
     // Only a live clock can complete “Focus in …”. On a row the following
     // duration is the task estimate, even while the clock is visible below.
     var desktopRowPhase: String {
         if resting && pause != nil { return Self.breakPaused }
-        if preparing && pause == nil { return Self.startingSoon }
+        if preparing && pause == nil { return resting ? Self.startingBreak : Self.startingFocus }
         return phase
     }
 
