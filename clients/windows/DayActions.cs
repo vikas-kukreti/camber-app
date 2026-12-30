@@ -101,7 +101,7 @@ sealed partial class Agenda
         var details = IconButton(Symbol.Edit, Design.NewTask, () => Editor(null, capture: inboxOpen), Muted, shortcut: "Ctrl+N");
         plus.ToolTip = details.ToolTip = "Open full task editor (Ctrl+N)";
         AutomationProperties.SetHelpText(details, details.ToolTip.ToString());
-        placeholder = SingleLine("", Design.SectionTitle, Muted);
+        placeholder = Text("", Design.SectionTitle, Muted);
         var frame = InlineInput(captureTitle, plus, details, placeholder, "Ctrl+K");
         var preview = SingleLine("", Design.Metadata, Accent);
         preview.Margin = new Thickness(0, 6, 0, 0);
