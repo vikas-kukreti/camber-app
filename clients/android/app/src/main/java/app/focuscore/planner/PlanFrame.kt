@@ -21,7 +21,7 @@ internal class PlanFrame(
     private val actions: ViewGroup,
     player: TimerHandle,
     private val dock: PlanDock,
-) : BarFrame(host, pager, host.paper, tintBlurredFooter = false) {
+) : BarFrame(host, pager, host.paper, tintBlurredBars = false) {
     private val gutter = host.dp(Design.mobileGutter)
     private val lower = listOf(dock, player, actions, undo)
     override var headerBottom = 0

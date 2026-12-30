@@ -126,13 +126,14 @@ class AgendaTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun planFooterLeavesBlurUntintedAndCoversUnfilteredContent() {
+    fun planBarsLeaveBlurUntintedAndCoverUnfilteredContent() {
         // Keep the native graphics sandbox independent of the plan engine.
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         val dock = PlanDock(host) {}
         val pager = TabPager(host, dock, { _, _ -> false }, { host.column() }) {}
         val player = TimerHandle(host, {}) { _, _ -> }
-        val page = PlanFrame(host, pager, host.row(), host.row(), host.row(), player, dock)
+        val header = host.row().apply { minimumHeight = 64 }
+        val page = PlanFrame(host, pager, header, host.row(), host.row(), player, dock)
         page.applyInsets(0, 40, 0, 24)
         page.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
@@ -142,14 +143,25 @@ class AgendaTest {
         val pixels = android.graphics.Bitmap.createBitmap(page.width, page.height, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(pixels)
         val sample = 0xff607080.toInt()
-        val x = page.width / 2
-        for (blurred in listOf(true, false, true)) {
-            pixels.eraseColor(sample)
-            page.drawBarOverlays(canvas, blurred)
-            assertTrue(pixels.getPixel(x, 0) != sample)
-            if (blurred) assertEquals(sample, pixels.getPixel(x, page.footerTop - 1))
-            for (y in page.footerTop until page.height)
-                assertEquals("Footer at $y", if (blurred) sample else host.paper, pixels.getPixel(x, y))
+        assertEquals(104, header.bottom)
+        for (keyboard in listOf(0, 260, 0)) {
+            page.dispatchApplyWindowInsets(WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard)).build())
+            page.applyInsets(0, 40, 0, maxOf(24, keyboard))
+            page.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, 390, 780)
+            assertEquals(page.height - keyboard, page.backdropBottom)
+            for (blurred in listOf(true, false, true)) {
+                pixels.eraseColor(sample)
+                page.drawBarOverlays(canvas, blurred)
+                for (y in 0 until page.height) {
+                    val covered = y < header.bottom || y >= page.footerTop
+                    val expected = if (y >= page.backdropBottom || !blurred && covered) host.paper else sample
+                    for (x in listOf(0, page.width / 2, page.width - 1))
+                        assertEquals("Bar at $x,$y", expected, pixels.getPixel(x, y))
+                }
+            }
         }
     }
 
@@ -179,6 +191,11 @@ class AgendaTest {
             assertTrue(scroll.getChildAt(0).paddingTop > page.paddingTop)
             assertTrue(scroll.getChildAt(0).paddingBottom >= page.height - bar.top)
             assertTrue(page.getChildAt(0).background == null && bar.background == null)
+            for (button in buttons) {
+                val plate = (button.parent as View).background as GradientDrawable
+                assertEquals((activity.card and 0xffffff) or (153 shl 24), plate.color!!.defaultColor)
+                assertEquals(activity.dp(24).toFloat(), plate.cornerRadius, 0f)
+            }
             for (width in listOf(320, 412, 680)) {
                 bar.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(width), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(activity.dp(720), View.MeasureSpec.AT_MOST))

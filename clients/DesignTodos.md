@@ -3,7 +3,6 @@
 ## P0 · Safe actions and accessibility
 
 - [x] Match live blur at both edges of the phone planner, with translucent gray controls and opaque canvas when blur is unavailable or contrast is increased.
-
 - [x] Prioritize Pause and Resume in Windows compact and expanded timers. Keep Finish task and End session distinct.
 - [x] Offer Move to today with immediate Undo on every client. Preserve dates, repeat details and history, and protect intervening edits.
 - [x] Check selected-state contrast, goal rings, Mac settings, and control targets. Make the current desktop destination recognizable without relying on color.
@@ -23,8 +22,8 @@
 - [x] Align heading, task and metadata hierarchy and accommodate enlarged text.
 - [x] Keep tab selections legible through reversible swipes, direct jumps and reduced motion.
 - [x] Separate neutral task rows with canvas gaps and quiet play controls. Keep Up next solid and show duration in its caption.
-- [x] Keep moving content legible under the fixed phone controls with backdrop filtering, tint and opaque fallbacks.
+- [x] Keep moving content legible under the fixed phone controls with backdrop filtering and opaque fallbacks.
 
 ## Release gate
 
-Before publishing build 74, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).
+Before publishing, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).
