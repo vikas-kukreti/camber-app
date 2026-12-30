@@ -3,6 +3,7 @@
 #:include ../Design.cs
 #:include ../FocusPlan.cs
 #:include ../Components/WorkspaceLayout.cs
+#:include ../Components/ImmersiveLayout.cs
 
 using Planner;
 using Planner.Components;
@@ -36,6 +37,28 @@ foreach (var (width, sidebar, gutter, player) in new[]
 }
 Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
 Check(Design.BarCanvasPercent == 50, "Half-opacity canvas above the live bar blur");
+Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
+foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),
+    (420.5, 830.5, 266.5, 333.5), (848d, 472d, 560d, 278d) })
+{
+    var offsets = Enumerable.Range(0, 10).Select(i => ImmersiveLayout.Offset(i, width, height, w, h)).ToArray();
+    Check(offsets.First() == (0, 0) && offsets.Last() == (0, 0) && offsets.Distinct().Count() == 9,
+        "Visit nine distinct positions with a centered start and return");
+    foreach (var (x, y) in offsets)
+        Check(Math.Abs(x) + w / 2 <= width / 2 - Design.ImmersiveInset &&
+            Math.Abs(y) + h / 2 <= height / 2 - Design.ImmersiveInset, "Keep the entire group inside the safe margin");
+}
+var timer = new JsonObject { ["id"] = "timer", ["resting"] = false, ["title"] = "Draft", ["task"] = "abc" };
+Check(FocusPlan.Topic(timer) == "Draft", "Immersive topic uses the session snapshot");
+var rest = new JsonObject { ["id"] = "timer-rest", ["resting"] = true, ["title"] = "Draft", ["task"] = "abc" };
+Check(FocusPlan.Topic(rest) == "Break" && FocusPlan.SameTimer(timer, rest), "Automatic break hides the task");
+rest["id"] = "timer:45-rest";
+Check(FocusPlan.SameTimer(timer, rest), "Retain the presentation between intervals");
+timer["id"] = "different";
+Check(!FocusPlan.SameTimer(timer, rest) && !FocusPlan.SameTimer(timer, null), "Dismiss on replacement or end");
+timer["task"] = "";
+timer["title"] = "Stopwatch";
+Check(FocusPlan.Topic(timer) == "Focus", "Free timer title is independent of the timer direction");
 Check(Design.Presets.SequenceEqual([15, 25, 45, 60]) && Design.FocusPresets.SequenceEqual([5, 15, 25, 45])
     && Design.BreakPresets.SequenceEqual([0, 5, 10]), "Separate estimates, focus and break durations");
 

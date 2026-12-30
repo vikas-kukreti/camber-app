@@ -14,6 +14,13 @@
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
+    <!-- One native, invokable button covers the display. Hover, press and
+         keyboard focus never paint over the black canvas. -->
+    <ControlTemplate x:Key="ImmersiveExit" TargetType="Button">
+        <Border Background="Black">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+    </ControlTemplate>
     <ControlTemplate x:Key="PickerButton" TargetType="Button">
         <Grid Background="Transparent">
             <Border x:Name="Hover" Background="{TemplateBinding Foreground}" Opacity="0" Margin="3" CornerRadius="20"/>
