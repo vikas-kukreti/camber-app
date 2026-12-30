@@ -8,6 +8,7 @@ jobs:
     timeout-minutes: 22
     env:
       SDK: macosx
+      TEST_IMMERSIVE_DISPLAY: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -40,7 +41,7 @@ jobs:
               # Each pass now includes native window captures at multiple sizes.
               with subprocess.Popen([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:
                   try:
-                      status = task.wait(timeout=90)
+                      status = task.wait(timeout=210)
                       if status: raise RuntimeError(f"Smoke test exited with {status}")
                   except subprocess.TimeoutExpired:
                       subprocess.run(["sample", str(task.pid), "3", "-file", os.environ["TEST_SCREENS"]+"/sample.txt"])
