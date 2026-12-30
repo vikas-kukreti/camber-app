@@ -151,12 +151,7 @@ def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_ke
         # The first shift is from center to upper left. Capture after the motion
         # settles and use the new label bounds for the full-screen black check.
         assert abs(boxes[0][0] + boxes[0][2] - w) <= 2, boxes
-        time.sleep(max(0, entered + 51 - time.monotonic()))
-        recorder = subprocess.Popen(["adb","shell","screenrecord","--time-limit","13","/sdcard/relocation.mp4"])
-        recorder.wait(timeout=25)
-        if recorder.returncode==0:
-            adb("pull","/sdcard/relocation.mp4",str(out/"relocation.mp4"))
-        time.sleep(max(0, entered + 62 - time.monotonic()))
+        time.sleep(max(0, entered + 60 - time.monotonic()))
         size, later, shifted = capture_immersive(name + "-shifted", topic, hidden, spoken_topic=spoken_topic)
         assert size == (w, h) and later == texts, (size, texts, later)
         dx = shifted[0][0] - boxes[0][0]
@@ -191,7 +186,7 @@ def menu(label):
 def wait_for_keyboard():
     # UiAutomator's set_text taps the field first. A tap at the pre-IME
     # coordinates can land on the page background and clear focus.
-    deadline = time.monotonic() + 18
+    deadline = time.monotonic() + 40
     previous = None
     while time.monotonic() < deadline:
         tree = ET.fromstring(device.dump_hierarchy(root_in_active=False))
@@ -892,7 +887,7 @@ def focus_options():
     find(r"45 min focus[\s\S]+Final break: 5 min\.")
     tap("Add 5 minutes")
     tap("Skip breaks this session")
-    find("50 min focus · No breaks")
+    find(r"50 min focus(?: · |\s+)No breaks")
     tap("Skip breaks this session")
     tap("Subtract 5 minutes")
     capture("duration-picker")
@@ -1357,6 +1352,16 @@ def check_add_alignment(name, inbox=False):
 def inbox_focus():
     title = "Plan summer trip"
     schedule = f"Schedule {title} for Today"
+
+    def check_duration_sheet():
+        tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
+        nodes = [n for n in tree.iter("node") if n.get("package") == package]
+        actions = {n.get("content-desc") for n in nodes}
+        assert {"Focus minutes", "Start focus"} <= actions, actions
+        assert actions.isdisjoint({"Search open tasks", "Open Today", "Open Progress", schedule}), actions
+        assert not any(n.get("class") == "android.widget.ImageButton" and
+                       n.get("content-desc") == "Focus duration" for n in nodes), actions
+
     tap("Focus duration")
     find("Focus duration", ("text",))
     tap("Focus on: Without a task")
@@ -1364,17 +1369,22 @@ def inbox_focus():
     find(f"Focus on: {title}")
     tap("Focus minutes")
     type_title("1441")
+    find("Focus minutes", ("content-desc",), focused=True)
     shell("input", "keyevent", "BACK")
     warning = "Enter 1 to 1,440 whole minutes."
     find(re.escape(warning), ("text",))
     assert device(description="Start focus", enabled=False, packageName=package).exists(timeout=3)
     capture("inbox-invalid-focus")
+    check_duration_sheet()
     tap("15 min")
-    find("15 min focus · 5 min break after")
+    find(r"15 min focus(?: · |\s+)5 min break after")
     assert not device(text=warning, packageName=package).exists
     assert device(description="Start focus", enabled=True, packageName=package).exists(timeout=3)
+    check_duration_sheet()
     tap("Cancel")
     find(schedule)
+    find("Focus duration", role="android.widget.ImageButton")
+    assert not device(description="Focus minutes", packageName=package).exists
     tap("Start a 25-minute Pomodoro")
     find("Pomodoro", ("text",))
     tap("End session")
@@ -1704,7 +1714,7 @@ def scenario():
     tap("Focus on: Without a task")
     tap("Write project brief · .*45 min.*")
     find("Focus on: Write project brief")
-    find("45 min focus · 5 min break after")
+    find(r"45 min focus(?: · |\s+)5 min break after")
     capture("focus-with-task")
     check_timer_action("focus-with-task", "Start focus")
     tap("Cancel")

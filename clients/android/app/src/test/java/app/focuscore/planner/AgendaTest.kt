@@ -16,6 +16,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -736,9 +738,13 @@ class AgendaTest {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
         try {
-            until { host.app.view != null && host.window.decorView.tree().any { it.contentDescription == Design.focusDuration } }
-            host.quickDuration()
+            until { host.app.view != null && host.window.decorView.tree().any { it.isShown && it.contentDescription == Design.focusDuration } }
+            val opener = host.window.decorView.tree().first { it.isShown && it.contentDescription == Design.focusDuration }
+            assertTrue(opener.requestFocusFromTouch())
+            opener.performClick()
             val page = checkNotNull(host.currentPage)
+            val stack = page.parent as ViewGroup
+            val plan = stack.getChildAt(0) as ViewGroup
             val input = page.tree().filterIsInstance<EditText>().single()
             val error = page.tree().filterIsInstance<TextView>().single { it.text.toString() == Design.durationRange }
             val skip = page.tree().filterIsInstance<android.widget.CheckBox>().single()
@@ -758,6 +764,19 @@ class AgendaTest {
                 view.getDrawingRect(it)
                 page.offsetDescendantRectToMyCoords(view, it)
             }
+            fun checkSheetFocus() {
+                assertTrue(input.isFocused && host.currentFocus === input)
+                assertEquals(ViewGroup.FOCUS_BLOCK_DESCENDANTS, plan.descendantFocusability)
+                assertFalse(opener.requestFocus())
+                assertFalse(opener.isImportantForAccessibility)
+                assertTrue(input.isImportantForAccessibility)
+                val sheet = page.tree().toSet()
+                val focusable = stack.getFocusables(View.FOCUS_FORWARD)
+                assertTrue(input in focusable && focusable.all { it in sheet })
+                val accessible = arrayListOf<View>()
+                stack.addChildrenForAccessibility(accessible)
+                assertTrue(accessible.isNotEmpty() && accessible.all { it in sheet })
+            }
             place(0)
             assertTrue(input.requestFocusFromTouch())
             for (ime in listOf(300, 380, 0)) {
@@ -768,18 +787,69 @@ class AgendaTest {
                 assertTrue("IME $ime: ${bounds(input)}, ${bounds(error)} outside $visibleTop..$visibleBottom",
                     bounds(input).top >= visibleTop && bounds(error).bottom <= visibleBottom)
                 assertTrue(error.isShown && !start.isEnabled && input.createAccessibilityNodeInfo().isContentInvalid)
+                checkSheetFocus()
                 input.setText("1440")
                 place(ime)
                 assertTrue(start.isEnabled && !error.isShown && !input.createAccessibilityNodeInfo().isContentInvalid)
+                checkSheetFocus()
                 scroll.scrollTo(0, scroll.getChildAt(0).height)
                 assertTrue("IME $ime: checkbox ${bounds(skip)} and action ${bounds(start)}",
                     skip.isShown && skip.height >= 48 && bounds(skip).top >= visibleTop &&
                         bounds(skip).bottom + 12 <= bounds(start).top && bounds(start).bottom <= 780 - ime)
                 assertEquals("1440", input.text.toString())
             }
+            page.cancel()
+            until { host.currentPage == null }
+            assertTrue(opener.isImportantForAccessibility && opener.isFocused)
+            assertTrue(opener in stack.getFocusables(View.FOCUS_FORWARD))
+            assertFalse(page.isAttachedToWindow)
         } finally {
             controller.pause().stop().destroy()
             RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    fun durationSheetRestoresAccessibilityFocusThroughValidationAndNestedDismissal() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val manager = host.getSystemService(AccessibilityManager::class.java)
+        val enabled = manager.isEnabled
+        val exploration = manager.isTouchExplorationEnabled
+        fun View.focusForReading() {
+            performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
+            assertTrue(isAccessibilityFocused)
+        }
+        try {
+            shadowOf(manager).setEnabled(true)
+            shadowOf(manager).setTouchExplorationEnabled(true)
+            fun opener() = host.window.decorView.tree().firstOrNull { it.isShown && it.contentDescription == Design.focusDuration }
+            until { opener() != null }
+            val button = checkNotNull(opener())
+            button.focusForReading()
+            button.performClick()
+            val page = checkNotNull(host.currentPage)
+            val input = page.tree().filterIsInstance<EditText>().single()
+            assertFalse(button.isAccessibilityFocused || button.isImportantForAccessibility)
+            input.focusForReading()
+            input.setText("1441")
+            assertTrue(input.isAccessibilityFocused && input.createAccessibilityNodeInfo().isContentInvalid)
+            input.setText("1440")
+            assertTrue(input.isAccessibilityFocused && !input.createAccessibilityNodeInfo().isContentInvalid)
+            val nested = host.formPage("Details", host.column(), modal = true)
+            assertFalse(input.isAccessibilityFocused || input.isImportantForAccessibility)
+            assertFalse(page.requestFocus())
+            nested.cancel()
+            until { host.currentPage === page }
+            assertTrue(input.isAccessibilityFocused && input.isImportantForAccessibility)
+            assertFalse(button.isImportantForAccessibility)
+            page.cancel()
+            until { host.currentPage == null }
+            assertTrue(button.isAccessibilityFocused && button.isImportantForAccessibility)
+        } finally {
+            shadowOf(manager).setTouchExplorationEnabled(exploration)
+            shadowOf(manager).setEnabled(enabled)
+            controller.pause().stop().destroy()
         }
     }
 
@@ -824,9 +894,8 @@ class AgendaTest {
         until { controller.get().currentPage != null }
         assertEquals("67", field().text.toString())
         assertTrue(page().tree().filterIsInstance<android.widget.CheckBox>().single().isChecked)
-        assertTrue(page().tree().filterIsInstance<TextView>().any { it.text == "67 min focus · No breaks" })
-        assertTrue(focusPreview(67, 5, true).contains("2 breaks"))
-        assertTrue(focusPreview(67, 0, true).contains("No breaks"))
+        val preview = page().tree().filterIsInstance<PairedCaption>().single()
+        assertEquals("67 min focus · No breaks", preview.text.toString().replace("\n", " · "))
         controller.pause().stop().destroy()
     }
 

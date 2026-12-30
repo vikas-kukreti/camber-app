@@ -19,6 +19,8 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.util.TypedValue
 import android.view.*
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -257,18 +259,44 @@ class Agenda : Surfaces() {
     private val plan: Plan by lazy { Plan() }
     private val undo get() = plan.undo
     private val pages by lazy { FrameLayout(this).apply { setBackgroundColor(paper) } }
-    private val navigation by lazy { FrameLayout(this) }
+    private val navigation by lazy {
+        object : FrameLayout(this) {
+            override fun addChildrenForAccessibility(outChildren: ArrayList<View>) {
+                val start = outChildren.size
+                super.addChildrenForAccessibility(outChildren)
+                // Services requesting unimportant views also receive the roots
+                // marked NO_HIDE_DESCENDANTS. Keep the dimmed plan out of that
+                // tree without hiding its pixels during the sheet transition.
+                if (childCount > 1) {
+                    val active = getChildAt(childCount - 1)
+                    outChildren.subList(start, outChildren.size).removeAll { it.parent === this && it !== active }
+                }
+            }
+        }
+    }
     private val top get() = navigation.getChildAt(navigation.childCount - 1)
     internal val currentPage get() = top as? PlannerPage
+
+    private fun View.accessibilityFocus(): View? {
+        if (isAccessibilityFocused) return this
+        if (this is ViewGroup) for (i in 0 until childCount) {
+            getChildAt(i).accessibilityFocus()?.let { return it }
+        }
+        return null
+    }
 
     internal fun pushPage(page: PlannerPage) {
         plan.pager.reset()
         val previous = top as ViewGroup
         val focus = previous.findFocus()
+        val readerFocus = if (getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled)
+            previous.accessibilityFocus() else null
         val accessibility = previous.importantForAccessibility
         val focusability = previous.descendantFocusability
         previous.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         previous.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        // A sheet's own keyboard-dismissal target is focusable too.
+        if (previous is PlannerPage) previous.isFocusable = false
         // Only expose the previous screen while the top page is moving.
         page.previewParent = { visible -> previous.visibility = if (visible) View.VISIBLE else View.INVISIBLE }
         val closed = page.onClosed
@@ -276,9 +304,12 @@ class Agenda : Surfaces() {
             previous.visibility = View.VISIBLE
             previous.importantForAccessibility = accessibility
             previous.descendantFocusability = focusability
+            if (previous is PlannerPage) previous.isFocusableInTouchMode = true
             if (!previous.isInTouchMode && focus?.isShown == true) focus.requestFocus()
             previous.requestApplyInsets()
             closed()
+            if (top === previous && readerFocus?.isShown == true && readerFocus.isImportantForAccessibility)
+                readerFocus.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
         }
         navigation.addView(page)
         systemBars()
@@ -1194,13 +1225,7 @@ class Agenda : Surfaces() {
         surface.scroll.strip = calendar
         headingArea.add(calendar, endGap = Design.mobileGutter)
         app.selectedDate?.let { day ->
-            val stamp = day.format(DateTimeFormatter.ofPattern(if (day.year == LocalDate.now().year) "EEE, MMM d" else "EEE, MMM d, uuuu"))
-            headingArea.add(row().apply {
-                add(label(stamp, Design.sectionTitle).apply {
-                    if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-                }, 1f)
-                add(textButton("All upcoming", action = ::allUpcoming).apply { pad(4, 0) })
-            }, gap = 8, endGap = Design.mobileGutter)
+            headingArea.add(selectedDateRow(day, LocalDate.now().year, ::allUpcoming), gap = 8, endGap = Design.mobileGutter)
         }
         if (restoreDayFocus) calendar.focusSelection()
     }
@@ -2002,7 +2027,7 @@ class Agenda : Surfaces() {
                     pad(Design.controlGap, 6)
                 })
             else if (!done) {
-                val start = taskPlayButton({ startFocus(t) }, { quickDuration(taskId = t.getString("id")) })
+                val start = taskPlayButton({ startFocus(t) }) { quickDuration(taskId = t.getString("id"), opener = it) }
                 play = start
                 if (inbox) {
                     val target = if (selected == LocalDate.now()) "Today"
