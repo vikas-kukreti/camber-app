@@ -785,7 +785,7 @@ def focus_options():
     find(r"45 min focus[\s\S]+Final break: 5 min\.")
     tap("Add 5 minutes")
     tap("Skip breaks this session")
-    find("50 min focus · No breaks")
+    find(r"50 min focus(?: · |\s+)No breaks")
     tap("Skip breaks this session")
     tap("Subtract 5 minutes")
     capture("duration-picker")
@@ -1233,6 +1233,16 @@ def check_add_alignment(name, inbox=False):
 def inbox_focus():
     title = "Plan summer trip"
     schedule = f"Schedule {title} for Today"
+
+    def check_duration_sheet():
+        tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
+        nodes = [n for n in tree.iter("node") if n.get("package") == package]
+        actions = {n.get("content-desc") for n in nodes}
+        assert {"Focus minutes", "Start focus"} <= actions, actions
+        assert actions.isdisjoint({"Search open tasks", "Open Today", "Open Progress", schedule}), actions
+        assert not any(n.get("class") == "android.widget.ImageButton" and
+                       n.get("content-desc") == "Focus duration" for n in nodes), actions
+
     tap("Focus duration")
     find("Focus duration", ("text",))
     tap("Focus on: Without a task")
@@ -1240,17 +1250,22 @@ def inbox_focus():
     find(f"Focus on: {title}")
     tap("Focus minutes")
     type_title("1441")
+    find("Focus minutes", ("content-desc",), focused=True)
     shell("input", "keyevent", "BACK")
     warning = "Enter 1 to 1,440 whole minutes."
     find(re.escape(warning), ("text",))
     assert device(description="Start focus", enabled=False, packageName=package).exists(timeout=3)
     capture("inbox-invalid-focus")
+    check_duration_sheet()
     tap("15 min")
-    find("15 min focus · 5 min break after")
+    find(r"15 min focus(?: · |\s+)5 min break after")
     assert not device(text=warning, packageName=package).exists
     assert device(description="Start focus", enabled=True, packageName=package).exists(timeout=3)
+    check_duration_sheet()
     tap("Cancel")
     find(schedule)
+    find("Focus duration", role="android.widget.ImageButton")
+    assert not device(description="Focus minutes", packageName=package).exists
     tap("Start a 25-minute Pomodoro")
     find("Pomodoro", ("text",))
     tap("End session")
@@ -1580,7 +1595,7 @@ def scenario():
     tap("Focus on: Without a task")
     tap("Write project brief · .*45 min.*")
     find("Focus on: Write project brief")
-    find("45 min focus · 5 min break after")
+    find(r"45 min focus(?: · |\s+)5 min break after")
     capture("focus-with-task")
     check_timer_action("focus-with-task", "Start focus")
     tap("Cancel")

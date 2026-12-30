@@ -56,8 +56,11 @@ internal class CaptureBar(
     private val clock = host.iconButton(R.drawable.clock, Design.pomodoro) {
         host.startTimer(host.preferredStart(null), "")
     }
-    private val timer = host.floatingControls(clock,
-        host.iconButton(R.drawable.chevron, Design.focusDuration, fg = host.muted) { host.quickDuration() })
+    private val duration = host.iconButton(R.drawable.chevron, Design.focusDuration, fg = host.muted, action = ::openDuration)
+    private fun openDuration() {
+        host.quickDuration(opener = duration)
+    }
+    private val timer = host.floatingControls(clock, duration)
     private val entry = host.floatingControls(plus, send, field)
     val root = with(host) {
         column().apply {

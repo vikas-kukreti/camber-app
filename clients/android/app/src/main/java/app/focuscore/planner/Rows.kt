@@ -11,30 +11,34 @@ import android.widget.TextView
 /** A separator belongs between two pieces of text on the same line. Re-evaluate
  * against the actual text slot, including when a cached row changes width. */
 @android.annotation.SuppressLint("ViewConstructor")
-internal class PairedCaption(host: Surfaces, color: Int) : TextView(host) {
+internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.metadata) : TextView(host) {
     private var inline = ""
     private var stacked = ""
+    private var firstLine = ""
 
     init {
         typeface = host.regular
-        textSize = Design.metadata.toFloat()
-        fontFeatureSettings = "tnum"
+        textSize = size.toFloat()
+        if (size == Design.metadata) fontFeatureSettings = "tnum"
         includeFontPadding = false
         setTextColor(color)
     }
 
-    fun bind(first: String, separator: String, second: String, lineBreak: String = "\n") {
+    fun bind(first: String, separator: String = "", second: String = "", lineBreak: String = "\n") {
         val value = "$first$separator$second"
-        if (inline == value) return
+        val split = if (second.isEmpty()) value else "$first$lineBreak$second"
+        if (inline == value && stacked == split) return
         inline = value
-        stacked = "$first$lineBreak$second"
+        stacked = split
+        // Interval instructions start a new paragraph in both arrangements.
+        firstLine = inline.substringBefore('\n')
         text = inline
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
-        val wrap = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
-            paint.measureText(inline) > available
+        val wrap = inline != stacked && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+            paint.measureText(firstLine) > available
         val value = if (wrap) stacked else inline
         if (!value.contentEquals(text)) text = value
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
