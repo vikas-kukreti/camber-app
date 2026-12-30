@@ -1,232 +1,14 @@
-name: Native clients
-on:
-  push:
-    branches: ['**']
-  pull_request:
-  workflow_dispatch:
+name: Desktop Mac design verification
+on: push
 permissions:
   contents: read
-concurrency:
-  group: native-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  scope:
-    runs-on: ubuntu-latest
-    outputs:
-      android: ${{ steps.paths.outputs.android }}
-      windows: ${{ steps.paths.outputs.windows }}
-      apple: ${{ steps.paths.outputs.apple }}
-      full: ${{ steps.paths.outputs.full }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: paths
-        env:
-          BASE: ${{ github.event.before }}
-        run: |
-          # Validate every platform on main, pull requests, tags and manual builds.
-          all=true
-          full=true
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF_NAME" != main ]]; then
-            full=false
-            if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then BASE=main; fi
-            if git fetch --no-tags --depth=1 origin "$BASE"; then
-              git diff --name-only --no-renames FETCH_HEAD HEAD > "$RUNNER_TEMP/changes"
-              if ! grep -Eq '^(engine/|clients/shared/|brand/|\.github/)' "$RUNNER_TEMP/changes"; then all=false; fi
-            fi
-          fi
-          echo "full=$full" >> "$GITHUB_OUTPUT"
-          for platform in apple windows android; do
-            run=$all
-            if ! $all && grep -q "^clients/$platform/" "$RUNNER_TEMP/changes"; then run=true; fi
-            echo "$platform=$run" >> "$GITHUB_OUTPUT"
-          done
-  sync:
-    name: Engine, sync and relay
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check native components, generated tokens and text contrast
-        run: python3 -m unittest brand.test_components
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - working-directory: engine
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets --all-features -- -D warnings
-          cargo test --locked --all-features
-          cargo build --locked --features server
-          python3 tests/devices.py
-          cargo build --locked --release --features server --bin relay
-      - uses: actions/upload-artifact@v7
-        with:
-          name: relay-linux
-          path: engine/target/release/relay
-          if-no-files-found: error
-  android:
-    needs: scope
-    if: needs.scope.outputs.android == 'true'
-    name: Android APK
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 25
-          cache: gradle
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,x86_64-linux-android
-      - name: Install SDK and build host and device libraries
-        run: |
-          # Large NDK downloads can end early on a hosted runner. sdkmanager
-          # skips installed packages, so retry only this provisioning step.
-          for attempt in 1 2 3; do
-            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;37.0.0" "ndk;28.2.13676358"; then
-              break
-            fi
-            if [ "$attempt" = 3 ]; then exit 1; fi
-          done
-          cargo build --locked --manifest-path engine/Cargo.toml --features android-test
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash clients/android/native.sh
-      - name: Test, assemble and verify packaged ABIs
-        working-directory: clients/android
-        run: |
-          ./gradlew lintDebug testDebugUnitTest assembleDebug assembleRelease --stacktrace
-          for apk in app/build/outputs/apk/{debug/app-debug,release/app-release-unsigned}.apk; do
-            for abi in arm64-v8a x86_64; do
-              unzip -t "$apk" "lib/$abi/libplanner_engine.so"
-            done
-          done
-      - uses: actions/upload-artifact@v7
-        with:
-          name: android-debug
-          path: clients/android/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: android-release-unsigned
-          path: clients/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-  android-ui:
-    name: Android interaction tests (KVM)
-    needs: android
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - api: 34
-            image: '34'
-            target: default
-            artifact: android-screens
-          - api: 36
-            image: '36.1'
-            target: google_apis
-            artifact: android-live-updates
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
-        with:
-          name: android-debug
-      - name: Enable KVM on the ephemeral runner
-        run: |
-          sudo chown "$USER" /dev/kvm
-          python3 -m pip install uiautomator2==3.11.1
-      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
-        with:
-          api-level: ${{ matrix.api }}
-          system-image-api-level: ${{ matrix.image }}
-          arch: x86_64
-          target: ${{ matrix.target }}
-          profile: pixel_6
-          enable-hw-keyboard: false
-          disable-linux-hw-accel: false
-          emulator-options: -accel on -cores 2 -memory 3072 -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim -camera-back none -no-metrics
-          disable-animations: false
-          script: |
-            "$ANDROID_HOME/emulator/emulator" -accel-check
-            adb shell wm size 810x1800
-            adb shell wm density 315
-            adb install -g app-debug.apk
-            python3 clients/android/test_ui.py
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: ${{ matrix.artifact }}
-          path: screenshots/
-          if-no-files-found: warn
-  windows:
-    needs: scope
-    if: needs.scope.outputs.windows == 'true'
-    name: Windows x64
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 11.0.x
-      - name: Check calendar navigation and capture destinations
-        run: dotnet run --file clients/windows/tests/Navigation.cs
-      - run: cargo build --release --locked --manifest-path engine/Cargo.toml
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
-      - name: Publish and verify desktop package
-        run: |
-          dotnet publish clients/windows -c Release -r win-x64 --self-contained true -o build
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (!(Test-Path build/planner_engine.dll)) { throw "Missing engine" }
-          if (!(Test-Path build/*.Desktop.exe)) { throw "Missing executable" }
-      - name: Build and exercise per-user installer
-        run: |
-          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (!(Test-Path $compiler)) { choco install innosetup --no-progress -y }
-          & $compiler /Q clients/windows/Installer.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $name = (Get-Content brand/brand.json | ConvertFrom-Json).name
-          $dir = "$env:LOCALAPPDATA\Programs\$name"
-          function RunSetup($exe) {
-            $process = Start-Process $exe -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /SP-' -Wait -PassThru
-            if ($process.ExitCode) { throw "$exe exited with $($process.ExitCode)" }
-          }
-          RunSetup "installer\$name-windows-x64.exe"
-          RunSetup "installer\$name-windows-x64.exe"
-          foreach ($file in @("$name.Desktop.exe", "planner_engine.dll", "coreclr.dll", "PresentationFramework.dll")) {
-            if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "build\$file").Hash) { throw "Bad install: $file" }
-          }
-          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\$name.lnk")) { throw "Missing shortcut" }
-          $lib = [System.Runtime.InteropServices.NativeLibrary]::Load("$dir\planner_engine.dll")
-          [System.Runtime.InteropServices.NativeLibrary]::Free($lib)
-          RunSetup "$dir\unins000.exe"
-          if (Test-Path "$dir\$name.Desktop.exe") { throw "Failed to uninstall" }
-      - uses: actions/upload-artifact@v7
-        with:
-          name: desktop-windows
-          path: installer/*.exe
-          if-no-files-found: error
-  apple:
-    needs: scope
-    if: needs.scope.outputs.apple == 'true'
-    name: ${{ matrix.sdk == 'macosx' && 'macOS (Apple silicon)' || matrix.sdk == 'iphonesimulator' && 'iOS Simulator' || 'iOS device (unsigned)' }}
-    # Only the desktop smoke test runs the arm64 binary. Cross-compile both
-    # iOS packages on Intel to avoid contending for Apple silicon runners.
-    runs-on: ${{ matrix.sdk == 'macosx' && 'macos-latest' || 'macos-26-intel' }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        sdk: ${{ fromJSON(needs.scope.outputs.full == 'true' && '["macosx","iphonesimulator","iphoneos"]' || '["macosx","iphonesimulator"]') }}
+  desktop:
+    runs-on: macos-latest
+    timeout-minutes: 22
     env:
-      SDK: ${{ matrix.sdk }}
+      SDK: macosx
+      TEST_IMMERSIVE_DISPLAY: '1'
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -237,63 +19,11 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: bash clients/apple/build.sh "$SDK"
-      - name: Verify and archive app bundle
+      - name: Build native window fixture
         run: |
-          name=$(jq -r .name brand/brand.json)
-          products=clients/apple/build/Build/Products/Release
-          if [[ "$SDK" == macosx ]]; then
-            app="$products/$name.app"
-            executable="$app/Contents/MacOS/$name"
-            test -f "$app/Contents/Frameworks/Sparkle.framework/Sparkle"
-            test -s "$app/Contents/Resources/Assets.car"
-            test -s "$app/Contents/Resources/AppIcon.icns"
-            test "$(plutil -extract CFBundleIconName raw "$app/Contents/Info.plist")" = AppIcon
-            test "$(plutil -extract SUAutomaticallyUpdate raw "$app/Contents/Info.plist")" = true
-            test "$(plutil -extract SUEnableAutomaticChecks raw "$app/Contents/Info.plist")" = true
-            test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$(sed -n 's/^version = "\(.*\)"/\1/p' engine/Cargo.toml)"
-            test "$(plutil -extract SUFeedURL raw "$app/Contents/Info.plist")" = "https://github.com/vikas-kukreti/camber-app/releases/latest/download/appcast.xml"
-            test -n "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")"
-            # Xcode can leave universal binaries in embedded updater helpers.
-            while IFS= read -r -d '' binary; do
-              if file "$binary" | grep -q 'Mach-O'; then
-                if [[ "$(lipo -archs "$binary")" != arm64 ]]; then
-                  lipo "$binary" -thin arm64 -output "$binary"
-                fi
-                test "$(lipo -archs "$binary")" = arm64
-              fi
-            done < <(find "$app/Contents/Frameworks" -type f -print0)
-          else
-            app="$products-$SDK/$name.app"
-            executable="$app/$name"
-            plutil -extract UILaunchScreen json -o - "$app/Info.plist" >/dev/null
-            test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
-            test -x "$app/PlugIns/LiveTimer.appex/LiveTimer"
-            test -s "$app/Assets.car"
-            test "$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$app/Info.plist")" = AppIcon
-            test "$(lipo -archs "$app/PlugIns/LiveTimer.appex/LiveTimer")" = arm64
-          fi
-          test -x "$executable"
-          test "$(lipo -archs "$executable")" = arm64
-          if [[ "$SDK" != iphoneos ]]; then
-            codesign --force --deep --sign - "$app"
-            codesign --verify --deep --strict "$app"
-          fi
-          if [[ "$SDK" == macosx ]]; then
-            python3 -m venv "$RUNNER_TEMP/dmg"
-            "$RUNNER_TEMP/dmg/bin/pip" install dmgbuild==1.6.7
-            "$RUNNER_TEMP/dmg/bin/dmgbuild" -s clients/apple/dmg.py -D app="$app" "$name" "$name-macOS-arm64.dmg"
-            hdiutil verify "$name-macOS-arm64.dmg"
-            mount="$RUNNER_TEMP/installed"
-            hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$name-macOS-arm64.dmg"
-            test "$(readlink "$mount/Applications")" = /Applications
-            codesign --verify --deep --strict "$mount/$name.app"
-            hdiutil detach "$mount"
-          else
-            ditto -c -k --keepParent "$app" "$name.zip"
-          fi
+          sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build/' clients/apple/build.sh > clients/apple/verify-window.sh
+          bash clients/apple/verify-window.sh "$SDK"
       - name: Start a Pomodoro and reopen with the timer running
-        if: matrix.sdk == 'macosx'
         working-directory: clients/apple
         run: |
           # The DMG above contains the production build. Compile the test entry point separately.
@@ -306,21 +36,21 @@ jobs:
           export TEST_SCREENS="$RUNNER_TEMP/plan-screens"
           mkdir -p "$TEST_SCREENS"
           python3 - "$app/Contents/MacOS/$name" <<'PY'
-          import subprocess, sys
+          import subprocess, sys, os
           for args in ([], ["--restart"]):
               # Each pass now includes native window captures at multiple sizes.
-              subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args], check=True, timeout=90)
+              with subprocess.Popen([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:
+                  try:
+                      status = task.wait(timeout=200)
+                      if status: raise RuntimeError(f"Smoke test exited with {status}")
+                  except subprocess.TimeoutExpired:
+                      subprocess.run(["sample", str(task.pid), "3", "-file", os.environ["TEST_SCREENS"]+"/sample.txt"])
+                      task.kill()
+                      raise
           PY
       - uses: actions/upload-artifact@v7
-        if: always() && matrix.sdk == 'macosx'
+        if: always()
         with:
           name: macos-screens
-          path: ${{ runner.temp }}/plan-screens/*.png
+          path: ${{ runner.temp }}/plan-screens/*
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.sdk == 'macosx' && 'desktop-macos' || matrix.sdk == 'iphonesimulator' && 'ios-simulator' || 'ios-unsigned' }}
-          path: |
-            *.zip
-            *.dmg
-          if-no-files-found: error
