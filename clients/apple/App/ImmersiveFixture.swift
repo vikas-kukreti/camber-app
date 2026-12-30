@@ -8,6 +8,15 @@ import SwiftUI
 func runImmersiveFixture(_ store: Store, expanded: Binding<Bool>) async {
     let environment = ProcessInfo.processInfo.environment
     guard let mode = environment["TEST_IMMERSIVE"] else { return }
+    if mode == "seed" {
+        if store.plan.session != nil { expanded.wrappedValue = true; return }
+        store.save(Item(title: "Write the project brief", day: Date.now.day, minutes: 25)) {
+            if let task = store.plan.tasks.first(where: { $0.title == "Write the project brief" }) {
+                store.start(task) { expanded.wrappedValue = true }
+            }
+        }
+        return
+    }
     let kind = environment["TEST_CASE"] ?? "running"
     let long = "Review the annotated research notes and prepare the final presentation for the product design workshop"
     let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset

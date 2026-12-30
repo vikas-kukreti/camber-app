@@ -107,7 +107,7 @@ struct PlannerApp: App {
                 #if FOCUS_SHORTCUT_TEST
                 let enlarged = ProcessInfo.processInfo.arguments.contains("-enlarged")
                 MobileAgenda(store: store)
-                    .frame(width: 320, height: enlarged ? 568 : nil)
+                    .frame(width: ProcessInfo.processInfo.environment["TEST_IMMERSIVE"] == nil ? 320 : nil, height: enlarged ? 568 : nil)
                     .dynamicTypeSize(enlarged ? .accessibility3 : .large)
                 #else
                 MobileAgenda(store: store)
