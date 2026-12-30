@@ -127,6 +127,7 @@ def capture_immersive(name, topic, hidden):
 def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_key=None):
     if compact:
         tap("Timer options")
+    requested = time.monotonic()
     enter_immersive()
     entered = time.monotonic()
     (w, h), texts, boxes = capture_immersive(name, topic, hidden)
@@ -144,12 +145,12 @@ def immersive(name, topic, *, hidden=False, compact=False, paused=False, exit_ke
             assert all(abs(b - a - delta) <= 1 for a, b, delta in zip(before, after, (dx, dy, dx, dy))), \
                 (boxes, shifted)
     if name == "06-immersive-light":
-        for second in (56, 63):
-            time.sleep(max(0, entered + second - time.monotonic()))
+        for second, deadline in ((53, requested + 53), (63, entered + 63)):
+            time.sleep(max(0, deadline - time.monotonic()))
             _, current, measured = capture_immersive(f"{name}-{second}", topic, hidden)
             print(name, second, current, measured, flush=True)
             assert current[1] != texts[1]
-            if second == 56: assert measured == boxes
+            if second == 53: assert measured == boxes
             else: assert measured[0][0] < boxes[0][0] and measured[0][1] < boxes[0][1]
     if exit_key:
         shell("input", "keyevent", exit_key)
