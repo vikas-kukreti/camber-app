@@ -941,13 +941,29 @@ def long_agenda():
     subprocess.run(["adb", "shell", "-T", f"run-as {package} sh -c 'cat > files/plan.json'"],
                    input=json.dumps(plan).encode(), timeout=15, check=True)
 
+    def settled_row_top():
+        # This title stays between the bars even at the bottom of the list
+        # on both the gesture and three-button emulators.
+        deadline = time.monotonic() + 6
+        previous = None
+        while time.monotonic() < deadline:
+            top = find("Plan the team workshop", ("text",))[1]
+            if top != previous:
+                previous, since = top, time.monotonic()
+            elif time.monotonic() - since >= .25:
+                return top
+            time.sleep(.1)
+        raise AssertionError(f"Agenda did not settle in {theme}: last row position {previous}")
+
     def scroll_to(offset):
-        # Measure against a row that stays clear of both bars. Reconcile touch
-        # slop and dropped moves before capturing on slower emulators.
-        for _ in range(3):
-            distance = offset - (anchor - find("Start Go for a walk")[1])
+        shift = anchor - settled_row_top()
+        for _ in range(5):
+            distance = offset - shift
             if abs(distance) <= 8 * dp:
                 return
+            # A fling can reach the end. Correct in either direction without
+            # dragging into the system bars, even after a full overshoot.
+            distance = max(-height // 4, min(height // 4, distance))
             x, y = width // 2, height // 2
             shell("cmd", "input", "motionevent", "DOWN", x, y)
             try:
@@ -955,11 +971,10 @@ def long_agenda():
                 shell("cmd", "input", "motionevent", "MOVE", x, y)
                 y -= distance
                 shell("cmd", "input", "motionevent", "MOVE", x, y)
-                time.sleep(.2)  # Settle velocity before releasing.
-                shell("cmd", "input", "motionevent", "MOVE", x, y)
             finally:
-                shell("cmd", "input", "motionevent", "UP", x, y)
-        shift = anchor - find("Start Go for a walk")[1]
+                # ScrollView keeps the drag distance and discards release velocity.
+                shell("cmd", "input", "motionevent", "CANCEL", x, y)
+            shift = anchor - settled_row_top()
         assert abs(shift - offset) <= 8 * dp, (theme, offset, shift)
 
     saved = {key: shell("settings", "get", "secure", key)
@@ -972,7 +987,7 @@ def long_agenda():
                 shell("settings", "put", "secure", key, int(high))
             shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
             play = find("Start Water the plants")
-            anchor = find("Start Go for a walk")[1]
+            anchor = settled_row_top()
             heading = check_tab("Today")
             dock = find("Open Progress")
             add = find("Add task", role="android.widget.ImageButton")
@@ -986,7 +1001,7 @@ def long_agenda():
             scroll_to(center)
             name = f"agenda-{theme}-half-green"
             capture(name)
-            shift = anchor - find("Start Go for a walk")[1]
+            shift = anchor - settled_row_top()
             assert abs(shift - center) <= 8 * dp, (name, center, shift)
             assert check_tab("Today") == heading and find("Open Progress") == dock
             with Image.open(out / f"{name}.png") as image:
@@ -1006,9 +1021,24 @@ def long_agenda():
                                                  ink.crop((1, 0, ink.width, ink.height)))
                     assert edge.getextrema()[1] > 55, (name, bounds)
             if not high:
-                shell("input", "swipe", width // 2, height * 7 // 10, width // 2, height // 5, 480)
+                # A swipe can leave the last task visible before the list reaches
+                # its limit. Confirm that another swipe leaves both rows in place.
+                previous = None
+                confirmed = False
+                for _ in range(5):
+                    shell("input", "swipe", width // 2, height * 7 // 10, width // 2, height // 5, 480)
+                    top = settled_row_top()
+                    if not device(packageName=package, description="Start Write project brief").exists:
+                        continue
+                    last = find("Start Write project brief")
+                    if (top, last) == previous and last[3] + 16 * dp <= add[1]:
+                        confirmed = True
+                        break
+                    previous = top, last
                 capture(f"agenda-{theme}-end")
+                assert confirmed, (theme, "Agenda did not reach a stable end", previous)
                 last = find("Start Write project brief")
+                assert last == previous[1], (theme, previous, last)
                 assert last[3] + 16 * dp <= add[1] and find("Open Progress") == dock
     finally:
         for key, value in saved.items():
