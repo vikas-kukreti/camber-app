@@ -108,7 +108,7 @@ struct PlanSidebar: View {
             action()
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 17)).controlSymbol().frame(width: 20)
+                Image(systemName: symbol).font(.system(size: 19)).controlSymbol().frame(width: 22)
                 if !iconsOnly {
                     Text(title).lineLimit(1)
                     Spacer(minLength: 0)

@@ -23,7 +23,9 @@ on Mac and Windows or the bottom bar on iPhone and Android. In a narrow desktop
 window, hover over an icon to see its name. On phones, swipe left or right across the page
 to switch tabs. The timer stays in place. **Today** always shows the current
 local day. In short phone windows you can find these
-shortcuts in **…**. On Today, **Up next** and **Suggestions** use your
+shortcuts in **…**. On desktop, the task you’re focusing on stays at the top of
+Today. Use the compact timer at the bottom of any page to pause, resume or finish.
+On Today, **Up next** and **Suggestions** use your
 schedule, recent work and resume notes to pick the same task. The caption
 beside **Up next** shows the duration or **Count up**. Press play to start.
 On an empty day, use the start button to focus without a task.
@@ -42,8 +44,8 @@ On an empty day, use the start button to focus without a task.
   A repeat marked **preview** links to its next open occurrence.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
-- **Suggestions.** On Today, open **… → Suggestions** to pick a task to focus on,
-  bring an Inbox item into your day or reschedule earlier work. Recommendations
+- **Suggestions.** Open **Suggestions** in the desktop sidebar or **… → Suggestions**
+  on your phone to pick a task, bring an Inbox item into your day or reschedule earlier work. Recommendations
   use your schedule and recent focus history locally. Try five minutes if
   you're having trouble starting.
 - **Overdue.** Unfinished tasks from previous days stay expanded on Today,

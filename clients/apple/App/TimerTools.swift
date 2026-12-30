@@ -26,6 +26,25 @@ extension Session {
 }
 
 #if os(macOS)
+struct TimerProgress: View {
+    let session: Session
+    let remaining: TimeInterval
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        let signal = session.style.signal(scheme)
+        let duration = max(1, Double(session.end - session.start) / 1000)
+        let elapsed = session.preparing ? 0 : min(1, max(0, 1 - remaining / duration))
+        Capsule().fill(signal.opacity(0.2))
+            .overlay {
+                Capsule().fill(signal)
+                    .scaleEffect(x: CGFloat(elapsed), y: 1, anchor: direction == .rightToLeft ? .trailing : .leading)
+            }
+            .opacity(session.preparing ? 0 : 1).accessibilityHidden(true)
+    }
+}
+
 // Both window sizes use the same symbol, type and capsule. Reserve the longer
 // toggle label so pausing cannot shift the other buttons or the task title.
 struct TimerActionLabel: View {
@@ -35,7 +54,7 @@ struct TimerActionLabel: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 7) {
             session.actionIcon(primary: primary)
             if primary {
                 Text(Design.resumeTimer).hidden().overlay { Text(session.toggleLabel) }
@@ -43,6 +62,7 @@ struct TimerActionLabel: View {
                 Text(session.finishLabel)
             }
         }
+        .transaction { $0.animation = nil }
         .font(Design.actionLabel)
         .padding(.horizontal, 12)
         .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
@@ -86,7 +106,7 @@ struct TimerTools: View {
         #if os(iOS)
             guard live, motion.acceptsControls, store.current(session, task: task) else { return }
         #else
-            guard store.plan.session?.id == session.id else { return }
+            guard store.current(session, task: task) else { return }
         #endif
         action()
     }

@@ -7,14 +7,12 @@
     // The two stationary bars sample the same scrolling layer. AppKit's
     // background filter leaves a blank canvas unchanged and does not filter
     // controls above it. Keep the view hit-testable over covered task buttons.
-    struct MacBackdrop: NSViewRepresentable {
-        var forceOpaque = false
+    private struct MacBackdrop: NSViewRepresentable {
         @Environment(\.colorScheme) private var scheme
-        @Environment(\.accessibilityReduceTransparency) private var opaque
-        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.opaquePlan) private var opaque
 
         final class Backdrop: NSView {
-            let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 14])
+            let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 18])
             override var mouseDownCanMoveWindow: Bool { true }
         }
 
@@ -26,7 +24,7 @@
         }
 
         func updateNSView(_ view: Backdrop, context: Context) {
-            if let blur = view.blur, !opaque && !forceOpaque && contrast != .increased {
+            if let blur = view.blur, !opaque {
                 view.layer?.backgroundColor = nil
                 if view.backgroundFilters.isEmpty { view.backgroundFilters = [blur] }
             } else {
@@ -47,8 +45,6 @@
         @State private var bottom: CGFloat = 0
         #if FOCUS_SMOKE_TEST
         @State private var forceOpaque = false
-        #else
-        private let forceOpaque = false
         #endif
 
         var body: some View {
@@ -65,18 +61,19 @@
             }
             .overlay(alignment: .top) {
                 header().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    .background { MacBackdrop(forceOpaque: forceOpaque).ignoresSafeArea(.container, edges: .top) }
+                    .background { MacBackdrop().ignoresSafeArea(.container, edges: .top) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }
                     .accessibilitySortPriority(1)
             }
             .overlay(alignment: .bottom) {
                 footer().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    .background { MacBackdrop(forceOpaque: forceOpaque) }
+                    .background { MacBackdrop() }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
                     .accessibilitySortPriority(-1)
             }
             .modifier(MacScrollEdges())
             #if FOCUS_SMOKE_TEST
+            .environment(\.forceOpaquePlan, forceOpaque)
             .onReceive(ClockRenderProbe.transparency) { forceOpaque = $0 }
             #endif
         }
@@ -90,6 +87,87 @@
             } else {
                 content
             }
+        }
+    }
+
+    // Outside a native Form, AppKit puts the switch next to its label.
+    // Keep every switch aligned with the other values, including long labels.
+    struct MacFormSwitch: ToggleStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: 12) {
+                configuration.label
+                    .frame(maxWidth: .infinity, minHeight: Design.desktopTarget, alignment: .leading)
+                    .contentShape(Rectangle()).onTapGesture { configuration.isOn.toggle() }
+                    .accessibilityHidden(true)
+                Toggle(configuration).labelsHidden().toggleStyle(.switch)
+            }
+        }
+    }
+
+    struct MacFormGroup<Fields: View>: View {
+        @ViewBuilder let fields: () -> Fields
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 4) { fields() }
+                .font(Design.actionLabel).toggleStyle(MacFormSwitch())
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+        }
+    }
+
+    struct MacFormDivider: View {
+        @Environment(\.colorScheme) private var scheme
+        var body: some View {
+            Rectangle().fill(Design.edge(scheme)).frame(height: 1)
+                .accessibilityHidden(true)
+        }
+    }
+
+    struct MacChoiceRow<Value: Hashable>: View {
+        let label: String
+        let options: [Value]
+        @Binding var selection: Value
+        let title: (Value) -> String
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Menu {
+                Picker(label, selection: $selection) {
+                    ForEach(options, id: \.self) { value in Text(title(value)).tag(value) }
+                }.labelsHidden().pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 8) {
+                    Text(label).foregroundStyle(Design.ink(scheme))
+                    Spacer(minLength: 4)
+                    Text(title(selection)).font(Design.detailLabel)
+                    Image(systemName: "chevron.down").font(.system(size: 12)).controlSymbol()
+                }.foregroundStyle(Design.muted(scheme))
+                    .frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
+            }.menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
+                .accessibilityLabel(label).accessibilityValue(title(selection))
+        }
+    }
+
+    struct MacPreset: View {
+        let label: String
+        let selected: Bool
+        let choose: () -> Void
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Button(action: choose) {
+                Text(label).font(Design.actionLabel)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .foregroundStyle(selected ? Design.canvas(scheme) : Design.ink(scheme))
+                    .background(selected ? Design.focusSignal(scheme) : Design.canvas(scheme), in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(selected ? Color.clear : Design.edge(scheme))
+                            .allowsHitTesting(false)
+                    }
+                    .frame(minHeight: Design.desktopTarget)
+            }.buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
 
@@ -166,10 +244,8 @@
                     } else {
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
                     }
-                    Image(systemName: "chevron.down").font(.caption).controlSymbol()
-                }.font(Design.actionLabel).foregroundStyle(Design.ink(scheme))
-                    .padding(.horizontal, 10).frame(minHeight: 32)
-                    .controlCapsule(Design.selection(scheme), scheme: scheme)
+                    Image(systemName: "chevron.down").font(.system(size: 12)).controlSymbol()
+                }.font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
                     .frame(minHeight: Design.desktopTarget)
             }.buttonStyle(Press())
                 .accessibilityLabel("Day")

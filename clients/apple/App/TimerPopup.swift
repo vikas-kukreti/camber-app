@@ -24,7 +24,7 @@
                 show(title, detail, session.style, session.resting ? Design.skipBreak : "Pause") { [weak store] in
                     guard let store, store.plan.session?.id == session.id else { return }
                     if session.resting { store.stop(session) }
-                    else { store.send("pause", ["target": session.id]) }
+                    else { store.togglePause(session) }
                 }
             } else if let previous = old.session, plan.breakPrompt != nil || (expired?.rest == 0 && !previous.resting) {
                 let prompt = plan.breakPrompt

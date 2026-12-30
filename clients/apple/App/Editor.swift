@@ -25,6 +25,10 @@ private struct DurationPreset: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        #if os(macOS)
+        MacPreset(label: "\(minutes)m", selected: selected, choose: choose)
+            .accessibilityLabel("\(minutes) minutes")
+        #else
         Button(action: choose) {
             Text("\(minutes)m").font(Design.actionLabel)
                 .frame(maxWidth: .infinity, minHeight: 38)
@@ -33,6 +37,7 @@ private struct DurationPreset: View {
                 .frame(minHeight: Design.controlTarget)
         }.buttonStyle(Press()).accessibilityLabel("\(minutes) minutes")
             .accessibilityAddTraits(selected ? .isSelected : [])
+        #endif
     }
 }
 
@@ -47,6 +52,16 @@ private struct ChoiceSegments<Value: Hashable>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        #if os(macOS)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        layout {
+            ForEach(options, id: \.self) { option in
+                MacPreset(label: title(option), selected: option == selection) {
+                    if selection != option { selection = option }
+                }
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel(label)
+        #else
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
         layout {
             ForEach(options, id: \.self) { option in
@@ -60,6 +75,7 @@ private struct ChoiceSegments<Value: Hashable>: View {
             }
         }.padding(3).background(Design.selection(scheme), in: RoundedRectangle(cornerRadius: 12))
             .accessibilityElement(children: .contain).accessibilityLabel(label)
+        #endif
     }
 }
 
@@ -168,37 +184,50 @@ struct Editor: View {
     }
 
     private var schedule: some View {
+        #if os(macOS)
+        MacFormGroup {
+            LabeledContent("Day") {
+                MacDayPicker(selection: day, inbox: item.day.isEmpty, clear: { item.moveToInbox() })
+            }
+            MacFormDivider()
+            Toggle("Time slot", isOn: hasTime)
+            if item.minute != nil {
+                DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
+                    .frame(minHeight: Design.desktopTarget)
+            }
+            MacFormDivider()
+            MacChoiceRow(label: "Repeat", options: Item.repeatOptions, selection: Binding(
+                get: { item.repeat }, set: { item.setRepeat($0, defaultDay: defaultDay) }
+            ), title: Item.repeatLabel)
+            scheduleHint.font(Design.detailLabel)
+        }
+        #else
         Section {
-            #if os(macOS)
-                LabeledContent("Day") {
-                    MacDayPicker(selection: day, inbox: item.day.isEmpty, clear: { item.moveToInbox() })
-                }
-            #else
-                repeatPicker
-                Toggle("Schedule for a day", isOn: Binding(
-                    get: { !item.day.isEmpty },
-                    set: { enabled in
-                        if enabled { item.day = defaultDay } else { item.moveToInbox() }
-                    }))
-                if !item.day.isEmpty { DatePicker("Day", selection: day, displayedComponents: .date) }
-            #endif
+            repeatPicker
+            Toggle("Schedule for a day", isOn: Binding(
+                get: { !item.day.isEmpty },
+                set: { enabled in
+                    if enabled { item.day = defaultDay } else { item.moveToInbox() }
+                }))
+            if !item.day.isEmpty { DatePicker("Day", selection: day, displayedComponents: .date) }
             Toggle("Time slot", isOn: hasTime)
             if item.minute != nil {
                 DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
             }
-            #if os(macOS)
-                repeatPicker
-            #endif
-        } footer: {
-            if item.day.isEmpty {
-                Text("Choose a time or repeat to set a start day. Otherwise, this task stays in Inbox.")
-                    .foregroundStyle(Design.muted(scheme))
-            } else if item.id.isEmpty && item.needsDateReview {
-                Text("This date is in the past. Saving will also show this task as overdue on Today.")
-                    .foregroundStyle(Design.muted(scheme))
-            }
-        }.listRowBackground(Design.surface(scheme))
+        } footer: { scheduleHint }.listRowBackground(Design.surface(scheme))
+        #endif
     }
+
+    @ViewBuilder private var scheduleHint: some View {
+        if item.day.isEmpty {
+            Text("Choose a time or repeat to set a start day. Otherwise, this task stays in Inbox.")
+                .foregroundStyle(Design.muted(scheme))
+        } else if item.id.isEmpty && item.needsDateReview {
+            Text("This date is in the past. Saving will also show this task as overdue on Today.")
+                .foregroundStyle(Design.muted(scheme))
+        }
+    }
+    #if os(iOS)
     @ViewBuilder private var repeatPicker: some View {
         let choices = Picker("Repeat", selection: Binding(
             get: { item.repeat },
@@ -208,26 +237,23 @@ struct Editor: View {
                 Text(Item.repeatLabel(option)).tag(option)
             }
         }
-        #if os(iOS)
-            // A menu-style Picker only accepts taps on its short inner button.
-            let value = Item.repeatLabel(item.repeat)
-            Menu {
-                choices.pickerStyle(.inline).labelsHidden()
-            } label: {
-                LabeledContent("Repeat") {
-                    HStack(spacing: 5) {
-                        Text(value)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
-                    }.foregroundStyle(Design.muted(scheme))
-                }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                    .contentShape(Rectangle())
-            }.buttonStyle(.plain).menuOrder(.fixed)
-                .accessibilityLabel("Repeat").accessibilityValue(value)
-                .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
-        #else
-            choices.pickerStyle(.menu)
-        #endif
+        // A menu-style Picker only accepts taps on its short inner button.
+        let value = Item.repeatLabel(item.repeat)
+        Menu {
+            choices.pickerStyle(.inline).labelsHidden()
+        } label: {
+            LabeledContent("Repeat") {
+                HStack(spacing: 5) {
+                    Text(value)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
+                }.foregroundStyle(Design.muted(scheme))
+            }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).menuOrder(.fixed)
+            .accessibilityLabel("Repeat").accessibilityValue(value)
+            .listRowInsets(EdgeInsets(top: 2, leading: 16, bottom: 2, trailing: 16))
     }
+    #endif
     private func save() {
         guard canSave else { return }
         if !item.id.isEmpty && store.plan.tasks.first(where: { $0.id == item.id })?.version != item.version {
@@ -325,42 +351,59 @@ struct Editor: View {
         #endif
     }
 
-    private var taskForm: some View {
+    private var taskFields: some View {
+        #if os(macOS)
+        ScrollSheet(vertical: 12, spacing: 10) {
+            Text(title).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                .padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
+        } footer: {
+            actions.font(Design.actionLabel)
+        } content: {
+            VStack(alignment: .leading, spacing: 12) {
+                MacFormGroup {
+                    TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
+                        .labelsHidden().textFieldStyle(.plain).font(Design.taskHeading)
+                        .focused($input, equals: .title).accessibilityLabel("Task name")
+                        .frame(minHeight: Design.controlTarget).onSubmit(save)
+                    if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
+                    MacFormDivider()
+                    taskContent
+                    if !showDetails {
+                        MacFormDivider()
+                        scheduleSummary
+                    }
+                }
+                if showDetails {
+                    MacFormGroup { durationFields }
+                    schedule
+                }
+            }
+        }.foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
+            .frame(width: 480, height: expanded ? 500 : 290)
+        #else
         Form {
             Section {
-                #if os(iOS)
-                    if titleInForm { Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader) }
-                #endif
+                if titleInForm { Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader) }
                 TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
                     .labelsHidden().focused($input, equals: .title)
-                    #if os(iOS)
-                        .font(Design.summaryHeading)
-                        .accessibilityLabel("Task name")
-                        .textInputAutocapitalization(.sentences)
-                    #else
-                        .font(Design.taskHeading)
-                    #endif
+                    .font(Design.summaryHeading)
+                    .accessibilityLabel("Task name")
+                    .textInputAutocapitalization(.sentences)
                     .frame(minHeight: Design.controlTarget).submitLabel(.done).onSubmit(save)
                 if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
-                #if os(iOS)
-                    if !showDetails { scheduleSummary }
-                #endif
+                if !showDetails { scheduleSummary }
                 taskContent
                 if showDetails { durationFields }
-                #if os(macOS)
-                    if !showDetails { scheduleSummary }
-                #endif
-            } header: {
-                #if os(macOS)
-                    Text(title).font(Design.sectionHeading)
-                #endif
-            }.listRowBackground(Design.surface(scheme))
+            } header: { EmptyView() }.listRowBackground(Design.surface(scheme))
             if showDetails { schedule }
-            #if os(iOS)
-                deleteTask.listRowBackground(Design.surface(scheme))
-            #endif
+            deleteTask.listRowBackground(Design.surface(scheme))
         }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
+        #endif
+    }
+
+    private var taskForm: some View {
+        taskFields
             .onAppear { if item.id.isEmpty { input = .title } }
             .disabled(saving)
             .alert(Design.taskChanged, isPresented: $confirmCopy) {
@@ -374,13 +417,6 @@ struct Editor: View {
             .animation(reduced ? nil : Design.arrivalMotion, value: item.day.isEmpty)
             #if os(macOS)
                 .interactiveDismissDisabled(dirty || saving)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    actions.buttonStyle(.bordered).disabled(saving)
-                        .padding(.horizontal, 20).padding(.vertical, 12)
-                        .frame(maxWidth: .infinity)
-                        .background { MacBackdrop() }
-                }
-                .frame(width: 460, height: expanded ? 460 : 290)
             #else
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {
@@ -650,8 +686,13 @@ struct FocusDuration: View {
         } footer: {
             Button(action: start) {
                 Label(Design.startFocus, systemImage: "play.fill").font(Design.sectionHeading)
+                    #if os(macOS)
+                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(Design.canvas(scheme))
+                    .background(Design.focusSignal(scheme), in: Capsule())
+                    #else
                     .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(.white)
                     .background(actionFill, in: Capsule())
+                    #endif
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
         } content: {
@@ -693,7 +734,8 @@ struct FocusDuration: View {
             .disabled(starting).interactiveDismissDisabled(starting)
             .onAppear { countUp = store.preferredMinutes == 0; select(nil) }
             #if os(macOS)
-                .frame(width: 440, height: 460)
+                .toggleStyle(MacFormSwitch()).font(Design.actionLabel)
+                .frame(width: 440, height: 500)
             #else
                 .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(480), .large]).presentationDragIndicator(.visible)
             #endif
@@ -745,9 +787,11 @@ struct Preferences: View {
     }
 
     var body: some View {
+        #if os(iOS)
         let title = Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
             .padding(.horizontal, 20).padding(.top, 12)
         let close = BackToPlan(action: back).padding(.horizontal)
+        #endif
         Group {
             #if os(iOS)
                 ScrollStage {
@@ -760,14 +804,21 @@ struct Preferences: View {
                 }
             #else
                 MacScrollStage {
-                    VStack(alignment: .leading, spacing: 0) {
-                        close
-                        title.padding(.bottom, 8)
-                            .frame(maxWidth: Design.desktopWidth, alignment: .leading)
-                            .frame(maxWidth: .infinity)
-                    }
+                    HStack(spacing: 12) {
+                        Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        BackToPlan(action: back).keyboardShortcut(.cancelAction)
+                    }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+                        .frame(maxWidth: Design.desktopWidth)
                 } footer: { EmptyView() } pages: { _ in
-                    settingsForm.frame(maxWidth: Design.desktopWidth)
+                    ScrollView {
+                        settingsForm
+                            .onGeometryChange(for: Bool.self) { proxy in
+                                proxy.frame(in: .scrollView).minY >= -1
+                            } action: { atTop = $0 }
+                            .padding(.horizontal, 20).padding(.bottom, 20)
+                            .frame(maxWidth: Design.desktopWidth)
+                    }
                 }
             #endif
         }
@@ -800,6 +851,75 @@ struct Preferences: View {
         }
     }
 
+    #if os(macOS)
+    private var focusSettings: some View {
+        MacFormGroup {
+            MacChoiceRow(label: "Default timer", options: [5, 10, 15, 20, 25, 30, 45, 60, 90, 0],
+                         selection: $store.preferredMinutes) {
+                $0 == 0 ? "Count up" : Design.durationText($0)
+            }
+            Text(store.preferredMinutes == 0 ? "Count up until you stop. Automatic breaks are off for this timer."
+                 : "Tasks with an estimate use it for their countdown.")
+                .font(Design.detailLabel).foregroundStyle(Design.muted(scheme)).padding(.bottom, 8)
+            MacFormDivider()
+            Text(Design.breakAfter).padding(.top, 8)
+            ChoiceSegments(label: Design.breakAfter, options: [0, 5, 10], selection: Binding(
+                get: { store.plan.rest },
+                set: { store.send("rest", ["minutes": $0]) })
+            ) { $0 == 0 ? "Off" : "\($0) min" }
+            Toggle("Break every 30 min", isOn: Binding(
+                get: { store.plan.rest > 0 && store.plan.intervals },
+                set: { store.send("intervals", ["value": $0]) }))
+                .disabled(store.plan.rest == 0)
+            if store.plan.intervals && store.plan.rest > 0 {
+                Text("Longer sessions resume automatically after each break until focus time runs out.")
+                    .font(Design.detailLabel).foregroundStyle(Design.muted(scheme)).padding(.bottom, 8)
+            }
+            MacFormDivider()
+            Toggle("Keep tasks open", isOn: Binding(
+                get: { store.plan.keepOpen }, set: { store.send("keepOpen", ["value": $0]) }))
+            Text("When time runs out, leave the task open until you finish it.")
+                .font(Design.detailLabel).foregroundStyle(Design.muted(scheme)).padding(.bottom, 4)
+        }
+    }
+
+    private var settingsForm: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if syncFirst { syncSection }
+            focusSettings
+            MacFormGroup {
+                Toggle("Hide timer digits", isOn: $store.hideTime)
+                MacFormDivider()
+                Toggle(Design.timerSounds, isOn: Binding(
+                    get: { store.plan.sounds }, set: { store.send("sounds", ["value": $0]) }))
+                MacFormDivider()
+                DisclosureGroup("Silence distractions") { quietInstructions }
+                    .frame(minHeight: Design.desktopTarget)
+            }
+            MacFormGroup {
+                let goals = Set([0, 25, 30, 60, 90, 120, 180, 240, store.plan.goal])
+                MacChoiceRow(label: "Daily focus goal", options: goals.sorted(), selection: Binding(
+                    get: { store.plan.goal }, set: { store.send("goal", ["minutes": $0]) })
+                ) { $0 == 0 ? "Off" : Design.durationText($0) }
+                MacFormDivider()
+                Toggle(Design.anytimeReminder, isOn: Binding(
+                    get: { store.plan.reminder >= 0 },
+                    set: { store.send("reminder", ["minute": $0 ? 540 : -1]) }))
+                if store.plan.reminder >= 0 {
+                    DatePicker("Reminder time", selection: reminderTime, displayedComponents: .hourAndMinute)
+                        .frame(minHeight: Design.desktopTarget)
+                }
+            }
+            MacFormGroup {
+                QuickShortcutSetting(panel: store.quickPanel)
+            }
+            if !syncFirst { syncSection }
+            if !store.error.isEmpty && store.error != store.plan.syncDetail {
+                Text(store.error).foregroundStyle(Design.danger(scheme))
+            }
+        }
+    }
+    #else
     private var settingsForm: some View {
         Form {
             if syncFirst { syncSection }
@@ -808,13 +928,7 @@ struct Preferences: View {
                     get: { store.plan.rest },
                     set: { store.send("rest", ["minutes": $0]) })
                 ) { $0 == 0 ? "Off" : "\($0) min" }
-                    #if os(iOS)
                     .background { if !syncFirst { ScrollTop(atTop: $atTop) } }
-                    #else
-                    .onGeometryChange(for: Bool.self) { proxy in
-                        proxy.frame(in: .scrollView).minY >= -1
-                    } action: { atTop = $0 }
-                    #endif
                 Toggle("Break every 30 min", isOn: Binding(
                     get: { store.plan.rest > 0 && store.plan.intervals },
                     set: { store.send("intervals", ["value": $0]) }))
@@ -852,17 +966,7 @@ struct Preferences: View {
                 Toggle(Design.timerSounds, isOn: Binding(
                     get: { store.plan.sounds },
                     set: { store.send("sounds", ["value": $0]) }))
-                DisclosureGroup("Silence distractions") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("\(appName) can’t turn on Do Not Disturb. Open Control Center → Focus and choose a duration next to Do Not Disturb.")
-                        #if os(iOS)
-                            Text("For automatic quiet while using \(appName), go to Settings → Focus, choose a Focus, then Add Schedule → App → \(appName).")
-                        #else
-                            Text("For automatic quiet while using \(appName), go to System Settings → Focus, choose a Focus, then Add Schedule → App → \(appName).")
-                        #endif
-                        Text("This follows the app, including planning and breaks. Allow notifications from \(appName) in that Focus for timer alerts.")
-                    }.font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
-                }
+                DisclosureGroup("Silence distractions") { quietInstructions }
             }.listRowBackground(Design.surface(scheme))
             Section("Reminders") {
                 let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
@@ -876,11 +980,6 @@ struct Preferences: View {
                     }
                 }
             }.listRowBackground(Design.surface(scheme))
-            #if os(macOS)
-                Section("Quick capture") {
-                    QuickShortcutSetting(panel: store.quickPanel)
-                }.listRowBackground(Design.surface(scheme))
-            #endif
             if !syncFirst { syncSection }
             #if os(iOS)
                 if previewBuild > PreviewUpdates.installed {
@@ -894,13 +993,21 @@ struct Preferences: View {
                 Text(store.error).foregroundStyle(Design.danger(scheme))
             }
         }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
-            #if os(macOS)
-            .environment(\.defaultMinListRowHeight, Design.desktopTarget)
-            #endif
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
+            .scrollDismissesKeyboard(.interactively)
+    }
+    #endif
+
+    private var quietInstructions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(appName) can’t turn on Do Not Disturb. Open Control Center → Focus and choose a duration next to Do Not Disturb.")
             #if os(iOS)
-                .scrollDismissesKeyboard(.interactively)
+                Text("For automatic quiet while using \(appName), go to Settings → Focus, choose a Focus, then Add Schedule → App → \(appName).")
+            #else
+                Text("For automatic quiet while using \(appName), go to System Settings → Focus, choose a Focus, then Add Schedule → App → \(appName).")
             #endif
+            Text("This follows the app, including planning and breaks. Allow notifications from \(appName) in that Focus for timer alerts.")
+        }.font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
     }
 
     private var syncStatus: String {
@@ -912,10 +1019,19 @@ struct Preferences: View {
     }
 
     private var syncSection: some View {
-        Section {
+        #if os(macOS)
+        MacFormGroup { syncFields }
+        #else
+        Section { syncFields }.listRowBackground(Design.surface(scheme))
+        #endif
+    }
+
+    @ViewBuilder private var syncFields: some View {
             LabeledContent(Design.syncDevices, value: syncStatus)
                 #if os(iOS)
                     .background { if syncFirst { ScrollTop(atTop: $atTop) } }
+                #else
+                    .frame(minHeight: Design.desktopTarget)
                 #endif
             Text(store.plan.issue.isEmpty ? store.plan.syncDetail : store.plan.issue).font(Design.detailLabel)
                 .foregroundStyle(store.plan.syncNeedsAttention ? Design.pauseSignal(scheme) : Design.muted(scheme))
@@ -929,8 +1045,13 @@ struct Preferences: View {
                     tokenField.textInputAutocapitalization(.never)
                 }
             #else
-                serverField
-                tokenField
+                MacFormDivider()
+                LabeledContent("Server URL") {
+                    serverField.labelsHidden().frame(maxWidth: 320)
+                }.frame(minHeight: Design.desktopTarget)
+                LabeledContent("Pairing token") {
+                    tokenField.labelsHidden().frame(maxWidth: 320)
+                }.frame(minHeight: Design.desktopTarget)
             #endif
             if !store.plan.url.isEmpty {
                 Text(Design.disconnectHint).font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
@@ -947,7 +1068,6 @@ struct Preferences: View {
                         .formAction(primary: true).keyboardShortcut(.defaultAction)
                 }.buttonStyle(.bordered)
             }
-        }.listRowBackground(Design.surface(scheme))
     }
 
     private var reminderTime: Binding<Date> {

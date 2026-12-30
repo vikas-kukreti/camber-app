@@ -25,7 +25,11 @@ struct DaySuggestions: View {
                 Button { dismiss(); focus(task, suggestion.minutes) } label: {
                     Label("Start \(suggestion.minutes) min", systemImage: "play.fill")
                         .padding(.horizontal, 16).frame(minHeight: Design.controlTarget)
+                        #if os(macOS)
+                        .foregroundStyle(Design.canvas(scheme)).background(Design.focusSignal(scheme), in: Capsule())
+                        #else
                         .foregroundStyle(.white).background(actionFill, in: Capsule())
+                        #endif
                 }
                 if suggestion.minutes != 5 {
                     Button { dismiss(); focus(task, 5) } label: {
@@ -34,7 +38,11 @@ struct DaySuggestions: View {
                 }
             }.buttonStyle(Press()).font(Design.actionLabel).padding(.top, 4)
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            #if os(macOS)
+            .background(Design.featuredField(scheme), in: RoundedRectangle(cornerRadius: Design.bannerRadius))
+            #else
             .background(Design.focusField(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+            #endif
     }
 
     private func add(_ task: Item) {
@@ -76,10 +84,22 @@ struct DaySuggestions: View {
                 layout {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(task.title).font(Design.taskHeading)
+                        #if os(macOS)
+                        if !start && !task.day.isEmpty {
+                            let suffix = task.details.isEmpty ? "" : " · " + task.details
+                            let yesterday = Date.localDay.date(from: task.day).map { Calendar.current.isDateInYesterday($0) } ?? false
+                            let date = Text(yesterday ? Design.yesterday : task.dateLabel).foregroundStyle(Design.danger(scheme))
+                            Text("\(date)\(suffix)").font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
+                                .accessibilityLabel("\(Design.overdue), \(task.dateLabel)\(suffix)")
+                        } else if !task.details.isEmpty {
+                            Text(task.details).font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
+                        }
+                        #else
                         let detail = [!start && !task.day.isEmpty ? task.dateLabel : "", task.details].filter { !$0.isEmpty }
                         if !detail.isEmpty {
                             Text(detail.joined(separator: " · ")).font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
                         }
+                        #endif
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         #if os(macOS)
                         .fixedSize(horizontal: false, vertical: true)
@@ -92,7 +112,11 @@ struct DaySuggestions: View {
                             else { add(task) }
                         } label: {
                             Image(systemName: start ? "play.fill" : "plus")
+                                #if os(macOS)
+                                .font(start ? .system(size: 13) : .system(size: 19, weight: .light))
+                                #else
                                 .font(start ? .system(size: 16) : .title3.weight(.light))
+                                #endif
                                 .frame(width: 36, height: 36).foregroundStyle(Design.taskPlayInk(scheme))
                                 .background(Design.taskPlay(scheme), in: Circle())
                                 .frame(width: Design.controlTarget, height: Design.controlTarget)

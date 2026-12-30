@@ -49,12 +49,11 @@ extension Design {
     }
     static var pageHeading: Font { .custom("GoogleSans-Regular", size: pageTitle, relativeTo: .largeTitle) }
     #if os(macOS)
-        static var agendaHeading: Font { pageHeading.weight(.semibold) }
-        static var emptyHeading: Font { pageHeading }
+        static var agendaHeading: Font { .system(size: 34, weight: .semibold, design: .rounded) }
     #else
         static var agendaHeading: Font { .system(.largeTitle, design: .rounded, weight: .semibold) }
-        static var emptyHeading: Font { .custom("GoogleSans-Regular", size: emptyTitle, relativeTo: .title2) }
     #endif
+    static var emptyHeading: Font { .custom("GoogleSans-Regular", size: emptyTitle, relativeTo: .title2) }
     static var detailLabel: Font { .custom("GoogleSans-Regular", size: metadata, relativeTo: .subheadline) }
     static func captureLabel(day: String, upcoming: Bool = false, selected: Bool = false) -> String {
         if day.isEmpty { return addToInbox }
@@ -68,12 +67,11 @@ extension Design {
     #if os(iOS)
         static var taskHeading: Font { .custom("GoogleSans-Regular", size: mobileTaskTitle, relativeTo: .body) }
         static let taskGap: CGFloat = 4
-        static func detailInk(_ scheme: ColorScheme) -> Color { taskDetail(scheme) }
     #else
         static var taskHeading: Font { .custom("GoogleSans-Regular", size: taskTitle, relativeTo: .body) }
         static let taskGap: CGFloat = 5
-        static func detailInk(_ scheme: ColorScheme) -> Color { muted(scheme) }
     #endif
+    static func detailInk(_ scheme: ColorScheme) -> Color { taskDetail(scheme) }
     static var summaryHeading: Font { .custom("GoogleSans-Regular", size: summaryTitle, relativeTo: .title3) }
     static var actionLabel: Font { .custom("GoogleSans-Regular", size: 15, relativeTo: .callout) }
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
@@ -547,26 +545,6 @@ struct OpenDay: View {
     }
 }
 
-#if os(macOS)
-private struct Dial: View {
-    let fraction: Double
-    let signal: Color
-
-    var body: some View {
-        let weight: CGFloat = 2
-        let inset = weight / 2
-        let progress = min(1, max(0, fraction))
-        ZStack {
-            Circle().inset(by: inset).stroke(signal.opacity(0.21), lineWidth: weight)
-            Circle().inset(by: inset).trim(from: 0, to: CGFloat(progress))
-                .stroke(signal, style: StrokeStyle(lineWidth: weight, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }.accessibilityHidden(true)
-    }
-}
-
-#endif
-
 // Keep the one-second refresh local to the clock or progress indicator. No ticks while paused.
 struct SessionTime<Content: View>: View {
     let session: Session
@@ -689,13 +667,17 @@ struct TimerCard: View {
         }
     }
     private var controls: some View {
-        let running = session.pause == nil
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
             Button {
-                store.send(running ? "pause" : "resume", ["target": session.id])
+                store.togglePause(session)
             } label: {
                 TimerActionLabel(session: session, primary: true, expanded: stackedControls)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        ClockRenderProbe.pauseFrame = $0
+                    }
+                    #endif
             }
             Button(action: finish) {
                 TimerActionLabel(session: session, primary: false, expanded: stackedControls)
@@ -720,14 +702,10 @@ struct TimerCard: View {
                 .transition(.identity)
         }
     }
-    private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
     @ViewBuilder private var progress: some View {
-        if store.hideTime || session.countUp {
-            Circle().inset(by: 2).stroke(signal.opacity(0.32), lineWidth: 2)
-        } else {
+        if !store.hideTime && !session.countUp {
             SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                let fraction = min(1, remaining / (session.preparing ? 5 : duration))
-                Dial(fraction: fraction, signal: signal)
+                TimerProgress(session: session, remaining: remaining).frame(height: 2)
             }.transition(.identity)
         }
     }
@@ -743,23 +721,18 @@ struct TimerCard: View {
         let layout = stackedControls ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
             Button { expand?() } label: {
-                HStack(spacing: 12) {
-                    progress.frame(width: 34, height: 34)
-                        .overlay(Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal).accessibilityHidden(true))
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
+                        .foregroundStyle(signal).frame(width: 24).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
+                        compactTime.foregroundStyle(signal)
                         if let compactTitle {
                             Text(compactTitle)
                                 .lineLimit(1).font(Design.taskHeading)
                         }
-                        compactTime.foregroundStyle(signal)
-                        if session.pause != nil, let task, !task.resumeNote.isEmpty {
-                            Label(task.resumeNote, systemImage: "note.text")
-                                .labelStyle(ControlLabelStyle())
-                                .font(Design.detailLabel).lineLimit(1).foregroundStyle(Design.muted(scheme))
-                                .accessibilityLabel("\(Design.resumeNote): \(task.resumeNote)")
-                        }
-                    }
-                }.frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+                        progress
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
                     .multilineTextAlignment(.leading).contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help("\(Design.expandTimer) · \(session.displayTitle)")
             HStack(spacing: 4) {
@@ -767,8 +740,8 @@ struct TimerCard: View {
                 TimerTools(store: store, session: session, edit: edit, add: add).foregroundStyle(signal)
             }
         }.buttonStyle(Press())
-            .padding(.leading, 16).padding(.trailing, 6)
-            .padding(.vertical, 10)
+            .padding(.leading, 8).padding(.trailing, 6)
+            .padding(.vertical, 8)
     }
     var body: some View {
         if let viewport {
@@ -1067,10 +1040,19 @@ struct TaskRow: View {
     @ViewBuilder private var actions: some View {
         #if os(macOS)
             if let active {
+                if overdue {
+                    MoveToToday(task: task) { act("moveToday") }
+                } else if let schedule {
+                    Button { act("schedule") } label: {
+                        Image(systemName: "calendar.badge.plus").font(.system(size: 18)).controlSymbol()
+                            .foregroundStyle(Design.focusSignal(scheme))
+                            .frame(width: Design.desktopTarget, height: Design.desktopTarget)
+                    }.accessibilityLabel("Move \(task.title) to \(schedule)").help("Move to \(schedule)")
+                }
                 Button { act("expand") } label: {
                     HStack(spacing: 6) {
                         Text(active.style.phase).font(Design.detailLabel)
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").controlSymbol()
+                        Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
                     }
                     .foregroundStyle(active.style.signal(scheme))
                     .fixedSize().frame(minHeight: Design.desktopTarget)

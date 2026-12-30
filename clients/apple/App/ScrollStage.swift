@@ -1,11 +1,39 @@
 import SwiftUI
 
+#if os(macOS)
+    #if FOCUS_SMOKE_TEST
+        private enum OpaquePlan: EnvironmentKey {
+            static let defaultValue = false
+        }
+    #endif
+
+    extension EnvironmentValues {
+        #if FOCUS_SMOKE_TEST
+            var forceOpaquePlan: Bool {
+                get { self[OpaquePlan.self] }
+                set { self[OpaquePlan.self] = newValue }
+            }
+        #endif
+
+        var opaquePlan: Bool {
+            #if FOCUS_SMOKE_TEST
+            if forceOpaquePlan { return true }
+            #endif
+            return accessibilityReduceTransparency || colorSchemeContrast == .increased
+        }
+    }
+#endif
+
 private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     let color: Color
     let shape: S
     let tint: Double
+    #if os(macOS)
+    @Environment(\.opaquePlan) private var opaque
+    #else
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
+    #endif
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -20,7 +48,13 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
                 }
             }
         #else
-            content.background(color, in: shape)
+            // MacScrollStage has already filtered the whole pane, including
+            // the space between the floating surfaces.
+            content.background {
+                shape.fill(color.opacity(opaque ? 1 : tint))
+                    .overlay { shape.strokeBorder(Design.edge(scheme).opacity(0.48), lineWidth: 0.75) }
+                    .allowsHitTesting(false)
+            }
         #endif
     }
 }
@@ -31,21 +65,26 @@ extension View {
     }
 }
 
-#if os(iOS)
-    // The stage already filters the list. Keep these shapes and their
-    // contents in front of that single pass, including the moving selection.
-    struct FloatingPlanSurface: View {
-        @Environment(\.colorScheme) private var scheme
-        @Environment(\.accessibilityReduceTransparency) private var opaque
-        @Environment(\.colorSchemeContrast) private var contrast
+// Both scroll stages filter the list. Draw the floating controls in front
+// of that single pass, including the moving selection on phones.
+struct FloatingPlanSurface: View {
+    @Environment(\.colorScheme) private var scheme
+    #if os(macOS)
+    @Environment(\.opaquePlan) private var solid
+    #else
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var solid: Bool { opaque || contrast == .increased }
+    #endif
 
-        var body: some View {
-            Capsule().fill(Design.surface(scheme).opacity(opaque || contrast == .increased ? 1 : 0.60))
-                .overlay { Capsule().strokeBorder(Design.ink(scheme).opacity(0.05), lineWidth: 1) }
-                .allowsHitTesting(false).accessibilityHidden(true)
-        }
+    var body: some View {
+        Capsule().fill(Design.surface(scheme).opacity(solid ? 1 : 0.60))
+            .overlay { Capsule().strokeBorder(Design.ink(scheme).opacity(0.05), lineWidth: 1) }
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
+}
 
+#if os(iOS)
     private enum ProgressClearance: EnvironmentKey {
         static let defaultValue: CGFloat = 0
     }

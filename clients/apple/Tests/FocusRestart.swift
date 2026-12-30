@@ -13,11 +13,13 @@
         enum Navigation {
             case choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
+            case editor(Item?)
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
         static let scroll = PassthroughSubject<String, Never>()
         static let transparency = PassthroughSubject<Bool, Never>()
         static var player = CGSize.zero
+        static var pauseFrame = CGRect.zero
         static var draft = ""
         static var selectedRow: String?
         static var page: Destination?
@@ -332,7 +334,7 @@
         precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
-        func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 390, sheet: Bool = false) async {
+        func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
             NSApp.appearance = NSAppearance(named: appearance)
@@ -380,7 +382,7 @@
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
             let xs = width / 20 ..< width * 19 / 20
-            let ys = height / 12 ..< height * 9 / 10
+            let ys = height / 12 ..< height * 97 / 100
             let samples = withExtendedLifetime(context) {
                 let canvas = Int(pixels[(height / 2 * width + width / 30) * 4])
                 let night = canvas < 128
@@ -403,6 +405,28 @@
             }
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
             precondition(samples > (tinted ? 3000 : 350))
+        }
+        // Offset an already visible row by points to put a play control
+        // across the edge. ScrollViewReader only aligns whole rows.
+        func scrollBy(_ distance: CGFloat) -> Bool {
+            func find(_ view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView, scroll.bounds.width > 350,
+                   let document = scroll.documentView, document.bounds.height > scroll.bounds.height + distance {
+                    return scroll
+                }
+                for child in view.subviews {
+                    if let result = find(child) { return result }
+                }
+                return nil
+            }
+            guard let root = window.contentView, let scroll = find(root) else { return false }
+            let clip = scroll.contentView
+            let old = clip.bounds.origin
+            let delta = scroll.documentView?.isFlipped == true ? distance : -distance
+            clip.scroll(to: NSPoint(x: old.x, y: old.y + delta))
+            scroll.reflectScrolledClipView(clip)
+            print("Native plan offset:", old, "→", clip.bounds.origin)
+            return abs(clip.bounds.origin.y - old.y) > 1
         }
         // Exercise the real window and engine after the restart assertions.
         // Keep the extra captures in this shorter process, inside its existing
@@ -427,11 +451,17 @@
             store.notice = nil
             window.setContentSize(NSSize(width: 735, height: 628))
             await capturePlan("capture-dark", .darkAqua)
+            let task = store.plan.tasks.first { $0.title == title }!
+            ClockRenderProbe.navigation.send(.editor(task))
+            await capturePlan("editor-dark", .darkAqua, settle: 450, sheet: true)
+            await capturePlan("editor-light", .aqua, sheet: true)
+            ClockRenderProbe.navigation.send(.editor(nil))
+            await waitFor { window.attachedSheet == nil }
             store.choosingDuration = true
             await capturePlan("focus-controls", .aqua, settle: 460, sheet: true)
+            await capturePlan("focus-controls-dark", .darkAqua, sheet: true)
             store.choosingDuration = false
             await waitFor { window.attachedSheet == nil }
-            let task = store.plan.tasks.first { $0.title == title }!
             // Show the hours field in the compact clock while the saved
             // 1 hr estimate remains intact on the task row.
             store.startConfigured(task, minutes: 61, skipBreaks: true, success: {}, failure: { store.error = $0 })
@@ -448,8 +478,15 @@
             await waitFor { store.plan.session?.preparing == false }
             await capturePlan("active-sole-dark", .darkAqua)
             let strip = ClockRenderProbe.player
-            print("Compact player:", strip, "at", window.frame.size)
+            let pause = ClockRenderProbe.pauseFrame
+            print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
             precondition((60...72).contains(strip.height) && strip.width >= 520)
+            func checkAnchor() {
+                let button = ClockRenderProbe.pauseFrame
+                print("Compact toggle:", button, "in", ClockRenderProbe.player)
+                precondition(ClockRenderProbe.player == strip && !button.isEmpty)
+                precondition(abs(pause.midX - button.midX) <= 1 && abs(pause.midY - button.midY) <= 1)
+            }
             await capturePlan("active-sole-light", .aqua)
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("active-min", .darkAqua)
@@ -457,18 +494,30 @@
             window.setContentSize(NSSize(width: 1120, height: 660))
             await capturePlan("active-wide", .aqua)
             window.setContentSize(NSSize(width: 735, height: 628))
-            store.send("pause", ["target": session.id])
+            expanded.wrappedValue = true
+            await capturePlan("expanded-hour", .darkAqua, settle: 440)
+            expanded.wrappedValue = false
+            await capturePlan("collapse-hour", .darkAqua, settle: 120)
+            try! await Task.sleep(for: .milliseconds(240))
+            store.togglePause(session)
             await waitFor { store.plan.session?.pause != nil }
             await capturePlan("pause-transition", .darkAqua, settle: 90)
             await capturePlan("active-paused", .darkAqua)
-            precondition(ClockRenderProbe.player == strip)
-            store.send("resume", ["target": session.id])
+            checkAnchor()
+            store.togglePause(store.plan.session!)
             await waitFor { store.plan.session?.pause == nil }
+            await capturePlan("resume-transition", .darkAqua, settle: 90)
             for page in [Destination.inbox, .upcoming, .progress] {
                 destination.wrappedValue = page
                 await capturePlan("active-\(page.rawValue.lowercased())", .darkAqua)
-                precondition(store.plan.session?.id == session.id && ClockRenderProbe.player == strip)
+                precondition(store.plan.session?.id == session.id)
+                checkAnchor()
             }
+            NotificationCenter.default.post(name: .settingsRequest, object: nil)
+            await waitFor { settings.wrappedValue }
+            await capturePlan("settings-light", .aqua)
+            await capturePlan("settings-dark", .darkAqua)
+            settings.wrappedValue = false
             destination.wrappedValue = .day
             let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
                          "Pack for the trip", "Pick up groceries", "Plan the team workshop", "Plan tomorrow",
@@ -481,6 +530,7 @@
             await waitFor { store.plan.tasks.filter { $0.day == today }.count == names.count && store.plan.tasks.contains { $0.title == "Meditate" } }
             await capturePlan("active-mixed-light", .aqua)
             await capturePlan("active-mixed-dark", .darkAqua)
+            checkAnchor()
             // Dispatch Down through AppKit, so the real focused plan controls
             // the choice. The running occurrence must be the first selection.
             let down = NSEvent.keyEvent(
@@ -521,6 +571,7 @@
             let draft = "Review the launch plan"
             ClockRenderProbe.navigation.send(.draft(draft))
             await capturePlan("draft-live", .aqua)
+            checkAnchor()
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("draft-live-min", .aqua)
             precondition(ClockRenderProbe.draft == draft && store.plan.session?.id == session.id)
@@ -531,6 +582,21 @@
             precondition(store.plan.tasks.contains { $0 == task })
             ClockRenderProbe.scroll.send("top")
             await capturePlan("ended", .darkAqua)
+            store.notice = nil
+            ClockRenderProbe.navigation.send(.draft(""))
+            try! await Task.sleep(for: .milliseconds(250))
+            ClockRenderProbe.scroll.send("top")
+            await capturePlan("idle-long-dark", .darkAqua)
+            await capturePlan("idle-long-light", .aqua)
+            if !scrollBy(60) {
+                print("Native offset unavailable; using row alignment")
+                ClockRenderProbe.scroll.send(rows[0].id)
+            }
+            await capturePlan("idle-half-green-light", .aqua, settle: 220)
+            await capturePlan("idle-half-green-dark", .darkAqua)
+            if !scrollBy(60) { ClockRenderProbe.scroll.send(rows[2].id) }
+            await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
+            await capturePlan("idle-under-header-light", .aqua)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
             destination.wrappedValue = .inbox
             store.start(inboxTask, minutes: 0)
