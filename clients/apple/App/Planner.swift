@@ -751,6 +751,10 @@ private struct QuickCapture<Trailing: View>: View {
                     entry(task)
                     trailing().opacity(fades.timer)
                 }
+                // Keep tab visibility and row-level accessibility modifiers on
+                // the row, even when the native field and menu have their own
+                // containers and the clock is the only plain SwiftUI button.
+                .accessibilityElement(children: .contain)
             #else
                 if !blank {
                     preview(task).padding(.horizontal, Design.groupInset)
@@ -1177,6 +1181,7 @@ struct Agenda: View {
                     .dynamicTypeSize(planTypeSize)
                     .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
                     .onChange(of: highlighted) { _, row in ClockRenderProbe.selectedRow = row }
+                    .onChange(of: capturing, initial: true) { _, focused in ClockRenderProbe.captureFocused = focused }
                     .onChange(of: drafts.titles[captureDay]) { _, text in ClockRenderProbe.draft = text ?? "" }
                     .onReceive(ClockRenderProbe.navigation) { action in
                         print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
@@ -1975,6 +1980,10 @@ struct Agenda: View {
                         #endif
                     durationButton(floating: true)
                 }.fixedSize().floatingCapsule()
+                #if os(iOS)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("focus.shortcuts")
+                #endif
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -1983,7 +1992,9 @@ struct Agenda: View {
                     addFocused = true
                 }
             }
+            #if os(macOS)
             .accessibilityAction(.escape) { closeCapture() }
+            #endif
     }
 
     private let actionSize = Design.controlTarget
@@ -2873,10 +2884,24 @@ struct Agenda: View {
         rows(.day, tasks, compact: compact, previews: previews, times: times, log: log)
     }
 
+    @ViewBuilder private func rowStack<Content: View>(singleLead: Bool, @ViewBuilder content: () -> Content) -> some View {
+        #if os(macOS)
+            // Keep the single featured or active row mounted for live blur
+            // when its entire group is behind the header.
+            if singleLead {
+                VStack(spacing: Design.rowGap, content: content)
+            } else {
+                LazyVStack(spacing: Design.rowGap, content: content)
+            }
+        #else
+            LazyVStack(spacing: Design.rowGap, content: content)
+        #endif
+    }
+
     private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, featured: Bool = false,
                       overdue: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog, active: Session? = nil) -> some View {
-        LazyVStack(spacing: Design.rowGap) {
+        rowStack(singleLead: featured || active != nil) {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 let minutes = featured ? store.startLength(task) : nil

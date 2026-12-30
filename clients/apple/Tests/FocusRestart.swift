@@ -94,6 +94,7 @@
         static var rowPhase = ""
         static var rowPhaseFrame = CGRect.zero
         static var draft = ""
+        static var captureFocused = false
         static var selectedRow: String?
         static var page: Destination?
         static var calendarHeight: CGFloat?
@@ -113,6 +114,51 @@
             precondition(widths[key, default: icon.size.width] == icon.size.width, "Menu digits moved")
             widths[key] = icon.size.width
             menuLabels.insert(label)
+        }
+    }
+
+    private let linear = (0...255).map { channel -> Double in
+        let s = Double(channel) / 255
+        return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+    }
+
+    private func luminance(_ pixels: UnsafePointer<UInt8>, _ i: Int) -> Double {
+        0.2126 * linear[Int(pixels[i])] + 0.7152 * linear[Int(pixels[i + 1])]
+            + 0.0722 * linear[Int(pixels[i + 2])]
+    }
+
+    // Identify solid date glyphs independently on the opaque reference, then
+    // check their actual contrast against the nearby blur in each live frame.
+    private struct DatePatch {
+        let values: [Double]
+
+        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int) {
+            var samples = [Double]()
+            for y in 89..<104 {
+                for x in 207..<372 {
+                    let i = 4 * ((y * height / 628) * width + x * width / 735)
+                    samples.append(luminance(pixels, i) + 0.05)
+                }
+            }
+            values = samples
+        }
+
+        func contrast(reference: DatePatch, dark: Bool) -> Double {
+            let cutoff = dark ? reference.values.max()! * 0.94 : reference.values.min()! * 1.06
+            var worst = 21.0
+            for (i, ref) in reference.values.enumerated() {
+                guard (dark ? ref >= cutoff : ref <= cutoff) else { continue }
+                let x = i % 165, y = i / 165
+                var field = values[i]
+                for row in max(0, y - 4)...min(14, y + 4) {
+                    for col in max(0, x - 4)...min(164, x + 4) {
+                        let v = values[row * 165 + col]
+                        field = dark ? min(field, v) : max(field, v)
+                    }
+                }
+                worst = min(worst, dark ? values[i] / field : field / values[i])
+            }
+            return worst
         }
     }
 
@@ -138,20 +184,13 @@
             y1 = 76 * height / 628 + 1
         }
         precondition(x1 > x0 && y1 > y0)
-        let linear = (0...255).map { channel -> Double in
-            let s = Double(channel) / 255
-            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
-        }
         var samples = [Double]()
         var background = dark ? 0.0 : 1.0
         for y in y0..<y1 {
             var gap = dark ? 1.0 : 0.0
             for x in x0..<x1 {
                 let i = 4 * (y * width + x)
-                let r = linear[Int(pixels[i])]
-                let g = linear[Int(pixels[i + 1])]
-                let b = linear[Int(pixels[i + 2])]
-                let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                let luma = luminance(pixels, i)
                 if prompt == nil {
                     if x >= 620 * width / 735 { gap = dark ? min(gap, luma) : max(gap, luma) }
                     if y == y0 || y == y1 - 1 {
@@ -208,7 +247,8 @@
     // Measure the window-server composite, including the strip *outside*
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
-        let header, footer, greenPeak, sharpestStep, playerRed: Int
+        let header, footer, featuredField, greenPeak, sharpestStep, playerRed: Int
+        let peakX, shiftedPeak, shiftedX, shiftedStep, idleFooterStep: Int
         let footerStep, settingsStep, headingStep: Int
 
         init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, window: CGSize, dark: Bool, timer: Bool) {
@@ -234,11 +274,28 @@
             header = distance(right - 215, 68)
             footer = distance(right - 235, bottom - (timer ? 81 : 59))
             playerRed = channel(left + 219, bottom - 45, 0)
-            // Below Search, across the featured play circle. A sharp circle
-            // has a steep step at its edge; a solid bar has no peak at all.
-            let profile = ((right - 79)...(right - 9)).map { distance($0, 103) }
-            greenPeak = (profile.max() ?? 0) - (profile.first ?? 0)
-            sharpestStep = contrast((right - 78)...(right - 9), 103...103)
+            featuredField = distance(right - 215, 103)
+            // The featured play circle moves from below Search to above it.
+            // A sharp circle has a steep edge; a solid bar has no peak.
+            func signal(_ y: Int) -> (peak: Int, x: Int, step: Int) {
+                let base = distance(right - 79, y)
+                var previous = base, peak = base, position = right - 79, step = 0
+                for x in (right - 78)...(right - 9) {
+                    let value = distance(x, y)
+                    if value > peak { peak = value; position = x }
+                    step = max(step, abs(value - previous))
+                    previous = value
+                }
+                return (peak - base, position, step)
+            }
+            let lower = signal(103), upper = signal(50)
+            greenPeak = lower.peak
+            peakX = lower.x
+            sharpestStep = lower.step
+            shiftedPeak = upper.peak
+            shiftedX = upper.x
+            shiftedStep = upper.step
+            idleFooterStep = contrast((left + 40)...(left + 214), (bottom - 63)...(bottom - 56))
             // Row text under the player and Settings heading must diffuse;
             // foreground Today text above the filter must remain sharp.
             footerStep = contrast((left + 40)...(left + 214), (bottom - 84)...(bottom - 78))
@@ -613,6 +670,7 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
+        var datesByName = [String: DatePatch]()
         var contrastVerified = true
         @discardableResult
         func checkSidebar(size: DynamicTypeSize = .large, badge: String? = nil, stacked: Bool = false) -> SidebarMeasurement {
@@ -660,19 +718,54 @@
             return sidebar
         }
         let captureDisplay = ProcessInfo.processInfo.environment["TEST_IMMERSIVE_DISPLAY"] == "1"
+        var backdropsReady = true
+        let originalAppAppearance = NSApp.appearance
+        let originalWindowAppearance = window.appearance
+        func restoreAppearance() {
+            window.appearance = originalWindowAppearance
+            NSApp.appearance = originalAppAppearance
+        }
+
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
-            let previous = NSApp.appearance
-            NSApp.appearance = NSAppearance(named: appearance)
-            window.appearance = NSApp.appearance
-            if sheet {
-                await waitFor { window.attachedSheet != nil }
-                window.attachedSheet?.appearance = NSApp.appearance
-            }
-            defer { NSApp.appearance = previous }
+            // Keep both overrides through the action between captures. Restoring
+            // just the app here can animate Resume from the light paused field.
+            if sheet { await waitFor { window.attachedSheet != nil } }
+            let immersive = name.hasPrefix("immersive-")
+            let target = immersive ? NSApp.keyWindow! : sheet ? window.attachedSheet! : window
+            let requested = NSAppearance(named: appearance)!
+            if NSApp.appearance?.name != appearance { NSApp.appearance = requested }
+            if window.appearance?.name != appearance { window.appearance = requested }
+            if sheet && target.appearance?.name != appearance { target.appearance = requested }
+            await waitFor { target.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == appearance }
             // Let the appearance change and finite entrance animations settle.
             let artwork = name == "empty" || name.hasPrefix("finished")
             try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
+            let dark = appearance == .darkAqua
+            let back = name.hasPrefix("settings-scroll-")
+            let shifted = name.hasPrefix("idle-under-header-")
+            let liveScroll = ["scroll-light", "scroll-dark", "scroll-dark-next"].contains(name)
+            if back || name.hasPrefix("idle-half-green-") || shifted || liveScroll {
+                // Observe the production commit without forcing a redraw. Keep
+                // the failing composite and the remaining evidence on timeout.
+                func ready() -> Bool {
+                    ClockRenderProbe.liveBackdropsReady(in: target, dark: dark, requireFooter: !back)
+                }
+                let deadline = Date().addingTimeInterval(0.5)
+                if (shifted || liveScroll) && !ready() {
+                    ClockRenderProbe.inspectBackdrops(in: target, name: "\(name) before settling")
+                }
+                while !ready() && Date() < deadline {
+                    try! await Task.sleep(for: .milliseconds(16))
+                }
+                if shifted || liveScroll {
+                    print("Backdrop \(name) ready=\(ready()) extra ms:", Int((0.5 - deadline.timeIntervalSinceNow) * 1000))
+                }
+                if !ready() {
+                    print("Backdrop appearance did not settle:", name)
+                    backdropsReady = false
+                }
+            }
             // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
             func capture(_ arguments: [String], to file: URL) {
@@ -683,8 +776,6 @@
                 process.waitUntilExit()
                 precondition(process.terminationStatus == 0)
             }
-            let immersive = name.hasPrefix("immersive-")
-            let target = immersive ? NSApp.keyWindow! : sheet ? window.attachedSheet! : window
             if immersive {
                 precondition(target !== window && target.screen === window.screen && target.frame == window.screen!.frame)
             }
@@ -720,6 +811,11 @@
                     let crossed = file.deletingPathExtension().appendingPathExtension("tick-\(attempt).png")
                     try! FileManager.default.moveItem(at: file, to: crossed)
                 }
+            }
+            if shifted {
+                let covered = ClockRenderProbe.hasHeaderFragment(in: target)
+                print("Shifted \(name) renderable covered task:", covered)
+                if !covered { backdropsReady = false }
             }
             if name == "settings" {
                 precondition(window.isKeyWindow && window.attachedSheet == nil)
@@ -790,11 +886,11 @@
                 }
                 return
             }
-            let dark = appearance == .darkAqua
-            let back = name.hasPrefix("settings-scroll-")
-            let inbox = name.hasPrefix("inbox-opaque-") || name == "inbox-finished-task"
-            if back || inbox || name == "today" ||
-                name.hasPrefix("idle-half-green-") || name.hasPrefix("idle-opaque-") {
+            if shifted || name.hasPrefix("idle-half-green-") || name.hasPrefix("idle-opaque-") {
+                datesByName[name] = withExtendedLifetime(context) { DatePatch(pixels, width: width, height: height) }
+            }
+            let inbox = name.hasPrefix("inbox-opaque-") || name.hasPrefix("inbox-live-") || name == "inbox-finished-task"
+            if back || inbox || name == "today" || name.hasPrefix("idle-") {
                 if inbox { precondition(ClockRenderProbe.captureLabel == Design.addToInbox) }
                 let ratio = withExtendedLifetime(context) {
                     textContrast(pixels, width: width, height: height, window: target.frame.size,
@@ -806,7 +902,7 @@
             if sheet && (name.contains("scroll") || name == "focus-controls-enlarged-end") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
             }
-            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || name == "capture-dark" || name.hasPrefix("settings-scroll-")
+            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || inbox || name == "capture-dark" || name.hasPrefix("settings-scroll-")
                 || name.hasSuffix("-transition") || name == "active-sole-dark" || name == "active-paused" || name == "active-resumed") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
                 let sample = withExtendedLifetime(context) {
@@ -815,6 +911,7 @@
                 }
                 print("Composite \(name):", sample)
                 samplesByName[name] = sample
+                if back && !(3..<128).contains(sample.header) { backdropsReady = false }
             }
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
@@ -972,6 +1069,35 @@
             return hit.enclosingScrollView == nil && !(hit is NSScrollView)
         }
 
+        // Click the word "Inbox" in the real 735 × 628 pt field. Queue the
+        // release before dispatching mouseDown so AppKit can track the click.
+        func checkInboxEntry() async {
+            print("Inbox prompt: key window=\(window.isKeyWindow) focused=\(ClockRenderProbe.captureFocused)")
+            precondition(window.isKeyWindow && !ClockRenderProbe.captureFocused && ClockRenderProbe.draft.isEmpty)
+            let point = NSPoint(x: ClockRenderProbe.capturePrompt.midX, y: 38)
+            func mouse(_ type: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+            }
+            let down = mouse(.leftMouseDown)
+            NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
+            NSApp.sendEvent(down)
+            await waitFor { ClockRenderProbe.captureFocused }
+            func typeKey(_ text: String, _ code: UInt16) {
+                NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: point, modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                 context: nil, characters: text, charactersIgnoringModifiers: text,
+                                                 isARepeat: false, keyCode: code)!)
+            }
+            typeKey("x", 7)
+            await waitFor { ClockRenderProbe.draft == "x" }
+            typeKey("\u{7f}", 51)
+            await waitFor { ClockRenderProbe.draft.isEmpty }
+            precondition(ClockRenderProbe.captureFocused && store.plan.session == nil)
+            print("Inbox prompt: clicked, typed and cleared through AppKit")
+        }
+
         // Exercise the real window and engine after the restart assertions.
         // Keep the extra captures in this shorter process, inside its existing
         // timeout. Use actual app content and composited layers throughout.
@@ -1074,21 +1200,28 @@
             window.setContentSize(NSSize(width: 735, height: 628))
             expanded.wrappedValue = true
             await capturePlan("expanded-hour", .darkAqua, settle: 440)
+            ClockRenderProbe.slowPhase = true
             expanded.wrappedValue = false
             await capturePlan("collapse-hour", .darkAqua, settle: 120)
             try! await Task.sleep(for: .milliseconds(240))
-            ClockRenderProbe.slowPhase = true
             print("Pause/resume captures: phase animation speed 0.16×")
             store.togglePause(session)
-            await waitFor { store.plan.session?.pause != nil }
+            await waitFor {
+                store.plan.session?.pause != nil && ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase
+            }
             await capturePlan("pause-transition", .darkAqua, settle: 440)
+            checkAnchor()
             checkSchedule()
             await capturePlan("active-paused", .darkAqua, settle: 1350)
             checkAnchor()
             checkSchedule()
             store.togglePause(store.plan.session!)
-            await waitFor { store.plan.session?.pause == nil }
+            await waitFor {
+                store.plan.session?.id == session.id && store.plan.session?.pause == nil &&
+                    ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase
+            }
             await capturePlan("resume-transition", .darkAqua, settle: 440)
+            checkAnchor()
             checkSchedule()
             await capturePlan("active-resumed", .darkAqua, settle: 1350)
             ClockRenderProbe.slowPhase = false
@@ -1096,10 +1229,12 @@
             checkSchedule()
             let running = samplesByName["active-resumed"]!.playerRed
             let paused = samplesByName["active-paused"]!.playerRed
+            var phasesVerified = samplesByName["active-sole-dark"]!.playerRed == 9 && running == 9 && paused == 30
             for name in ["pause-transition", "resume-transition"] {
                 let red = samplesByName[name]!.playerRed
-                print("Player \(name) red: \(running) → \(red) → \(paused)")
-                if !(running < red && red < paused) { print("::warning::\(name) did not capture an intermediate field color") }
+                let (from, to) = name == "pause-transition" ? (running, paused) : (paused, running)
+                print("Player \(name) red: \(from) → \(red) → \(to)")
+                if !(running < red && red < paused && 9 < red && red < 30) { phasesVerified = false }
             }
             for page in [Destination.inbox, .upcoming, .progress] {
                 destination.wrappedValue = page
@@ -1111,12 +1246,19 @@
             await waitFor { settings.wrappedValue }
             await capturePlan("settings-light", .aqua)
             await capturePlan("settings-dark", .darkAqua)
-            precondition(scrollBy(245), "Settings must scroll below its header")
-            await capturePlan("settings-scroll-dark", .darkAqua)
-            await capturePlan("settings-scroll-light", .aqua)
-            precondition(scrollBy(-22), "Center the blurred switch under Back to plan")
-            await capturePlan("settings-scroll-switch-dark", .darkAqua)
-            await capturePlan("settings-scroll-switch-light", .aqua)
+            // Hold each offset through a complete reversal, including the
+            // centered switch (223 pt) and stale document from the sweep (255 pt).
+            for (delta, name) in [(245, "settings-scroll"), (-22, "settings-scroll-switch"),
+                                  (32, "settings-scroll-switch-4")] {
+                precondition(scrollBy(CGFloat(delta)), "Settings must scroll below its header")
+                await capturePlan("\(name)-light", .aqua)
+                let clip = scrollView(in: window)!.contentView
+                let start = clip.bounds.origin
+                await capturePlan("\(name)-dark", .darkAqua)
+                if clip.bounds.origin != start { backdropsReady = false }
+                await capturePlan("\(name)-return-light", .aqua)
+                if clip.bounds.origin != start { backdropsReady = false }
+            }
             settings.wrappedValue = false
             destination.wrappedValue = .day
             let names = ["Call the print shop", "Check the mail", "Go for a walk", "Organize photos",
@@ -1234,8 +1376,15 @@
                 ClockRenderProbe.scroll.send(rows[0].id)
             }
             await capturePlan("idle-half-green-light", .aqua, settle: 220)
+            // Keep the document still: a scroll would itself refresh stale tiles.
+            let stationary = scrollView(in: window)!.contentView
+            let offset = stationary.bounds.origin
             await capturePlan("idle-half-green-dark", .darkAqua)
+            let darkOffset = stationary.bounds.origin
             if !protectedAtPlay(footer: false) { edgesVerified = false }
+            await capturePlan("idle-half-green-return-light", .aqua)
+            print("Stationary appearance offsets:", offset, darkOffset, stationary.bounds.origin)
+            if darkOffset != offset || stationary.bounds.origin != offset { edgesVerified = false }
             // Compare the exact same live scroll offset with just the
             // canvas overlay removed, including the gap above capture.
             ClockRenderProbe.transparency.send(.unshaded)
@@ -1248,7 +1397,14 @@
             ClockRenderProbe.transparency.send(.transparent)
             if !scrollBy(60) { ClockRenderProbe.scroll.send(rows[2].id) }
             await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
+            let shiftedOffset = stationary.bounds.origin
             await capturePlan("idle-under-header-light", .aqua)
+            let lightOffset = stationary.bounds.origin
+            await capturePlan("idle-under-header-return-dark", .darkAqua, settle: 220)
+            print("Shifted appearance offsets:", shiftedOffset, lightOffset, stationary.bounds.origin)
+            if shiftedOffset == offset || lightOffset != shiftedOffset || stationary.bounds.origin != shiftedOffset {
+                edgesVerified = false
+            }
             for scheme in ["light", "dark"] {
                 let empty = samplesByName["idle-clear-\(scheme)"]!
                 let live = samplesByName["idle-half-green-\(scheme)"]!
@@ -1258,15 +1414,39 @@
                 let timer = samplesByName["scroll-\(scheme)"]!
                 let settingsEdge = samplesByName["settings-scroll-\(scheme)"]!
                 let clearCanvas = max(empty.header, empty.footer, solid.header, solid.footer, solid.greenPeak) <= 2
-                let diffuse = live.greenPeak > 5 && live.sharpestStep < 12 && live.greenPeak > shifted.greenPeak + 3
+                let stationarySamples = scheme == "light" ? [live, samplesByName["idle-half-green-return-light"]!] : [live]
+                let diffuse = stationarySamples.allSatisfy { sample in
+                    sample.greenPeak > 5 && sample.sharpestStep < 12 && sample.greenPeak > shifted.greenPeak + 3
+                }
+                // Reject blank strips and opposite-theme rows at either edge.
+                let matching = stationarySamples.allSatisfy { sample in
+                    (3..<128).contains(sample.featuredField) && (3..<128).contains(sample.footer)
+                }
                 // Window-server color conversion and rounding can change
                 // the absolute levels; require partial attenuation at both edges.
                 let ratio = Double(live.greenPeak) / Double(max(1, unshaded.greenPeak))
                 let tinted = (0.25...0.8).contains(ratio) && live.footer < unshaded.footer
                 let underlap = min(timer.header, timer.footer, live.footer, settingsEdge.header) > 2
                 let legible = live.headingStep > 70 && timer.footerStep < 20 && settingsEdge.settingsStep < 20
-                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) tint=\(tinted) peak ratio=\(ratio) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
-                if !(clearCanvas && tinted && diffuse && underlap && legible) { edgesVerified = false }
+                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) matching=\(matching) tint=\(tinted) peak ratio=\(ratio) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
+                if !(clearCanvas && matching && tinted && diffuse && underlap && legible) { edgesVerified = false }
+                let dark = scheme == "dark"
+                let reference = datesByName["idle-opaque-\(scheme)"]!
+                let reversal = dark ? "idle-under-header-return-dark" : "idle-half-green-return-light"
+                for name in ["idle-half-green-\(scheme)", "idle-under-header-\(scheme)", reversal] {
+                    let sample = samplesByName[name]!
+                    let moved = name.hasPrefix("idle-under-header-")
+                    let peak = moved ? sample.shiftedPeak : sample.greenPeak
+                    let other = moved ? sample.greenPeak : sample.shiftedPeak
+                    let x = moved ? sample.shiftedX : sample.peakX
+                    let step = moved ? sample.shiftedStep : sample.sharpestStep
+                    let play = peak > 15 && (662...690).contains(x) && peak > other + 10 && step < 12
+                    let fields = (3..<100).contains(sample.header) && (3..<100).contains(sample.footer)
+                    let date = datesByName[name]!.contrast(reference: reference, dark: dark)
+                    print("Live \(name): y=\(moved ? 50 : 103) peak=\(peak) x=\(x) step=\(step) other=\(other) fields=\(fields) date=\(date)")
+                    if !play || !fields || sample.idleFooterStep >= 12 || sample.headingStep <= 70 { edgesVerified = false }
+                    if date < 4.5 { contrastVerified = false }
+                }
             }
             ClockRenderProbe.transparency.send(.opaque)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
@@ -1274,6 +1454,10 @@
             await waitFor { ClockRenderProbe.page == .inbox && ClockRenderProbe.captureLabel == Design.addToInbox }
             await capturePlan("inbox-opaque-light", .aqua)
             await capturePlan("inbox-opaque-dark", .darkAqua)
+            ClockRenderProbe.transparency.send(.transparent)
+            await capturePlan("inbox-live-dark", .darkAqua)
+            await checkInboxEntry()
+            await capturePlan("inbox-live-light", .aqua)
             ClockRenderProbe.transparency.send(.system)
             store.start(inboxTask, minutes: 0)
             await waitFor { store.plan.session?.task == inboxTask.id }
@@ -1581,9 +1765,11 @@
             store.displayFixtureSession(nil)
             precondition(!store.immersive.isPresented)
             ClockRenderProbe.transparency.send(.system)
-            window.appearance = nil
+            restoreAppearance()
             // Keep all diagnostic captures if the host cannot render the strips.
-            precondition(contrastVerified, "Back to plan or quick capture fell below 4.5:1")
+            precondition(phasesVerified, "Expected player reds 9 → intermediate → 30 → intermediate → 9")
+            precondition(contrastVerified, "Date, Back to plan or quick capture fell below 4.5:1")
+            precondition(backdropsReady, "Live strips did not finish updating their appearance")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if !restarting {
@@ -1677,7 +1863,7 @@
             precondition(upcoming.wrappedValue.selected == nil)
             destination.wrappedValue = .day
             await waitFor { ClockRenderProbe.page == .day }
-            window.appearance = nil
+            restoreAppearance()
             store.start(store.plan.tasks[0])
         }
         await waitFor { store.plan.session != nil }
@@ -1698,7 +1884,7 @@
             await waitFor { settings.wrappedValue }
             await capturePlan("settings", .darkAqua)
             settings.wrappedValue = false
-            window.appearance = nil
+            restoreAppearance()
             precondition(window.frame == frame && store.plan.session?.id == id && store.plan.session?.pause == nil)
             window.miniaturize(nil)
             await waitFor { window.isMiniaturized && !window.occlusionState.contains(.visible) }
@@ -1847,7 +2033,7 @@
             store.notice = nil
             await capturePlan("finished-light", .aqua)
             await capturePlan("finished-dark", .darkAqua)
-            window.appearance = nil
+            restoreAppearance()
             store.act("done", undo)
             await waitFor { !store.plan.tasks[0].done }
             let start = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!
@@ -1890,7 +2076,7 @@
             destination.wrappedValue = .progress
             await capturePlan("progress", .aqua)
             destination.wrappedValue = .day
-            window.appearance = nil
+            restoreAppearance()
             store.save(Item(title: "Month end", day: "2025-02-28", repeat: "monthly", anchor: 31)) {}
             await waitFor { store.plan.tasks.contains { $0.title == "Month end" } }
             let monthly = store.plan.tasks.first { $0.title == "Month end" }!
