@@ -1177,6 +1177,7 @@ struct Agenda: View {
                     .dynamicTypeSize(planTypeSize)
                     .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
                     .onChange(of: highlighted) { _, row in ClockRenderProbe.selectedRow = row }
+                    .onChange(of: capturing, initial: true) { _, focused in ClockRenderProbe.captureFocused = focused }
                     .onChange(of: drafts.titles[captureDay]) { _, text in ClockRenderProbe.draft = text ?? "" }
                     .onReceive(ClockRenderProbe.navigation) { action in
                         print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
