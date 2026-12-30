@@ -20,11 +20,14 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 - Move an overdue task to today, then undo. Check monthly dates at the end of February and verify that a remote edit prevents stale Undo. Complete the last task, toggle Completed twice, and restart on the finished day. Keep Pip and All done visible and Inbox history independent.
 - In Upcoming, check the difference between an open repeat and a preview. Start a draft for tomorrow, switch pages, and return. Confirm that the destination is clear before saving, including from the timer menu.
 - Select each Progress bar. Verify the date and day total, Show week, Open day and the weekly completion count. Change weeks, cross a year boundary and sync a running timer with another day selected.
+- At 320dp and 2× text on Android, select a day in the calendar and the same day through **Choose date**. Check the ring, two-digit day and activity dot separately. Keep each date with its year in Progress. When an Up next duration needs a second line, drop the separator.
+- Enter `1441` in Focus duration with the keyboard open. Keep the error visible and Start focus disabled. Correct it to `1440`, scroll to the end and toggle Skip breaks twice. The entire label and Start focus must clear the keyboard and remain reachable after dismissal.
 
 ## P1
 
 - Tap the expanded timer’s eye. Check for an entirely black screen around the topic and time, including the cutout and gesture areas. Wait through a position change, rotate, and repeat at enlarged type with a long title and a paused timer. Verify tap, Back, accessibility escape, backgrounding and lock. Confirm normal system controls and sleep behavior return. Check that hidden time stays hidden and the topic never appears on the lock screen.
 - On Android, compare the exit target with the root window in the accessibility tree and inspect every edge of the physical screenshot for system controls. After a minute paused, both text frames should have moved by the same distance with the same clock reading. Check a locked phone before and after unlocking.
+- Inspect the immersive accessibility value while preparing, running, paused and counting up. Compare a task named **Break** with a real break. Read the duration on demand, then hide time and inspect both the visible screen and the accessibility tree again.
 
 - Hold the card at several intermediate positions, change direction, cancel, flick and tap. Keep the same clock running and ensure no unintended button fires. Check the reverse path, predictive Back, and screen-reader expand and collapse.
 - Start a timed task. Check **Focusing**, the thin track and elapsed fill at the first movement, halfway, and just before arrival in both directions. Include pause/resume and a partially elapsed timer. Hide time during use and make sure no digits or progress reappear in transit.
