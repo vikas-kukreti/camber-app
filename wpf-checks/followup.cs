@@ -29,7 +29,8 @@
             Add("Collect samples 15m","");
             Add("Confirm venue with the team","");
             Add("Book the train 15m",DayKey(DateTime.Today.AddDays(1)));
-            Add("Call the team",DayKey(DateTime.Today.AddDays(10)));
+            var january=new DateTime(DateTime.Today.Year+1,1,9);
+            Add("Call the team at 11:30pm 45m",DayKey(january));
             await Resize(750);
             var selectedNav=All(sidebar).OfType<Button>().Single(b=>Name(b).StartsWith("Open Today"));
             var hover=(Border)selectedNav.Template.FindName("Feedback",selectedNav);
@@ -53,7 +54,13 @@
             viewport.ScrollToEnd();await Task.Delay(180);Snap("featured-225-end");
             Navigate(Page.Inbox);await Dest("inbox-225");
             Navigate(Page.Upcoming);await Dest("upcoming-225");
-            SelectDay(DateTime.Today.AddDays(10));await Dest("selected-225");
+            SelectDay(january);await Dest("selected-225");
+            var selectedHeading=All(header).OfType<TextBlock>().Single(t=>Name(t)==january.ToLongDateString());
+            Check(selectedHeading.Text.Contains("Jan\u00a09")&&selectedHeading.Text.Contains(january.Year.ToString())&&selectedHeading.ActualHeight<1.6*selectedHeading.FontSize,"January date");
+            var overnight=All(rows).OfType<TextBlock>().Single(t=>ContentText(t).Contains("next\u00a0day"));
+            Log($"January {selectedHeading.Text} {Box(selectedHeading)}, overnight {ContentText(overnight)} {Box(overnight)}");
+            Check(ContentText(overnight).Contains("23:30\u2060–\u206000:15"),"January range");
+            viewport.ScrollToEnd();await Task.Delay(200);Snap("selected-225-end");
             SelectDay(DateTime.Today.AddDays(1));await Dest("tomorrow-225");
             Navigate(Page.Today);await Resize(740);captureTitle.Text="Draft";captureTitle.Clear();await Dest("featured");
             Navigate(Page.Inbox);await Dest("inbox");
@@ -69,13 +76,21 @@
             await Task.Delay(230);
             Button RowPhase()=>All(rows).OfType<Planner.Components.TimerDisclosure>().Single();
             Button ScheduleAction()=>All(rows).OfType<Button>().Single(b=>Name(b).StartsWith("Move to today:"));
+            void CheckRing(){
+                var b=RowPhase();var ring=Box((Border)b.Template.FindName("Focus",b));
+                var label=Box(All(b).OfType<TextBlock>().Single());
+                var arrow=Box(All(b).OfType<System.Windows.Shapes.Path>().Single());
+                Log($"{Name(b)} focus outline {ring}, text {label}, chevron {arrow}, schedule gap {Box(b).Left-Box(ScheduleAction()).Right}");
+                Check(label.Left-ring.Left>=9&&ring.Right-arrow.Right>=5&&Box(b).Left-Box(ScheduleAction()).Right>=12,"phase inset");
+            }
             var a=RowPhase();a.Focus();Snap("active-keyboard");
+            CheckRing();
             Log(Name(a)+" player "+ContentText(clock));
             Check(Name(a).EndsWith("Starting focus")&&ContentText(clock).StartsWith("Focus in"),"preparation");
             var initial=Box(a);var agendaMove=Box(ScheduleAction());
             // Exercise fixed, reproducible phase boundaries in real WPF using
             // copies of the native engine session. Never change the host clock.
-            void PhaseFixture(int seconds=3600,bool paused=true,bool rest=false,bool count=false,bool prep=false,bool retained=false,bool notes=false){
+            void PhaseFixture(int seconds=3600,bool paused=true,bool rest=false,bool count=false,bool prep=false,bool retained=false,bool notes=false,bool longNote=false){
                 var next=state!.DeepClone();next["serial"]=(long)state["serial"]!+1;
                 var s=next["session"]!;
                 var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+(long)next["offset"]!;
@@ -85,10 +100,12 @@
                 s["remainingFocus"]=rest&&!retained?15:0;s["keepOpen"]=true;
                 var task=next["tasks"]!.AsArray().OfType<JsonNode>().Single(t=>t["id"]!.ToString()==s["task"]!.ToString());
                 task["resumeNote"]=notes?"Check the final cost estimates before sharing the proposal.":"";
+                if(longNote)task["resumeNote"]=task["resumeNote"]!.ToString()+" Include a summary of the costs, project milestones and key dates for the design and engineering teams. Check the signed copy is attached.";
                 task["subtasks"]=notes?JsonNode.Parse("""[{"title":"Review the budget with the team","done":false}]"""):new JsonArray();
                 Accept(next);UpdateClock();
             }
             PhaseFixture(paused:false,rest:true,prep:true);await Task.Delay(280);Snap("starting-break");
+            CheckRing();
             Check(Name(RowPhase()).EndsWith("Starting break")&&ContentText(clock).StartsWith("Break in")&&Box(RowPhase())==initial&&Box(ScheduleAction())==agendaMove,"break prep");
             Log(Name(RowPhase())+" player "+ContentText(clock));
             PhaseFixture();await Task.Delay(310);
@@ -153,7 +170,15 @@
             Check(clockDigits.Text==""&&miniProgress==null,"compact privacy");
             Log($"reduced: immediate open, hidden clock '{clockDigits.Text}', no progress {miniProgress==null}");
             ToggleTime();fixtureMotion=true;
-            await Resize(564,2.25,644);Snap("narrow-focus");
+            await Resize(564,2.25,644);
+            captureTitle.Focus();viewport.ScrollToTop();await Task.Delay(180);Snap("narrow-focus");
+            var resume=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Resume");
+            var pill=Box((Border)resume.Template.FindName("Face",resume));var verb=Box(All(resume).OfType<TextBlock>().Single());
+            var opt=All(timerRow).OfType<Button>().Single(b=>Name(b)=="Timer options");
+            Log($"225% Resume {pill}, label {verb}, right padding {pill.Right-verb.Right}, options {Box(opt)}");
+            Check(pill.Right-verb.Right>=11&&Box(opt).Bottom<=pill.Top&&Box(opt).Width>=44,"narrow padding");
+            viewport.ScrollToVerticalOffset(Box(RowPhase()).Bottom-Box(viewport).Bottom+8);
+            await Task.Delay(180);Snap("narrow-focus-end");
             PhaseFixture(86400,paused:false,count:true);await Task.Delay(320);Snap("narrow-count-up");
             Log($"225% starting at 24h count-up {Box(clock)}, {ContentText(clock)}");
             Check(Box(clock).Right<Box(timerRow).Right&&clock.ActualWidth>=366,"narrow count-up");
@@ -169,16 +194,29 @@
                 Log($"{id} {Name(primary)} {p} {Name(secondary)} {q} scroll {view.ScrollableHeight}");
                 Snap("expanded-"+id,win);
                 Check(q.Right<=win.ActualWidth&&p.Left>=0&&p.Bottom<=win.ActualHeight&&Box(largeClock!,win).Bottom<p.Top,"expanded bounds "+id);
-                Check(view.ScrollableHeight==0,"expanded sample visible "+id);
+                if(id=="scroll"){
+                    var note=All(view).OfType<TextBlock>().Single(b=>b.Text.StartsWith("Resume:"));
+                    var inset=Box(view,win).Right-Box(note,win).Right;
+                    Log($"225% scroll {Box(view,win)} note {Box(note,win)} right inset {inset}");
+                    Check(view.ScrollableHeight>0&&inset>=16,"scrollbar inset");
+                }else Check(view.ScrollableHeight==0,"expanded sample visible "+id);
                 Check(All(win).OfType<Button>().Where(b=>b.IsVisible).All(b=>Box(b,win).Bottom<=win.ActualHeight+1&&Box(b,win).Right<=win.ActualWidth+1&&b.ActualHeight>=44),"expanded actions "+id);
                 if(view.ScrollableHeight>0){view.ScrollToEnd();await Task.Delay(140);Snap("expanded-"+id+"-end",win);}
             }
             await Expanded("focus");PhaseFixture(notes:true);await Expanded("paused");
+            PhaseFixture(notes:true,longNote:true);await Expanded("scroll");
             PhaseFixture(300,paused:false,rest:true,retained:true);await Expanded("break");
             Check(All(overlay!).OfType<Button>().Any(b=>Name(b)==FocusPlan.ContinueTask),"continue");
             PhaseFixture(300,rest:true,retained:true);await Expanded("break-paused");
             foreach(var set in new[]{points,ends})foreach(var r in set.Values)
                 Check((r.TopLeft-set["focus"].TopLeft).Length<=1&&(r.BottomRight-set["focus"].BottomRight).Length<=1,"expanded anchor "+r);
+            var hide=All(overlay!).OfType<Button>().Single(b=>Name(b)=="Hide time");
+            hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));overlay!.UpdateLayout();
+            Snap("eye-immediate",overlay);
+            Check(largeClock!.Text==""&&focusProgress==null&&All(overlay).OfType<Button>().Any(b=>Name(b)=="Show time"),"eye privacy");
+            await Task.Delay(110);Snap("eye-mid",overlay);
             overlay!.Close();await Task.Delay(320);
+            Snap("eye-plan");
+            Check(clockDigits.Text==""&&miniProgress==null,"eye compact privacy");
             Log($"completed {failures} failures");
             if(failures>0)throw new Exception("Review trace failures");

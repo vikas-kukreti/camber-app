@@ -657,7 +657,7 @@ sealed partial class Agenda : Window
         {
             var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
             ClockLine(clock, clockDigits, signal, Phase(s), hideTime);
-            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { clock } };
+            var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             // A full interval description can crowd the task out of a
             // one-line preview. Keep it in the tooltip and expanded view.
             var description = upcoming == null ? SessionTitle(s) : $"{Design.NextUp} · {upcoming}";
@@ -665,7 +665,7 @@ sealed partial class Agenda : Window
             task.ToolTip = description;
             details.Children.Add(task);
             details.Children.Add(ElapsedBar(signal, timed, out miniProgress));
-            var expand = expandTimer = RowButton(ReadingRow(details, grip, details), Expand);
+            var expand = expandTimer = RowButton(PlayerDetails(clock, grip, details), Expand);
             expand.Foreground = signal;
             Track(expand, "expand");
             expand.ToolTip = $"{Design.ExpandTimer}: {description}";
@@ -697,7 +697,7 @@ sealed partial class Agenda : Window
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
-            card.Children.Add(PlayerStrip(clock, details, expand, toggle, finish, more));
+            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more));
             return Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
         }
         var layout = new DockPanel { Background = Paper };
@@ -727,7 +727,11 @@ sealed partial class Agenda : Window
         var heading = Text(rest ? Design.BreakTitle : title, Design.TimerTitle);
         Center(stack, heading);
         if (current?["resumeNote"]?.ToString() is { Length: > 0 } savedNote)
-            Center(stack, Text("Resume: " + savedNote, 16, signal));
+        {
+            var note = Text("Resume: " + savedNote, Design.SectionTitle, signal);
+            note.MaxWidth = 700;
+            Center(stack, note);
+        }
         if (rest)
         {
             Center(stack, Text(Design.BreakHint, 16, Muted));
