@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 namespace Planner.Components;
@@ -48,8 +50,55 @@ static class Theme
 
     // WPF scales DIPs for display DPI. Explicit font sizes also need to
     // respect the independent Windows Accessibility → Text size preference.
-    static readonly double textScale = Microsoft.Win32.Registry.GetValue(
+    static double ReadScale() => Microsoft.Win32.Registry.GetValue(
         @"HKEY_CURRENT_USER\Software\Microsoft\Accessibility", "TextScaleFactor", 100) is int percent
         ? Math.Clamp(percent, 100, 225) / 100d : 1;
+    static double textScale = ReadScale();
     internal static double TypeSize(double size) => size * textScale;
+
+    // A resource per base size updates all mounted windows, including sheets
+    // and menus, without replacing a text host, selection or focused control.
+    readonly record struct SizeKey(double Size);
+    static readonly HashSet<SizeKey> sizes = new();
+    static SizeKey FontKey(double size)
+    {
+        var key = new SizeKey(size);
+        if (sizes.Add(key)) Application.Current.Resources[key] = TypeSize(size);
+        return key;
+    }
+    internal static T Sized<T>(T view, double size) where T : FrameworkElement
+    {
+        view.SetResourceReference(TextElement.FontSizeProperty, FontKey(size));
+        return view;
+    }
+    internal static void SizeRun(Run run, double size) =>
+        run.SetResourceReference(TextElement.FontSizeProperty, FontKey(size));
+
+    // Only layout calculations (reserved widths, breakpoints etc.) need
+    // callbacks. Detach them with the owning view, including recycled rows.
+    static event Action? TypeChanged;
+    internal static void OnTypeChange(FrameworkElement view, Action update)
+    {
+        var applied = textScale;
+        void Apply()
+        {
+            applied = textScale;
+            update();
+        }
+        view.Loaded += (_, _) =>
+        {
+            TypeChanged -= Apply;
+            TypeChanged += Apply;
+            if (applied != textScale) Apply();
+        };
+        view.Unloaded += (_, _) => TypeChanged -= Apply;
+    }
+    internal static void RefreshType()
+    {
+        var scale = ReadScale();
+        if (scale == textScale) return;
+        textScale = scale;
+        foreach (var key in sizes) Application.Current.Resources[key] = TypeSize(key.Size);
+        TypeChanged?.Invoke();
+    }
 }

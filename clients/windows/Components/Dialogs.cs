@@ -19,7 +19,7 @@ static partial class UI
         footer.Margin = new Thickness(20, 12, 20, 16);
         body.Margin = new Thickness(24, 14, 24, 4);
         var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        return new SlideWindow
+        var dialog = Sized(new SlideWindow
         {
             Animate = animate,
             Owner = owner,
@@ -29,9 +29,10 @@ static partial class UI
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = ReadingColumn(scroll, scroll, footer),
             MaxHeight = SystemParameters.WorkArea.Height * .92,
-            Background = Paper, Foreground = Ink, FontFamily = Body,
-            FontSize = TypeSize(Design.SectionTitle)
-        };
+            Background = Paper, Foreground = Ink, FontFamily = Body
+        }, Design.SectionTitle);
+        OnTypeChange(dialog, () => dialog.Width = Math.Max(dialog.Width, TypeSize(260)));
+        return dialog;
     }
 
     internal static bool Confirm(Window owner, string question, string detail, string action,

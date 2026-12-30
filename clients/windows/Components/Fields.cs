@@ -93,7 +93,7 @@ static partial class UI
         var frame = InputFrame(input);
         if (grouped) frame.Background = Paper;
         input.FontFamily = Body;
-        input.FontSize = TypeSize(Design.ActionLabelSize);
+        Sized(input, Design.ActionLabelSize);
         input.FocusVisualStyle = null;
         input.SizeChanged += (_, e) => input.Clip = new RectangleGeometry(new Rect(e.NewSize),
             Design.FieldRadius - 1, Design.FieldRadius - 1);
@@ -139,13 +139,13 @@ static partial class UI
         else body.Children.Add(input);
     }
 
-    internal static CheckBox SettingSwitch(string label) => new()
+    internal static CheckBox SettingSwitch(string label) => Sized(new CheckBox
     {
-        Content = label, MinHeight = Design.DesktopTarget, Foreground = Ink, FontSize = TypeSize(Design.ActionLabelSize),
+        Content = label, MinHeight = Design.DesktopTarget, Foreground = Ink,
         HorizontalAlignment = HorizontalAlignment.Stretch,
         Background = Accent, BorderBrush = Muted, VerticalContentAlignment = VerticalAlignment.Center,
         Template = (ControlTemplate)Application.Current.FindResource("SettingSwitch")
-    };
+    }, Design.ActionLabelSize);
 
     internal static ComboBox MinutePicker(StackPanel body, string title, IEnumerable<int> minutes, int selected, string zero)
     {
@@ -159,39 +159,57 @@ static partial class UI
         return box;
     }
 
-    internal static Action MinutePresets(StackPanel body, int[] minutes, Func<int?> selection, Action<int> choose,
-        string? purpose = null)
+    internal static Action MinutePresets(StackPanel body, string purpose, int[] minutes, Func<int?> selection, Action<int> choose)
     {
         var group = new UniformGrid { Columns = minutes.Length, Margin = new Thickness(-3, 6, -3, 0) };
         group.Resources["ItemFocus"] = Accent;
-        AutomationProperties.SetName(group, purpose ?? "Minutes");
-        var minimum = WidestLabel(Design.ActionLabelSize, "60 min") + 16;
-        group.SizeChanged += (_, e) =>
+        var box = new GroupBox { Content = group, Focusable = false,
+            Template = (ControlTemplate)Application.Current.FindResource("PresetGroup") };
+        AutomationProperties.SetName(box, purpose);
+        void Arrange()
         {
-            if (e.WidthChanged) group.Columns = Math.Clamp((int)(e.NewSize.Width / minimum), 1, minutes.Length);
-        };
-        body.Children.Add(group);
+            var minimum = WidestLabel(Design.ActionLabelSize, "60 min") + 16;
+            group.Columns = Math.Clamp((int)(group.ActualWidth / minimum), 1, minutes.Length);
+        }
+        group.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+        OnTypeChange(group, Arrange);
+        body.Children.Add(box);
+        bool refreshing = false;
         foreach (var value in minutes)
         {
             var label = value == 0 ? "Off" : $"{value} min";
-            var button = Btn(label, () => choose(value));
-            button.Tag = "Preset";
-            button.Padding = new Thickness(4);
-            AutomationProperties.SetName(button, purpose == null ? $"{value} minutes" : $"{purpose}, {label}");
+            var button = new RadioButton { Content = label, Tag = "Preset", BorderBrush = Edge, Padding = new Thickness(4) };
+            StyleAction(button);
+            AutomationProperties.SetName(button, purpose == Design.BreakAfter ? $"{purpose}, {label}" : $"{value} minutes");
+            // UIA SelectionItem.Select and keyboard navigation both raise Checked.
+            button.Checked += (_, _) =>
+            {
+                if (refreshing) return;
+                choose(value);
+                Refresh();
+            };
+            button.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key != System.Windows.Input.Key.Enter) return;
+                e.Handled = true;
+                button.IsChecked = true;
+            };
             group.Children.Add(button);
         }
         void Refresh()
         {
+            refreshing = true;
             var current = selection();
             for (var i = 0; i < minutes.Length; i++)
             {
-                var choice = (Button)group.Children[i];
+                var choice = (RadioButton)group.Children[i];
                 bool selected = current == minutes[i];
+                choice.IsChecked = selected;
                 choice.Background = selected ? Accent : Paper;
                 choice.BorderThickness = new Thickness(selected ? 0 : 1);
                 choice.Foreground = selected ? Paper : Ink;
-                AutomationProperties.SetItemStatus(choice, selected ? "Selected" : "");
             }
+            refreshing = false;
         }
         Refresh();
         return Refresh;

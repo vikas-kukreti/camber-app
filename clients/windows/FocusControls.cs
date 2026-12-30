@@ -25,7 +25,8 @@ sealed partial class Agenda
     void DurationField(StackPanel body, TextBox duration, CheckBox? skip = null)
     {
         if (skip == null) Field(body, "Estimate · minutes (optional)", duration, Symbol.Clock);
-        var highlight = MinutePresets(body, skip == null ? Design.Presets : Design.FocusPresets,
+        var highlight = MinutePresets(body, skip == null ? "Task estimate" : Design.FocusDuration,
+            skip == null ? Design.Presets : Design.FocusPresets,
             () => int.TryParse(duration.Text, out var minutes) ? minutes : null, n => duration.Text = n.ToString());
         duration.TextChanged += (_, _) => highlight();
         if (skip != null && (int)state!["rest"]! > 0) body.Children.Add(skip);
@@ -67,11 +68,13 @@ sealed partial class Agenda
         var heading = Text(Design.FocusDuration, Design.SummaryTitle);
         heading.TextAlignment = TextAlignment.Center;
         body.Children.Add(heading);
-        var duration = new TextBox { Text = Design.DefaultMinutes.ToString(), FontSize = TypeSize(38),
-            FontFamily = Body, TextAlignment = TextAlignment.Center, MinHeight = 62 };
+        var duration = Sized(new TextBox { Text = Design.DefaultMinutes.ToString(),
+            FontFamily = Body, TextAlignment = TextAlignment.Center, MinHeight = 62 }, 38);
         AutomationProperties.SetName(duration, "Focus duration in minutes");
-        var counter = new StackPanel { Width = Math.Max(146, WidestLabel(38, "1440") + 30),
-            Margin = new Thickness(12, 0, 12, 0) };
+        var counter = new StackPanel { Margin = new Thickness(12, 0, 12, 0) };
+        void ResizeCounter() => counter.Width = Math.Max(146, WidestLabel(38, "1440") + 30);
+        ResizeCounter();
+        OnTypeChange(counter, ResizeCounter);
         counter.Children.Add(InputFrame(duration));
         var unit = Text("minutes", Design.Metadata, Muted);
         unit.TextAlignment = TextAlignment.Center;
@@ -103,7 +106,7 @@ sealed partial class Agenda
         const string skipLabel = "Skip breaks for this session";
         var skip = new CheckBox { Content = Text(skipLabel), Foreground = Ink,
             VerticalContentAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            MinHeight = Design.DesktopTarget, FontSize = TypeSize(Design.ActionLabelSize) };
+            MinHeight = Design.DesktopTarget };
         AutomationProperties.SetName(skip, skipLabel);
         DurationField(timed, duration, skip);
         const string countLabel = "Count up until I stop";
@@ -186,14 +189,15 @@ sealed partial class Agenda
         void BreakLength()
         {
             body.Children.Add(Text(Design.BreakAfter));
-            bool saving = false;
-            refresh += MinutePresets(body, Design.BreakPresets, () => (int)state!["rest"]!, async minutes =>
+            int? pending = null;
+            refresh += MinutePresets(body, Design.BreakAfter, Design.BreakPresets, () => pending ?? (int)state!["rest"]!, async minutes =>
             {
-                if (saving || (int)state!["rest"]! == minutes) return;
-                saving = true;
+                if (pending != null || (int)state!["rest"]! == minutes) return;
+                pending = minutes;
                 await Send(new { op = "rest", minutes });
-                saving = false;
-            }, Design.BreakAfter);
+                pending = null;
+                refresh();
+            });
         }
         void Goal()
         {
