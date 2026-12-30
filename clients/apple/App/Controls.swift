@@ -484,6 +484,9 @@ struct OpenDay: View {
             }
             Text(completed > 0 ? Design.allDone : today ? Design.emptyDay : "No tasks scheduled")
                 .font(today ? Design.emptyHeading : Design.summaryHeading)
+                #if os(iOS)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                #endif
             if focused > 0 {
                 let amount = focused < 60_000 ? "<1 min" : Design.durationText(Int(focused / 60_000))
                 Text("\(amount) focused" + (today ? " today" : ""))
@@ -652,22 +655,33 @@ struct TimerCard: View {
             }.transition(.identity)
         }
     }
-    private var compactTime: some View {
+    private var reservedTime: some View {
         let gap: CGFloat = size == .compact ? 5 : Design.controlGap
         let font = typeSize.formFont(Design.detailLabel, size: Design.metadata)
         return ZStack(alignment: .leading) {
             // Size the two longest combinations, including the hour boundary.
             // Keep these probes out of the timeline and accessibility tree.
-            if !store.hideTime {
+            if store.hideTime {
+                Text(Session.startingFocus).font(font)
+                Text(Session.startingBreak).font(font)
+                Text(Session.breakPaused).font(font)
+            } else {
                 HStack(alignment: .firstTextBaseline, spacing: gap) {
                     Text(Design.focusing).font(font).frame(minWidth: 62)
                     Text("88:88:88").monospacedDigit().font(clockFont)
-                }.hidden().accessibilityHidden(true)
+                }
                 HStack(alignment: .firstTextBaseline, spacing: gap) {
                     Text(Session.breakPaused).font(font)
                     Text("88:88").monospacedDigit().font(clockFont)
-                }.hidden().accessibilityHidden(true)
+                }
             }
+        }.fixedSize().hidden().accessibilityHidden(true)
+    }
+    private var compactTime: some View {
+        let gap: CGFloat = size == .compact ? 5 : Design.controlGap
+        let font = typeSize.formFont(Design.detailLabel, size: Design.metadata)
+        return ZStack(alignment: .leading) {
+            reservedTime
             HStack(alignment: .firstTextBaseline, spacing: gap) {
                 Text(phase).foregroundStyle(signal).contentTransition(.identity)
                     .font(font).lineLimit(1)
@@ -684,6 +698,11 @@ struct TimerCard: View {
                         .foregroundStyle(signal).frame(width: size == .compact ? 20 : 24).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)
+                            #if FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                ClockRenderProbe.stripTime = $0
+                            }
+                            #endif
                         if let compactTitle {
                             Text(compactTitle)
                                 .lineLimit(1).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
@@ -696,7 +715,7 @@ struct TimerCard: View {
             }.accessibilityHint(Design.expandTimer).help("\(Design.expandTimer) · \(session.displayTitle)")
             HStack(spacing: 4) {
                 TimerActions(session: session, size: size, toggle: { store.togglePause(session) }, finish: finish)
-                    .fixedSize(horizontal: size != .stacked, vertical: true)
+                    .fixedSize(horizontal: false, vertical: true)
                 TimerTools(store: store, session: session, edit: edit, add: add).foregroundStyle(signal)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -704,6 +723,8 @@ struct TimerCard: View {
                     }
                     #endif
             }
+            reservedTime.padding(.leading, size == .compact ? 24 : 30)
+                .allowsHitTesting(false)
         }.buttonStyle(Press())
             .padding(.leading, 8).padding(.trailing, 6)
             .padding(.vertical, 8)
@@ -1012,7 +1033,8 @@ struct TaskRow: View {
                             // Measure the longest visible and hidden-time phases
                             // so neither the calendar nor the chevron shifts.
                             ZStack(alignment: .trailing) {
-                                Text(Session.startingSoon).hidden().accessibilityHidden(true)
+                                Text(Session.startingFocus).hidden().accessibilityHidden(true)
+                                Text(Session.startingBreak).hidden().accessibilityHidden(true)
                                 Text(Session.breakPaused).hidden().accessibilityHidden(true)
                                 Text(phase).contentTransition(.identity)
                                     #if FOCUS_SMOKE_TEST
@@ -1020,7 +1042,12 @@ struct TaskRow: View {
                                         ClockRenderProbe.rowPhase = label
                                     }
                                     #endif
-                            }.font(Design.detailLabel)
+                            }.font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                            #if FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                ClockRenderProbe.rowPhaseFrame = $0
+                            }
+                            #endif
                             Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
                         }
                         .foregroundStyle(active.style.signal(scheme))

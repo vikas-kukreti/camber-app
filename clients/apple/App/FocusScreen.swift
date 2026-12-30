@@ -81,7 +81,7 @@ struct FocusScreen: View {
             TimerActions(session: session, size: .stacked, fullscreen: true,
                          toggle: { store.togglePause(session) }, finish: finish)
             if !session.resting && !session.task.isEmpty {
-                AdaptiveRow(spacing: 10, alignment: .center) {
+                AdaptiveRow(spacing: 10, alignment: .center, measureFit: true) {
                     if let task {
                         Button { store.timerSheet = .note(task, session) } label: {
                             Label(task.resumeNoteAction, systemImage: "note.text")

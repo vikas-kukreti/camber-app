@@ -26,6 +26,7 @@ jobs:
           bash clients/apple/test-build.sh iphonesimulator
           (cd clients/apple && xcodegen generate --spec shortcut-tests.yml)
           xcrun simctl bootstatus "$device" -b
+          xcrun simctl ui "$device" content_size accessibility-large
           xcodebuild -quiet -project clients/apple/ShortcutTests.xcodeproj -scheme Phone -configuration Release \
             -destination "platform=iOS Simulator,id=$device" -derivedDataPath clients/apple/build \
             -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult test

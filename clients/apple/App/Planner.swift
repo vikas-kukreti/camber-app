@@ -106,7 +106,7 @@ struct PlannerApp: App {
             WindowGroup {
                 #if FOCUS_SHORTCUT_TEST
                 MobileAgenda(store: store)
-                    .frame(width: ProcessInfo.processInfo.environment["TEST_IMMERSIVE"] == nil ? 320 : nil)
+                    .frame(width: ProcessInfo.processInfo.environment["TEST_IMMERSIVE"] == nil ? 320 : nil, height: ProcessInfo.processInfo.arguments.contains("-enlarged") ? 568 : nil)
                     .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-enlarged") ? .accessibility3 : .large)
                 #else
                 MobileAgenda(store: store)
@@ -222,7 +222,8 @@ struct PlannerApp: App {
         var body: some View {
             let label = hidden ? "" : clock.label
             let kind = session.resting ? "Break" : "Focus"
-            let phase = session.pause != nil ? "\(kind) paused" : session.preparing && !hidden ? "\(kind) in" : kind
+            let phase = session.pause != nil ? "\(kind) paused"
+                : session.preparing ? session.desktopPhase(hideTime: hidden) : kind
             // Speak a duration rather than a time of day, including while paused.
             let time = session.timeDescription(session.seconds(clock.remaining))
             let description = "\(appName), \(phase), \(session.displayTitle)" + (hidden ? "" : ", \(time)")
@@ -524,6 +525,18 @@ private struct PlannerFade: View {
     }
 }
 
+// Both endpoints stay mounted to supply animation anchors. An inactive
+// endpoint must not expose a frozen clock or a second set of controls.
+private struct PlayerLayer: ViewModifier {
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        content.disabled(!active).allowsHitTesting(active)
+            .accessibilityElement(children: active ? .contain : .ignore)
+            .accessibilityHidden(!active)
+    }
+}
+
 private struct CaptureFades: EnvironmentKey {
     static let defaultValue = CaptureFades()
     var text: Double = 1
@@ -535,6 +548,55 @@ private extension EnvironmentValues {
     var captureFades: CaptureFades {
         get { self[CaptureFades.self] }
         set { self[CaptureFades.self] = newValue }
+    }
+}
+
+// A vertical TextField still truncates its native placeholder to one line.
+// Reserve the same space on the three capture tabs so their controls stay
+// aligned through a drag. Only the prompt yields; typed text keeps body size.
+private struct PhoneCapturePrompt: ViewModifier {
+    let label: String
+    let empty: Bool
+    let focused: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    @ViewBuilder private var narrowPrompt: some View {
+        // Keep the destination (including a selected date) together. Size
+        // each line independently so "tomorrow" never splits mid-word.
+        let prefix = "Add to "
+        ZStack(alignment: .leading) {
+            Text(Design.addTask).lineLimit(2, reservesSpace: true).hidden()
+            if label.hasPrefix(prefix) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(prefix.trimmingCharacters(in: .whitespaces))
+                    Text(String(label.dropFirst(prefix.count)))
+                }
+            } else {
+                Text(label)
+            }
+        }
+        .font(Design.actionLabel).lineLimit(1).minimumScaleFactor(0.5)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 6).padding(.trailing, Design.controlGap)
+    }
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .leading) {
+            content
+            if empty && typeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    ZStack(alignment: .leading) {
+                        Text(Design.addToTomorrow).hidden()
+                        Text(label)
+                    }.fixedSize()
+                    narrowPrompt
+                }
+                .padding(.leading, focused ? 3 : 0)
+                .foregroundStyle(Design.muted(scheme))
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }.font(.body)
     }
 }
 #endif
@@ -550,6 +612,50 @@ private final class CaptureDrafts {
         if titles[destination] == title { titles[destination] = nil }
     }
 }
+
+#if os(macOS)
+// AppKit dims the native prompt. Size the field with a full-contrast label
+// and drop the shortcut hint before wrapping the destination onto a new line.
+private struct CapturePrompt: ViewModifier {
+    let label: String
+    let empty: Bool
+    let focused: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var prompt: some View {
+        Text(label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.capturePrompt = $0
+                ClockRenderProbe.captureLabel = label
+            }
+            #endif
+    }
+
+    func body(content: Content) -> some View {
+        ZStack(alignment: .leading) {
+            content
+            if empty {
+                ViewThatFits(in: .horizontal) {
+                    if !focused {
+                        HStack(spacing: 0) {
+                            prompt.fixedSize()
+                            Spacer(minLength: Design.controlGap)
+                            Text("⌘N").font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                                .fixedSize().padding(.trailing, 4)
+                        }
+                    }
+                    prompt.padding(.leading, focused ? 2 : 0)
+                        .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
+                }
+                .foregroundStyle(Design.muted(scheme))
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }.font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+    }
+}
+#endif
 
 private struct QuickCapture<Trailing: View>: View {
     let store: Store
@@ -646,7 +752,7 @@ private struct QuickCapture<Trailing: View>: View {
         let prompt = Text("")
         #else
         let iconFont = Font.title3
-        let prompt = Text(label).foregroundStyle(Design.muted(scheme))
+        let prompt = Text(typeSize.isAccessibilitySize ? "" : label).foregroundStyle(Design.muted(scheme))
         #endif
         return HStack(spacing: 0) {
             IconButton(label: detailsLabel, symbol: blank ? "plus" : "ellipsis.circle", font: iconFont) { details(task) }
@@ -661,26 +767,12 @@ private struct QuickCapture<Trailing: View>: View {
                       axis: typeSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .textFieldStyle(.plain)
-                #if os(macOS)
-                // AppKit dims native placeholders even with an explicit
-                // foreground style. Draw the same label once at full contrast.
-                .overlay(alignment: .leading) {
-                    if title.isEmpty {
-                        Text(label).foregroundStyle(Design.muted(scheme))
-                            .padding(.leading, focused.wrappedValue ? 2 : 0)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                            #if FOCUS_SMOKE_TEST
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                                ClockRenderProbe.capturePrompt = $0
-                            }
-                            #endif
-                    }
-                }
-                .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-                #else
-                .font(.body)
-                #endif
                 .focused(focused)
+                #if os(macOS)
+                .modifier(CapturePrompt(label: label, empty: title.isEmpty, focused: focused.wrappedValue))
+                #else
+                .modifier(PhoneCapturePrompt(label: label, empty: title.isEmpty, focused: focused.wrappedValue))
+                #endif
                 .padding(.trailing, blank ? 10 : 0).frame(minHeight: target)
                 .background {
                     Color.clear.contentShape(Rectangle()).onTapGesture { focused.wrappedValue = true }
@@ -703,15 +795,13 @@ private struct QuickCapture<Trailing: View>: View {
                         .opacity(fades.draftActions)
                     #endif
             }
-            #if os(macOS)
-                if blank && !focused.wrappedValue {
-                    Text("⌘N").font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
-                        .foregroundStyle(Design.muted(scheme))
-                        .padding(.trailing, 14).accessibilityHidden(true)
-                }
-            #endif
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: target)
             .floatingCapsule(focused: focused.wrappedValue)
+            #if os(macOS) && FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.captureField = $0
+            }
+            #endif
     }
 }
 
@@ -734,6 +824,7 @@ struct Agenda: View {
         @State private var tabDrag = TabDrag()
         @State private var captureHeight = Design.mobileTarget
         @State private var actionsWidth: CGFloat = 0
+        @State private var todayTitleWidth: CGFloat = 0
         @State private var inboxFolded = true
         @State private var collapsedFinishedDay: String?
         private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
@@ -1167,13 +1258,7 @@ struct Agenda: View {
                 if request != nil { openToday() }
             }
             .sheet(isPresented: $store.choosingDuration) {
-                FocusDuration(store: store) {
-                    #if os(iOS)
-                    requestPlayer()
-                    #else
-                    if phase == .active { expanded = true }
-                    #endif
-                }
+                FocusDuration(store: store, started: openStartedTimer)
                     .tint(accent)
                     #if FOCUS_SMOKE_TEST
                     .dynamicTypeSize(enlargedDuration ? .accessibility5 : .large)
@@ -1239,9 +1324,10 @@ struct Agenda: View {
                     .overlay {
                         if player.moving && !reduceMotion { PlannerFade(player: player) }
                     }
-                    .disabled(player.moving).accessibilityHidden(player.moving)
-                    #endif
+                    .modifier(PlayerLayer(active: !expanded && !player.moving))
+                    #else
                     .disabled(expanded).allowsHitTesting(!expanded).accessibilityHidden(expanded)
+                    #endif
                     .transition(reduceMotion ? .identity : .opacity)
             }
             #if os(macOS)
@@ -1272,10 +1358,8 @@ struct Agenda: View {
                     .transition(.identity)
                     .environment(\.liveTimerFace, expanded && !player.moving)
                     .opacity(expanded && (!player.moving || reduceMotion) ? 1 : 0)
-                    .disabled(!expanded || player.moving)
-                    .allowsHitTesting(expanded && !player.moving)
-                    .accessibilityHidden(!expanded || player.moving)
                     .accessibilityAction(.escape) { expanded = false }
+                    .modifier(PlayerLayer(active: expanded && !player.moving))
             }
             if player.moving {
                 Color.clear.contentShape(Rectangle()).accessibilityHidden(true)
@@ -1746,7 +1830,7 @@ struct Agenda: View {
                         }
                         .environment(\.liveTimerFace, !expanded && !player.moving)
                         .opacity(player.moving && !reduceMotion ? 0 : 1)
-                        .disabled(player.moving)
+                        .modifier(PlayerLayer(active: !expanded && !player.moving))
                         .id(session.id)
                         #endif
                     #if os(iOS)
@@ -1842,15 +1926,21 @@ struct Agenda: View {
     private let shortcutFont = Font.title3
     #endif
 
-    private func startPomodoro() {
-        store.start(nil) {
-            if store.plan.session?.task == "" && phase == .active {
-                #if os(iOS)
-                requestPlayer()
-                #else
-                expanded = true
-                #endif
-            }
+    private func openStartedTimer() {
+        guard phase == .active, store.plan.session != nil else { return }
+        #if os(iOS)
+        requestPlayer()
+        #else
+        expanded = true
+        #endif
+    }
+
+    private func startPomodoro() { startFreeTimer(minutes: nil) }
+
+    private func startFreeTimer(minutes: Int?) {
+        store.start(nil, minutes: minutes) {
+            guard store.plan.session?.task == "" else { return }
+            openStartedTimer()
         }
     }
 
@@ -1861,10 +1951,10 @@ struct Agenda: View {
                 .keyboardShortcut(floating ? nil : KeyboardShortcut("p", modifiers: [.command, .shift]))
                 #endif
             if store.preferredMinutes != 5 {
-                Button("Start 5 minutes") { store.start(nil, minutes: 5) }
+                Button("Start 5 minutes") { startFreeTimer(minutes: 5) }
             }
             if store.preferredMinutes != 0 {
-                Button("Count up", systemImage: "stopwatch") { store.start(nil, minutes: 0) }
+                Button("Count up", systemImage: "stopwatch") { startFreeTimer(minutes: 0) }
             }
             Divider()
             Button("Choose task or duration…", systemImage: "slider.horizontal.3") { store.choosingDuration = true }
@@ -1898,15 +1988,23 @@ struct Agenda: View {
         }.foregroundStyle(Design.ink(scheme)).keyboardShortcut(active ? KeyboardShortcut("f") : nil)
     }
 
-    private var todayHeading: some View {
+    private var todayTitle: some View {
+        Text("Today").font(Design.agendaHeading).tracking(-0.7)
+            .lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+    }
+
+    private var todayDate: some View {
         let date = Date.now
-        return VStack(alignment: .leading, spacing: 3) {
-            Text("Today").font(Design.agendaHeading).tracking(-0.7)
-                .lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
-            ViewThatFits(in: .horizontal) {
-                Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                Text(date.formatted(.dateTime.weekday().month().day()))
-            }.font(Design.detailLabel).foregroundStyle(muted)
+        return ViewThatFits(in: .horizontal) {
+            Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+            Text(date.formatted(.dateTime.weekday().month().day()))
+        }.font(Design.detailLabel).foregroundStyle(muted)
+    }
+
+    private var todayHeading: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            todayTitle
+            todayDate
         }.frame(minHeight: Design.controlTarget)
     }
 
@@ -1928,6 +2026,12 @@ struct Agenda: View {
     }
 
     #if os(iOS)
+    private var inlineToday: Bool {
+        guard phone, typeSize.isAccessibilitySize, store.plan.goal == 0, todayTitleWidth > 0 else { return false }
+        let controls = (showSyncRecovery ? 3 : 2) + (backLabel == nil ? 0 : 1)
+        return todayTitleWidth + Design.controlGap + CGFloat(controls) * actionSize <= actionsWidth
+    }
+
     private func mobileHeading(width: CGFloat) -> some View {
         let pages = Destination.allCases
         let gutter = desktop ? Design.desktopGutter : Design.mobileGutter
@@ -1936,12 +2040,22 @@ struct Agenda: View {
         return HStack(spacing: 0) {
             backButton
             if typeSize.isAccessibilitySize {
-                // Let larger page titles and dates scroll. Only the action
-                // buttons stay pinned above the list and keyboard.
-                if destination == .day && store.plan.goal > 0 {
+                // Keep the date scrollable. The measured title can share
+                // the action row without disturbing Search or More on swipes.
+                if inlineToday {
+                    todayTitle.fixedSize()
+                        .accessibilityHidden(destination != .day)
+                        .modifier(TabHeading(drag: tabDrag, page: .day, rtl: direction == .rightToLeft))
+                } else if destination == .day && store.plan.goal > 0 {
                     FocusGoal(goal: store.plan.goal, log: store.dayLog(.now), offset: store.plan.offset)
                 }
                 Spacer(minLength: 0)
+                    .background {
+                        if phone {
+                            todayTitle.fixedSize().hidden().accessibilityHidden(true)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { todayTitleWidth = $0 }
+                        }
+                    }
             } else {
                 ZStack {
                     ForEach(pages, id: \.self) { page in
@@ -2385,7 +2499,13 @@ struct Agenda: View {
                     VStack(alignment: .leading, spacing: spacing) {
                         #if os(iOS)
                             if typeSize.isAccessibilitySize {
-                                mobileTitle(page, available: maxWidth).padding(.bottom, 8)
+                                Group {
+                                    if page == .day && inlineToday {
+                                        todayDate.fixedSize(horizontal: false, vertical: true)
+                                    } else {
+                                        mobileTitle(page, available: maxWidth)
+                                    }
+                                }.padding(.bottom, 8)
                                     .modifier(PlayerDockFade(motion: player))
                             }
                         #endif
@@ -2493,7 +2613,7 @@ struct Agenda: View {
                 expanded = true
             }, edit: edit, add: add)
         #else
-            let card = TimerCard(store: store, session: session, size: PlayerSize(width: width, typeSize: typeSize),
+            let card = TimerCard(store: store, session: session, size: PlayerSize(width: width),
                                  expand: { expanded = true }, edit: edit, add: TimerAdd(label: captureLabel, show: showCapture))
         #endif
         return card

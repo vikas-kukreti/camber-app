@@ -11,15 +11,17 @@ final class ImmersiveUITests: XCTestCase {
             shot.name = name
             shot.lifetime = .keepAlways
             add(shot)
-            let tree = XCTAttachment(string: app.debugDescription)
+            let exitControl = app.buttons["Exit immersive mode"].firstMatch
+            let accessibleValue = exitControl.exists ? (exitControl.value as? String ?? "") : ""
+            let tree = XCTAttachment(string: app.debugDescription + "\\nExit value: " + accessibleValue)
             tree.name = name + "-tree"
             tree.lifetime = .keepAlways
             add(tree)
         }
         func press(_ name: String) {
-            let button = app.buttons[name].firstMatch
+            let button = app.buttons.matching(NSPredicate(format: "label == %@ AND enabled == YES", name)).firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertTrue(button.isHittable)
+            XCTAssertTrue(button.isHittable, app.debugDescription)
             button.tap()
         }
         func leave() {
@@ -34,7 +36,9 @@ final class ImmersiveUITests: XCTestCase {
         press("Immersive mode")
         capture("center", after: 2.5)
         XCTAssertTrue(app.buttons["Exit immersive mode"].firstMatch.exists, app.debugDescription)
-        XCTAssertFalse(app.buttons["Pause"].exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label == %@ AND enabled == YES", "Pause")).firstMatch.exists)
+        let running = app.buttons["Exit immersive mode"].firstMatch.value as? String ?? ""
+        XCTAssertTrue(running.contains("Focusing") && running.contains("Write the project brief") && running.contains("remaining"), running)
         capture("running", after: 2)
         capture("shift", after: 57)
         leave()
@@ -75,7 +79,7 @@ final class ImmersiveUITests: XCTestCase {
         app.terminate()
         for (index, kind) in ["break", "free", "count-up", "hidden"].enumerated() {
             app.launchEnvironment = ["TEST_IMMERSIVE":"timer", "TEST_CASE":kind, "TEST_STEP":String(index)]
-            app.launchArguments = index >= 5 ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"] : []
+            app.launchArguments = []
             app.launch()
             capture("position-\(index)-\(kind)", after: 4)
             app.terminate()
