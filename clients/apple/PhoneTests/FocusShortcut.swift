@@ -561,6 +561,22 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    private func checkFiveMinuteCaption(_ app: XCUIApplication, paused: Bool) -> CGFloat {
+        let elements = app.descendants(matching: .any)
+        let projection = elements.matching(NSPredicate(format: "label BEGINSWITH '5 min break at '"))
+        let duration = elements.matching(NSPredicate(format: "label == '5 min focus'"))
+        let detail = (paused ? duration : projection).firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertEqual((paused ? projection : duration).count, 0, "The sizing caption must stay inaccessible")
+        let digits = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' remaining'")).firstMatch
+        let bottom = digits.frame.maxY
+        // The decorative rail is hidden from accessibility. Its 3pt track
+        // and two 6pt gaps must fit between the clock and the caption.
+        XCTAssertGreaterThanOrEqual(detail.frame.minY - bottom, 14)
+        return bottom
+    }
+
+    @MainActor
     private func checkMenu(_ choice: String, minutes: Int, name: String, enlarged: Bool = false, custom: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -628,11 +644,21 @@ final class FocusShortcutTests: XCTestCase {
         capture(app, "\(prefix)-07-timer-running")
         checkPlayerTree(app, expanded: true, paused: false)
         checkExpandedActions(app, stage: "\(prefix)-07-running", paused: false)
+        let runningBottom = minutes == 5 ? checkFiveMinuteCaption(app, paused: false) : nil
         button(app, "Pause").tap()
         _ = button(app, "Resume")
         capture(app, "\(prefix)-08-timer-paused")
         checkPlayerTree(app, expanded: true, paused: true)
         checkExpandedActions(app, stage: "\(prefix)-08-paused", paused: true)
+        if let runningBottom {
+            XCTAssertEqual(checkFiveMinuteCaption(app, paused: true), runningBottom, accuracy: 1)
+            button(app, "Resume").tap()
+            _ = button(app, "Pause")
+            capture(app, "\(prefix)-08-resumed")
+            XCTAssertEqual(checkFiveMinuteCaption(app, paused: false), runningBottom, accuracy: 1)
+            button(app, "Pause").tap()
+            _ = button(app, "Resume")
+        }
         button(app, "Back to plan").tap()
         XCTAssertTrue(button(app, "Open Upcoming").isSelected)
         _ = button(app, "Resume")
