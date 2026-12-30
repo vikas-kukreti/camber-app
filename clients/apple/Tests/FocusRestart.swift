@@ -97,22 +97,38 @@
         return (max(ink, field) + 0.05) / (min(ink, field) + 0.05)
     }
 
-    // The recording indicator belongs to macOS and appears only in the
-    // display composite. Match the entire antialiased disk observed on the
-    // 1× runner, centered eight pixels from the top and right edges. A partial
-    // disk, wrong color, or even one extra edge pixel must fail the check.
-    private func recordingPixel(x: Int, y: Int, width: Int, red: Int, green: Int, blue: Int) -> Bool {
-        let dx = abs(2 * (width - 8 - x) - 1)
-        let dy = abs(2 * (8 - y) - 1)
-        let expected: (Int, Int, Int)
-        switch dx * dx + dy * dy {
-        case 2, 10: expected = (84, 82, 204)
-        case 18: expected = (73, 71, 177)
-        case 26: expected = (42, 41, 101)
-        case 34: expected = (17, 16, 39)
-        default: return false
+    // macOS animates the recording disk's radius and opacity. On the 1×
+    // runner its center stays eight pixels from the top and right edges.
+    // Measure complete concentric rings, including the antialiased rim.
+    private struct RecordingIndicator {
+        // Squared distances from pixel centers in half-pixel units.
+        private static let rings = [(2, 4), (10, 8), (18, 4), (26, 8), (34, 8)]
+        private var samples = [Int: [Int]]()
+
+        mutating func record(x: Int, y: Int, width: Int, red: Int, green: Int, blue: Int) -> Bool {
+            let dx = 2 * (width - 8 - x) - 1
+            let dy = 2 * (8 - y) - 1
+            let radius = dx * dx + dy * dy
+            // The observed purple (84,82,204) blended over black.
+            guard Self.rings.contains(where: { $0.0 == radius }), (3...209).contains(blue),
+                  abs(204 * red - 84 * blue) <= 3 * 204,
+                  abs(204 * green - 82 * blue) <= 3 * 204 else { return false }
+            samples[radius, default: []].append(blue)
+            return true
         }
-        return max(abs(red - expected.0), abs(green - expected.1), abs(blue - expected.2)) <= 5
+
+        var count: Int { samples.values.reduce(0) { $0 + $1.count } }
+        var complete: Bool {
+            guard !samples.isEmpty else { return true }
+            var previous = 209
+            for (radius, pixels) in Self.rings.prefix(samples.count) {
+                guard let ring = samples[radius], ring.count == pixels,
+                      let low = ring.min(), let high = ring.max(),
+                      high - low <= 5, high <= previous + 3 else { return false }
+                previous = low
+            }
+            return samples.count == 1 || previous < samples[2]!.min()!
+        }
     }
 
     // Measure the window-server composite, including the strip *outside*
@@ -545,21 +561,36 @@
             }
             // Preserve both unmodified PNGs before checking either of them.
             let display = immersive && captureDisplay
-            if display, !store.hideTime, let session = store.plan.session, session.pause == nil {
-                // Capture on the settled side of a tick so a changing seconds
-                // digit cannot be mistaken for an overlay between the two reads.
-                let untilTick = store.plan.clockEnd(session).timeIntervalSinceNow.truncatingRemainder(dividingBy: 1)
-                if untilTick < 0.5 {
-                    try! await Task.sleep(for: .seconds(untilTick + 0.16))
-                } else if untilTick > 0.84 {
-                    try! await Task.sleep(for: .seconds(untilTick - 0.84))
-                }
-            }
             let windowURL = display ? url.deletingLastPathComponent().appendingPathComponent(name + "-window.png") : url
-            capture(["-o", "-l\(target.windowNumber)"], to: windowURL)
-            if display {
+            let running = display && !store.hideTime && store.plan.session?.pause == nil
+            let deadline = running ? store.plan.session.map { store.plan.clockEnd($0) } : nil
+            for attempt in 1...3 {
+                // Start on the settled side of a tick. Also bracket both reads
+                // with wall time: screencapture can delay the menu's own timer.
+                if let deadline {
+                    let remaining = deadline.timeIntervalSinceNow
+                    let untilTick = remaining - floor(remaining)
+                    if untilTick < 0.5 {
+                        try! await Task.sleep(for: .seconds(untilTick + 0.16))
+                    } else if untilTick > 0.84 {
+                        try! await Task.sleep(for: .seconds(untilTick - 0.84))
+                    }
+                }
+                let before = deadline.map { floor($0.timeIntervalSinceNow) }
+                let label = store.menuClock.label
+                capture(["-o", "-l\(target.windowNumber)"], to: windowURL)
+                guard display else { break }
                 let index = NSScreen.screens.firstIndex(where: { $0 === target.screen })!
                 capture(["-D\(index + 1)"], to: url)
+                guard let deadline, attempt < 3,
+                      before != floor(deadline.timeIntervalSinceNow) || label != store.menuClock.label else { break }
+                // Keep crossed pairs as evidence. Never retry for a pixel
+                // mismatch, or exempt the clock from the final comparison.
+                print("Fullscreen \(name) crossed a tick; keeping pair \(attempt) and recapturing")
+                for file in [windowURL, url] {
+                    let crossed = file.deletingPathExtension().appendingPathExtension("tick-\(attempt).png")
+                    try! FileManager.default.moveItem(at: file, to: crossed)
+                }
             }
             if name == "settings" {
                 precondition(window.isKeyWindow && window.attachedSheet == nil)
@@ -593,7 +624,7 @@
                 let composite = display ? readPixels(url) : nil
                 if let composite { precondition(composite.width == width && composite.height == height) }
                 let screen = composite?.data?.assumingMemoryBound(to: UInt8.self)
-                var indicator = 0
+                var indicator = RecordingIndicator()
                 withExtendedLifetime((context, composite)) {
                     for y in 0..<height {
                         for x in 0..<width {
@@ -604,11 +635,10 @@
                             if let screen {
                                 let sr = Int(screen[index]), sg = Int(screen[index + 1]), sb = Int(screen[index + 2])
                                 if max(abs(sr - r), abs(sg - g), abs(sb - b)) > 2 {
-                                    guard value <= 2, recordingPixel(x: x, y: y, width: width, red: sr, green: sg, blue: sb) else {
+                                    guard value <= 2, indicator.record(x: x, y: y, width: width, red: sr, green: sg, blue: sb) else {
                                         print("Unexpected screen difference at", x, y, "window:", r, g, b, "display:", sr, sg, sb)
                                         preconditionFailure("Unexpected fullscreen overlay")
                                     }
-                                    indicator += 1
                                 }
                             }
                             guard value > 2 else { continue }
@@ -618,8 +648,8 @@
                         }
                     }
                 }
-                print("Fullscreen \(name) \(width)×\(height):", left, top, right, bottom, "peak:", peak, "recording indicator pixels:", indicator)
-                precondition(indicator == 0 || indicator == 32)
+                print("Fullscreen \(name) \(width)×\(height):", left, top, right, bottom, "peak:", peak, "recording indicator pixels:", indicator.count)
+                precondition(indicator.complete, "Unexpected shape or shading of the macOS recording indicator")
                 precondition(left >= inset && top >= inset && right < width - inset && bottom < height - inset)
                 precondition(store.hideTime ? (145...185).contains(peak) : peak > 200)
                 if ["immersive-center", "immersive-before-minute", "immersive-recentered", "immersive-paused"].contains(name) {
@@ -1354,12 +1384,15 @@
                         let period = Design.immersiveShiftSeconds
                         precondition(store.menuClock.remaining > Double(period + 10))
                         let beforeShift = store.menuClock.remaining
-                        try! await clock.sleep(until: entered + .seconds(period - 2))
+                        let sampledAt = ProcessInfo.processInfo.systemUptime
+                        // Leave room for a crossed-tick recapture before the move.
+                        try! await clock.sleep(until: entered + .seconds(period - 4))
                         await capturePlan("immersive-before-minute", .aqua)
                         try! await clock.sleep(until: entered + .seconds(period))
                         await capturePlan("immersive-minute", .aqua, settle: 650)
                         precondition(store.plan.session?.id == id && store.immersive.isPresented)
-                        precondition(abs(beforeShift - store.menuClock.remaining - Double(period)) < 3)
+                        let elapsed = ProcessInfo.processInfo.systemUptime - sampledAt
+                        precondition(abs(beforeShift - store.menuClock.remaining - elapsed) < 2)
                         // Return to center before exercising the explicit step independently.
                         ClockRenderProbe.immersiveStep.send(0)
                         await capturePlan("immersive-recentered", .darkAqua, settle: 440)
