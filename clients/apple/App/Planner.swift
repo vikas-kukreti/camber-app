@@ -657,6 +657,7 @@ private struct QuickCapture<Trailing: View>: View {
                     .keyboardShortcut("n")
                 #endif
             TextField(label, text: Binding(get: { title }, set: { drafts.titles[destination] = $0 }),
+                      prompt: Text(label).foregroundStyle(Design.muted(scheme)),
                       axis: typeSize.isAccessibilitySize ? .vertical : .horizontal)
                 .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 .textFieldStyle(.plain).font(.body).focused(focused)
