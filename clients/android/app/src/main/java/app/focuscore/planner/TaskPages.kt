@@ -126,14 +126,12 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         setSelectAllOnFocus(true)
         if (saved != null) restoreInput(saved, initialMinutes)
         contentDescription = "Focus minutes"
-        textSize = if (resources.configuration.fontScale > 1.25f) 27f else 38f
         gravity = Gravity.CENTER
         background = null
         pad(0, 2)
         setOnFocusChangeListener { _, focused ->
             background = if (focused) shape(paper, Design.fieldRadius, accent) else null
         }
-        fontFeatureSettings = "tnum"
     }
     val preview = label("", Design.metadata, muted).apply {
         gravity = Gravity.CENTER
@@ -193,15 +191,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         pad(4, 0)
     }
     val timed = column().apply {
-        add(row().apply {
-            gravity = Gravity.CENTER
-            square(less, Design.mobileTarget)
-            addView(column().apply {
-                add(input)
-                add(label("minutes", Design.metadata, muted).apply { gravity = Gravity.CENTER }, gap = 3)
-            }, LinearLayout.LayoutParams(dp(128), -2).apply { marginStart = dp(12); marginEnd = dp(12) })
-            square(more, Design.mobileTarget)
-        }, gap = 14)
+        add(durationStepper(less, input, more), gap = 14)
         add(presets.view, gap = 14)
     }
     val body = column().apply {

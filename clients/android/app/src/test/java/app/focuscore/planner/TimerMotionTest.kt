@@ -35,6 +35,51 @@ class TimerMotionTest {
         .put("resting", false).put("start", now - 30_000).put("end", now + 30_000)
     private val state = JSONObject().put("offset", 0).put("tasks", JSONArray()).put("session", session)
 
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun immersiveGroupHasNineSafeDestinationsEvenPausedWithLargeText() {
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val title = "Polish the chapter on the history of the development of public libraries"
+        session.put("task", "item").put("title", title).put("pause", now).put("end", now + 36000000)
+        val insets = android.view.WindowInsets.Builder()
+            .setInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(28, 24, 0, 32))
+            .build()
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for ((width, height) in listOf(320 to 640, 640 to 320)) {
+                val locations = mutableSetOf<Pair<Float, Float>>()
+                repeat(10) { index ->
+                    val start = android.os.SystemClock.uptimeMillis() - index * 60000L
+                    val screen = ImmersiveTimer(host, ImmersiveSession("s", start)) {}
+                    screen.bind(state, session)
+                    screen.dispatchApplyWindowInsets(insets)
+                    screen.measure(exact(width), exact(height))
+                    screen.layout(0, 0, width, height)
+                    val group = screen.getChildAt(0) as ViewGroup
+                    val caption = group.getChildAt(0) as TextView
+                    val clock = group.getChildAt(1) as SessionClock
+                    assertEquals(title, caption.text.toString())
+                    assertTrue(caption.lineCount in 2..3)
+                    assertTrue(caption.bottom < clock.top)
+                    assertEquals("10:00:00", clock.text.toString())
+                    assertEquals("tnum", clock.fontFeatureSettings)
+                    assertTrue(clock.layout.getLineWidth(0) <= clock.width + 1)
+                    assertTrue(group.x >= 28 + Design.immersiveInset && group.y >= 24 + Design.immersiveInset)
+                    assertTrue(group.x + group.width <= width - Design.immersiveInset)
+                    assertTrue(group.y + group.height <= height - 32 - Design.immersiveInset)
+                    val position = group.translationX to group.translationY
+                    if (index % 9 == 0) assertEquals(0f to 0f, position)
+                    locations.add(position)
+                }
+                assertEquals(9, locations.size)
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun narrowTaskActionsKeepTheirSymbols() = checkTaskActions(1f)
@@ -354,7 +399,7 @@ class TimerMotionTest {
             val height = 774
             fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
             fun layout() {
-                player.addView(host.timer(state, session, SessionClock(host, state, session), "Add", false, {}, {}))
+                player.addView(host.timer(state, session, SessionClock(host, state, session), false, {}, {}))
                 player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
                 player.layout(0, height - 76 - player.measuredHeight, width, height - 76)
                 panel.addView(host.focusScreen(state, session, "Review") {})
@@ -383,7 +428,7 @@ class TimerMotionTest {
                 checkPainted("session-rail", p)
             }
             checkPainted("session-grip", .12f)
-            checkPainted(TimerAction.Add, .12f)
+            checkPainted(TimerAction.Options, .12f)
             checkPainted("session-header", .8f)
             val halfway = frame(.5f)
             frame(.9f)
@@ -422,7 +467,7 @@ class TimerMotionTest {
         root.addView(player, FrameLayout.LayoutParams(-1, -2))
         fun update() {
             player.removeAllViews()
-            player.addView(host.timer(state, session, SessionClock(host, state, session), "Add", false, {}, {}))
+            player.addView(host.timer(state, session, SessionClock(host, state, session), false, {}, {}))
             player.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.AT_MOST))
             player.layout(0, 0, 320, player.measuredHeight)
