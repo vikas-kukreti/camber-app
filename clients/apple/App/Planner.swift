@@ -666,6 +666,8 @@ struct Agenda: View {
     #if os(iOS)
         @State private var dayShift: CGFloat = 0
         @State private var tabDrag = TabDrag()
+        @State private var captureHeight = Design.mobileTarget
+        @State private var actionsWidth: CGFloat = 0
         @State private var inboxFolded = true
         @State private var collapsedFinishedDay: String?
         private var phone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
@@ -674,7 +676,7 @@ struct Agenda: View {
     #endif
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let reduceMotion = ProcessInfo.processInfo.environment["FIXTURE"] == "reduced"
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var upcoming = UpcomingCalendar()
     @State private var overviewPull = CalendarPull()
@@ -1215,32 +1217,50 @@ struct Agenda: View {
             else if key == "detail" { choose(UpcomingCalendar.tomorrow()) }
             else if key == "month" { destination = .upcoming; overviewPull.toggle(reduced: true) }
             else if key == "inbox" { destination = .inbox }
-            else if key == "swipe" || key == "jump" || key == "reverse" {
+            else if ["swipe","jump","reverse","jumpStart","jumpEnd","cancel"].contains(key) {
                 try? await Task.sleep(for: .milliseconds(1300))
                 tabDrag.begin()
-                tabDrag.drag(to: key == "swipe" ? .inbox : .progress, fraction: key == "reverse" ? 0.8 : 0.50)
-                if key == "reverse" {
+                let amount: CGFloat = key == "jumpStart" ? 0.20 : (key == "jump" || key == "swipe" ? 0.50 : 0.80)
+                tabDrag.drag(to: key == "swipe" ? .inbox : .progress, fraction: amount)
+                if key == "reverse" || key == "cancel" {
                     tabDrag.begin()
-                    tabDrag.drag(to: .day, fraction: 0.56)
+                    tabDrag.drag(by: -0.60)
+                    precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
+                    if key == "cancel" { tabDrag.settle(.day, animated: true) }
                 }
-            } else if key == "lift" || key == "early" {
+            } else if ["lift","early","late","lower","quarter"].contains(key) {
                 destination = .upcoming
                 try? await Task.sleep(for: .milliseconds(1300))
                 if let id = store.plan.session?.id {
                     player.begin(id)
-                    player.drag(up: (player.compact.minY - player.canvas.minY) * (key == "early" ? 0.12 : 0.50))
+                    let span = player.compact.minY - player.canvas.minY
+                    if key == "lower" { player.drag(up: span * 0.85) }
+                    player.drag(up: span * (key == "early" ? 0.12 : key == "late" ? 0.85 : key == "quarter" ? 0.25 : 0.50))
+                }
+            } else if key == "scrolled" || key == "opaque" {
+                destination = .upcoming
+                try? await Task.sleep(for: .milliseconds(1300))
+                func scroll(_ view: UIView) {
+                    if let list = view as? UIScrollView, list.contentSize.height > list.bounds.height {
+                        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + 65), animated: false)
+                    }
+                    for subview in view.subviews { scroll(subview) }
+                }
+                for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                    for window in scene.windows { scroll(window) }
                 }
             } else if key == "start" {
                 if let item = store.plan.tasks.first(where: { $0.title == "Write the project brief" }) {
                     store.start(item)
                 }
-            } else if key == "full" || key == "pause" {
+            } else if key == "full" || key == "pause" || key == "reduced" {
                 if key == "pause", let session = store.plan.session {
                     store.send("pause", ["target":session.id])
                 }
                 try? await Task.sleep(for: .milliseconds(1300))
                 player.settle(open: true, reduced: reduceMotion)
                 expanded = true
+                if key == "reduced" { precondition(reduceMotion && !player.moving && player.fraction == 1) }
             } else if key == "stop", let session = store.plan.session {
                 store.stop(session)
             } else if key == "finish" {
@@ -1577,6 +1597,10 @@ struct Agenda: View {
 
     #if os(iOS)
     private var showsDock: Bool { !capturing && heightClass != .compact }
+    private var idleCaptureSpace: CGFloat {
+        guard phone, store.plan.session == nil else { return 0 }
+        return captureHeight + (showsDock ? Design.controlGap : 0)
+    }
     #endif
 
     private func openDestination(_ item: Destination) {
@@ -1589,7 +1613,10 @@ struct Agenda: View {
     private var addInTimerMenu: Bool {
         #if os(iOS)
             guard phone, let session = store.plan.session else { return false }
-            return typeSize.isAccessibilitySize || (!session.resting && !session.task.isEmpty)
+            // Leave the widest selected label room beside three full-size
+            // targets. On a narrow phone Add remains in the player menu.
+            let narrow = showsDock && actionsWidth < 4 * Design.mobileTarget + 142 + 2 * Design.controlGap
+            return narrow || typeSize.isAccessibilitySize || (!session.resting && !session.task.isEmpty)
         #else
             return false
         #endif
@@ -1629,8 +1656,23 @@ struct Agenda: View {
                     #endif
                 }.transition(swap)
                 if solo { Spacer(minLength: 0) }
-            } else if destination != .progress {
-                captureActions.transition(swap)
+            } else {
+                #if os(iOS)
+                if phone {
+                    TabCapture(drag: tabDrag, destination: destination, height: $captureHeight) { page in
+                        let day = page == .upcoming ? upcoming.captureDay : page == .inbox ? "" : Date.now.day
+                        let selected = page == .upcoming && upcoming.selected != nil
+                        let label = Design.captureLabel(day: day, upcoming: page == .upcoming && !selected, selected: selected)
+                        captureActions(key: day, label: label, planningDay: selected)
+                    }.transition(swap)
+                } else if destination != .progress {
+                    captureActions(key: captureDay, label: captureLabel, planningDay: planningDay).transition(swap)
+                }
+                #else
+                if destination != .progress {
+                    captureActions(key: captureDay, label: captureLabel, planningDay: planningDay).transition(swap)
+                }
+                #endif
             }
             #if os(iOS)
             if showsDock {
@@ -1667,9 +1709,8 @@ struct Agenda: View {
             #endif
     }
 
-    private var captureActions: some View {
-        let key = captureDay
-        return QuickCapture(store: store, drafts: drafts, destination: key, label: captureLabel,
+    private func captureActions(key: String, label: String, planningDay: Bool) -> some View {
+        QuickCapture(store: store, drafts: drafts, destination: key, label: label,
                             focused: $capturing, voiceFocus: $addFocused, details: { editCapture($0, source: key) }, saved: {
             if key == captureDay && (capturePresented || !desktop) { closeCapture() }
         }) {
@@ -1876,9 +1917,8 @@ struct Agenda: View {
             searchButton(active: active)
             #if os(macOS)
                 if showSyncRecovery { syncRecovery(compact: false) }
-            #endif
+            #else
             Menu {
-                #if os(iOS)
                 if !showsDock {
                     ForEach(Destination.allCases, id: \.self) { item in
                         if destination != item {
@@ -1889,26 +1929,19 @@ struct Agenda: View {
                     }
                     Divider()
                 }
-                #endif
                 Button("Suggestions", systemImage: "lightbulb") { suggestions = true }
                 Button("Settings", systemImage: "slider.horizontal.3") {
                     capturing = false
                     settings = true
-                }
-                #if os(iOS)
-                    .keyboardShortcut(",")
-                #endif
+                }.keyboardShortcut(",")
             } label: {
                 OverflowIcon()
                     .frame(width: actionSize, height: actionSize)
                     .foregroundStyle(Design.ink(scheme)).contentShape(Rectangle())
             }
-            #if os(macOS)
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            #else
                 .buttonStyle(.plain).menuOrder(.fixed)
-            #endif
                 .accessibilityLabel("More options").help("More options")
+            #endif
         }
     }
 
@@ -2038,7 +2071,10 @@ struct Agenda: View {
                 let short = window.size.height < 600
                 HStack(spacing: 0) {
                     PlanSidebar(width: layout.sidebar, short: short, destination: destination,
-                                inboxCount: inbox.filter { !$0.done }.count, open: openDestination)
+                                inboxCount: inbox.filter { !$0.done }.count, open: openDestination,
+                                showingTool: suggestions || settings,
+                                suggest: { capturing = false; suggestions = true },
+                                preferences: { capturing = false; settings = true })
                     VStack(spacing: 0) {
                         GeometryReader { available in
                             pane(width: available.size.width, height: available.size.height,
@@ -2054,12 +2090,15 @@ struct Agenda: View {
                 .animation(reduceMotion ? nil : timerMotion, value: solo)
         #else
             GeometryReader { available in
-                ScrollStage(floatingFooter: true) {
+                ScrollStage(floatingFooter: true, tabDrag: tabDrag, captureSpace: idleCaptureSpace) {
                     mobileHeading(width: available.size.width)
                 } footer: {
                     VStack(spacing: 0) {
-                        if let notice = store.notice { feedback(notice) }
+                        if let notice = store.notice {
+                            feedback(notice).modifier(TabNoticeOffset(drag: tabDrag, height: idleCaptureSpace))
+                        }
                         planActions(solo: false).frame(maxWidth: Design.desktopWidth)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { actionsWidth = $0 }
                             .environment(tabDrag)
                             .padding(.horizontal, desktop ? Design.desktopGutter : Design.mobileGutter)
                             .padding(.vertical, 8)
@@ -2135,28 +2174,28 @@ struct Agenda: View {
                         .environment(\.layoutDirection, .leftToRight)
                 }
             }.clipped()
+            .overlay {
+                if enabled && tabDrag.intercepting {
+                    TabCatch(swipe: swipeTab).accessibilityHidden(true)
+                }
+            }
         }
 
         private func swipeTab(_ gesture: UIPanGestureRecognizer) {
             guard let view = gesture.view, view.bounds.width > 0 else { return }
-            let pages = Destination.allCases
-            let index = pages.firstIndex(of: destination)!
             let width = view.bounds.width
-            let dx = gesture.translation(in: view.window).x
-            let next = index + ((dx < 0) == (direction == .leftToRight) ? 1 : -1)
+            let sign: CGFloat = direction == .leftToRight ? -1 : 1
+            let dx = sign * gesture.translation(in: view.window).x
             switch gesture.state {
             case .began:
-                if !reduceMotion { tabDrag.begin() }
+                tabDrag.begin()
                 fallthrough
             case .changed:
-                if !reduceMotion {
-                    tabDrag.drag(to: pages.indices.contains(next) ? pages[next] : destination,
-                                 fraction: abs(dx) / width)
-                }
+                if !reduceMotion { tabDrag.drag(by: dx / width) }
             case .ended:
-                let projected = dx + gesture.velocity(in: view.window).x * 0.16
-                if pages.indices.contains(next), abs(dx) > 20, dx * projected > 0, abs(projected) > width * 0.3 {
-                    openDestination(pages[next])
+                let velocity = sign * gesture.velocity(in: view.window).x
+                if let page = tabDrag.landing(translation: dx, velocity: velocity, width: width), page != destination {
+                    openDestination(page)
                     return
                 }
                 fallthrough

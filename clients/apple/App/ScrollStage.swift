@@ -11,7 +11,7 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque || contrast == .increased {
+                if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -32,10 +32,23 @@ extension View {
 }
 
 #if os(iOS)
+    private enum ProgressClearance: EnvironmentKey {
+        static let defaultValue: CGFloat = 0
+    }
+
+    extension EnvironmentValues {
+        var progressClearance: CGFloat {
+            get { self[ProgressClearance.self] }
+            set { self[ProgressClearance.self] = newValue }
+        }
+    }
+
     // Keep controls keyboard-safe. Extend the scroll view and backdrop to
     // the edges; the content margins count the system insets exactly once.
     struct ScrollStage<Header: View, Footer: View, Pages: View>: View {
         var floatingFooter = false
+        var tabDrag: TabDrag?
+        var captureSpace: CGFloat = 0
         @ViewBuilder let header: () -> Header
         @ViewBuilder let footer: () -> Footer
         @ViewBuilder let pages: (CGSize) -> Pages
@@ -52,6 +65,7 @@ extension View {
                 let visible = CGSize(width: safe.size.width, height: max(0, safe.size.height - top - bottom))
                 pages(visible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .environment(\.progressClearance, max(0, below - captureSpace))
                     .contentMargins(.top, above, for: .scrollContent)
                     .contentMargins(.bottom, below, for: .scrollContent)
                     .contentMargins(.top, above, for: .scrollIndicators)
@@ -75,26 +89,28 @@ extension View {
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
                 .background {
                     let canvas = Design.canvas(scheme)
-                    if opaque || contrast == .increased {
-                        canvas.ignoresSafeArea(.container, edges: edge)
-                    } else if floatingFooter && edge == .bottom {
-                        // One live backdrop under the gaps and home indicator.
-                        // Extend the combined material, tint and fade, leaving
-                        // the keyboard and measured footer height untouched.
-                        Rectangle().fill(.thinMaterial)
-                            .overlay { canvas.opacity(0.36) }
-                            .mask {
-                                VStack(spacing: 0) {
-                                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
-                                        .frame(height: 12)
-                                    Color.black
+                    let floating = floatingFooter && edge == .bottom
+                    Group {
+                        if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
+                            canvas
+                        } else if floating {
+                            Rectangle().fill(.thinMaterial)
+                                .overlay { canvas.opacity(0.36) }
+                                .mask {
+                                    VStack(spacing: 0) {
+                                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                            .frame(height: 12)
+                                        Color.black
+                                    }
                                 }
-                            }
-                            .ignoresSafeArea(.container, edges: .bottom)
-                    } else {
-                        Rectangle().fill(.regularMaterial).overlay(canvas.opacity(0.24))
-                            .ignoresSafeArea(.container, edges: edge)
+                        } else {
+                            Rectangle().fill(.regularMaterial).overlay(canvas.opacity(0.24))
+                        }
                     }
+                    // Move only the upper boundary. The bottom still covers
+                    // the home indicator, and scroll insets stay page-local.
+                    .padding(.top, floating ? captureSpace * (tabDrag?.frame[.progress] ?? 0) : 0)
+                    .ignoresSafeArea(.container, edges: edge)
                 }
         }
     }

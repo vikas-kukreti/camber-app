@@ -348,7 +348,8 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
-            let tinted = name == "active" || name == "today"
+            let featured = name == "today" || name.hasPrefix("sidebar-")
+            let tinted = name == "active" || featured
             let artwork = name == "empty" || name.hasPrefix("finished")
             let xs = width / 20 ..< width * 19 / 20
             let ys = height / 12 ..< height * 9 / 10
@@ -360,8 +361,9 @@
                     for x in xs {
                         let i = (y * width + x) * 4
                         let red = Int(pixels[i]), green = Int(pixels[i + 1])
-                        if name == "today" {
-                            if abs(red - 3) <= 2 && abs(green - 24) <= 2 && abs(Int(pixels[i + 2]) - 12) <= 2 {
+                        if featured {
+                            let field = night ? (3, 24, 12) : (241, 248, 243)
+                            if abs(red - field.0) <= 2 && abs(green - field.1) <= 2 && abs(Int(pixels[i + 2]) - field.2) <= 2 {
                                 matches += 1
                             }
                         } else if tinted || artwork {

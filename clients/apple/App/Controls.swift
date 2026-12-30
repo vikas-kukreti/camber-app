@@ -1078,7 +1078,7 @@ struct TaskRow: View {
             let target: CGFloat = small ? 54 : 66
             Image(systemName: "play.fill").resizable().scaledToFit()
                 .frame(width: small ? 13 : 15, height: small ? 15 : 17)
-                .foregroundStyle(Design.featuredField(scheme)).offset(x: 1)
+                .foregroundStyle(Design.featuredPlayInk(scheme)).offset(x: 1)
                 .frame(width: size, height: size)
                 .background(Design.featuredSignal(scheme), in: Circle())
                 .frame(width: target, height: target)

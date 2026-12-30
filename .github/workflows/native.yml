@@ -32,9 +32,27 @@ jobs:
             xcrun simctl io "$device" screenshot "screens/$2.png"
           }
           capture seed today
-          capture swipe swipe
+          capture start starting
+          capture early lift-early
+          capture quarter lift-quarter
+          capture lift lift
+          capture late lift-late
+          capture lower lowering
+          capture upcoming upcoming-timer
+          capture scrolled scrolled
+          capture opaque opaque
+          capture full focus
+          capture reduced reduced
+          capture pause paused-full
+          capture lift paused-lift
+          capture today paused
+          capture stop stopped
+          capture jumpStart jump-start
           capture jump jump
+          capture jumpEnd jump-end
           capture reverse reverse
+          capture cancel cancel
+          capture swipe swipe
           capture upcoming upcoming
           capture detail detail
           capture month month
@@ -44,15 +62,10 @@ jobs:
           xcrun simctl ui "$device" appearance dark
           capture today dark
           capture upcoming dark-upcoming
-          capture start starting
-          capture today playing
-          capture upcoming upcoming-timer
-          capture early lift-early
-          capture lift lift
-          capture full focus
-          capture pause paused-full
-          capture today paused
-          capture stop stopped
+          capture start dark-start
+          capture today dark-playing
+          capture lift dark-lift
+          capture stop dark-stop
           xcrun simctl ui "$device" appearance dark
           xcrun simctl ui "$device" content_size accessibility-large
           capture today large-today
@@ -60,6 +73,10 @@ jobs:
           capture upcoming large-upcoming
           capture progress large-progress
           capture inbox large-inbox
+          capture start large-start
+          capture lift large-lift
+          capture full large-focus
+          capture stop large-stop
           xcrun simctl ui "$device" content_size large
           capture finish completed
           capture today finished
