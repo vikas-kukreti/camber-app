@@ -12,7 +12,7 @@ options:
     iOS: "17.0"
 settings:
   base:
-    ARCHS: arm64
+    ARCHS: x86_64
     SWIFT_VERSION: "5.0"
     CURRENT_PROJECT_VERSION: 74
     MARKETING_VERSION: "0.10.39"

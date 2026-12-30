@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -16,7 +16,9 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-      - run: bash clients/apple/build.sh iphonesimulator
+      - run: |
+          sed -i '' 's/aarch64-apple-ios-sim/x86_64-apple-ios/g' clients/apple/build.sh
+          bash clients/apple/build.sh iphonesimulator
       - name: Exercise planner in iPhone simulator
         run: |
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[] | .[] | select(.name|startswith("iPhone"))] | last | .udid')
