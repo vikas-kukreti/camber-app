@@ -24,7 +24,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Plan | Selected day and return to Today | all | Taps replace the agenda immediately. Week changes select the first local weekday, or Today in the current week. Only the dates follow an Android swipe; the list shifts slightly on selection unless motion is reduced. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |
 | Plan | Date heading | all | Start with seven dates. The date and chevron expand to the month and return to the selected week. No separate mode button. |
-| Plan | Overdue | all | Always expanded on Today below Up next, or first without it. Heading, count and date highlighted. Verify Start, Move to today, Complete and Undo. No empty state while work remains |
+| Plan | Overdue | all | Always expanded on Today below Up next, or first without it. Heading, count and date highlighted, including on tasks with no time, estimate or notes. Check that today's tasks are distinct from overdue work during a timer. Verify Start, Move to today, Complete and Undo. No empty state while work remains |
 | Plan | Left sidebar | desktop | Resize across 700, 900 and 1100 with a draft and active timer. Verify centered icons and tooltips below 700, labels and Inbox count above, visible selection, keyboard focus and no bottom navigation. Check Upcoming → task and Progress → previous week during sync. Expanded focus covers navigation; returning restores it. |
 | Plan | Schedule and Anytime | all | Group order, counts, times and durations |
 | Plan | Overnight slot | all | End says next day; duration is unchanged |

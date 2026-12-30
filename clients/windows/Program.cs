@@ -1078,7 +1078,8 @@ sealed partial class Agenda : Window
                     });
                     if (done && !completedVisible) Appear(groupRows);
                 }
-                if (group is "Schedule" or "Anytime" && counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime"))
+                if (group is "Schedule" or "Anytime" && (counts.ContainsKey(Design.Overdue) ||
+                    counts.ContainsKey("Schedule") && counts.ContainsKey("Anytime")))
                 {
                     var label = SectionLabel(section);
                     label.Margin = new Thickness(18, 12, 18, 0);
@@ -1160,17 +1161,19 @@ sealed partial class Agenda : Window
             }
             metadata.TextWrapping = TextWrapping.NoWrap;
             metadata.TextTrimming = TextTrimming.CharacterEllipsis;
+            // WPF can defer updating Text after adding a colored date to Inlines.
+            bool hasMetadata = overdue || meta.Length > 0;
             if (times.TryGetValue(t["id"]!.ToString(), out var time))
             {
                 var worked = WorkedTime(time, log);
-                if (metadata.Text.Length == 0) body.Children.Add(worked);
+                if (!hasMetadata) body.Children.Add(worked);
                 else
                 {
                     worked.Margin = new Thickness(10, 0, 0, 0);
                     body.Children.Add(ReadingRow(metadata, metadata, worked));
                 }
             }
-            else if (metadata.Text.Length > 0) body.Children.Add(metadata);
+            else if (hasMetadata) body.Children.Add(metadata);
             if (body.Children.Count > 1) title.Margin = new Thickness(0, 0, 0, 2);
             void Edit()
             {
