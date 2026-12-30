@@ -6,7 +6,7 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops
 import uiautomator2 as u2
 
 package = "app.focuscore.planner.preview"
@@ -268,7 +268,7 @@ def tab_back():
     # green featured task in the revealed strip at its original vertical position.
     with Image.open(out / "back-progress.png") as image:
         strip = image.crop((0, play[1], image.width // 4, play[3])).convert("RGB")
-        green = sum(n for n, rgb in strip.getcolors(strip.width * strip.height) if rgb == (3, 24, 12))
+        green = sum(n for n, rgb in strip.getcolors(strip.width * strip.height) if rgb == (241, 248, 243))
         assert green > strip.width * strip.height // 8, "Back did not reveal Today's task"
     edge_back()
     check_tab("Today")
@@ -541,9 +541,16 @@ def check_gesture_backdrop():
         capture(name)
         assert find("Expand timer") == timer
         with Image.open(out / f"{name}.png") as image:
-            band = image.crop((width // 8, height - 8, width * 3 // 10, height - 2)).convert("L")
-            samples.append(sum(band.histogram()[210:254]) / (band.width * band.height))
-    assert max(samples) > .25, ("Opaque strip below the dock", samples)
+            band = image.crop((width // 8, height - width // 11, width * 3 // 10, height - 2)).convert("L")
+            samples.append(band)
+            # A hard join at the gesture inset or unfiltered text will leave
+            # an abrupt change in adjacent scan lines.
+            top = band.crop((0, 0, band.width, band.height - 1))
+            bottom = band.crop((0, 1, band.width, band.height))
+            assert ImageChops.difference(top, bottom).getextrema()[1] < 6, name
+    delta = ImageChops.difference(*samples)
+    edge = delta.crop((0, delta.height - 10, delta.width, delta.height))
+    assert sum(edge.histogram()[1:]) > .10 * edge.width * edge.height, "Backdrop stopped at gesture inset"
     tap("Open Today")
     check_tab("Today")
 
@@ -1129,14 +1136,15 @@ def check_agenda(name):
             if index == 0:
                 assert title[3] < bounds[1] < title[3] + play.height
                 assert play.width > controls[0][3] - controls[0][1]
-                fill = (131, 213, 166)
+                fill = (131, 213, 166) if night else (17, 92, 59)
+                field = (3, 24, 12) if night else (241, 248, 243)
                 assert colors.get(fill, 0) > play.width * play.height * .25, (name, task, colors.get(fill, 0))
                 # Only the filled circle belongs here, with clear space around it.
                 for x in range(play.width):
                     for y in range(play.height):
                         if (x - play.width / 2) ** 2 + (y - play.height / 2) ** 2 > (play.width * .37) ** 2:
                             r, g, b = play.getpixel((x, y))
-                            assert (r, g, b) == (3, 24, 12), (name, task, x, y, (r, g, b))
+                            assert (r, g, b) == field, (name, task, x, y, (r, g, b))
             else:
                 # Check both the larger gap after Up next and the 2dp row seams.
                 gap = [y for y in range(previous[3], bounds[1])
@@ -1635,7 +1643,21 @@ def scenario():
     find("Paused · Review design notes", role="android.widget.TextView")
     find(r"1:\d\d:\d\d")
     capture("11-small-long-pause")
-    tap("Expand timer")
+    # A paused timer keeps the digits still while the action labels stack.
+    # Retrace the same gesture to check the reverse path too.
+    left, top, right, bottom = find("Expand timer")
+    x, y = (left + right) // 2, (top + bottom) // 2
+    try:
+        shell("cmd", "input", "motionevent", "DOWN", x, y)
+        for percent, name in [(5, None), (15, "early"), (50, "middle"), (80, "late"), (50, "return")]:
+            shell("cmd", "input", "motionevent", "MOVE", x, y - top * percent // 100)
+            if name:
+                time.sleep(.2)
+                (out / f"11-small-lift-{name}.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        shell("cmd", "input", "motionevent", "MOVE", x, y - top * 9 // 10)
+    finally:
+        shell("cmd", "input", "motionevent", "UP", x, y - top * 9 // 10)
+    find("Back to plan")
     tap("Timer options")
     tap("End session, keep task open")
     find("Add task")

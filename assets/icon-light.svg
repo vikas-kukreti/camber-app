@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<g id="background">
+    <rect rx="117.76" width="512" height="512" fill="#F1F8F3" />
+  </g>
+  <g id="dial" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M371.84 142.16 A161 161 0 1 0 371.84 369.84" stroke="#202124" stroke-width="57" />
+    <path d="M423.86 195.63 L396.14 205.72" stroke="#202124" stroke-width="18" opacity=".4" />
+    <path d="M431.82 225.35 L402.77 230.47" stroke="#202124" stroke-width="18" opacity=".62" />
+    <path d="M434.5 256 L405 256" stroke="#202124" stroke-width="18" />
+    <path d="M431.82 286.65 L402.77 281.53" stroke="#202124" stroke-width="18" opacity=".62" />
+    <path d="M423.86 316.37 L396.14 306.28" stroke="#202124" stroke-width="18" opacity=".4" />
+  </g>
+  <g id="check" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M186 250 L246 309 L338 209" stroke="#115C3B" stroke-width="43" />
+  </g>
+</svg>

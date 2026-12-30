@@ -27,7 +27,7 @@ def validate(colors, palette, focus):
 
     for mode, accent in enumerate(palette["focusSignal"]):
         check("#FFFFFF", palette["actionFill"][mode])
-        # The sidebar marker and label sit on a 13% accent overlay.
+        # The sidebar icon and label sit on a 13% accent overlay.
         surface = palette["surface"][mode]
         tinted = bytes(round(a * .13 + b * .87) for a, b in
                        zip(bytes.fromhex(accent[1:]), bytes.fromhex(surface[1:])))
@@ -44,10 +44,13 @@ def validate(colors, palette, focus):
             check(accent, palette[background][mode])
         check(accent, palette["selection"][mode])
         featured = palette["featuredField"][mode]
-        if featured != colors["primary"] or contrast(featured, palette["taskField"][1]) > 1.01:
-            raise ValueError("Up next and the icon must match the lightness of dark task rows")
+        if mode == 1 and featured != colors["primary"]:
+            raise ValueError("Dark Up next must match the forest green app icon")
+        if contrast(featured, palette["taskField"][mode]) > 1.01:
+            raise ValueError("Up next must match the lightness of task rows in each theme")
         for role in ("featuredInk", "featuredDetail", "featuredSignal"):
             check(palette[role][mode], featured)
+        check(palette["featuredPlayInk"][mode], palette["featuredSignal"][mode])
         check(palette["taskPlayInk"][mode], palette["taskPlay"][mode])
         check(palette["ink"][mode], palette["selection"][mode])
         check(palette["muted"][mode], palette["selection"][mode])

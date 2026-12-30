@@ -197,7 +197,11 @@ struct PlayerBounds: PreferenceKey {
 
 extension View {
     func playerPart(_ part: PlayerPart, full: Bool) -> some View {
-        anchorPreference(key: PlayerBounds.self, value: .bounds) { [PlayerMark(part: part, full: full): $0] }
+        // The compact surface wraps the measured controls. Writing a new
+        // preference here would replace all of its children's anchors.
+        transformAnchorPreference(key: PlayerBounds.self, value: .bounds) { bounds, anchor in
+            bounds[PlayerMark(part: part, full: full)] = anchor
+        }
     }
 }
 

@@ -350,6 +350,7 @@ sealed partial class Agenda
         Section(Design.Inbox, open.Where(t => t["day"]!.ToString() == ""));
         if (session == null) Section("Focus today", open.Where(t => t != recommended && t["day"]!.ToString() == today).Take(3), start: true);
         if (body.Children.Count == 0) body.Children.Add(Text("No suggestions for today.", 16, Muted));
+        dialog.Loaded += (_, _) => close.Focus();
         dialog.ShowDialog();
         refreshSuggestionMoves = null;
         if (focus != null && recommendedMinutes.HasValue) Act("start", focus, minutes: recommendedMinutes);

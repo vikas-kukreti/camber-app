@@ -127,39 +127,23 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         face.draw(this)
         restoreToCount(faceSave)
         val labelled = startLabel?.visibility == VISIBLE
-        val reveal = if (labelled) 1f else ((p - .4f) / .4f).coerceIn(0f, 1f)
-        val scale = if (labelled) 1f else minOf(reveal, width / target.width)
-        val sourceHasIcon = startIcon.visibility == VISIBLE
-        if (icon.visibility == VISIBLE) {
-            // Center the icon and just the revealed width of the label as one group.
-            val offset = icon.left + icon.width * .5f - target.width * .5f
-            val initial = if (labelled && sourceHasIcon) startIcon.left + startIcon.width * .5f - source.width * .5f else 0f
-            val shift = if (labelled) initial + (offset - initial) * p else offset * scale
-            if (target.tag == TimerAction.Toggle) change.draw(this, "toggle-icon", cx + shift, cy,
-                opacity = if (sourceHasIcon) 1f else p)
-            part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f,
-                icon.alpha * if (sourceHasIcon) 1f else p)
-        } else if (sourceHasIcon && startIcon is ImageView && p < .52f) {
-            // On narrow phones the final buttons are text-only. Draw the
-            // compact glyph without painting the old button background again.
-            val glyph = startIcon.drawable
-            val opacity = ((.52f - p) / .16f).coerceIn(0f, 1f)
-            val save = save()
-            val offset = if (labelled) startIcon.left + startIcon.width * .5f - source.width * .5f else 0f
-            translate(cx + offset - startIcon.width * .5f, cy - startIcon.height * .5f)
-            saveLayerAlpha(null, (opacity * 255).toInt())
-            translate(startIcon.paddingLeft.toFloat(), startIcon.paddingTop.toFloat())
-            concat(startIcon.imageMatrix)
-            glyph.draw(this)
-            restoreToCount(save)
-        }
-        val show = if (labelled) 1f else ((reveal - .3f) / .7f).coerceIn(0f, 1f)
+        val reveal = ((opening - .4f) / .4f).coerceIn(0f, 1f)
+        // Only the caption scales. Keep the whole glyph and its foreground
+        // even when a pause arrives while the player is being dragged.
+        val offset = icon.x + icon.width * .5f - target.width * .5f
+        val initial = if (labelled) startIcon.x + startIcon.width * .5f - source.width * .5f else 0f
+        val room = 2 * x - icon.width - target.paddingLeft - target.paddingRight
+        val captionWidth = label.width + (label.layoutParams as LayoutParams).marginStart
+        val scale = if (labelled) 1f else minOf(reveal, room / captionWidth).coerceAtLeast(0f)
+        val shift = if (labelled) initial + (offset - initial) * p else offset * scale
+        part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f, 1f)
+        val show = ((scale - .3f) / .7f).coerceIn(0f, 1f)
         if (show == 0f) return
         val endX = label.left + label.width * .5f - target.width * .5f
-        val lx = if (labelled && startLabel != null) {
+        val lx = if (labelled) {
             val startX = startLabel.left + startLabel.width * .5f - source.width * .5f
             startX + (endX - startX) * p
-        } else endX * scale
+        } else endX * scale + kotlin.math.sign(endX) * icon.width * .5f * (1f - scale)
         if (target.tag == TimerAction.Toggle) change.draw(this, TimerAction.Toggle, cx + lx, cy, scale, show)
         part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, show * label.alpha)
     }
@@ -200,16 +184,36 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         if (passBeside) bounds(player, compactPhase, phaseBox)
         var titleTop = 0f
         var titleBottom = 0f
+        var detailOffset = 0f
         for (key in parts) {
             val target = findViewWithTag<View>(key) ?: continue
             val source = player.findViewWithTag<View>(key) ?: continue
             if (source.height == 0 || target.height == 0 || source.width == 0 || target.width == 0) continue
             bounds(player, source, a)
             bounds(this, target, b)
+            if (key == "session-rail" || key == "session-clock" || key == "session-phase") {
+                // Keep the details below the moving rail (or last visible
+                // reading) instead of fading them across the action faces.
+                detailOffset = (a.bottom - b.bottom) * (1f - p)
+            }
             var cx = mix(a.exactCenterX() + dx, b.exactCenterX())
-            val cy = mix(a.exactCenterY(), b.exactCenterY())
+            var cy = mix(a.exactCenterY(), b.exactCenterY())
+            var stretch = p
+            if (key is TimerAction) {
+                val controls = target.parent as LinearLayout
+                if (controls.orientation == VERTICAL) {
+                    // Separate the rows before widening them into one another.
+                    // Both axes follow the same reversible drag fraction.
+                    val toggle = controls.getChildAt(0)
+                    val row = target.top + target.height * .5f - toggle.top - toggle.height * .5f
+                    val remaining = 1f - p
+                    cy += row * (1f - remaining * remaining * remaining * remaining - p)
+                    stretch = p * p
+                    cx = a.exactCenterX() + dx + (b.exactCenterX() - a.exactCenterX() - dx) * stretch
+                }
+            }
             if (target is LinearLayout) {
-                canvas.button(source, target, cx, cy, p)
+                canvas.button(source, target, cx, cy, stretch)
                 continue
             }
             if (source is TimerRail && target is TimerRail) {
@@ -227,8 +231,11 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 canvas.part(target, cx - target.width * .5f, cy - target.height * .5f, 1f, 1f, target.alpha)
                 continue
             }
-            val size = mix(source.textSize, target.textSize)
+            // Leave room for the inline phase to pass beside large digits.
+            val growth = if (target is SessionClock && passBeside) p * range(.16f, .32f) else p
+            val size = source.textSize + (target.textSize - source.textSize) * growth
             if (target is SessionClock) {
+                cx = a.exactCenterX() + dx + (b.exactCenterX() - a.exactCenterX() - dx) * growth
                 // One live reading throughout. The preparation clock may use a
                 // shorter format in the card, but never hold a previous tick.
                 digits.set(target.paint)
@@ -313,8 +320,8 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
             for (detail in details) {
                 bounds(this, detail, b, ink = false)
                 val enter = range(.55f, .45f)
-                val distance = host.dp(if (detail.tag == "session-header") -8 else 8)
-                canvas.part(detail, b.left.toFloat(), b.top + distance * (1f - enter), 1f, 1f, enter * detail.alpha)
+                val offset = if (detail.tag == "session-header") -host.dp(8) * (1f - enter) else detailOffset
+                canvas.part(detail, b.left.toFloat(), b.top + offset, 1f, 1f, enter * detail.alpha)
             }
             details.clear()
         }

@@ -17,10 +17,11 @@ static class Design
     public static string TaskPlayInk(bool dark) => dark ? "#A2C9B2" : "#115C3B";
     public static string ActionFill(bool dark) => dark ? "#116B46" : "#116B46";
     public static string FocusField(bool dark) => dark ? "#0F2319" : "#EBF6EE";
-    public static string FeaturedField(bool dark) => dark ? "#03180C" : "#03180C";
-    public static string FeaturedInk(bool dark) => dark ? "#DDE5DF" : "#DDE5DF";
-    public static string FeaturedDetail(bool dark) => dark ? "#99A39D" : "#99A39D";
-    public static string FeaturedSignal(bool dark) => dark ? "#83D5A6" : "#83D5A6";
+    public static string FeaturedField(bool dark) => dark ? "#03180C" : "#F1F8F3";
+    public static string FeaturedInk(bool dark) => dark ? "#DDE5DF" : "#202124";
+    public static string FeaturedDetail(bool dark) => dark ? "#99A39D" : "#62656B";
+    public static string FeaturedSignal(bool dark) => dark ? "#83D5A6" : "#115C3B";
+    public static string FeaturedPlayInk(bool dark) => dark ? "#03180C" : "#FFFFFF";
     public static string FocusSignal(bool dark) => dark ? "#83D5A6" : "#115C3B";
     public static string PauseField(bool dark) => dark ? "#302218" : "#FFF1DA";
     public static string PauseSignal(bool dark) => dark ? "#FFD69B" : "#89450F";

@@ -36,6 +36,28 @@ struct TabFrame {
         2 * leading(page) + self[page] - 1
     }
 
+    // A drag starts from the two pages under the finger. Only a settled
+    // viewport can introduce a neighbour in the direction of travel.
+    func endpoint(forward: Bool) -> Destination? {
+        let pages = Destination.allCases
+        let first = shares.firstIndex { $0 > 0 }!
+        let last = shares.lastIndex { $0 > 0 }!
+        if first != last { return pages[forward ? last : first] }
+        let index = first + (forward ? 1 : -1)
+        return pages.indices.contains(index) ? pages[index] : nil
+    }
+
+    // Preserve the departing draft all the way to Progress, even when its
+    // page is less than half visible. Between drafts hand off through zero.
+    var capture: (page: Destination, visibility: CGFloat, opacity: Double)? {
+        let visible = 1 - self[.progress]
+        guard visible > 0,
+              let page = Destination.allCases.filter({ $0 != .progress }).max(by: { self[$0] < self[$1] })
+        else { return nil }
+        let emphasis = max(0, 2 * self[page] / visible - 1)
+        return (page, visible, Double(visible * emphasis * (2 - emphasis)))
+    }
+
     // Interpolate the actual bounds of one capsule and all four hit targets.
     // Each endpoint reserves its measured label and divides the rest equally.
     func dock(width: CGFloat, selectedWidths: [CGFloat]) -> (tabs: [CGFloat], selection: CGRect) {
@@ -54,11 +76,11 @@ struct TabFrame {
     }
 }
 
-// Only the page offsets, titles and dock subscribe to display frames. Taps,
-// swipes and reversals use one clock and never animate the task rows.
+// Taps, swipes and reversals use one clock and never animate the task rows.
 @MainActor @Observable
 final class TabDrag: NSObject {
     private(set) var frame = TabFrame(.day)
+    private(set) var intercepting = false
     @ObservationIgnored private var origin = TabFrame(.day)
     @ObservationIgnored private var target = Destination.day
     @ObservationIgnored private var link: CADisplayLink?
@@ -79,15 +101,37 @@ final class TabDrag: NSObject {
         frame = distance > 0 ? origin.toward(page, by: fraction / distance) : origin
     }
 
+    // Signed distance from begin(), in pages, positive toward Progress.
+    // Always resolve from the frozen origin, including after clamping at an
+    // endpoint or crossing back through the gesture's starting position.
+    func drag(by fraction: CGFloat) {
+        guard tracking else { return }
+        guard let page = origin.endpoint(forward: fraction > 0) else { frame = origin; return }
+        drag(to: page, fraction: abs(fraction))
+    }
+
+    func landing(translation: CGFloat, velocity: CGFloat, width: CGFloat) -> Destination? {
+        guard tracking, width > 0 else { return nil }
+        let projected = (translation + velocity * 0.16) / width
+        guard let page = origin.endpoint(forward: projected > 0) else { return nil }
+        if origin[page] > 0 {
+            return origin[page] + abs(projected) > 0.5 ? page : origin.endpoint(forward: projected <= 0)
+        }
+        guard abs(translation) > 20, translation * projected > 0, abs(projected) > 0.3 else { return nil }
+        return page
+    }
+
     func settle(_ page: Destination, animated: Bool) {
         link?.invalidate()
         link = nil
         tracking = false
         let remaining = 1 - frame[page]
         guard animated, remaining > 0 else {
+            intercepting = false
             frame = TabFrame(page)
             return
         }
+        intercepting = true
         origin = frame
         target = page
         duration = Double(Design.tabMs) / 1000 * sqrt(Double(remaining))
@@ -105,6 +149,65 @@ final class TabDrag: NSObject {
     }
 }
 
+// During a tap animation the newly active scroll view may occupy only a
+// sliver of the viewport. Catch a pan anywhere on the pair without enabling
+// the outgoing page's buttons, keyboard shortcuts or calendar recognizer.
+struct TabCatch: UIViewRepresentable {
+    let swipe: (UIPanGestureRecognizer) -> Void
+
+    final class Surface: UIView {
+        var swipe: ((UIPanGestureRecognizer) -> Void)?
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: window)
+            return abs(velocity.x) > 1.35 * abs(velocity.y)
+        }
+
+        @objc func handle(_ pan: UIPanGestureRecognizer) { swipe?(pan) }
+    }
+
+    func makeUIView(context: Context) -> Surface {
+        let surface = Surface()
+        let pan = UIPanGestureRecognizer(target: surface, action: #selector(Surface.handle(_:)))
+        pan.maximumNumberOfTouches = 1
+        surface.addGestureRecognizer(pan)
+        return surface
+    }
+
+    func updateUIView(_ surface: Surface, context: Context) { surface.swipe = swipe }
+}
+
+// Keep the full measured row in layout, so the dock, scroll margins and
+// empty-page layouts don't move. Only the visible row and frost recede.
+struct TabCapture<Row: View>: View {
+    let drag: TabDrag
+    let destination: Destination
+    @Binding var height: CGFloat
+    @ViewBuilder let row: (Destination) -> Row
+
+    var body: some View {
+        if let capture = drag.frame.capture {
+            let active = capture.page == destination && drag.frame[destination] == 1
+            row(capture.page)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                .scaleEffect(capture.visibility, anchor: .bottom)
+                .opacity(capture.opacity)
+                .disabled(!active).allowsHitTesting(active).accessibilityHidden(!active)
+        } else {
+            Color.clear.frame(height: height).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+struct TabNoticeOffset: ViewModifier {
+    let drag: TabDrag
+    let height: CGFloat
+    func body(content: Content) -> some View {
+        content.offset(y: height * drag.frame[.progress])
+    }
+}
+
 private struct PageSlice: Shape {
     let leading: CGFloat
     let share: CGFloat
@@ -119,12 +222,18 @@ struct TabOffset: ViewModifier {
     let page: Destination
     let width: CGFloat
     let rtl: Bool
+    @Environment(\.progressClearance) private var progressClearance
 
     func body(content: Content) -> some View {
         let frame = drag.frame
         let share = frame[page]
         let leading = frame.leading(page)
-        return content.offset(x: (rtl ? -width : width) * frame.offset(page))
+        return Group {
+            if page == .progress {
+                content.contentMargins(.bottom, progressClearance, for: .scrollContent)
+                    .contentMargins(.bottom, progressClearance, for: .scrollIndicators)
+            } else { content }
+        }.offset(x: (rtl ? -width : width) * frame.offset(page))
             .clipShape(PageSlice(leading: rtl ? 1 - leading - share : leading, share: share))
     }
 }

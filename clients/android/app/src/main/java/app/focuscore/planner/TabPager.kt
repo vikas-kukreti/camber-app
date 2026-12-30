@@ -48,6 +48,8 @@ internal class TabPager(
     private var offset = 0f
     private var velocity: VelocityTracker? = null
 
+    fun isProgressPage(page: ViewGroup) = pages[PlanTab.Progress] === page
+
     private fun ViewGroup.previewOnly(enabled: Boolean) {
         importantForAccessibility = if (enabled) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             else IMPORTANT_FOR_ACCESSIBILITY_AUTO

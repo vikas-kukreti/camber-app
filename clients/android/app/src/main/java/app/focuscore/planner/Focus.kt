@@ -202,8 +202,10 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
         private val gap = dp(Design.controlGap)
         private val target = dp(Design.mobileTarget)
         // Reserve the longer toggle label in both states. Reflow before either button wraps.
-        private val labelWidth = (end.getChildAt(1) as TextView).paint.run {
-            kotlin.math.ceil(maxOf(measureText(Design.resumeTimer), measureText(s.finishLabel()))).toInt() + dp(14)
+        private val buttonWidth = (end.getChildAt(1) as TextView).run {
+            val caption = maxOf(paint.measureText(Design.resumeTimer), paint.measureText(text.toString()))
+            end.paddingLeft + end.paddingRight + end.getChildAt(0).layoutParams.width +
+                (layoutParams as LayoutParams).marginStart + kotlin.math.ceil(caption).toInt()
         }
 
         init {
@@ -218,9 +220,7 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val trailing = if (more == null) 0 else target + gap
             val slot = (MeasureSpec.getSize(widthMeasureSpec) - gap - trailing) / 2
-            val stacked = slot < labelWidth
-            val showIcons = (if (stacked) MeasureSpec.getSize(widthMeasureSpec) else slot) >=
-                labelWidth + dp(Design.mobileIcon + 5)
+            val stacked = slot < buttonWidth
             orientation = if (stacked) VERTICAL else HORIZONTAL
             for (i in 0 until childCount) {
                 val child = getChildAt(i)
@@ -231,12 +231,6 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
                 if (child === more) continue
                 params.width = if (stacked) LayoutParams.MATCH_PARENT else 0
                 params.weight = if (stacked) 0f else 1f
-                val button = child as LinearLayout
-                button.getChildAt(0).visibility = if (showIcons) VISIBLE else GONE
-                (button.getChildAt(1).layoutParams as LayoutParams).apply {
-                    marginStart = if (showIcons) dp(5) else 0
-                    resolveLayoutDirection(button.layoutDirection)
-                }
             }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }

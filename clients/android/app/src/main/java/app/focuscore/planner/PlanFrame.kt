@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.widget.FrameLayout
+import kotlin.math.roundToInt
 
 /** Fixed controls share the window with the pager. Only the scrolling contents
  * reserve their height, so a row can travel all the way to the screen edge. */
@@ -18,8 +19,8 @@ internal class PlanFrame(
     private val host: Agenda,
     private val pager: TabPager,
     private val header: View,
-    undo: View,
-    actions: View,
+    private val undo: View,
+    private val actions: ViewGroup,
     player: TimerHandle,
     private val dock: PlanDock,
 ) : FrameLayout(host) {
@@ -33,7 +34,17 @@ internal class PlanFrame(
         intArrayOf(host.paper, host.paper and 0xffffff))
     private val lower = listOf(dock, player, actions, undo)
     private var headerBottom = 0
-    private var footerTop = 0
+    private var footerWithoutCapture = 0
+    private var captureFraction = 1f
+    private var pagingCapture = false
+    internal var footerTop = 0
+        private set
+    var captureAvailable = true
+        set(value) {
+            if (field == value) return
+            field = value
+            updateCapture()
+        }
     private var followingKeyboard = false
     // System bars reserve space for controls, but the list and its blur
     // continue behind the gesture handle. Only the keyboard covers the list.
@@ -67,6 +78,59 @@ internal class PlanFrame(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         refreshFrost()
+    }
+
+    fun captureTransition(from: PlanTab, to: PlanTab, fraction: Float) {
+        val moving = from != to && (from == PlanTab.Progress || to == PlanTab.Progress)
+        val shown = when {
+            from == to -> if (to == PlanTab.Progress) 0f else 1f
+            from == PlanTab.Progress -> fraction
+            to == PlanTab.Progress -> 1f - fraction
+            else -> 1f
+        }
+        if (pagingCapture == moving && captureFraction == shown) return
+        if (!pagingCapture) {
+            // A timer may have just restored capture with its own reveal.
+            actions.animate().cancel()
+            actions.translationY = 0f
+        }
+        pagingCapture = moving
+        captureFraction = shown
+        updateCapture()
+    }
+
+    private fun updateCapture() {
+        actions.visibility = when {
+            !captureAvailable || !pagingCapture && captureFraction == 0f -> GONE
+            captureFraction == 0f -> INVISIBLE
+            else -> VISIBLE
+        }
+        actions.descendantFocusability = if (pagingCapture) FOCUS_BLOCK_DESCENDANTS else FOCUS_BEFORE_DESCENDANTS
+        actions.importantForAccessibility = if (pagingCapture) IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            else IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        actions.alpha = captureFraction
+        placeCapture()
+        invalidate()
+    }
+
+    // Slide the measured row behind the stationary dock. Only its exposed
+    // height contributes to the blur, tint, touch shield and notice position.
+    private fun placeCapture() {
+        val exposed = if (captureAvailable) (actions.measuredHeight * captureFraction).roundToInt() else 0
+        // Keep both drawing and hit bounds above the dock. Children retain
+        // their measured size so text never reflows or scales during a drag.
+        if (actions.visibility != GONE) actions.top = actions.bottom - exposed
+        footerTop = footerWithoutCapture - exposed
+        if (undo.visibility != GONE) {
+            val top = footerTop + (undo.layoutParams as LayoutParams).topMargin
+            undo.offsetTopAndBottom(top - undo.top)
+        }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (pagingCapture && actions.visibility == VISIBLE && event.actionMasked == MotionEvent.ACTION_DOWN &&
+            event.y >= actions.top && event.y < actions.bottom) return true
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -148,16 +212,19 @@ internal class PlanFrame(
         shield.measure(widthMeasureSpec, heightMeasureSpec)
         measureChildWithMargins(header, widthMeasureSpec, 0, heightMeasureSpec, 0)
         headerBottom = paddingTop + header.measuredHeight
-        footerTop = h - paddingBottom
+        footerWithoutCapture = h - paddingBottom
         for (child in lower) {
             if (child.visibility == GONE) continue
             measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, 0)
             val params = child.layoutParams as LayoutParams
-            footerTop -= params.bottomMargin + child.measuredHeight + params.topMargin
+            if (child !== actions) footerWithoutCapture -= params.bottomMargin + child.measuredHeight + params.topMargin
         }
         for (i in 0 until pager.childCount) {
             val scroll = pager.getChildAt(i) as CalendarScroll
-            scroll.getChildAt(0).setPadding(0, headerBottom, 0, h - footerTop + gutter)
+            // Each list keeps its endpoint clearance. Changing the padding
+            // mid-drag would clamp a scrolled-to-bottom page on cancellation.
+            val extra = if (captureAvailable && !pager.isProgressPage(scroll)) actions.measuredHeight else 0
+            scroll.getChildAt(0).setPadding(0, headerBottom, 0, h - footerWithoutCapture + extra + gutter)
         }
         pager.measure(MeasureSpec.makeMeasureSpec((w - paddingLeft - paddingRight).coerceAtLeast(0), MeasureSpec.EXACTLY),
             heightMeasureSpec)
@@ -176,6 +243,7 @@ internal class PlanFrame(
             child.layout(x, y - child.measuredHeight, x + child.measuredWidth, y)
             y -= child.measuredHeight + params.topMargin
         }
+        placeCapture()
     }
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {

@@ -48,7 +48,14 @@ import org.robolectric.shadows.ShadowViewRootImpl
 @Config(sdk = [34])
 class AgendaTest {
     @Test
-    fun launcherHasIndependentLayersAndThemedMask() {
+    @Config(qualifiers = "notnight")
+    fun launcherHasIndependentLayersAndThemedMask() = checkLauncher(false)
+
+    @Test
+    @Config(qualifiers = "night")
+    fun darkLauncherMatchesDarkTaskTint() = checkLauncher(true)
+
+    private fun checkLauncher(dark: Boolean) {
         val app = RuntimeEnvironment.getApplication()
         val icon = app.getDrawable(app.applicationInfo.icon) as AdaptiveIconDrawable
         assertTrue(icon.monochrome is VectorDrawable)
@@ -59,10 +66,10 @@ class AgendaTest {
         val field = app.resources.openRawResource(R.drawable.launcher_background).use { ImageIO.read(it) }
         val primary = app.getColor(R.color.primary)
         assertEquals(0xff03180C.toInt(), primary)
-        assertEquals(primary, Design.featuredField(false))
+        assertEquals(0xffF1F8F3.toInt(), Design.featuredField(false))
         assertEquals(primary, Design.featuredField(true))
         for (y in 0 until field.height) for (x in 0 until field.width)
-            assertEquals(primary, field.getRGB(x, y))
+            assertEquals(Design.featuredField(dark), field.getRGB(x, y))
         // Robolectric's legacy Bitmap shadow doesn't preserve hasAlpha.
         val art = app.resources.openRawResource(R.drawable.launcher_mark).use { ImageIO.read(it) }
         val center = art.width / 2.0
@@ -96,6 +103,24 @@ class AgendaTest {
         assertTrue(action.minHeight >= activity.dp(Design.mobileTarget))
         assertTrue(field.minimumHeight >= activity.dp(Design.mobileTarget))
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun contrastPreferenceDisablesPlanBlur() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val key = "high_text_contrast_enabled"
+        val resolver = host.contentResolver
+        val saved = android.provider.Settings.Secure.getString(resolver, key)
+        try {
+            android.provider.Settings.Secure.putInt(resolver, key, 1)
+            assertFalse(host.allowPlanFrost())
+            android.provider.Settings.Secure.putInt(resolver, key, 0)
+            assertTrue(host.allowPlanFrost())
+        } finally {
+            android.provider.Settings.Secure.putString(resolver, key, saved)
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test
@@ -215,11 +240,14 @@ class AgendaTest {
         assertTrue(input.isShown && input.text.isEmpty())
         assertEquals(Design.addToTomorrow, input.hint)
         input.setText("Shared tomorrow")
-        tab("Progress").performClick()
+        // Capture stays mounted through the glide. Check visibility and
+        // draft ownership at the settled endpoints in both directions.
+        tab("Progress").selectTab()
         assertTrue(host.currentPage == null && tab("Progress").isSelected)
         assertFalse(input.isShown)
         assertTrue(root.tree().filterIsInstance<TextView>().any { it.isShown && it.text == "This week" })
-        tab("Upcoming").performClick()
+        tab("Upcoming").selectTab()
+        assertTrue(input.isShown)
         assertEquals("Shared tomorrow", input.text.toString())
         val tomorrow = LocalDate.now().plusDays(1)
         assertTrue(root.tree().none { it.contentDescription == "Plan tomorrow" })
@@ -1524,7 +1552,7 @@ class AgendaTest {
         }.toList()
         val suggested = tasks.getValue(suggestedFocus().getString("task"))
         assertEquals(suggested.getString("id"), (plays.first().parent as View).tag)
-        assertEquals(Design.featuredField(activity.dark), plays.first().imageTintList!!.defaultColor)
+        assertEquals(Design.featuredPlayInk(activity.dark), plays.first().imageTintList!!.defaultColor)
         assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == Design.taskPlayInk(activity.dark) })
         for (play in plays) {
             val row = play.parent as ViewGroup

@@ -108,7 +108,7 @@ sealed partial class Agenda
         var currentWeek = WeekStart(today);
         var start = WeekStart(progressDate > today ? today : progressDate);
         var heading = Text("Progress", Design.PageTitle);
-        header.Children.Add(ReadingRow(heading, heading, Tools()));
+        header.Children.Add(ReadingRow(heading, heading, SearchButton()));
         var period = Text("", Design.SectionTitle);
         var range = Text("", Design.Metadata, Muted);
         var dates = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { period, range } };

@@ -88,32 +88,42 @@ sealed partial class Agenda
     }
 
     bool ShowGoal => page == Page.Today && (int?)state?["goal"] > 0;
+    Action? dismissDaySummary;
 
-    FrameworkElement GoalProgress(JsonNode log)
+    Button DaySummary(string planned, JsonNode log, TextBlock details)
     {
-        int goal = (int)state!["goal"]!;
-        var ring = new Dial(24, 3, Accent)
+        int goal = ShowGoal ? (int)state!["goal"]! : 0;
+        var ring = goal == 0 ? null : new Dial(24, 3, Accent)
         {
             VerticalAlignment = VerticalAlignment.Center, Track = new Pen(CalendarMuted, 2)
         };
-        var progress = Text("", Design.Metadata, Muted);
-        progress.Margin = new Thickness(0, 0, 8, 0);
-        progress.Visibility = Visibility.Collapsed;
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Children = { progress, ring } };
-        var goalButton = Btn(content, () => progress.Visibility = progress.IsVisible
-            ? Visibility.Collapsed : Visibility.Visible, Paper, Accent);
-        goalButton.Padding = new Thickness(6);
-        bool running = log["entries"]!.AsArray().Any(entry => (bool)entry!["running"]!);
-        TrackTime(progress, (long)log["total"]!, running, log, ms =>
+        var button = Btn(ring is null ? Glyph(Symbol.Info, Muted) : ring, null, Paper, Accent);
+        button.Padding = new Thickness(6);
+        TrackFocus(button, ("Day summary", selected));
+        void Show(bool visible)
         {
-            ring.Fraction = Math.Min(1, ms / (goal * 60000d));
-            var elapsed = ClockText(ms / 1000 * 1000);
-            var detail = $"{FocusPlan.Goal}: {ms / 60000} of {goal} minutes focused";
-            AutomationProperties.SetName(goalButton, detail);
-            goalButton.ToolTip = detail;
-            return $"{elapsed} · {goal} min goal";
+            dismissDaySummary = visible ? () => Show(false) : null;
+            details.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetItemStatus(button, visible ? "Expanded" : "Collapsed");
+        }
+        Show(dismissDaySummary != null);
+        button.Click += (_, _) => Show(!details.IsVisible);
+        bool running = ring != null && log["entries"]!.AsArray().Any(entry => (bool)entry!["running"]!);
+        TrackTime(details, (long)log["total"]!, running, log, ms =>
+        {
+            var summary = planned;
+            var description = $"Day summary: {planned}";
+            if (ring != null)
+            {
+                ring.Fraction = Math.Min(1, ms / (goal * 60000d));
+                summary += $" · {WorkedDuration(ms)} · {goal} min goal";
+                description += $". {FocusPlan.Goal}: {ms / 60000} of {goal} minutes focused";
+            }
+            AutomationProperties.SetName(button, description);
+            button.ToolTip = description;
+            return summary;
         });
-        return goalButton;
+        return button;
     }
 
     void StartPomodoro() => _ = preferredMinutes == 0
@@ -137,6 +147,7 @@ sealed partial class Agenda
             Pause = "M8,5V19 M16,5V19", Down = "M6,9L12,15 18,9", Up = "M6,15L12,9 18,15",
             Left = "M15,6L9,12 15,18", Right = "M9,6L15,12 9,18",
             Clock = "M12,2.5A9.5,9.5 0 1 0 12,21.5A9.5,9.5 0 1 0 12,2.5Z M12,6.5V12.5L16,16",
+            Info = "M12,2.5A9.5,9.5 0 1 0 12,21.5A9.5,9.5 0 1 0 12,2.5Z M12,7.5V7.7 M12,11V16.5",
             Search = "M18,10.5A7.5,7.5 0 1 1 3,10.5A7.5,7.5 0 1 1 18,10.5Z M16,16L21,21",
             Inbox = "M3,13L5.5,6Q6,4.5 8,4.5H16Q18,4.5 18.5,6L21,13V17Q21,20 18,20H6Q3,20 3,17Z M3,13H8L10,16H14L16,13H21",
             Repeat = "M4,11V9Q4,6 7,6H20 M17,3L20,6 17,9 M20,13V15Q20,18 17,18H4 M7,15L4,18 7,21",
@@ -212,43 +223,15 @@ sealed partial class Agenda
         return button;
     }
 
-    StackPanel Tools(string? planned = null)
+    Button SearchButton()
     {
-        var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var search = Btn(Glyph(Symbol.Search, Ink), FindTask, Paper);
         search.Padding = new Thickness(6);
         search.ToolTip = $"{Design.SearchTasks} (Ctrl+F)";
         AutomationProperties.SetName(search, Design.SearchTasks);
-        actions.Children.Add(search);
-
-        var dots = Glyph(Symbol.More, Ink);
-        var more = Btn(dots, null, Paper);
-        more.Padding = new Thickness(6);
-        more.ToolTip = "More options";
-        AutomationProperties.SetName(more, "More options");
-        var menu = new ContextMenu { PlacementTarget = more, Placement = PlacementMode.Bottom,
-            FontFamily = Body, FontSize = 15, MinWidth = 216 };
-        MenuItem Option(string icon, string label, Action handler)
-        {
-            var item = new MenuItem { Header = label, Icon = Glyph(icon, Ink, 17), MinHeight = Design.DesktopTarget };
-            item.Click += (_, _) => handler();
-            menu.Items.Add(item);
-            return item;
-        }
-        Option(Symbol.Bulb, "Suggestions", Suggestions);
-        menu.Items.Add(new Separator());
-        var settings = Option(Symbol.Settings, "Settings", Settings);
-        settings.InputGestureText = "Ctrl+,";
-        if (planned != null)
-        {
-            menu.Items.Add(new Separator());
-            menu.Items.Add(new MenuItem { Header = planned, IsEnabled = false, FontSize = Design.Metadata });
-        }
-        more.ContextMenu = menu;
-        more.Click += (_, _) => menu.IsOpen = true;
-        more.Unloaded += (_, _) => menu.IsOpen = false;
-        actions.Children.Add(more);
-        return actions;
+        AutomationProperties.SetAcceleratorKey(search, "Ctrl+F");
+        TrackFocus(search, Design.SearchTasks);
+        return search;
     }
 
     bool shortPlan;
@@ -277,9 +260,11 @@ sealed partial class Agenda
             AutomationProperties.SetName(back, "All upcoming");
             TrackFocus(back, "All upcoming");
         }
-        var bar = ReadingRow(caption, caption, back, ShowGoal ? GoalProgress(log) : null, Tools(planned));
-        if (today) OnArrangePlan(() => bar.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
-        header.Children.Add(bar);
+        var details = Text("", Design.Metadata, Muted);
+        var bar = ReadingRow(caption, caption, back, DaySummary(planned, log, details), SearchButton());
+        var group = new StackPanel { Children = { bar, details } };
+        if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
+        header.Children.Add(group);
     }
 
     Action? toggleMonth;

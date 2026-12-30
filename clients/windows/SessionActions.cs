@@ -39,7 +39,7 @@ sealed partial class Agenda
     FrameworkElement TaskStart(JsonNode task, int? featuredMinutes = null)
     {
         bool primary = featuredMinutes.HasValue;
-        var triangle = Glyph(Symbol.Play, primary ? FeaturedField : TaskPlayInk, primary ? 24 : 17);
+        var triangle = Glyph(Symbol.Play, primary ? FeaturedPlayInk : TaskPlayInk, primary ? 24 : 17);
         var face = new Border { Width = 36, Height = 36,
             CornerRadius = new CornerRadius(24), Background = primary ? FeaturedSignal : TaskPlay, Child = triangle };
         var play = Btn(face, () => Act("start", task), Brushes.Transparent);

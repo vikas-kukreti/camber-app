@@ -31,6 +31,7 @@ header {
   border-bottom: 1px solid var(--line);
 }
 .wordmark { gap: 10px; font-size: 1.5rem; }
+.wordmark img { display: block; }
 nav { gap: clamp(14px, 3vw, 38px); font-size: .95rem; }
 nav a, .wordmark { display: inline-flex; align-items: center; min-height: 44px; }
 nav a { gap: 4px; }

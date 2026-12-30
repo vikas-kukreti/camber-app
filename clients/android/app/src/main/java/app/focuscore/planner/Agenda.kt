@@ -213,18 +213,33 @@ class Agenda : Surfaces() {
         var pendingScroll: Int?
             get() = current.pendingScroll
             set(value) { current.pendingScroll = value }
-        val pager = TabPager(this@Agenda, dock, ::canSwipeTab, ::previewTab, ::showTab).apply {
-            transition = { from, to, progress ->
-                headings.show(pane(from).toolbar, pane(to).toolbar, progress, from < to, current.toolbar)
-            }
-        }
+        val pager = TabPager(this@Agenda, dock, ::canSwipeTab, ::previewTab, ::showTab)
         val root = planner(this)
+        private var captureTab: PlanTab? = null
+
+        fun bindCapture(destination: PlanTab, refresh: Boolean = false) {
+            if (!refresh && captureTab == destination) return
+            captureTab = destination
+            if (destination == PlanTab.Progress) return
+            capture.bind(selectedDay(destination), addLabel(destination), clock != null, destination == PlanTab.Day)
+        }
 
         init {
+            pager.transition = { from, to, progress ->
+                headings.show(pane(from).toolbar, pane(to).toolbar, progress, from < to, current.toolbar)
+                // A preview from Progress needs the other page's hint and
+                // draft before selection, including when a glide is caught.
+                bindCapture(when {
+                    from == PlanTab.Progress -> to
+                    to == PlanTab.Progress -> from
+                    else -> tab
+                })
+                root.captureTransition(from, to, progress)
+            }
             val focus = capture.field.onFocusChangeListener
             capture.field.setOnFocusChangeListener { field, focused ->
                 focus?.onFocusChange(field, focused)
-                if (!focused && clock != null) actions.visibility = View.GONE
+                if (!focused && clock != null) root.captureAvailable = false
             }
         }
     }
@@ -349,12 +364,7 @@ class Agenda : Surfaces() {
     private var draft: (() -> Bundle?)? = null
     private var pending: Bundle? = null
 
-    private fun selectedDay() = when (tab) {
-        PlanTab.Day -> selected.toString()
-        PlanTab.Inbox -> ""
-        PlanTab.Upcoming -> selected.toString()
-        PlanTab.Progress -> LocalDate.now().toString()
-    }
+    private fun selectedDay(page: PlanTab = tab) = if (page == PlanTab.Inbox) "" else dateFor(page).toString()
 
     private fun addLabel(destination: PlanTab) = when (destination) {
         PlanTab.Day -> Design.addTask
@@ -1018,7 +1028,6 @@ class Agenda : Surfaces() {
         if (destination == tab) {
             plan.dock.bind(destination, count)
             val label = addLabel(destination)
-            if (destination != PlanTab.Progress) plan.capture.bind(selectedDay(), label, !state.isNull("session"), dayTab)
             plan.player.findViewWithTag<View>(TimerAction.Add)?.apply {
                 contentDescription = label
                 tooltipText = label
@@ -1320,11 +1329,8 @@ class Agenda : Surfaces() {
             surface.pendingScroll = null
             surface.scroll.scrollTo(0, 0)
         }
-        val hasCapture = destination != PlanTab.Progress
         val returnToCapture = surface.actions.visibility == View.GONE && changed && !switching && s == null
-        surface.actions.visibility = if (hasCapture && (s == null || surface.capture.field.hasFocus()))
-            View.VISIBLE else View.GONE
-        if (returnToCapture && surface.actions.visibility == View.VISIBLE) surface.actions.revealControl(dp(10))
+        surface.root.captureAvailable = s == null || surface.capture.field.hasFocus()
         // A tab switch on the same published snapshot only changes where Add
         // goes. Leave the clock, ring and keyboard targets attached.
         if (s !== surface.playerSession ||
@@ -1355,7 +1361,10 @@ class Agenda : Surfaces() {
             surface.clock?.onTick = null
         }
         renderPane(pane, state, value, !moved && !switching && !changed)
+        if (!switchedTab) surface.bindCapture(destination, refresh = true)
         surface.pager.show(destination, pane.scroll, !immersive && !switching && currentPage == null)
+        if (returnToCapture && surface.actions.visibility == View.VISIBLE && surface.pager.childCount == 1)
+            surface.actions.revealControl(dp(10))
     }
 
     private fun renderPane(surface: Pane, state: JSONObject, value: LocalDate, animate: Boolean) {
@@ -1821,7 +1830,7 @@ class Agenda : Surfaces() {
             val size = if (feature && !dense) 72 else if (feature) 60 else 48
             val inset = if (dense) (if (feature) 5 else 1) else if (feature) 10 else 4
             view.setPaddingRelative(dp(4), dp(inset), dp(inset), dp(inset))
-            val tint = if (switching) muted else if (primary) Design.featuredField(dark) else Design.taskPlayInk(dark)
+            val tint = if (switching) muted else if (primary) Design.featuredPlayInk(dark) else Design.taskPlayInk(dark)
             // A cached row can gain or lose Up next when a timer starts or a
             // suggestion changes. Restore every foreground on the same views.
             if (primary != (previous?.mode != null)) {

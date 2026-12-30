@@ -103,7 +103,7 @@ sealed partial class Agenda : Window
         FocusField = Swatch(Design.FocusField), PauseField = Swatch(Design.PauseField), BreakField = Swatch(Design.BreakField);
     static readonly SolidColorBrush FeaturedField = Swatch(Design.FeaturedField),
         FeaturedInk = Swatch(Design.FeaturedInk), FeaturedDetail = Swatch(Design.FeaturedDetail),
-        FeaturedSignal = Swatch(Design.FeaturedSignal);
+        FeaturedSignal = Swatch(Design.FeaturedSignal), FeaturedPlayInk = Swatch(Design.FeaturedPlayInk);
     void ApplyAppearance()
     {
         var next = SystemDark();
@@ -205,7 +205,7 @@ sealed partial class Agenda : Window
         viewport.Content = content;
         viewport.SizeChanged += (_, _) => CenterScene();
         header.SizeChanged += (_, _) => CenterScene();
-        var shell = Workspace(ReadingColumn(viewport, header, viewport, SyncRecovery(), notice, player));
+        var shell = Workspace(ReadingColumn(viewport, header, SyncRecovery(), viewport, notice, player));
         var opening = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 480 };
         Content = opening;
@@ -218,6 +218,12 @@ sealed partial class Agenda : Window
         PreviewKeyDown += (_, e) =>
         {
             if (state == null || state["breakPrompt"] != null) return;
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && dismissDaySummary != null)
+            {
+                dismissDaySummary();
+                e.Handled = true;
+                return;
+            }
             if (navigation.CanGoBack &&
                 (e.Key is Key.Escape or Key.BrowserBack && Keyboard.Modifiers == ModifierKeys.None ||
                  e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt))
@@ -957,6 +963,7 @@ sealed partial class Agenda : Window
         sidebar.Visibility = state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
         if (state["breakPrompt"] is { } prompt)
         {
+            dismissDaySummary = null;
             timerRow.Child = null;
             player.Child = null;
             scene.Child = NextTask(prompt.ToString(), tasks);
@@ -978,7 +985,7 @@ sealed partial class Agenda : Window
             else
             {
                 var title = Text(page.ToString(), Design.PageTitle);
-                header.Children.Add(ReadingRow(title, title, Tools()));
+                header.Children.Add(ReadingRow(title, title, SearchButton()));
                 if (inboxOpen) DrawInbox(inbox);
                 else
                 {

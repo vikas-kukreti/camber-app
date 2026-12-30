@@ -23,6 +23,7 @@ sealed partial class Agenda
     void ShowLocation(ReturnPoint? point = null)
     {
         DismissNotice();
+        dismissDaySummary = null;
         folded = point?.Folded ?? true;
         restoreFocus = point?.Focus;
         Draw();
@@ -69,27 +70,29 @@ sealed partial class Agenda
     {
         var shell = ReadingRow(pane, sidebar, pane);
         pane.MaxWidth = Design.WorkspaceWidth;
-        var items = new StackPanel();
+        var destinations = new StackPanel();
+        var tools = new StackPanel();
+        var items = ReadingColumn(destinations, destinations, tools);
         sidebar.Child = items;
-        foreach (var (target, path) in new[] {
-            (Page.Today, Symbol.Sun), (Page.Inbox, Symbol.Inbox), (Page.Upcoming, Symbol.Calendar),
-            (Page.Progress, Symbol.Progress)
-        })
+        Button Row(string label, string path, Action action, Page? target = null, string? hint = null)
         {
             var icon = Glyph(path, Muted, 20);
-            var name = Text(target.ToString(), Design.Metadata);
+            var name = Text(label, Design.Metadata, Muted);
             name.Margin = new Thickness(10, 0, 0, 0);
             var count = Text("", 13, Muted);
             var contents = ReadingRow(name, icon, name, count);
-            var button = Btn(contents, () => Navigate(target), Brushes.Transparent);
-            button.Tag = "Sidebar";
-            var marker = new Border
+            var button = Btn(contents, null, Brushes.Transparent, Muted);
+            button.Click += (_, _) =>
             {
-                Width = 3, Height = 20, CornerRadius = new CornerRadius(1.5), Background = Accent,
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 0), IsHitTestVisible = false, Visibility = Visibility.Collapsed
+                // The sidebar survives redraws. Set the owner's logical focus
+                // before a modal opens, including UI Automation invocations.
+                button.Focus();
+                action();
             };
-            items.Children.Add(new Grid { Margin = new Thickness(0, 0, 0, 4), Children = { button, marker } });
+            button.Tag = "Sidebar";
+            var group = target == null ? tools : destinations;
+            if (group.Children.Count > 0) button.Margin = new Thickness(0, 4, 0, 0);
+            group.Children.Add(button);
             sidebar.SizeChanged += (_, _) =>
             {
                 bool compact = sidebar.Width == Design.RailWidth;
@@ -97,10 +100,16 @@ sealed partial class Agenda
                 button.Padding = new Thickness(compact ? 0 : 8, 0, compact ? 0 : 8, 0);
                 button.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
             };
+            if (target == null)
+            {
+                button.ToolTip = hint ?? label;
+                AutomationProperties.SetName(button, hint ?? label);
+                return button;
+            }
             updateSidebar += open =>
             {
                 bool active = page == target;
-                var title = target.ToString();
+                var title = label;
                 if (target == Page.Inbox && open > 0)
                 {
                     count.Text = open > 999 ? "999+" : open.ToString();
@@ -110,10 +119,19 @@ sealed partial class Agenda
                 button.ToolTip = title;
                 AutomationProperties.SetName(button, $"Open {title}" + (active ? ", selected" : ""));
                 button.Background = active ? FocusField : Brushes.Transparent;
-                marker.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
                 icon.Stroke = name.Foreground = count.Foreground = button.Foreground = active ? Accent : Muted;
             };
+            return button;
         }
+        foreach (var (target, path) in new[] {
+            (Page.Today, Symbol.Sun), (Page.Inbox, Symbol.Inbox), (Page.Upcoming, Symbol.Calendar),
+            (Page.Progress, Symbol.Progress)
+        })
+            Row(target.ToString(), path, () => Navigate(target), target);
+        Row("Suggestions", Symbol.Bulb, Suggestions, hint: "Suggestions for Today");
+        var settings = Row("Settings", Symbol.Settings, Settings);
+        settings.ToolTip = "Settings (Ctrl+,)";
+        AutomationProperties.SetAcceleratorKey(settings, "Ctrl+,");
         shell.SizeChanged += (_, e) =>
         {
             var (width, gutter) = e.NewSize.Width switch
@@ -126,7 +144,7 @@ sealed partial class Agenda
             sidebar.Width = width;
             shortPlan = e.NewSize.Height < 600;
             var top = shortPlan ? 12 : 26;
-            items.Margin = new Thickness(8, top, 8, 0);
+            items.Margin = new Thickness(8, top, 8, shortPlan ? 8 : 16);
             pane.Margin = new Thickness(gutter, top, gutter, 0);
         };
         pane.SizeChanged += (_, _) => arrangePlan?.Invoke();

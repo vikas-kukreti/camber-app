@@ -221,7 +221,6 @@ internal fun Agenda.compactPlayer(
         background = InsetDrawable(controlFace(ink), dp(3))
         tooltipText = contentDescription
     }
-    val toggleIcon = toggle.getChildAt(0)
     val toggleLabel = toggle.getChildAt(1) as TextView
     val actions = row().apply {
         add(toggle, 1f)
@@ -240,8 +239,7 @@ internal fun Agenda.compactPlayer(
     val card = object : LinearLayout(this@compactPlayer) {
         // Reserve the same space for both states so pausing never moves a control.
         private val controlsWidth = dp(target) * actions.childCount
-        private val labelWidth = toggleLabel.paint.measureText(Design.resumeTimer).toInt() + dp(24)
-        private val pillWidth = labelWidth + dp(Design.mobileIcon + 5)
+        private val pillWidth = toggleLabel.paint.measureText(Design.resumeTimer).toInt() + dp(24 + Design.mobileIcon + 5)
         private val summaryWidth = dp(16) + (caption.textSize * if (session.countUp) 9f else 7.5f).toInt()
         // Give the task title and note room before adding text to the pause button.
         private val preferredWidth = if (task == null) summaryWidth else dp(16) + (caption.textSize * 11).toInt()
@@ -266,10 +264,7 @@ internal fun Agenda.compactPlayer(
                 else -> controlsWidth
             }
             orientation = if (stacked) VERTICAL else HORIZONTAL
-            val space = strip - otherButtons
-            toggleLabel.visibility = if (space >= labelWidth) VISIBLE else GONE
-            toggleIcon.visibility = if (space in labelWidth until pillWidth) GONE else VISIBLE
-            (toggleLabel.layoutParams as LayoutParams).marginStart = if (toggleIcon.visibility == VISIBLE) dp(5) else 0
+            toggleLabel.visibility = if (strip - otherButtons >= pillWidth) VISIBLE else GONE
             summary.layoutParams.width = if (stacked) available else available - strip
             actions.layoutParams.width = strip
             (actions.layoutParams as LayoutParams).topMargin = if (stacked) dp(4) else 0

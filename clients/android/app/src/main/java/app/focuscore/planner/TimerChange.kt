@@ -4,12 +4,10 @@ import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Rect
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.text.Layout
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.TextView
 
 internal data class TimerIdentity(val id: String, val hidden: Boolean)
@@ -26,11 +24,10 @@ internal class TimerChange(private val root: ViewGroup) {
     private var before: Frame? = null
     private var outgoing: List<Mark> = emptyList()
 
-    private data class Mark(val key: Any, val x: Float, val y: Float, val alpha: Float, val text: Layout? = null,
-        val icon: Drawable? = null)
+    private data class Mark(val key: Any, val x: Float, val y: Float, val alpha: Float, val text: Layout)
     private data class Frame(
         val identity: TimerIdentity, val phase: String, val color: Int, val field: Int?,
-        val positions: Map<Any, Rect>, val labels: List<Mark>,
+        val positions: Map<Any, Rect>, val labels: List<Mark>, val toggleIconX: Float?,
     )
 
     private fun bounds(content: ViewGroup, view: View): Rect {
@@ -70,15 +67,8 @@ internal class TimerChange(private val root: ViewGroup) {
         remember(phase)
         val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
         (toggle?.getChildAt(1) as? TextView)?.let(::remember)
-        val icon = toggle?.getChildAt(0) as? ImageView
-        if (icon != null && icon.visibility == View.VISIBLE && icon.alpha > 0f) {
-            val box = bounds(content, icon)
-            val glyph = icon.drawable.constantState?.newDrawable(root.resources)?.mutate()
-            glyph?.setBounds(0, 0, box.width(), box.height())
-            if (glyph != null) labels += Mark("toggle-icon", box.left.toFloat(), box.top.toFloat(), icon.alpha, icon = glyph)
-        }
         before = Frame(identity, phase.text.toString(), phase.currentTextColor, card(content)?.color?.defaultColor,
-            positions, labels)
+            positions, labels, toggle?.getChildAt(0)?.x)
     }
 
     fun layout(content: View?) {
@@ -91,7 +81,7 @@ internal class TimerChange(private val root: ViewGroup) {
         if (old.phase == name && old.labels.none { it.alpha < 1f }) return
         // An early reversal can bring back the phase still fading out. Pick
         // up its displayed opacity instead of taking the same words to zero.
-        val returning = old.labels.firstOrNull { it.key == "session-phase" && it.text?.text?.toString() == name }
+        val returning = old.labels.firstOrNull { it.key == "session-phase" && it.text.text.toString() == name }
         val color = phase.currentTextColor
         val surface = card(content)
         val field = surface?.color?.defaultColor
@@ -99,6 +89,8 @@ internal class TimerChange(private val root: ViewGroup) {
         val rail = content.findViewWithTag<TimerRail>("session-rail")
         val clock = content.findViewWithTag<SessionClock>("session-clock")
         val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
+        val icon = toggle?.getChildAt(0)
+        val shift = if (icon != null && old.toggleIconX != null) old.toggleIconX - icon.left else 0f
         val detail = content.findViewWithTag<View>("session-detail") as? TextView
         phase.animate().cancel()
         phase.translationY = 0f
@@ -133,7 +125,8 @@ internal class TimerChange(private val root: ViewGroup) {
                 val exit = if (returning == null) (1f - p / .45f).coerceAtLeast(0f) else 0f
                 phase.alpha = enter
                 toggle?.getChildAt(1)?.alpha = enter
-                toggle?.getChildAt(0)?.alpha = enter
+                // Track the caption's new width without fading the live action.
+                icon?.translationX = shift * (1f - p)
                 detail?.alpha = p
                 outgoing = if (exit > 0f) old.labels.map { label -> label.copy(alpha = label.alpha * exit) } else emptyList()
                 if (root is TimerPanel && root.opening < 1f) root.place(root.opening) else root.invalidate()
@@ -153,17 +146,12 @@ internal class TimerChange(private val root: ViewGroup) {
                 // Use the moving part's center instead of either resting layout.
                 canvas.translate(x, y)
                 canvas.scale(scale, scale)
-                label.text?.let { canvas.translate(-(it.getLineLeft(0) + it.getLineRight(0)) * .5f, -it.height * .5f) }
-                label.icon?.let { canvas.translate(-it.bounds.exactCenterX(), -it.bounds.exactCenterY()) }
+                label.text.let { canvas.translate(-(it.getLineLeft(0) + it.getLineRight(0)) * .5f, -it.height * .5f) }
             }
             val a = (label.alpha * opacity * 255).toInt()
-            label.text?.let {
+            label.text.let {
                 canvas.saveLayerAlpha(0f, 0f, it.width.toFloat(), it.height.toFloat(), a)
                 it.draw(canvas)
-            }
-            label.icon?.apply {
-                alpha = a
-                draw(canvas)
             }
             canvas.restoreToCount(save)
         }

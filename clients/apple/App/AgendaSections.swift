@@ -86,57 +86,84 @@ struct PlanSidebar: View {
     let destination: Destination
     let inboxCount: Int
     let open: (Destination) -> Void
+    let showingTool: Bool
+    let suggest: () -> Void
+    let preferences: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var selection
-    @State private var hovered: Destination?
+    @State private var hovered: String?
+    @FocusState private var focused: String?
+    @State private var returnFocus: String?
 
-    var body: some View {
+    private func row(_ title: String, symbol: String, hint: String? = nil,
+                     page: Destination? = nil, action: @escaping () -> Void) -> some View {
         let iconsOnly = width == Design.railWidth
         let accent = Design.focusSignal(scheme)
+        let active = page == destination
+        let count = page == .inbox && inboxCount > 0
+        let name = count ? "Inbox, \(inboxCount) open" : (hint ?? title)
+        return Button {
+            if page == nil { returnFocus = focused == title ? title : nil }
+            action()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 17)).controlSymbol().frame(width: 20)
+                if !iconsOnly {
+                    Text(title).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if count {
+                        Text(inboxCount > 999 ? "999+" : "\(inboxCount)")
+                            .font(.subheadline).monospacedDigit()
+                    }
+                }
+            }.font(.custom("GoogleSans-Regular", size: Design.metadata))
+                .foregroundStyle(active ? accent : Design.muted(scheme))
+                .padding(.horizontal, iconsOnly ? 0 : 10)
+                .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                .background {
+                    if active {
+                        RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.13))
+                            .matchedGeometryEffect(id: "selected", in: selection)
+                    } else if hovered == title {
+                        RoundedRectangle(cornerRadius: 9).fill(Design.selection(scheme))
+                    }
+                }.contentShape(Rectangle())
+        }.buttonStyle(Press()).help(name)
+            .focused($focused, equals: title).focusEffectDisabled()
+            .overlay {
+                if focused == title {
+                    RoundedRectangle(cornerRadius: 9).strokeBorder(accent, lineWidth: 2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onHover { inside in
+                if inside { hovered = title } else if hovered == title { hovered = nil }
+            }
+            .accessibilityLabel(page == nil ? name : "Open \(name)")
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    var body: some View {
         VStack(spacing: 4) {
             ForEach(Destination.allCases, id: \.self) { item in
-                let active = destination == item
-                let count = item == .inbox && inboxCount > 0
-                let name = count ? "Inbox, \(inboxCount) open" : item.rawValue
-                Button { open(item) } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: item.symbol).font(.system(size: 17)).controlSymbol().frame(width: 20)
-                        if !iconsOnly {
-                            Text(item.rawValue).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if count {
-                                Text(inboxCount > 999 ? "999+" : "\(inboxCount)")
-                                    .font(.subheadline).monospacedDigit()
-                            }
-                        }
-                    }.font(.custom("GoogleSans-Regular", size: Design.metadata))
-                        .foregroundStyle(active ? accent : Design.muted(scheme))
-                        .padding(.horizontal, iconsOnly ? 0 : 10)
-                        .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                        .background {
-                            if active {
-                                RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.13))
-                                    .overlay(alignment: .leading) {
-                                        Capsule().fill(accent).frame(width: 3, height: 20).padding(.leading, 4)
-                                    }
-                                    .matchedGeometryEffect(id: "selected", in: selection)
-                            } else if hovered == item {
-                                RoundedRectangle(cornerRadius: 9).fill(Design.selection(scheme))
-                            }
-                        }.contentShape(Rectangle())
-                }.buttonStyle(Press()).help(name)
-                    .onHover { inside in
-                        if inside { hovered = item } else if hovered == item { hovered = nil }
-                    }
-                    .accessibilityLabel("Open \(name)")
-                    .accessibilityAddTraits(active ? .isSelected : [])
+                row(item.rawValue, symbol: item.symbol, page: item) { open(item) }
             }
+            Spacer(minLength: 12)
+            row("Suggestions", symbol: "lightbulb", hint: "Suggestions for Today", action: suggest)
+            row("Settings", symbol: "slider.horizontal.3", action: preferences)
         }.padding(.horizontal, 8).padding(.top, short ? 12 : 22)
+            .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
             .background(Design.surface(scheme).ignoresSafeArea())
             .overlay(alignment: .trailing) {
                 Rectangle().fill(Design.edge(scheme)).frame(width: 1).ignoresSafeArea()
+            }
+            .onChange(of: showingTool) { _, showing in
+                if !showing, let returnFocus {
+                    focused = returnFocus
+                    self.returnFocus = nil
+                }
             }
             .animation(reduced ? nil : Design.arrivalMotion, value: destination)
     }

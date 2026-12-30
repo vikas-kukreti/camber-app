@@ -8,6 +8,8 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.Duration
 import org.json.JSONArray
@@ -17,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -30,6 +33,83 @@ class TimerMotionTest {
     private val session = JSONObject().put("task", "").put("title", "Review").put("id", "s")
         .put("resting", false).put("start", now - 30_000).put("end", now + 30_000)
     private val state = JSONObject().put("offset", 0).put("tasks", JSONArray()).put("session", session)
+
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowTaskActionsKeepTheirSymbols() = checkTaskActions(1f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun narrowTaskActionsStackBeforeDroppingSymbols() = checkTaskActions(1.2f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTaskActionsKeepTheirSymbols() = checkTaskActions(2f)
+
+    private fun checkTaskActions(fontScale: Float) {
+        RuntimeEnvironment.setFontScale(fontScale)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val task = JSONObject().put("id", "a").put("title", "Review")
+        state.getJSONArray("tasks").put(task)
+        session.put("task", "a")
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        val bitmap = Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        val base = IntArray(pixels.size)
+        try {
+            for (paused in listOf(false, true)) {
+                if (paused) session.put("pause", now)
+                val player = TimerHandle(host, {}, { _, _ -> })
+                val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+                player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+                player.measure(exact(320), View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.AT_MOST))
+                player.layout(0, 0, 320, player.measuredHeight)
+                panel.addView(host.focusScreen(state, session, "Review") {})
+                panel.measure(exact(320), exact(640))
+                panel.layout(0, 0, 320, 640)
+                fun frame(p: Float, output: IntArray) {
+                    panel.place(p)
+                    bitmap.eraseColor(Color.TRANSPARENT)
+                    panel.draw(canvas)
+                    bitmap.getPixels(output, 0, 320, 0, 0, 320, 640)
+                }
+                val controls = panel.findViewWithTag<View>(TimerAction.Toggle).parent as LinearLayout
+                if (fontScale > 1f) assertEquals(LinearLayout.VERTICAL, controls.orientation)
+                for (action in listOf(TimerAction.Toggle, TimerAction.Finish)) {
+                    fun icon(button: View) = if (button is ImageView) button else (button as ViewGroup).getChildAt(0) as ImageView
+                    val compact = icon(player.findViewWithTag(action))
+                    val button = panel.findViewWithTag<LinearLayout>(action)
+                    val expanded = icon(button)
+                    assertEquals(View.VISIBLE, compact.visibility)
+                    assertEquals(View.VISIBLE, expanded.visibility)
+                    assertEquals(Design.mobileIcon, expanded.width)
+                    assertEquals(1, (button.getChildAt(1) as TextView).lineCount)
+                    assertTrue(button.height >= Design.mobileTarget)
+                    // Isolate the actual ink, including any occlusion by another moving button.
+                    fun ink(p: Float): Int {
+                        frame(p, pixels)
+                        compact.imageAlpha = 0
+                        expanded.imageAlpha = 0
+                        frame(p, base)
+                        compact.imageAlpha = 255
+                        expanded.imageAlpha = 255
+                        return pixels.indices.sumOf { kotlin.math.abs(Color.green(pixels[it]) - Color.green(base[it])) }
+                    }
+                    val reference = ink(0f)
+                    assertTrue("$action compact glyph", reference > 2_000)
+                    for (p in listOf(.05f, .25f, .52f, .72f, 1f, .85f, .52f, .35f, .7f, .1f)) {
+                        val actual = ink(p)
+                        assertEquals("$action paused=$paused at $p", reference.toDouble(), actual.toDouble(), reference * .12)
+                    }
+                }
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun measuredPartsSurviveLiftAndBackAtTheSamePixels() {
@@ -119,6 +199,8 @@ class TimerMotionTest {
         fun phase() = player.findViewWithTag<TextView>("session-phase")
         fun frames(count: Int) = repeat(count) { main.idleFor(Duration.ofMillis(16)) }
         fun fill(): Int {
+            val toggle = player.findViewWithTag<LinearLayout>(TimerAction.Toggle)
+            assertEquals("the active glyph stays opaque during a phase change", 1f, toggle.getChildAt(0).alpha, 0f)
             val bar = player.findViewWithTag<TimerRail>("session-rail")
             val bounds = Rect(0, 0, bar.width, bar.height)
             player.offsetDescendantRectToMyCoords(bar, bounds)
