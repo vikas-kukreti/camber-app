@@ -11,7 +11,7 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque || contrast == .increased {
+                if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -99,7 +99,7 @@ extension View {
         }
 
         @ViewBuilder private var backdrop: some View {
-            if opaque || contrast == .increased {
+            if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                 Design.canvas(scheme)
             } else {
                 // SwiftUI's live material shifts the canvas to ~32/255 or
