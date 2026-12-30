@@ -216,8 +216,8 @@ extension EnvironmentValues {
     }
 }
 
-// Keep the dock's layout in place so its disappearance cannot move the
-// compact endpoint. Only this modifier observes the fraction on each frame.
+// Keep the dock and heading in place as they fade. Observing the fraction
+// here keeps the compact endpoint and scroll position stable.
 struct PlayerDockFade: ViewModifier {
     let motion: PlayerMotion
 

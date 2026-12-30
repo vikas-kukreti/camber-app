@@ -18,11 +18,59 @@ private struct ActionLabelReveal: Layout {
     }
 }
 
+// Let the two halves of a short title move onto separate baselines before
+// centering them. Each word is drawn once, at least at its compact size.
+private struct PlayerTitleRows: Layout {
+    let compactWidth: CGFloat
+    let offset: CGFloat
+    let centered: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (index, line) in subviews.enumerated() {
+            let side: CGFloat = index == 0 ? -1 : 1
+            let inset = (compactWidth - line.sizeThatFits(.unspecified).width) / 2
+            let x = bounds.midX + side * inset * (1 - centered)
+            line.place(at: CGPoint(x: x, y: bounds.midY + side * offset), anchor: .center, proposal: .unspecified)
+        }
+    }
+}
+
+// Use the same balanced word break for the measured expanded layout and
+// the moving lines. Leave unbreakable or longer text to native wrapping.
+private struct PlayerTitlePair {
+    let first: String
+    let second: String
+
+    init?(_ text: String, font: UIFont) {
+        let words = text.components(separatedBy: " ")
+        guard words.count > 1, !words.contains(""), !text.contains(where: \.isNewline) else { return nil }
+        let widths = words.map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+        let space = (" " as NSString).size(withAttributes: [.font: font]).width
+        let total = widths.reduce(0, +) + CGFloat(words.count - 1) * space
+        var left: CGFloat = 0
+        var best = CGFloat.infinity
+        var split = 1
+        for i in 1..<words.count {
+            left += widths[i - 1]
+            let difference = abs(total - 2 * left - space)
+            if difference < best { split = i; best = difference }
+            left += space
+        }
+        first = words[..<split].joined(separator: " ")
+        second = words[split...].joined(separator: " ")
+    }
+}
+
 private extension View {
-    // Only the surrounding stacks interpolate. A removed time readout must
-    // leave the render and accessibility trees on the same update.
-    func privateReading() -> some View {
-        transition(.identity).transaction {
+    // Phase, caption and transport must describe the same session state on
+    // every frame. Animate their layout and color outside the glyphs. Also
+    // discard a hidden clock immediately, including its accessibility value.
+    func playerContent() -> some View {
+        contentTransition(.identity).transition(.identity).transaction {
             $0.animation = nil
             $0.disablesAnimations = true
         }
@@ -157,17 +205,35 @@ struct MobilePlayer: View {
     }
 
     private var phaseLabel: some View {
-        Text(phase).font(Design.actionLabel.weight(.medium)).foregroundStyle(signal)
+        Text(phase).font(Design.actionLabel.weight(.medium))
             .lineLimit(1).minimumScaleFactor(0.6)
-            .contentTransition(animate && !store.hideTime ? .interpolate : .identity)
+            .contentTransition(.identity).foregroundStyle(signal)
             .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
 
-    private func title(_ progress: CGFloat) -> some View {
-        let size = smallTitle + ((wide ? largeTitle * 0.8 : largeTitle) - smallTitle) * progress
-        return Text(session.displayTitle)
+    private var fullTitleSize: CGFloat { wide ? largeTitle * 0.8 : largeTitle }
+    private var fullTitleFont: UIFont {
+        UIFont(name: "GoogleSans-Regular", size: fullTitleSize) ?? .systemFont(ofSize: fullTitleSize)
+    }
+
+    private func title(_ progress: CGFloat, text: String? = nil) -> some View {
+        let size = smallTitle + (fullTitleSize - smallTitle) * progress
+        return Text(verbatim: text ?? session.displayTitle)
             .font(.custom("GoogleSans-Regular", fixedSize: size)).foregroundStyle(ink)
             .multilineTextAlignment(.center)
+    }
+
+    private var expandedTitle: some View {
+        ViewThatFits(in: .horizontal) {
+            title(1).fixedSize()
+            if let pair = PlayerTitlePair(session.displayTitle, font: fullTitleFont) {
+                VStack(spacing: 0) {
+                    title(1, text: pair.first)
+                    title(1, text: pair.second)
+                }.fixedSize().accessibilityElement(children: .ignore).accessibilityLabel(session.displayTitle)
+            }
+            title(1).timerTitleLines(wide ? 2 : 3, for: session)
+        }
     }
 
     private func digits(_ remaining: TimeInterval, progress: CGFloat) -> some View {
@@ -184,7 +250,7 @@ struct MobilePlayer: View {
     private func clock(_ progress: CGFloat) -> some View {
         SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
             digits(remaining, progress: progress)
-        }.privateReading()
+        }.playerContent()
             .foregroundStyle(signal.toward(ink, by: progress))
             .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
@@ -205,9 +271,9 @@ struct MobilePlayer: View {
     }
 
     private var caption: some View {
-        Text(store.plan.phaseDetail(session)).font(.subheadline).foregroundStyle(muted)
+        Text(store.plan.phaseDetail(session)).font(.subheadline)
             .multilineTextAlignment(.center)
-            .contentTransition(animate ? .interpolate : .identity)
+            .playerContent().foregroundStyle(muted)
             .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
 
@@ -256,10 +322,10 @@ struct MobilePlayer: View {
                 ActionLabelReveal(fraction: reveal, finalWidth: width) {
                     Text(label).font(Design.actionLabel).multilineTextAlignment(.center)
                         .scaleEffect(reveal)
-                        .contentTransition(animate ? .interpolate : .identity)
                 }.opacity(Double(max(0, (reveal - 0.3) / 0.7)))
             }
         }
+        .playerContent()
         .foregroundStyle(primary ? Design.canvas(scheme) : ink)
         .padding(.horizontal, 10 * progress)
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)
@@ -337,7 +403,7 @@ struct MobilePlayer: View {
     private var information: some View {
         VStack(spacing: wide ? 6 : 14) {
             phaseLabel.playerPart(.phase, full: true)
-            title(1).timerTitleLines(wide ? 2 : 3, for: session).playerPart(.title, full: true)
+            expandedTitle.playerPart(.title, full: true)
             if !store.hideTime {
                 VStack(spacing: wide ? 6 : 16) {
                     clock(1).playerPart(.digits, full: true)
@@ -370,6 +436,50 @@ struct MobilePlayer: View {
             .clipped().position(x: frame.midX, y: frame.midY)
     }
 
+    @ViewBuilder private func movingTitle(_ flight: PlayerFlight, path: PlayerActionPath?) -> some View {
+        if let start = flight.frame(.title, full: false), let end = flight.frame(.title, full: true) {
+            let rect = flight.interpolate(start, end)
+            let frame = path?.textFrame(rect, rtl: flight.reading == .rightToLeft) ?? rect
+            let compactFont = UIFont(name: "GoogleSans-Regular", size: smallTitle) ?? .systemFont(ofSize: smallTitle)
+            let width = (session.displayTitle as NSString).size(withAttributes: [.font: compactFont]).width
+            let fits = start.height < 1.5 * compactFont.lineHeight && width <= start.width + smallTitle * 0.12
+            let lines = Int((end.height / fullTitleFont.lineHeight).rounded())
+            if fits, lines == 2, let pair = PlayerTitlePair(session.displayTitle, font: fullTitleFont) {
+                // Use the opening space above and below the title, but keep
+                // both the phase and the clock at their measured positions.
+                let above = frame.minY - (flight.rect(.phase)?.maxY ?? frame.minY)
+                let below = (flight.rect(.digits)?.minY ?? frame.maxY) - frame.maxY
+                let extra = max(0, min(above - 2, below - 2, (end.height - frame.height) / 4))
+                let height = frame.height + 2 * extra
+                let offset = max(0, min(height / 4, (height - start.height) / 2))
+                let grow = min(1, max(0, (height - 2 * start.height) / max(1, end.height - 2 * start.height)))
+                let t = min(1, grow * 4)
+                PlayerTitleRows(compactWidth: max(width, start.width), offset: offset, centered: t * t * (3 - 2 * t)) {
+                    title(grow, text: pair.first)
+                    title(grow, text: pair.second)
+                }
+                .environment(\.layoutDirection, flight.reading)
+                .frame(width: frame.width, height: height)
+                .position(x: frame.midX, y: frame.midY)
+            } else if fits, lines == 1 {
+                let room = (frame.width / max(1, start.width) - 1) * smallTitle
+                let growth = min(flight.fraction, max(0, room / max(1, fullTitleSize - smallTitle)))
+                title(growth).fixedSize().position(x: frame.midX, y: frame.midY)
+            } else {
+                let scale = min(1, frame.width / max(1, end.width), frame.height / max(1, end.height))
+                if scale * fullTitleSize >= smallTitle {
+                    // Lay out whole lines at the measured width. Proposing a
+                    // fractional line height makes Text ellipsize until arrival.
+                    expandedTitle.environment(\.layoutDirection, flight.reading)
+                        .frame(width: end.width, height: end.height)
+                        .scaleEffect(scale).position(x: frame.midX, y: frame.midY)
+                } else {
+                    place(title(0).lineLimit(wide ? 2 : 3), in: frame, flight)
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func movingTime(_ flight: PlayerFlight, path: PlayerActionPath?) -> some View {
         if !store.hideTime {
             if let rect = flight.rect(.digits) {
@@ -394,10 +504,7 @@ struct MobilePlayer: View {
                     .frame(width: surface.width, height: surface.height)
                     .position(x: surface.midX, y: surface.midY)
                 Design.canvas(scheme).opacity(Double(p))
-                if let rect = flight.rect(.title) {
-                    let frame = path?.textFrame(rect, rtl: flight.reading == .rightToLeft) ?? rect
-                    place(title(p).lineLimit(wide ? 2 : 3), in: frame, flight)
-                }
+                movingTitle(flight, path: path)
                 if let rect = flight.rect(.phase) {
                     place(phaseLabel, in: rect, flight)
                 }

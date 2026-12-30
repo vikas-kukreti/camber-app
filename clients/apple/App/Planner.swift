@@ -506,6 +506,22 @@ private struct MobileAgenda: View {
     }
 }
 
+// Leave the planner mounted at its exact scroll position. This layer stays
+// below the moving player and follows its displayed fraction in both directions.
+private struct PlannerFade: View {
+    let player: PlayerMotion
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        // Keep the rows visible during the initial lift, then fade them
+        // before the card reaches the calendar.
+        let fade = min(1, max(0, (player.fraction - 0.15) / 0.5))
+        Design.canvas(scheme).opacity(Double(fade)).ignoresSafeArea()
+            .allowsHitTesting(false).accessibilityHidden(true)
+            .transaction { $0.animation = nil }
+    }
+}
+
 private struct CaptureFades: EnvironmentKey {
     static let defaultValue = CaptureFades()
     var text: Double = 1
@@ -1145,6 +1161,9 @@ struct Agenda: View {
             } else if keepPlan {
                 planContent
                     #if os(iOS)
+                    .overlay {
+                        if player.moving && !reduceMotion { PlannerFade(player: player) }
+                    }
                     .disabled(player.moving).accessibilityHidden(player.moving)
                     #endif
                     .disabled(expanded).allowsHitTesting(!expanded).accessibilityHidden(expanded)
@@ -1253,14 +1272,14 @@ struct Agenda: View {
                     precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
                     if key == "cancel" { tabDrag.settle(.day, animated: true) }
                 }
-            } else if ["lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last"].contains(key) {
+            } else if ["lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
                 destination = .upcoming
                 try? await Task.sleep(for: .milliseconds(1300))
                 if let id = store.plan.session?.id {
                     player.begin(id)
                     let span = player.compact.minY - player.canvas.minY
                     if key == "lower" { player.drag(up: span * 0.85) }
-                    let samples: [String: CGFloat] = ["initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "threeQuarter":0.75, "late":0.85, "last":0.97]
+                    let samples: [String: CGFloat] = ["initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
                     player.drag(up: span * (samples[key] ?? 0.50))
                 }
             } else if key == "scrolled" || key == "opaque" || key == "header" {
@@ -1278,6 +1297,23 @@ struct Agenda: View {
             } else if key == "start" {
                 if let item = store.plan.tasks.first(where: { $0.title == "Write the project brief" }) {
                     store.start(item)
+                }
+            } else if key == "playback" {
+                try? await Task.sleep(for: .milliseconds(1800))
+                if let session = store.plan.session {
+                    for open in [false, true] {
+                        if open {
+                            player.settle(open: true, reduced: false)
+                            expanded = true
+                            try? await Task.sleep(for: .milliseconds(900))
+                        }
+                        for (cmd, delay) in [("pause", 750), ("resume", 750), ("pause", 110), ("resume", 900)] {
+                            store.send(cmd, ["target":session.id])
+                            try? await Task.sleep(for: .milliseconds(delay))
+                        }
+                    }
+                    player.settle(open: false, reduced: false)
+                    expanded = false
                 }
             } else if key == "phase" {
                 try? await Task.sleep(for: .milliseconds(1300))
@@ -2136,6 +2172,7 @@ struct Agenda: View {
             GeometryReader { available in
                 ScrollStage(tabDrag: tabDrag, captureSpace: idleCaptureSpace) {
                     mobileHeading(width: available.size.width)
+                        .modifier(PlayerDockFade(motion: player))
                 } footer: {
                     VStack(spacing: 0) {
                         if let notice = store.notice {
@@ -2333,6 +2370,7 @@ struct Agenda: View {
                         #else
                             if typeSize.isAccessibilitySize {
                                 mobileTitle(page, available: maxWidth).padding(.bottom, 8)
+                                    .modifier(PlayerDockFade(motion: player))
                             }
                         #endif
                         if page == .upcoming {

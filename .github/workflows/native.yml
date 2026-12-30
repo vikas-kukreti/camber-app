@@ -49,11 +49,27 @@ jobs:
           capture opaque opaque
           capture full focus
           capture reduced reduced
-          capture phase pause-phase
+          video() {
+            xcrun simctl io "$device" recordVideo --codec=h264 "screens/$1.mp4" &
+            recorder=$!
+            sleep 1
+            SIMCTL_CHILD_FIXTURE=playback xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
+            sleep 11
+            kill -INT "$recorder" || true
+            wait "$recorder" || true
+          }
+          video playback
+          SIMCTL_CHILD_FIXTURE=phase xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
+          sleep 2
+          for i in 1 2 3 4 5; do
+            xcrun simctl io "$device" screenshot "screens/pause-phase-$i.png"
+            sleep .6
+          done
           capture full paused-full
           capture lift paused-lift
           capture today paused
           capture stop stopped
+          capture today settled
           capture jumpStart jump-start
           capture jump jump
           capture jumpEnd jump-end
@@ -72,16 +88,25 @@ jobs:
           capture full dark-focus
           xcrun simctl ui "$device" content_size accessibility-large
           capture upcoming large-compact
+          capture initial large-initial
           capture early large-early
           capture quarter large-quarter
+          capture third large-third
+          capture midpoint large-midpoint
           capture lift large-lift
+          capture after large-after
           capture threeQuarter large-late
+          capture late large-85
+          capture almost large-92
           capture last large-last
+          capture final large-final
+          capture lower large-lowering
           capture full large-focus
+          video enlarged
           capture stop large-stop
           capture today large-today
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: iphone-screens
-          path: screens/*.png
+          path: screens/
