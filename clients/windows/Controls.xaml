@@ -69,6 +69,10 @@
                         <Trigger Property="Tag" Value="Disclosure">
                             <Setter TargetName="Feedback" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
+                        <Trigger Property="HorizontalContentAlignment" Value="Stretch">
+                            <Setter TargetName="Feedback" Property="CornerRadius" Value="10"/>
+                            <Setter TargetName="Focus" Property="CornerRadius" Value="10"/>
+                        </Trigger>
                         <Trigger Property="Tag" Value="Sidebar">
                             <Setter TargetName="Face" Property="CornerRadius" Value="9"/>
                             <Setter TargetName="Feedback" Property="CornerRadius" Value="9"/>

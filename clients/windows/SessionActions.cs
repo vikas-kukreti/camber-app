@@ -15,6 +15,17 @@ sealed partial class Agenda
 {
     const string EndAndKeepOpen = Design.EndSession + " (keep task open)";
 
+    // Bind completion to the session that produced this row, including
+    // when a remote edit or switch arrives before the click is handled.
+    Action FinishAction(JsonNode shown) => () => FinishTask(shown);
+
+    TextBlock ActivePhase(JsonNode shown)
+    {
+        var label = Text(Phase(shown), Design.Metadata, SessionSignal(shown));
+        label.Margin = new Thickness(8, 0, 10, 0);
+        return label;
+    }
+
     static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
     {
         var icon = glyph == Symbol.More ? Glyph(glyph, Ink) : Glyph(glyph, Muted, 18);

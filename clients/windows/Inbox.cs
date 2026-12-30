@@ -11,7 +11,7 @@ namespace Planner;
 
 sealed partial class Agenda
 {
-    void DrawInbox(List<JsonNode> tasks)
+    void DrawInbox(List<JsonNode> tasks, JsonNode? pinned)
     {
         int count = tasks.Count(t => !(bool)t["done"]!);
         rows.Children.Add(SectionLabel($"Unscheduled · {count} open"));
@@ -24,7 +24,8 @@ sealed partial class Agenda
             hint.Children.Add(subtitle);
             rows.Children.Add(hint);
         }
-        foreach (var (index, task) in tasks.Where(t => !(bool)t["done"]!).Index()) InboxRow(task, index, count);
+        foreach (var (index, task) in tasks.Where(t => !(bool)t["done"]!).OrderByDescending(t => t == pinned).Index())
+            InboxRow(task, index, count, task == pinned);
         if (count == tasks.Count) return;
         var heading = new DockPanel();
         var arrow = Chevron(!inboxFolded);
@@ -40,14 +41,14 @@ sealed partial class Agenda
             foreach (var (index, task) in tasks.Where(t => (bool)t["done"]!).Index()) InboxRow(task, index, tasks.Count - count);
     }
 
-    void InboxRow(JsonNode task, int index, int count)
+    void InboxRow(JsonNode task, int index, int count, bool active = false)
     {
         var title = task["title"]!.ToString();
         bool done = (bool)task["done"]!;
         var line = new DockPanel();
-        var check = Btn(TaskMark(done), () => Toggle(task), Brushes.Transparent);
+        var check = Btn(TaskMark(done), active ? FinishAction(session!) : () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
-        AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
+        AutomationProperties.SetName(check, (active ? "Finish " : done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);
         var label = Text(title, Design.TaskTitle, done ? Muted : Ink);
         label.MaxHeight = 92;
@@ -56,12 +57,16 @@ sealed partial class Agenda
         var body = new StackPanel();
         body.Children.Add(label);
         var meta = TaskDetails(task, false, compact: true);
-        if (meta.Length != 0) body.Children.Add(Text(meta, Design.Metadata, TaskDetail));
+        if (meta.Length != 0)
+        {
+            label.Margin = new Thickness(0, 0, 0, 4);
+            body.Children.Add(Text(meta, Design.Metadata, TaskDetail));
+        }
         var edit = Btn(body, () => Editor(task), Brushes.Transparent);
-        TrackTask(edit, task);
+        TrackTask(edit, task, active: active);
         if (foundId == task["id"]!.ToString()) foundRow = edit;
         edit.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        edit.Padding = new Thickness(0);
+        edit.Padding = new Thickness(6, 3, 9, 3);
         var details = TaskDetails(task, false);
         edit.ToolTip = details.Length == 0 ? title : $"{title} · {details}";
         AutomationProperties.SetName(edit, "Edit " + title);
@@ -73,10 +78,10 @@ sealed partial class Agenda
             schedule.ToolTip = "Add to Today";
             AutomationProperties.SetName(schedule, $"Schedule {title} for Today");
             Docked(line, schedule, Dock.Right);
-            Docked(line, TaskStart(task), Dock.Right);
+            Docked(line, active ? ActivePhase(session!) : TaskStart(task), Dock.Right);
         }
         line.Children.Add(edit);
-        line.Margin = new Thickness(6, 6, 8, 6);
+        line.Margin = new Thickness(6, 8, 10, 8);
         rows.Children.Add(TaskRow(line, index, count));
     }
 

@@ -146,11 +146,13 @@ sealed partial class Agenda
             e.Handled = true;
             if (!e.IsRepeat) QuickAdd();
         };
-        quickFocus = Btn(Glyph(Symbol.Clock, Muted), StartPomodoro, Brushes.Transparent, Muted);
-        quickFocus.Padding = new Thickness(4);
+        quickFocus = Btn(Glyph(Symbol.Clock, Muted, 20), StartPomodoro, Brushes.Transparent, Muted);
+        quickFocus.Padding = new Thickness(10, 0, 10, 0);
         focusActions = new Border
         {
-            Margin = new Thickness(Design.ControlGap, 0, 0, 0),
+            Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(Design.FieldRadius),
+            Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(2, 0, 2, 0),
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, TimerOptions() } }
         };
         var bar = ReadingRow(frame, frame, focusActions);
@@ -164,6 +166,9 @@ sealed partial class Agenda
     {
         actionsBar ??= CaptureBar();
         timerRow.Child = session == null ? null : TimerCard(session, false);
+        // A tab change can rebuild the player between ticks, or while
+        // paused with no future tick. Paint the ring and status immediately.
+        if (session != null) UpdateClock();
         if (player.Child != actionsBar) player.Child = actionsBar;
         capturePanel.Visibility = page == Page.Progress ? Visibility.Collapsed : Visibility.Visible;
         timerRow.Margin = new Thickness(0, 0, 0, page == Page.Progress && session != null ? 16 : 0);
@@ -236,7 +241,8 @@ sealed partial class Agenda
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.IsCancel = true;
         var dialog = Sheet("Suggestions", body, this, close);
-        dialog.Width = 470;
+        dialog.Width = 540;
+        body.Margin = new Thickness(24, 22, 24, 8);
         var now = DateTime.Now;
         var today = DayKey(now);
         var open = state["tasks"]!.AsArray().OfType<JsonNode>().Where(t =>
@@ -253,11 +259,12 @@ sealed partial class Agenda
             // An idle plan can stay open past the next scheduled start.
             // Reuse this answer so Today and the sheet agree without polling.
             if (page == Page.Today && session == null) Draw(suggestion);
-            body.Children.Add(SectionLabel("Suggested for today"));
-            body.Children.Add(Text(recommended["title"]!.ToString(), Design.SummaryTitle));
+            var heading = Text("Suggested for today", Design.Metadata, Accent);
+            heading.Margin = new Thickness(0, 0, 0, 6);
+            var feature = new StackPanel { Children = { heading, Text(recommended["title"]!.ToString(), Design.SummaryTitle) } };
             var reason = Text(suggestion["reason"]?.ToString() ?? "", Design.Metadata, Muted);
-            reason.Margin = new Thickness(0, 5, 0, 8);
-            body.Children.Add(reason);
+            reason.Margin = new Thickness(0, 5, 0, 10);
+            feature.Children.Add(reason);
             var start = Btn($"Start for {minutes} min", () =>
             {
                 if (saving) return;
@@ -266,34 +273,38 @@ sealed partial class Agenda
             }, ActionFill, White);
             DescribeStart(start, minutes);
             start.HorizontalAlignment = HorizontalAlignment.Left;
-            body.Children.Add(start);
+            feature.Children.Add(start);
+            body.Children.Add(new Border { Background = FeaturedField, CornerRadius = new CornerRadius(Design.RowOuter),
+                Child = feature, Padding = new Thickness(16, 14, 16, 12) });
         }
         void Section(string name, IEnumerable<JsonNode> tasks, bool start = false)
         {
-            bool first = true;
-            foreach (var task in tasks)
+            var section = tasks.ToList();
+            if (section.Count == 0) return;
+            var title = Text(name, Design.SectionTitle, name == Design.Overdue ? Danger : Ink);
+            title.Margin = new Thickness(0, body.Children.Count == 0 ? 0 : 20, 0, 10);
+            body.Children.Add(title);
+            foreach (var (index, task) in section.Index())
             {
-                if (first)
-                {
-                    var title = Text(name, Design.SectionTitle);
-                    title.Margin = new Thickness(0, body.Children.Count == 0 ? 0 : 16, 0, 6);
-                    body.Children.Add(title);
-                    first = false;
-                }
-                var label = task["title"]!.ToString();
-                var info = new StackPanel();
-                info.Children.Add(Text(label, Design.TaskTitle));
-                var detail = Text(TaskDetails(task, task["day"]!.ToString() != today), Design.Metadata, Muted);
-                info.Children.Add(detail);
-                var action = Btn(Glyph(start ? Symbol.Play : Symbol.Schedule, Accent), null, Surface, Accent);
-                action.Padding = new Thickness(6);
                 var overdue = !start && task["day"]!.ToString() != "";
-                action.ToolTip = start ? Design.StartFocus : overdue ? Design.MoveToToday : "Add to Today";
+                var label = task["title"]!.ToString();
+                var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+                info.Children.Add(Text(label, Design.TaskTitle));
+                var detail = Text(TaskDetails(task, overdue, compact: true), Design.Metadata, TaskDetail);
+                detail.Margin = new Thickness(0, 4, 0, 0);
+                if (detail.Text.Length == 0) detail.Visibility = Visibility.Collapsed;
+                info.Children.Add(detail);
+                var verb = start ? Design.StartFocus : overdue ? Design.MoveToToday : "Add to Today";
+                var action = Btn(verb, null, TaskPlay, TaskPlayInk);
+                action.Padding = new Thickness(12, 6, 12, 6);
+                action.VerticalAlignment = VerticalAlignment.Center;
+                action.ToolTip = verb;
                 AutomationProperties.SetName(action, $"{action.ToolTip}: {label}");
                 JsonNode? undoMove = null;
                 var row = ReadingRow(info, info, action);
-                row.Margin = new Thickness(0, 5, 0, 5);
-                body.Children.Add(row);
+                row.MinHeight = Design.DesktopTarget;
+                row.Margin = new Thickness(16, 12, 16, 12);
+                body.Children.Add(TaskRow(row, index, section.Count));
                 action.Click += async (_, _) =>
                 {
                     if (saving) return;
@@ -338,6 +349,7 @@ sealed partial class Agenda
                     action.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
                     var message = undoMove != null ? "Move undone" : "Added to Today";
                     detail.Text = message;
+                    detail.Visibility = Visibility.Visible;
                     detail.Foreground = Accent;
                     action.IsEnabled = false;
                     action.Content = Glyph(Symbol.Check, Accent);

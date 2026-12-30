@@ -32,7 +32,7 @@ sealed partial class Agenda
     void TrackTask(Button edit, JsonNode task, bool preview = false, bool active = false)
     {
         taskButtons.Add(edit);
-        if (!active) TrackFocus(edit, (task["id"]!.ToString(), preview ? "preview" : "edit"));
+        TrackFocus(edit, (task["id"]!.ToString(), preview ? "preview" : "edit"));
         edit.PreviewKeyDown += (_, e) =>
         {
             if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down)
@@ -95,9 +95,9 @@ sealed partial class Agenda
         int goal = ShowGoal ? (int)state!["goal"]! : 0;
         var ring = goal == 0 ? null : new Dial(24, 3, Accent)
         {
-            VerticalAlignment = VerticalAlignment.Center, Track = new Pen(CalendarMuted, 2)
+            VerticalAlignment = VerticalAlignment.Center, Track = new Pen(Muted, 2)
         };
-        var button = Btn(ring is null ? Glyph(Symbol.Info, Muted) : ring, null, Paper, Accent);
+        var button = Btn(ring is null ? Glyph(Symbol.Info, Muted) : ring, null, Brushes.Transparent, Accent);
         button.Padding = new Thickness(6);
         TrackFocus(button, ("Day summary", selected));
         void Show(bool visible)
@@ -225,7 +225,7 @@ sealed partial class Agenda
 
     Button SearchButton()
     {
-        var search = Btn(Glyph(Symbol.Search, Ink), FindTask, Paper);
+        var search = Btn(Glyph(Symbol.Search, Ink), FindTask, Brushes.Transparent);
         search.Padding = new Thickness(6);
         search.ToolTip = $"{Design.SearchTasks} (Ctrl+F)";
         AutomationProperties.SetName(search, Design.SearchTasks);
@@ -246,21 +246,29 @@ sealed partial class Agenda
 
     void DayHeader(string planned, JsonNode log)
     {
+        // The date and totals sit over moving content. Give them a little
+        // more contrast than metadata on a solid row, without tinting the bar.
+        static TextBlock Detail(string value)
+        {
+            var text = Text(value, Design.Metadata);
+            text.Opacity = .84;
+            return text;
+        }
         var today = page == Page.Today;
         var title = Text(today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year
             ? "ddd, MMM d" : "ddd, MMM d, yyyy"), today ? Design.PageTitle + 2 : Design.EmptyTitle);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
         Button? back = null;
-        if (today) caption.Children.Add(Text(selected.ToString("dddd, MMMM d"), Design.Metadata, Muted));
+        if (today) caption.Children.Add(Detail(selected.ToString("dddd, MMMM d")));
         else
         {
-            back = Btn(IconLabel(Symbol.Left, "All upcoming", Accent), AllUpcoming, Paper, Accent);
+            back = Btn(IconLabel(Symbol.Left, "All upcoming", Accent), AllUpcoming, Brushes.Transparent, Accent);
             back.Padding = new Thickness(4);
             AutomationProperties.SetName(back, "All upcoming");
             TrackFocus(back, "All upcoming");
         }
-        var details = Text("", Design.Metadata, Muted);
+        var details = Detail("");
         var bar = ReadingRow(caption, caption, back, DaySummary(planned, log, details), SearchButton());
         var group = new StackPanel { Children = { bar, details } };
         if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan ? 8 : 16));
