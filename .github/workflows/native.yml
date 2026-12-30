@@ -5,7 +5,7 @@ permissions:
 jobs:
   preview:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -28,22 +28,29 @@ jobs:
           mkdir -p screens
           capture() {
             SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
-            sleep 4
+            sleep 3
             xcrun simctl io "$device" screenshot "screens/$2.png"
           }
           capture seed today
           capture start starting
+          capture upcoming upcoming-timer
+          capture initial lift-initial
+          capture approach lift-approach
           capture early lift-early
+          capture pass lift-pass
           capture quarter lift-quarter
           capture lift lift
+          capture threeQuarter lift-three-quarter
           capture late lift-late
+          capture last lift-last
           capture lower lowering
-          capture upcoming upcoming-timer
           capture scrolled scrolled
+          capture header header
           capture opaque opaque
           capture full focus
           capture reduced reduced
-          capture pause paused-full
+          capture phase pause-phase
+          capture full paused-full
           capture lift paused-lift
           capture today paused
           capture stop stopped
@@ -53,33 +60,26 @@ jobs:
           capture reverse reverse
           capture cancel cancel
           capture swipe swipe
-          capture upcoming upcoming
-          capture detail detail
-          capture month month
           capture progress progress
-
           capture inbox inbox
           xcrun simctl ui "$device" appearance dark
           capture today dark
-          capture upcoming dark-upcoming
+          capture inbox dark-inbox
           capture start dark-start
-          capture today dark-playing
           capture lift dark-lift
-          capture stop dark-stop
-          xcrun simctl ui "$device" appearance dark
+          capture scrolled dark-scrolled
+          capture header dark-header
+          capture full dark-focus
           xcrun simctl ui "$device" content_size accessibility-large
-          capture today large-today
-          capture detail large-detail
-          capture upcoming large-upcoming
-          capture progress large-progress
-          capture inbox large-inbox
-          capture start large-start
+          capture upcoming large-compact
+          capture early large-early
+          capture quarter large-quarter
           capture lift large-lift
+          capture threeQuarter large-late
+          capture last large-last
           capture full large-focus
           capture stop large-stop
-          xcrun simctl ui "$device" content_size large
-          capture finish completed
-          capture today finished
+          capture today large-today
       - uses: actions/upload-artifact@v7
         if: always()
         with:

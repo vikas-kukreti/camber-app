@@ -48,14 +48,35 @@ struct TabFrame {
     }
 
     // Preserve the departing draft all the way to Progress, even when its
-    // page is less than half visible. Between drafts hand off through zero.
-    var capture: (page: Destination, visibility: CGFloat, opacity: Double)? {
+    // page is less than half visible. Between drafts only changing parts fade.
+    var capture: (page: Destination, visibility: CGFloat)? {
         let visible = 1 - self[.progress]
         guard visible > 0,
               let page = Destination.allCases.filter({ $0 != .progress }).max(by: { self[$0] < self[$1] })
         else { return nil }
-        let emphasis = max(0, 2 * self[page] / visible - 1)
-        return (page, visible, Double(visible * emphasis * (2 - emphasis)))
+        return (page, visible)
+    }
+
+    func captureOpacity(matching: (Destination) -> Bool) -> Double {
+        let visible = 1 - self[.progress]
+        guard visible > 0 else { return 0 }
+        let shared = Destination.allCases.reduce(CGFloat.zero) { sum, page in
+            page != .progress && self[page] > 0 && matching(page) ? sum + self[page] : sum
+        }
+        let emphasis = min(1, max(0, 2 * shared / visible - 1))
+        return Double(emphasis * (2 - emphasis))
+    }
+
+    // The capsule travels farther than either icon on a direct jump. Fade
+    // the word as the nearer edge approaches the icon-and-word group. All
+    // coordinates are logical, so the same distances apply in RTL.
+    func captionOpacity(_ page: Destination, tab: CGRect, capsule: CGRect,
+                        iconWidth: CGFloat, extra: CGFloat) -> Double {
+        let start = tab.midX - (iconWidth + self[page] * extra) / 2
+        let end = start + iconWidth + extra
+        let clearance = min(start - capsule.minX, capsule.maxX - end, tab.maxX - end)
+        let inset = min(10, max(4, (capsule.width - iconWidth - extra) / 2))
+        return min(opacity(page), Double(max(0, clearance / inset)))
     }
 
     // Interpolate the actual bounds of one capsule and all four hit targets.
@@ -184,15 +205,18 @@ struct TabCapture<Row: View>: View {
     let drag: TabDrag
     let destination: Destination
     @Binding var height: CGFloat
-    @ViewBuilder let row: (Destination) -> Row
+    @ViewBuilder let row: (Destination, TabFrame) -> Row
 
     var body: some View {
-        if let capture = drag.frame.capture {
-            let active = capture.page == destination && drag.frame[destination] == 1
-            row(capture.page)
+        let frame = drag.frame
+        if let capture = frame.capture {
+            let active = capture.page == destination && frame[destination] == 1
+            row(capture.page, frame)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-                .scaleEffect(capture.visibility, anchor: .bottom)
-                .opacity(capture.opacity)
+                // Slide the full-sized field behind the stationary dock.
+                // Clipping after translation reveals exactly its page share.
+                .offset(y: height * frame[.progress]).clipped()
+                .opacity(Double(capture.visibility))
                 .disabled(!active).allowsHitTesting(active).accessibilityHidden(!active)
         } else {
             Color.clear.frame(height: height).allowsHitTesting(false).accessibilityHidden(true)

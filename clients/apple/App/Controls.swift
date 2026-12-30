@@ -78,7 +78,7 @@ extension Design {
     static var actionLabel: Font { .custom("GoogleSans-Regular", size: 15, relativeTo: .callout) }
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
     static var arrivalMotion: Animation { .snappy(duration: Double(arrivalMs) / 1000) }
-    static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
+    static var phaseMotion: Animation { .easeOut(duration: ProcessInfo.processInfo.environment["FIXTURE"] == "phase" ? 6.0 : Double(phaseMs) / 1000) }
 }
 
 extension Notification.Name {

@@ -505,6 +505,20 @@ private struct MobileAgenda: View {
             .background { SceneAppearance(scheme: $appearance).allowsHitTesting(false) }
     }
 }
+
+private struct CaptureFades: EnvironmentKey {
+    static let defaultValue = CaptureFades()
+    var text: Double = 1
+    var draftActions: Double = 1
+    var timer: Double = 1
+}
+
+private extension EnvironmentValues {
+    var captureFades: CaptureFades {
+        get { self[CaptureFades.self] }
+        set { self[CaptureFades.self] = newValue }
+    }
+}
 #endif
 
 // Keep unfinished titles with their original destination across date changes,
@@ -534,6 +548,7 @@ private struct QuickCapture<Trailing: View>: View {
     #if os(iOS)
         @Environment(\.accessibilityReduceMotion) private var reduced
         @Environment(\.verticalSizeClass) private var heightClass
+        @Environment(\.captureFades) private var fades
     #endif
     private var title: String { drafts.titles[destination] ?? "" }
     private var blank: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -609,6 +624,7 @@ private struct QuickCapture<Trailing: View>: View {
                 .disabled(drafts.saving)
                 #if os(iOS)
                     .keyboardShortcut("n")
+                    .opacity(fades.draftActions)
                 #endif
             TextField(label, text: Binding(get: { title }, set: { drafts.titles[destination] = $0 }),
                       prompt: Text(label).foregroundStyle(Design.muted(scheme)),
@@ -627,6 +643,9 @@ private struct QuickCapture<Trailing: View>: View {
                         focused.wrappedValue = false
                     #endif
                 }
+                #if os(iOS)
+                    .opacity(fades.text)
+                #endif
             if !blank {
                 #if os(macOS)
                     preview(task).frame(maxWidth: 188, alignment: .trailing).padding(.leading, 8)
@@ -635,6 +654,9 @@ private struct QuickCapture<Trailing: View>: View {
                     Image(systemName: "arrow.up.circle.fill").font(.title2).controlSymbol().foregroundStyle(Design.focusSignal(scheme))
                         .frame(width: target, height: target)
                 }.accessibilityLabel(add).help(add).disabled(drafts.saving)
+                    #if os(iOS)
+                        .opacity(fades.draftActions)
+                    #endif
             }
             #if os(macOS)
                 if blank && !focused.wrappedValue {
@@ -643,6 +665,9 @@ private struct QuickCapture<Trailing: View>: View {
                 }
             #endif
             trailing()
+                #if os(iOS)
+                    .opacity(fades.timer)
+                #endif
         }.buttonStyle(Press()).frame(maxWidth: .infinity, minHeight: target)
             .planMaterial(Design.surface(scheme), in: RoundedRectangle(cornerRadius: radius))
             .overlay {
@@ -1228,21 +1253,22 @@ struct Agenda: View {
                     precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
                     if key == "cancel" { tabDrag.settle(.day, animated: true) }
                 }
-            } else if ["lift","early","late","lower","quarter"].contains(key) {
+            } else if ["lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last"].contains(key) {
                 destination = .upcoming
                 try? await Task.sleep(for: .milliseconds(1300))
                 if let id = store.plan.session?.id {
                     player.begin(id)
                     let span = player.compact.minY - player.canvas.minY
                     if key == "lower" { player.drag(up: span * 0.85) }
-                    player.drag(up: span * (key == "early" ? 0.12 : key == "late" ? 0.85 : key == "quarter" ? 0.25 : 0.50))
+                    let samples: [String: CGFloat] = ["initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "threeQuarter":0.75, "late":0.85, "last":0.97]
+                    player.drag(up: span * (samples[key] ?? 0.50))
                 }
-            } else if key == "scrolled" || key == "opaque" {
+            } else if key == "scrolled" || key == "opaque" || key == "header" {
                 destination = .upcoming
                 try? await Task.sleep(for: .milliseconds(1300))
                 func scroll(_ view: UIView) {
                     if let list = view as? UIScrollView, list.contentSize.height > list.bounds.height {
-                        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + 65), animated: false)
+                        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + (key == "header" ? 300 : 65)), animated: false)
                     }
                     for subview in view.subviews { scroll(subview) }
                 }
@@ -1253,6 +1279,9 @@ struct Agenda: View {
                 if let item = store.plan.tasks.first(where: { $0.title == "Write the project brief" }) {
                     store.start(item)
                 }
+            } else if key == "phase" {
+                try? await Task.sleep(for: .milliseconds(1300))
+                if let session = store.plan.session { store.send("pause", ["target":session.id]) }
             } else if key == "full" || key == "pause" || key == "reduced" {
                 if key == "pause", let session = store.plan.session {
                     store.send("pause", ["target":session.id])
@@ -1601,6 +1630,25 @@ struct Agenda: View {
         guard phone, store.plan.session == nil else { return 0 }
         return captureHeight + (showsDock ? Design.controlGap : 0)
     }
+
+    private func phoneCapture(_ page: Destination, frame: TabFrame) -> some View {
+        func key(_ item: Destination) -> String {
+            item == .upcoming ? upcoming.captureDay : item == .inbox ? "" : Date.now.day
+        }
+        func selected(_ item: Destination) -> Bool { item == .upcoming && upcoming.selected != nil }
+        func hasDraft(_ item: Destination) -> Bool {
+            !(drafts.titles[key(item)] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        let day = key(page)
+        let detail = selected(page)
+        let label = Design.captureLabel(day: day, upcoming: page == .upcoming && !detail, selected: detail)
+        let fades = CaptureFades(
+            text: frame.captureOpacity { $0 == page },
+            draftActions: frame.captureOpacity { hasDraft($0) == hasDraft(page) },
+            timer: frame.captureOpacity { selected($0) == detail })
+        return captureActions(key: day, label: label, planningDay: detail)
+            .environment(\.captureFades, fades)
+    }
     #endif
 
     private func openDestination(_ item: Destination) {
@@ -1659,12 +1707,8 @@ struct Agenda: View {
             } else {
                 #if os(iOS)
                 if phone {
-                    TabCapture(drag: tabDrag, destination: destination, height: $captureHeight) { page in
-                        let day = page == .upcoming ? upcoming.captureDay : page == .inbox ? "" : Date.now.day
-                        let selected = page == .upcoming && upcoming.selected != nil
-                        let label = Design.captureLabel(day: day, upcoming: page == .upcoming && !selected, selected: selected)
-                        captureActions(key: day, label: label, planningDay: selected)
-                    }.transition(swap)
+                    TabCapture(drag: tabDrag, destination: destination, height: $captureHeight, row: phoneCapture)
+                        .transition(swap)
                 } else if destination != .progress {
                     captureActions(key: captureDay, label: captureLabel, planningDay: planningDay).transition(swap)
                 }
@@ -2090,7 +2134,7 @@ struct Agenda: View {
                 .animation(reduceMotion ? nil : timerMotion, value: solo)
         #else
             GeometryReader { available in
-                ScrollStage(floatingFooter: true, tabDrag: tabDrag, captureSpace: idleCaptureSpace) {
+                ScrollStage(tabDrag: tabDrag, captureSpace: idleCaptureSpace) {
                     mobileHeading(width: available.size.width)
                 } footer: {
                     VStack(spacing: 0) {
@@ -2275,7 +2319,11 @@ struct Agenda: View {
             VStack(spacing: 0) {
                 #if os(macOS)
                     if pin {
+                        // A non-overlay scroller can widen the stack. Keep Search
+                        // on the same measured pane as the calendar and rows.
                         header.frame(maxWidth: maxWidth).padding(.horizontal, gutter)
+                            .frame(width: width)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 #endif
                 ScrollView {
