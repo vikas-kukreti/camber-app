@@ -252,9 +252,15 @@ internal fun Agenda.quickDuration(
         add(scroll)
     }
     picker.install(content, focus = input.takeIf { !countUp && saved?.getBoolean("focused") == true }, footer = start)
-    fun TextView.selectMode(selected: Boolean) {
+    fun TextView.selectMode(selected: Boolean, labelInset: Int) {
         isSelected = selected
         controlSurface(if (selected) paper else Color.TRANSPARENT, outlined = false)
+        // The selected InsetDrawable supplies its own padding. Reserve room
+        // for the curved stroke after changing the face, before auto-sizing.
+        if (enlarged) pad(labelInset, Design.controlGap)
+        // Keep the descender of "up" clear of the lower arc. Refresh the
+        // outline if the keyboard activates a mode without moving focus.
+        buttonFocus(ink, inset = if (selected) 1 else 2)
         setTextColor(if (selected) accent else muted)
     }
     fun refresh() {
@@ -262,8 +268,8 @@ internal fun Agenda.quickDuration(
         val valid = countUp || minutes in 1..1440
         timed.visibility = if (countUp) View.GONE else View.VISIBLE
         skip.visibility = if (!countUp && state.optInt("rest") > 0) View.VISIBLE else View.GONE
-        (modes.getChildAt(0) as TextView).selectMode(!countUp)
-        (modes.getChildAt(1) as TextView).selectMode(countUp)
+        (modes.getChildAt(0) as TextView).selectMode(!countUp, labelInset = 16)
+        (modes.getChildAt(1) as TextView).selectMode(countUp, labelInset = 11)
         start.actionEnabled(valid)
         validation.visibility = if (valid) View.GONE else View.VISIBLE
         preview.visibility = if (valid) View.VISIBLE else View.GONE
@@ -285,7 +291,6 @@ internal fun Agenda.quickDuration(
             if (enlarged) {
                 // Share the row in proportion to the two words, preserving
                 // both full-height targets and room for Skip breaks below.
-                pad(2, 4)
                 maxLines = 1
                 setAutoSizeTextTypeUniformWithConfiguration(10, Design.actionLabelSize, 1,
                     android.util.TypedValue.COMPLEX_UNIT_SP)
