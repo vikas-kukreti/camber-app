@@ -256,16 +256,9 @@ struct MobilePlayer: View {
     }
 
     private var progressBar: some View {
-        let duration = max(1, Double(session.end - session.start) / 1000)
-        return Capsule().fill(signal.opacity(0.2))
-            .overlay {
-                SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                    let elapsed = session.preparing ? 0 : min(1, max(0, 1 - remaining / duration))
-                    Capsule().fill(signal)
-                        .scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
-                }
-            }
-            .opacity(session.preparing ? 0 : 1)
+        SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
+            TimerProgress(session: session, remaining: remaining)
+        }
             .animation(animate ? Design.phaseMotion : nil, value: phase)
             .transition(.identity).accessibilityHidden(true).allowsHitTesting(false)
     }
@@ -314,7 +307,7 @@ struct MobilePlayer: View {
     private func actionFace(primary: Bool, progress: CGFloat, spread: CGFloat = 1) -> some View {
         let label = primary ? session.toggleLabel : session.finishLabel
         let reveal = min(spread, max(0, (progress - 0.4) / 0.4))
-        let icon = session.actionIcon(primary: primary)
+        let icon = TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
         let width = flight?.frame(primary ? .pause : .finish, full: true).map { max(1, $0.width - 47) }
         return HStack(spacing: 7 * reveal) {
             icon.fixedSize()
@@ -326,15 +319,9 @@ struct MobilePlayer: View {
             }
         }
         .playerContent()
-        .foregroundStyle(primary ? Design.canvas(scheme) : ink)
         .padding(.horizontal, 10 * progress)
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)
-        .background {
-            Capsule()
-                .fill(primary ? Design.focusSignal(scheme) : Design.selection(scheme))
-                .padding(.vertical, 4 * (1 - progress))
-                .padding(.horizontal, 4 * (1 - progress))
-        }
+        .transportCapsule(primary: primary, scheme: scheme, inset: 4 * (1 - progress))
         .contentShape(Rectangle())
         .animation(animate ? Design.phaseMotion : nil, value: label)
     }
@@ -498,9 +485,9 @@ struct MobilePlayer: View {
         let last: PlayerPart = store.hideTime ? .title : session.countUp ? .digits : .progress
         let path = flight.actions(below: last)
         if let surface = flight.rect(.surface) {
-            let shape = RoundedRectangle(cornerRadius: Design.cardRadius * (1 - p))
+            let backdrop = PlayerSurface(style: session.style, opening: p)
             ZStack {
-                Color.clear.planMaterial(session.style.field(scheme), in: shape, tint: 0.62)
+                backdrop
                     .frame(width: surface.width, height: surface.height)
                     .position(x: surface.midX, y: surface.midY)
                 Design.canvas(scheme).opacity(Double(p))
@@ -545,7 +532,7 @@ struct MobilePlayer: View {
                 }
             }
             .foregroundStyle(signal.toward(muted, by: p))
-            .mask { shape.frame(width: surface.width, height: surface.height)
+            .mask { backdrop.shape.frame(width: surface.width, height: surface.height)
                     .position(x: surface.midX, y: surface.midY) }
             .allowsHitTesting(false).accessibilityHidden(true)
             .transaction { $0.animation = nil }

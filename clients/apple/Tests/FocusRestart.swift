@@ -14,6 +14,7 @@
             case choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
             case editor(Item?), enlargeDuration
+            case sidebar(count: Int?, enlarged: Bool)
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
         static let scroll = PassthroughSubject<String, Never>()
@@ -22,6 +23,9 @@
         static var suggestionLine: CGFloat = 0
         static var player = CGSize.zero
         static var pauseFrame = CGRect.zero
+        static var finishFrame = CGRect.zero
+        static var moreFrame = CGRect.zero
+        static var sidebarFrames = [String: CGRect]()
         static var scheduleFrame = CGRect.zero
         static var durationPreview = CGRect.zero
         static var durationStart = CGRect.zero
@@ -56,10 +60,14 @@
         let header, footer, greenPeak, sharpestStep, playerRed: Int
         let footerStep, settingsStep, headingStep: Int
 
-        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, dark: Bool, timer: Bool) {
-            // The scroll fixtures use a 735 × 628 pt window at either scale.
+        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, window: CGSize, dark: Bool, timer: Bool) {
+            // Sample in points, relative to the centered agenda. Settings uses
+            // the entire window, independent of the sidebar.
+            let layout = DesktopLayout(width: window.width)
+            let left = Int(layout.contentLeading), right = Int(layout.contentTrailing)
+            let bottom = Int(window.height)
             func channel(_ x: Int, _ y: Int, _ c: Int) -> Int {
-                Int(pixels[4 * ((y * height / 628) * width + x * width / 735) + c])
+                Int(pixels[4 * ((y * height / bottom) * width + x * width / Int(window.width)) + c])
             }
             func distance(_ x: Int, _ y: Int) -> Int {
                 let value = channel(x, y, dark ? 1 : 0)
@@ -72,19 +80,19 @@
                 }
                 return step
             }
-            header = distance(500, 68)
-            footer = distance(480, timer ? 547 : 569)
-            playerRed = channel(395, 583, 0)
+            header = distance(right - 215, 68)
+            footer = distance(right - 235, bottom - (timer ? 81 : 59))
+            playerRed = channel(left + 219, bottom - 45, 0)
             // Below Search, across the featured play circle. A sharp circle
             // has a steep step at its edge; a solid bar has no peak at all.
-            let profile = (636...706).map { distance($0, 103) }
+            let profile = ((right - 79)...(right - 9)).map { distance($0, 103) }
             greenPeak = (profile.max() ?? 0) - (profile.first ?? 0)
-            sharpestStep = contrast(637...706, 103...103)
+            sharpestStep = contrast((right - 78)...(right - 9), 103...103)
             // Row text under the player and Settings heading must diffuse;
             // foreground Today text above the filter must remain sharp.
-            footerStep = contrast(216...390, 544...550)
+            footerStep = contrast((left + 40)...(left + 214), (bottom - 84)...(bottom - 78))
             settingsStep = contrast(240...540, 78...85)
-            headingStep = contrast(185...248, 56...76)
+            headingStep = contrast((left + 9)...(left + 72), 56...76)
         }
     }
 
@@ -179,11 +187,24 @@
 
     private func checkFocusOptions() {
         checkWeekReport()
-        for (width, sidebar, content) in [(560, 88, 440), (640, 88, 520), (700, 156, 504), (740, 156, 544),
-                                          (900, 184, 660), (1100, 200, 836), (1440, 200, 840)] {
+        for (width, sidebar, content) in [(560, 106, 422), (609, 106, 471), (610, 106, 472), (658, 106, 520),
+                                          (699, 106, 561), (700, 187, 473), (735, 187, 508), (740, 187, 513),
+                                          (746, 187, 519), (747, 187, 520), (899, 187, 672), (900, 221, 623),
+                                          (1099, 221, 822), (1100, 240, 796), (1440, 240, 840)] {
             let layout = DesktopLayout(width: CGFloat(width))
             precondition(layout.sidebar == CGFloat(sidebar) && layout.content == CGFloat(content))
+            precondition(layout.contentLeading - layout.sidebar == CGFloat(width) - layout.contentTrailing)
+            let size = PlayerSize(width: layout.content)
+            precondition(size == (content < 472 ? .stacked : content < 520 ? .compact : .standard))
+            precondition(PlayerSize(width: layout.content, typeSize: .accessibility1) == .stacked)
         }
+        let inbox = Destination.inbox.navigationItem(inboxCount: 123)
+        precondition(inbox.name == "Inbox, 123 open" && inbox.badge == "123")
+        precondition(Destination.inbox.navigationItem(inboxCount: 1200).badge == "999+")
+        precondition(Destination.inbox.navigationItem(inboxCount: 0).badge == nil)
+        precondition(Design.presets == [15, 25, 45, 60] && Design.focusPresets == [5, 15, 25, 45])
+        precondition(Design.breakPresets == [0, 5, 10])
+        precondition(Design.barCanvasPercent == 50)
         let today = "2026-12-13"
         var plan = Plan()
         precondition(!plan.intervals && plan.goal == 0)
@@ -383,6 +404,20 @@
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
+        func checkSidebar() {
+            let layout = DesktopLayout(width: window.frame.width)
+            let rows = (Destination.allCases.map(\.rawValue) + ["Suggestions", "Settings"])
+                .compactMap { ClockRenderProbe.sidebarFrames[$0] }
+            print("Sidebar:", layout.sidebar, rows)
+            precondition(rows.count == 6)
+            for row in rows {
+                precondition(row.width >= Design.desktopTarget && row.height >= Design.desktopTarget)
+                precondition(abs(row.midX - rows[0].midX) <= 1 && abs(row.width - rows[0].width) <= 1)
+            }
+            for (previous, next) in zip(rows, rows.dropFirst()) {
+                precondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
+            }
+        }
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
@@ -435,7 +470,8 @@
                 || name.hasSuffix("-transition") || name == "active-sole-dark" || name == "active-paused" || name == "active-resumed") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
                 let sample = withExtendedLifetime(context) {
-                    EdgeSample(pixels, width: width, height: height, dark: dark, timer: name.hasPrefix("scroll-"))
+                    EdgeSample(pixels, width: width, height: height, window: target.frame.size,
+                               dark: dark, timer: name.hasPrefix("scroll-"))
                 }
                 print("Composite \(name):", sample)
                 samplesByName[name] = sample
@@ -467,13 +503,12 @@
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
             precondition(samples > (tinted ? 3000 : 350))
         }
-        // Offset an already visible row by points to put a play control
-        // across the edge. ScrollViewReader only aligns whole rows.
-        func scrollBy(_ distance: CGFloat, in target: NSWindow? = nil) -> Bool {
+        func scrollView(in target: NSWindow) -> NSScrollView? {
             func find(_ view: NSView) -> NSScrollView? {
                 guard !view.isHiddenOrHasHiddenAncestor else { return nil }
                 if let scroll = view as? NSScrollView, scroll.bounds.width > 350,
-                   let document = scroll.documentView, document.bounds.height > scroll.contentView.bounds.height {
+                   let document = scroll.documentView,
+                   document.bounds.height + scroll.contentInsets.top + scroll.contentInsets.bottom > scroll.contentView.bounds.height {
                     return scroll
                 }
                 for child in view.subviews.reversed() {
@@ -481,7 +516,12 @@
                 }
                 return nil
             }
-            guard let root = (target ?? window).contentView, let scroll = find(root) else { return false }
+            return target.contentView.flatMap(find)
+        }
+        // Offset an already visible row by points to put a play control
+        // across the edge. ScrollViewReader only aligns whole rows.
+        func scrollBy(_ distance: CGFloat, in target: NSWindow? = nil) -> Bool {
+            guard let scroll = scrollView(in: target ?? window) else { return false }
             let clip = scroll.contentView
             let old = clip.bounds.origin
             let delta = scroll.documentView?.isFlipped == true ? distance : -distance
@@ -489,6 +529,13 @@
             scroll.reflectScrolledClipView(clip)
             print("Native plan offset:", old, "→", clip.bounds.origin)
             return abs(clip.bounds.origin.y - old.y) > 1
+        }
+        func endOffset(_ scroll: NSScrollView) -> NSPoint {
+            let clip = scroll.contentView
+            let document = scroll.documentView!
+            let travel = document.frame.height + clip.bounds.height + scroll.contentInsets.top + scroll.contentInsets.bottom
+            let proposed = clip.bounds.offsetBy(dx: 0, dy: document.isFlipped ? travel : -travel)
+            return clip.constrainBoundsRect(proposed).origin
         }
         func checkPinned(_ task: Item) {
             let today = Date.now.day
@@ -501,8 +548,11 @@
 
         // Ask AppKit where it would route a click on a covered play control.
         // The scrolled button must never be the target, even in opaque mode.
-        func protectedAt(_ x: CGFloat, _ y: CGFloat) -> Bool {
+        func protectedAtPlay(footer: Bool) -> Bool {
             guard let root = window.contentView else { return false }
+            let layout = DesktopLayout(width: window.frame.width)
+            let x = layout.contentTrailing - (footer ? 34 : 43)
+            let y: CGFloat = footer ? window.frame.height - 81 : 103
             let point = NSPoint(x: x, y: window.frame.height - y)
             let local = root.superview?.convert(point, from: nil) ?? point
             guard let hit = root.hitTest(local) else { return false }
@@ -590,7 +640,8 @@
             }
             checkSchedule()
             print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
-            precondition((60...72).contains(strip.height) && strip.width >= 520)
+            precondition((60...72).contains(strip.height) && strip.width == DesktopLayout(width: window.frame.width).content)
+            precondition(PlayerSize(width: strip.width) == .compact)
             func checkAnchor() {
                 let button = ClockRenderProbe.pauseFrame
                 print("Compact toggle:", button, "in", ClockRenderProbe.player)
@@ -601,7 +652,7 @@
             await capturePlan("active-sole-light", .aqua)
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("active-min", .darkAqua)
-            precondition(ClockRenderProbe.player.width < 520 && ClockRenderProbe.player.height > strip.height)
+            precondition(ClockRenderProbe.player.width < Design.playerCompactWidth && ClockRenderProbe.player.height > strip.height)
             window.setContentSize(NSSize(width: 1120, height: 660))
             await capturePlan("active-wide", .aqua)
             window.setContentSize(NSSize(width: 735, height: 628))
@@ -695,7 +746,7 @@
                                               (7, "scroll-dark-next", .darkAqua), (8, "scroll-light", .aqua)] {
                 ClockRenderProbe.scroll.send(rows[index].id)
                 await capturePlan(name, appearance, settle: 260)
-                if !protectedAt(681, 547) { edgesVerified = false }
+                if !protectedAtPlay(footer: true) { edgesVerified = false }
                 checkAnchor()
             }
             ClockRenderProbe.transparency.send(.opaque)
@@ -707,9 +758,26 @@
             store.act("moveToday", late)
             await waitFor { store.notice?.undo?.id == late.id }
             let move = store.notice!
-            let last = store.plan.tasks.last { $0.day == today }!
-            ClockRenderProbe.scroll.send(last.id)
+            let sections = AgendaSections(store.plan, destination: .day, day: today, today: today)
+            let last = sections.visible(completedExpanded: false).last!.task
+            let scroll = scrollView(in: window)!
+            // The notice changes the bottom margin while the lazy stack
+            // resolves the heights of the final tasks. Settle both changes.
+            for delay in [350, 180, 120] {
+                try! await Task.sleep(for: .milliseconds(delay))
+                window.contentView?.layoutSubtreeIfNeeded()
+                let end = endOffset(scroll)
+                scroll.contentView.scroll(to: end)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                print("Scroll to end:", end, "last:", last.title)
+            }
             await capturePlan("scroll-end-notice", .darkAqua)
+            let atEnd = abs(scroll.contentView.bounds.minY - endOffset(scroll).y) <= 1
+            let clear = ClockRenderProbe.lastRowClear(in: scroll, id: last.id)
+            print("Maximum scroll reached:", atEnd, "last row clear:", clear)
+            if !atEnd || !clear { edgesVerified = false }
+            precondition(store.notice?.id == move.id && store.plan.session?.id == session.id)
+            checkAnchor()
             store.undoNotice(move)
             await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
             precondition(store.plan.session?.id == session.id)
@@ -739,11 +807,16 @@
             }
             await capturePlan("idle-half-green-light", .aqua, settle: 220)
             await capturePlan("idle-half-green-dark", .darkAqua)
-            if !protectedAt(678, 103) { edgesVerified = false }
+            if !protectedAtPlay(footer: false) { edgesVerified = false }
+            // Compare the exact same live scroll offset with just the
+            // canvas overlay removed, including the gap above capture.
+            ClockRenderProbe.transparency.send(.unshaded)
+            await capturePlan("idle-unshaded-dark", .darkAqua)
+            await capturePlan("idle-unshaded-light", .aqua)
             ClockRenderProbe.transparency.send(.opaque)
             await capturePlan("idle-opaque-dark", .darkAqua)
             await capturePlan("idle-opaque-light", .aqua)
-            if !protectedAt(678, 103) { edgesVerified = false }
+            if !protectedAtPlay(footer: false) { edgesVerified = false }
             ClockRenderProbe.transparency.send(.transparent)
             if !scrollBy(60) { ClockRenderProbe.scroll.send(rows[2].id) }
             await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
@@ -751,16 +824,21 @@
             for scheme in ["light", "dark"] {
                 let empty = samplesByName["idle-clear-\(scheme)"]!
                 let live = samplesByName["idle-half-green-\(scheme)"]!
+                let unshaded = samplesByName["idle-unshaded-\(scheme)"]!
                 let shifted = samplesByName["idle-under-header-\(scheme)"]!
                 let solid = samplesByName["idle-opaque-\(scheme)"]!
                 let timer = samplesByName["scroll-\(scheme)"]!
                 let settingsEdge = samplesByName["settings-scroll-\(scheme)"]!
                 let clearCanvas = max(empty.header, empty.footer, solid.header, solid.footer, solid.greenPeak) <= 2
-                let diffuse = live.greenPeak > 5 && live.sharpestStep < 20 && live.greenPeak > shifted.greenPeak + 3
+                let diffuse = live.greenPeak > 5 && live.sharpestStep < 12 && live.greenPeak > shifted.greenPeak + 3
+                // Window-server color conversion and rounding can change
+                // the absolute levels; require partial attenuation at both edges.
+                let ratio = Double(live.greenPeak) / Double(max(1, unshaded.greenPeak))
+                let tinted = (0.25...0.8).contains(ratio) && live.footer < unshaded.footer
                 let underlap = min(timer.header, timer.footer, live.footer, settingsEdge.header) > 2
                 let legible = live.headingStep > 70 && timer.footerStep < 20 && settingsEdge.settingsStep < 20
-                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
-                if !(clearCanvas && diffuse && underlap && legible) { edgesVerified = false }
+                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) tint=\(tinted) peak ratio=\(ratio) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
+                if !(clearCanvas && tinted && diffuse && underlap && legible) { edgesVerified = false }
             }
             ClockRenderProbe.transparency.send(.system)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
@@ -787,15 +865,31 @@
             store.notice = nil
             ClockRenderProbe.transparency.send(.transparent)
             let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
-            // Freeze the exact hour boundary in the narrowest single-line
-            // player. Keep the task title and the longer Resume verb visible.
-            window.setContentSize(NSSize(width: 640, height: 628))
+            // Freeze the exact hour boundary while resizing across every
+            // sidebar and player breakpoint, with the longer Resume verb.
+            let rail = DesktopLayout(width: Design.sidebarThreshold - 1)
+            window.setContentSize(NSSize(width: rail.sidebar + 2 * rail.gutter + Design.playerWrapWidth, height: 628))
             let hour = Session(id: "fixture-hour", title: title, task: task.id, start: now - 60_000,
                                end: now + 3_600_000, pause: now, resting: false,
                                preparing: false, countdown: true, rest: 0)
             store.displayFixtureSession(hour)
             await capturePlan("hour-520", .darkAqua, settle: 480)
-            precondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: 520, height: strip.height))
+            precondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: Design.playerWrapWidth, height: strip.height))
+            ClockRenderProbe.navigation.send(.draft(draft))
+            for width in [610, 699, 700, 735, 740, 746, 747, 899, 900, 1099, 1100, 1200] {
+                window.setContentSize(NSSize(width: CGFloat(width), height: 628))
+                await capturePlan("hour-window-\(width)", width.isMultiple(of: 2) ? .aqua : .darkAqua)
+                let layout = DesktopLayout(width: window.frame.width)
+                let buttons = [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]
+                print("Hour at", width, "player:", ClockRenderProbe.player, "actions:", buttons)
+                precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
+                precondition(ClockRenderProbe.player == CGSize(width: layout.content, height: strip.height))
+                precondition(buttons.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget })
+                precondition(buttons[0].maxX <= buttons[1].minX && buttons[1].maxX <= buttons[2].minX)
+                precondition(abs(buttons[2].maxX - (layout.contentTrailing - 6)) <= 1)
+                checkSidebar()
+            }
+            ClockRenderProbe.navigation.send(.draft(""))
             window.setContentSize(NSSize(width: 735, height: 628))
             var elapsed = Session(id: "fixture", title: title, task: task.id, start: now - 720_000,
                                   end: now + 1_080_000, pause: nil, resting: false,
@@ -849,7 +943,7 @@
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
             // Keep all diagnostic captures if the host cannot render the strips.
-            precondition(edgesVerified, "Live edge blur, clear canvas or covered hits failed")
+            precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if !restarting {
             await capturePlan("empty", .aqua)
@@ -866,8 +960,22 @@
                 let initial = window.frame
                 window.setContentSize(NSSize(width: 560, height: 480))
                 await capturePlan("sidebar-compact", .darkAqua)
+                checkSidebar()
+                ClockRenderProbe.navigation.send(.sidebar(count: 123, enlarged: false))
+                window.setContentSize(NSSize(width: 700, height: 628))
+                await capturePlan("sidebar-narrow", .aqua)
+                checkSidebar()
+                ClockRenderProbe.navigation.send(.sidebar(count: 123, enlarged: true))
+                await capturePlan("sidebar-enlarged", .darkAqua)
+                checkSidebar()
+                ClockRenderProbe.navigation.send(.sidebar(count: 123, enlarged: false))
+                window.setContentSize(NSSize(width: 900, height: 660))
+                await capturePlan("sidebar-medium", .darkAqua)
+                checkSidebar()
                 window.setContentSize(NSSize(width: 1120, height: 660))
                 await capturePlan("sidebar-wide", .aqua)
+                checkSidebar()
+                ClockRenderProbe.navigation.send(.sidebar(count: nil, enlarged: false))
                 window.setFrame(initial, display: true)
             }
             destination.wrappedValue = .upcoming

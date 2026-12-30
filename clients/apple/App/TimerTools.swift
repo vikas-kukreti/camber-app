@@ -10,19 +10,6 @@ extension Session {
     var finishLabel: String { resting ? Design.skipBreak : task.isEmpty ? Design.endSession : Design.finishTask }
     var finishSymbol: String { resting ? "forward.end" : task.isEmpty ? "stop" : "checkmark" }
 
-    func actionIcon(primary: Bool) -> some View {
-        Group {
-            if primary && pause == nil {
-                HStack(spacing: 5) {
-                    Capsule().frame(width: 2.3, height: 14)
-                    Capsule().frame(width: 2.3, height: 14)
-                }
-            } else {
-                Image(systemName: primary ? toggleSymbol : finishSymbol)
-                    .font(.system(size: primary ? 16 : 17)).controlSymbol()
-            }
-        }.frame(width: 20, height: 20).accessibilityHidden(true)
-    }
 }
 
 #if os(macOS)
@@ -43,58 +30,6 @@ extension Session {
     }
 }
 
-struct TimerProgress: View {
-    let session: Session
-    let remaining: TimeInterval
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.layoutDirection) private var direction
-
-    var body: some View {
-        let signal = session.style.signal(scheme)
-        let duration = max(1, Double(session.end - session.start) / 1000)
-        let elapsed = session.preparing ? 0 : min(1, max(0, 1 - remaining / duration))
-        Capsule().fill(signal.opacity(0.2))
-            .overlay {
-                Capsule().fill(signal)
-                    .scaleEffect(x: CGFloat(elapsed), y: 1, anchor: direction == .rightToLeft ? .trailing : .leading)
-            }
-            .opacity(session.preparing ? 0 : 1).accessibilityHidden(true)
-    }
-}
-
-// Measure each action against every verb it can display. The compact controls
-// are trailing-aligned, so changing either width would move Pause.
-struct TimerActionLabel: View {
-    let session: Session
-    let primary: Bool
-    var expanded = false
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        HStack(spacing: expanded ? 7 : 6) {
-            session.actionIcon(primary: primary)
-            ZStack {
-                if primary {
-                    Text(Design.pauseTimer).hidden()
-                    Text(Design.resumeTimer).hidden()
-                } else {
-                    Text(Design.finishTask).hidden()
-                    Text(Design.skipBreak).hidden()
-                    Text(Design.endSession).hidden()
-                }
-                Text(primary ? session.toggleLabel : session.finishLabel)
-            }
-        }
-        .transaction { $0.animation = nil }
-        .font(Design.actionLabel)
-        .padding(.horizontal, expanded ? 12 : 10)
-        .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
-        .foregroundStyle(primary ? Design.canvas(scheme) : Design.ink(scheme))
-        .background(primary ? Design.focusSignal(scheme) : Design.selection(scheme), in: Capsule())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(primary ? session.toggleLabel : session.finishLabel)
-    }
-}
 #endif
 
 enum TimerSheet: Identifiable {
@@ -165,15 +100,11 @@ struct TimerTools: View {
                 Button(session.stopLabel, systemImage: "stop") { perform { store.stop(session) } }
             }
         } label: {
-            OverflowIcon()
-                .frame(width: Design.controlTarget, height: Design.controlTarget).contentShape(Rectangle())
-        }
-        #if os(macOS)
-            .menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
+            OverflowIcon().controlTarget()
+        }.controlMenu()
+            #if os(macOS)
             .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-        #else
-            .buttonStyle(.plain).menuOrder(.fixed)
-        #endif
+            #endif
             .accessibilityLabel("Timer options").help("Timer options")
     }
 }
@@ -215,7 +146,7 @@ struct LeaveOffNote: View {
                 .keyboardShortcut(.return, modifiers: .command)
         }
         let field = TextEditor(text: $note).scrollContentBackground(.hidden).font(.body)
-            .padding(8).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+            .padding(8).fieldSurface(scheme)
             .focused($typing).accessibilityLabel(Design.resumeNote)
         let title = Text(task.title).font(Design.actionLabel).lineLimit(2).foregroundStyle(Design.muted(scheme))
         Group {
@@ -287,11 +218,9 @@ struct InboxCapture: View {
             HStack {
                 TextField("What’s on your mind?", text: $text).font(Design.taskHeading)
                     .textFieldStyle(.plain).focused($typing).submitLabel(.done).onSubmit(save)
-                Button(action: save) {
-                    Image(systemName: "arrow.up.circle.fill").font(.title2).controlSymbol().foregroundStyle(Design.focusSignal(scheme))
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.buttonStyle(Press()).disabled(blank).opacity(blank ? 0.45 : 1).accessibilityLabel(Design.addToInbox)
-            }.padding(.leading, 14).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                IconButton(label: Design.addToInbox, symbol: "arrow.up.circle.fill", font: .title2, action: save)
+                    .foregroundStyle(Design.focusSignal(scheme)).disabled(blank).opacity(blank ? 0.45 : 1)
+            }.padding(.leading, 14).fieldSurface(scheme)
             if !error.isEmpty { Text(error).font(.callout).foregroundStyle(Design.danger(scheme)) }
         }
         Group {

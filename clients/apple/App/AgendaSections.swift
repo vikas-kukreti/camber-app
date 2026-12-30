@@ -64,22 +64,6 @@ enum Destination: String, CaseIterable {
 #endif
 
 #if os(macOS)
-struct DesktopLayout {
-    let sidebar: CGFloat
-    let gutter: CGFloat
-    let content: CGFloat
-
-    init(width: CGFloat) {
-        switch width {
-        case ..<Design.sidebarThreshold: (sidebar, gutter) = (Design.railWidth, 16)
-        case ..<Design.sidebarMedium: (sidebar, gutter) = (Design.sidebarWidth, 20)
-        case ..<Design.sidebarWide: (sidebar, gutter) = (184, 28)
-        default: (sidebar, gutter) = (200, Design.desktopGutter)
-        }
-        content = max(0, min(Design.workspaceWidth, width - sidebar - 2 * gutter))
-    }
-}
-
 struct PlanSidebar: View {
     let width: CGFloat
     let short: Bool
@@ -92,67 +76,29 @@ struct PlanSidebar: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var selection
-    @State private var hovered: String?
     @FocusState private var focused: String?
     @State private var returnFocus: String?
 
-    private func row(_ title: String, symbol: String, hint: String? = nil,
-                     page: Destination? = nil, action: @escaping () -> Void) -> some View {
-        let iconsOnly = width == Design.railWidth
-        let accent = Design.focusSignal(scheme)
-        let active = page == destination
-        let count = page == .inbox && inboxCount > 0
-        let name = count ? "Inbox, \(inboxCount) open" : (hint ?? title)
-        return Button {
-            if page == nil { returnFocus = focused == title ? title : nil }
+    private var rail: Bool { width == Design.railWidth }
+
+    private func row(_ item: NavigationItem, page: Destination? = nil, action: @escaping () -> Void) -> some View {
+        SidebarButton(item: item, rail: rail, selected: page.map { $0 == destination },
+                      selection: selection, focused: focused == item.title) {
+            if page == nil { returnFocus = focused == item.title ? item.title : nil }
             action()
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 19)).controlSymbol().frame(width: 22)
-                if !iconsOnly {
-                    Text(title).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if count {
-                        Text(inboxCount > 999 ? "999+" : "\(inboxCount)")
-                            .font(.subheadline).monospacedDigit()
-                    }
-                }
-            }.font(.custom("GoogleSans-Regular", size: Design.metadata))
-                .foregroundStyle(active ? accent : Design.muted(scheme))
-                .padding(.horizontal, iconsOnly ? 0 : 10)
-                .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
-                .background {
-                    if active {
-                        RoundedRectangle(cornerRadius: 9).fill(accent.opacity(0.13))
-                            .matchedGeometryEffect(id: "selected", in: selection)
-                    } else if hovered == title {
-                        RoundedRectangle(cornerRadius: 9).fill(Design.selection(scheme))
-                    }
-                }.contentShape(Rectangle())
-        }.buttonStyle(Press()).help(name)
-            .focused($focused, equals: title).focusEffectDisabled()
-            .overlay {
-                if focused == title {
-                    RoundedRectangle(cornerRadius: 9).strokeBorder(accent, lineWidth: 2)
-                        .allowsHitTesting(false)
-                }
-            }
-            .onHover { inside in
-                if inside { hovered = title } else if hovered == title { hovered = nil }
-            }
-            .accessibilityLabel(page == nil ? name : "Open \(name)")
-            .accessibilityAddTraits(active ? .isSelected : [])
+        }.focused($focused, equals: item.title)
     }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Design.sidebarItemGap) {
             ForEach(Destination.allCases, id: \.self) { item in
-                row(item.rawValue, symbol: item.symbol, page: item) { open(item) }
+                row(item.navigationItem(inboxCount: inboxCount), page: item) { open(item) }
             }
-            Spacer(minLength: 12)
-            row("Suggestions", symbol: "lightbulb", hint: "Suggestions for Today", action: suggest)
-            row("Settings", symbol: "slider.horizontal.3", action: preferences)
-        }.padding(.horizontal, 8).padding(.top, short ? 12 : 22)
+            Spacer(minLength: Design.sidebarInset)
+            row(NavigationItem(title: "Suggestions", symbol: "lightbulb", hint: "Suggestions for Today"), action: suggest)
+            row(NavigationItem(title: "Settings", symbol: "slider.horizontal.3"), action: preferences)
+        }.padding(.horizontal, rail ? Design.railInset : Design.sidebarInset)
+            .padding(.top, short ? 12 : 22)
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
             .background(Design.surface(scheme).ignoresSafeArea())
@@ -176,7 +122,7 @@ struct PlanDock: View {
     let open: (Destination) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(TabDrag.self) private var drag
-    @ScaledMetric(relativeTo: .callout) private var labelSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .callout) private var labelSize = Design.actionLabelSize
     private let iconWidth: CGFloat = 26
     private let gap: CGFloat = 5
 
@@ -214,15 +160,13 @@ struct PlanDock: View {
             HStack(spacing: 0) {
                 ForEach(pages.indices, id: \.self) { i in
                     let item = pages[i]
-                    let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
                     let word = max(1, min(ideal[i], widths[i] - iconWidth - gap - 8))
                     let tab = CGRect(x: dock.tabs.prefix(i).reduce(0, +), y: 0,
                                      width: dock.tabs[i], height: Design.mobileTarget)
                     Button { open(item) } label: {
                         label(item, tab: tab, word: word, frame: frame, capsule: dock.selection)
                     }.buttonStyle(Press(scale: 1))
-                        .accessibilityLabel("Open \(name)").help(name)
-                        .accessibilityAddTraits(destination == item ? .isSelected : [])
+                        .navigationLabel(item.navigationItem(inboxCount: inboxCount), selected: destination == item)
                 }
             }
             .background(alignment: .leading) {
@@ -233,7 +177,7 @@ struct PlanDock: View {
             }
         }.frame(minWidth: CGFloat(pages.count) * Design.mobileTarget).frame(height: Design.mobileTarget)
             .padding(4)
-            .background { FloatingPlanSurface() }
+            .floatingCapsule()
     }
 }
 #endif
@@ -434,13 +378,11 @@ struct WeekProgress: View {
                 Text("\(start) – \(end)").font(detail).foregroundStyle(muted)
             }
             Spacer()
-            Button { selectedDay = nil; weeksBack += 1 } label: {
-                Image(systemName: "chevron.backward").controlSymbol().frame(width: Design.controlTarget, height: Design.controlTarget)
-            }.accessibilityLabel("Previous week").help("Previous week")
-            Button { selectedDay = nil; weeksBack -= 1 } label: {
-                Image(systemName: "chevron.forward").controlSymbol().frame(width: Design.controlTarget, height: Design.controlTarget)
-            }.accessibilityLabel("Next week").help("Next week").disabled(weeksBack == 0).opacity(weeksBack == 0 ? 0.3 : 1)
-        }.buttonStyle(Press())
+            PageControls(previous: "Previous week", next: "Next week", canAdvance: weeksBack > 0) {
+                selectedDay = nil
+                weeksBack -= $0
+            }
+        }
     }
 
     private func column(_ day: WeekReport.Day, time: Int64, peak: Int64) -> some View {
@@ -507,7 +449,7 @@ struct WeekProgress: View {
                     }.padding(.horizontal, 14)
                     chart(week, live: live?.date, delta: delta)
                 }.padding(.vertical, 16).padding(.horizontal, 4)
-                    .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                    .cardSurface(Design.surface(scheme))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(Design.focusByTask).font(Design.sectionHeading).accessibilityAddTraits(.isHeader)
                     if let selected {
