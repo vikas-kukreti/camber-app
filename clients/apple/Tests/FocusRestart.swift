@@ -685,8 +685,10 @@
             // Establish focus in the real window independently of the host's
             // Tab preference. Send Return through AppKit to the focused button.
             window.makeKeyAndOrderFront(nil)
+            await waitFor { window.isKeyWindow && window.attachedSheet == nil }
             ClockRenderProbe.requestSidebarFocus.send(Destination.day.rawValue)
             ClockRenderProbe.previewSidebarHover.send(Destination.inbox.rawValue)
+            await waitFor { ClockRenderProbe.sidebarFocus == Destination.day.rawValue }
             await capturePlan("sidebar-selected-focus-hover", .aqua, settle: 240)
             precondition(ClockRenderProbe.sidebarFocus == Destination.day.rawValue && destination.wrappedValue == .day)
             ClockRenderProbe.previewSidebarHover.send(nil)
@@ -695,7 +697,8 @@
             await waitFor { ClockRenderProbe.draft == draft }
             for utility in ["Suggestions", "Settings"] {
                 ClockRenderProbe.requestSidebarFocus.send(utility)
-                await waitFor { ClockRenderProbe.sidebarFocus == utility }
+                await waitFor { window.isKeyWindow && ClockRenderProbe.sidebarFocus == utility }
+                print("Sending Return to sidebar:", utility, "responder:", window.firstResponder as Any)
                 for kind in [NSEvent.EventType.keyDown, .keyUp] {
                     let event = NSEvent.keyEvent(
                         with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -704,14 +707,15 @@
                     NSApp.sendEvent(event)
                 }
                 if utility == "Suggestions" {
-                    await waitFor { window.attachedSheet?.isKeyWindow == true }
+                    await waitFor { window.attachedSheet?.isKeyWindow == true && ClockRenderProbe.sidebarFocus == nil }
                     ClockRenderProbe.navigation.send(.suggestions(false, enlarged: false))
                     await waitFor { window.attachedSheet == nil && window.isKeyWindow }
                 } else {
-                    await waitFor { settings.wrappedValue }
+                    await waitFor { settings.wrappedValue && ClockRenderProbe.sidebarFocus == nil }
                     try! await Task.sleep(for: .milliseconds(320))
                     settings.wrappedValue = false
                 }
+                await waitFor { window.isKeyWindow && ClockRenderProbe.sidebarFocus == utility }
                 await capturePlan("sidebar-return-\(utility.lowercased())", utility == "Settings" ? .darkAqua : .aqua)
                 print("Sidebar return:", utility, "focus:", ClockRenderProbe.sidebarFocus as Any)
                 precondition(ClockRenderProbe.sidebarFocus == utility && destination.wrappedValue == .day)
