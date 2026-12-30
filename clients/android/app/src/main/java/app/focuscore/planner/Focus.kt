@@ -30,6 +30,10 @@ internal fun plannedDuration(minutes: Int) = when {
     else -> "${minutes / 60}h ${minutes % 60}m"
 }
 
+// Only presentation follows a timer across automatic breaks and intervals.
+// Commands and menu actions must still target the exact engine session ID.
+internal fun sessionRoot(id: String) = id.substringBefore(':').removeSuffix("-rest")
+
 internal fun JSONObject.phaseLabel(hideTime: Boolean) =
     if (hideTime && optBoolean("preparing") && isNull("pause")) "Starting soon" else phase()
 
