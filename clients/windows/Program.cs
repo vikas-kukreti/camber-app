@@ -447,12 +447,12 @@ sealed partial class Agenda : Window
         catch (InvalidOperationException) { } // No audio device available.
     });
     static bool Preparing(JsonNode s) => (bool)s["preparing"]!;
-    string Phase(JsonNode s)
+    string Phase(JsonNode s, bool withCountdown = true)
     {
         if (s["pause"] != null) return (bool)s["resting"]! ? "Break paused" : Design.Paused;
         if (FocusPlan.CountingUp(s)) return "Counting up";
         bool rest = (bool)s["resting"]!;
-        if (Preparing(s)) return hideTime ? (rest ? "Starting break" : "Starting focus") :
+        if (Preparing(s)) return hideTime || !withCountdown ? (rest ? "Starting break" : "Starting focus") :
             rest ? Design.BreakIn : Design.FocusIn;
         return rest ? Design.OnBreak : Design.Focusing;
     }
@@ -993,7 +993,6 @@ sealed partial class Agenda : Window
             var details = TaskDetails(t, overdue || outsideDay, featuredMinutes: featuredMinutes);
             var meta = TaskDetails(t, outsideDay, compact: true, featuredMinutes: featuredMinutes);
             if (!featured && !active && t == suggestion) meta = meta.Length == 0 ? Design.Suggested : $"{Design.Suggested} · {meta}";
-            var move = overdue ? ScheduleButton(t, true) : null;
             var body = new StackPanel();
             var title = Text(t["title"]!.ToString(), Design.TaskTitle, featured ? FeaturedInk : done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
@@ -1031,6 +1030,7 @@ sealed partial class Agenda : Window
                 metadata.Inlines.Clear();
                 metadata.Inlines.Add(new System.Windows.Documents.Run(date) { Foreground = Danger });
                 if (meta.Length > 0) metadata.Inlines.Add(" · " + meta);
+                meta = meta.Length > 0 ? $"{date} · {meta}" : date;
                 details = $"{Design.Overdue} · {details}";
             }
             // WPF can defer updating Text after adding a colored date to Inlines.
@@ -1055,6 +1055,7 @@ sealed partial class Agenda : Window
                 else ShowProblem("This series is no longer available.", Design.EditTask);
             }
             var edit = TaskButton(body, preview ? ViewTask : Edit, t, preview, active);
+            var move = overdue ? ScheduleButton(t, true, edit, meta) : null;
             var namePrefix = preview ? "View " : "Edit ";
             if (featured)
             {
@@ -1120,8 +1121,9 @@ sealed partial class Agenda : Window
         {
             var start = DateTime.Today.AddMinutes((int)slot);
             var end = start.AddMinutes(minutes);
+            var nextDay = compact ? Design.NextDay.Replace(' ', '\u00a0') : Design.NextDay;
             parts.Add(minutes == 0 ? $"{start:HH:mm}" :
-                $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + Design.NextDay : ""));
+                $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + nextDay : ""));
         }
         if (minutes > 0 && featuredMinutes != minutes)
         {

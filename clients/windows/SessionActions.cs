@@ -37,19 +37,18 @@ sealed partial class Agenda
 
     TimerDisclosure ActivePhase(JsonNode shown)
     {
-        var button = new TimerDisclosure(Phase(shown), shown["title"]!.ToString(), phaseInk, Expand);
+        var button = new TimerDisclosure(Phase(shown, withCountdown: false), shown["title"]!.ToString(), phaseInk, Expand);
         TrackFocus(button, (shown["task"]!.ToString(), "expand"));
         return button;
     }
 
-    Button ScheduleButton(JsonNode task, bool overdue)
+    Button ScheduleButton(JsonNode task, bool overdue, Button edit, string metadata)
     {
         var button = SymbolButton(Symbol.Schedule, overdue ? Design.MoveToToday : "Today",
             overdue ? () => MoveToToday(task) : () => Schedule(task), Brushes.Transparent, Accent, out var caption);
-        OnArrangePlan(() => caption.Visibility = viewport.ActualWidth < Math.Max(Design.PlayerWrapWidth, 200 + TypeSize(250))
-            ? Visibility.Collapsed : Visibility.Visible);
         TrackFocus(button, (task["id"]!.ToString(), "move"));
         button.Padding = new Thickness(8, 6, 8, 6);
+        FitScheduleCaption(button, caption, edit, task["title"]!.ToString(), metadata);
         button.Margin = new Thickness(0, 0, 4, 0);
         button.ToolTip = overdue ? Design.MoveToToday : "Add to Today";
         AutomationProperties.SetName(button, overdue ? $"{Design.MoveToToday}: {task["title"]}" : $"Schedule {task["title"]} for Today");

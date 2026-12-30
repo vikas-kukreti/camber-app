@@ -54,27 +54,40 @@ static partial class UI
         if (hint != null)
         {
             hint.IsHitTestVisible = false;
+            hint.HorizontalAlignment = HorizontalAlignment.Left;
+            hint.Margin = new Thickness(0, 0, Design.GroupInset, 0);
             slot.Children.Add(hint);
         }
-        slot.Children.Add(input);
-        TextBlock? keys = null;
-        if (shortcut != null)
+        Action? fitShortcut = null;
+        if (shortcut != null && hint != null)
         {
-            keys = Text(shortcut, Design.Weekday, Muted);
-            keys.Margin = new Thickness(Design.ControlGap, 0, Design.GroupInset, 0);
+            var keys = Text(shortcut, Design.Weekday, Muted);
+            keys.HorizontalAlignment = HorizontalAlignment.Right;
+            keys.Margin = new Thickness(0, 0, Design.GroupInset, 0);
             keys.IsHitTestVisible = false;
+            // Measure the destination against the whole empty field. The
+            // shortcut can disappear without reducing the hint's own width.
+            fitShortcut = () => keys.Visibility =
+                input.Text.Length == 0 && hint.ActualWidth + Design.ControlGap + keys.ActualWidth + Design.GroupInset <= slot.ActualWidth
+                    ? Visibility.Visible : Visibility.Hidden;
+            void Fit(object? sender, SizeChangedEventArgs args) => fitShortcut();
+            slot.SizeChanged += Fit;
+            hint.SizeChanged += Fit;
+            keys.SizeChanged += Fit;
+            slot.Children.Add(keys);
             AutomationProperties.SetAcceleratorKey(input, shortcut);
         }
+        slot.Children.Add(input);
         void Changed()
         {
             bool empty = input.Text.Length == 0;
-            if (keys != null) keys.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
             if (hint != null) hint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
             trailing.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            fitShortcut?.Invoke();
         }
         Changed();
         input.TextChanged += (_, _) => Changed();
-        var row = ReadingRow(slot, leading, slot, keys, trailing);
+        var row = ReadingRow(slot, leading, slot, trailing);
         var frame = hint == null ? FieldFrame(row, Surface, Edge, Design.FieldRadius) : FloatingField(row);
         frame.MouseLeftButtonDown += (_, e) =>
         {

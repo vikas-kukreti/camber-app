@@ -205,16 +205,38 @@ sealed partial class Agenda
         }
         var today = page == Page.Today;
         var title = Text(today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year
-            ? "ddd, MMM d" : "ddd, MMM d, yyyy"), today ? Design.DayTitle : Design.EmptyTitle);
+            ? "ddd, MMM\u00a0d" : "ddd, MMM\u00a0d, yyyy"), today ? Design.DayTitle : Design.EmptyTitle);
         if (today) title.FontWeight = FontWeights.SemiBold;
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
         Button? back = null;
-        if (today) caption.Children.Add(Detail(selected.ToString("dddd, MMMM d")));
+        if (today)
+        {
+            var full = selected.ToString("dddd, MMMM\u00a0d");
+            var shortDate = selected.ToString("ddd, MMM\u00a0d");
+            var date = Detail(full);
+            caption.Children.Add(date);
+            double width = 0;
+            void FitDate()
+            {
+                if (width == 0) width = WidestLabel(Design.Metadata, full);
+                date.Text = caption.ActualWidth >= width ? full : shortDate;
+            }
+            caption.SizeChanged += (_, e) => { if (e.WidthChanged) FitDate(); };
+            OnTypeChange(caption, () => { width = 0; FitDate(); });
+        }
         else
         {
-            back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent);
+            back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent, out var label);
             back.Padding = new Thickness(4);
+            back.ToolTip = "All upcoming";
+            void FitBack()
+            {
+                var required = WidestLabel(Design.EmptyTitle, title.Text) +
+                    WidestLabel(Design.ActionLabelSize, label.Text) + 2 * Design.DesktopTarget + 44;
+                label.Visibility = viewport.ActualWidth >= required ? Visibility.Visible : Visibility.Collapsed;
+            }
+            OnArrangePlan(FitBack);
             TrackFocus(back, "All upcoming");
         }
         var details = Detail("");

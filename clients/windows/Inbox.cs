@@ -60,7 +60,7 @@ sealed partial class Agenda
         FrameworkElement? trailing = null;
         if (!done)
         {
-            schedule = ScheduleButton(task, false);
+            schedule = ScheduleButton(task, false, edit, meta);
             trailing = active ? ActivePhase(session!) : TaskStart(task);
         }
         rows.Children.Add(TaskRow(index, count, TaskCheck(task, active), edit, schedule, trailing));

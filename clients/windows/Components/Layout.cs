@@ -77,6 +77,31 @@ static partial class UI
         };
     }
 
+    // The edit and schedule columns trade space. Their combined width stays
+    // constant when the caption changes and excludes the live timer action.
+    internal static void FitScheduleCaption(Button button, TextBlock caption, Button edit, string title, string metadata)
+    {
+        caption.Visibility = Visibility.Collapsed;
+        double required = 0;
+        void Arrange()
+        {
+            if (edit.ActualWidth == 0) return;
+            if (required == 0)
+            {
+                var text = Math.Max(WidestLabel(Design.TaskTitle, title), WidestLabel(Design.Metadata, metadata));
+                var action = WidestLabel(Design.ActionLabelSize, caption.Text) + caption.Margin.Left + 21;
+                // Include both button templates' three-unit target gutters.
+                required = text + edit.Padding.Left + edit.Padding.Right + action +
+                    button.Padding.Left + button.Padding.Right + 12 + 2;
+            }
+            caption.Visibility = edit.ActualWidth + button.ActualWidth >= required
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+        edit.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+        button.SizeChanged += (_, e) => { if (e.WidthChanged) Arrange(); };
+        OnTypeChange(button, () => { required = 0; Arrange(); });
+    }
+
     internal static Grid TaskActions(Button edit, FrameworkElement? trailing, FrameworkElement? leading = null, Button? schedule = null)
     {
         var row = ReadingRow(edit, leading, edit, schedule, trailing);

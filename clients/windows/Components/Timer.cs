@@ -53,7 +53,20 @@ static partial class UI
             AutomationProperties.SetHelpText(other, other.ToolTip.ToString());
         }
         primary.MinHeight = other.MinHeight = expanded ? 54 : 48;
-        if (expanded) primary.MinWidth = other.MinWidth = 174;
+        if (expanded)
+        {
+            void Fit()
+            {
+                // Reserve the full button including its icon, gap, padding and
+                // internal hit gutters for every phase at this text size.
+                var chrome = 21 + 6 + primary.Padding.Left + primary.Padding.Right + 6;
+                primary.MinWidth = Math.Max(174, chrome + WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer));
+                other.MinWidth = Math.Max(174, chrome + WidestLabel(Design.ActionLabelSize,
+                    Design.FinishTask, Design.SkipBreak, Design.EndSession));
+            }
+            Fit();
+            OnTypeChange(primary, Fit);
+        }
         return (primary, other);
     }
 

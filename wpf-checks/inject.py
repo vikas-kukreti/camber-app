@@ -10,7 +10,7 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
             Call(new{op="open",path=Path.GetFullPath("plan.json")});
             Call(new{op="sounds",value=false});Call(new{op="goal",minutes=60});
             Accept(Call(new{op="read"}));await Task.Delay(250);
-''' + Path('wpf-checks/wide.cs').read_text()+'''
+''' + Path('wpf-checks/followup.cs').read_text()+'''
             File.AppendAllText("trace.txt","PASS\\n");Environment.Exit(0);
         };
     }
@@ -18,7 +18,8 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
 prog.write_text(t)
 p=src/'Components/Theme.cs'
 t=p.read_text()
-p.write_text(t[:t.index('    static bool SystemDark')] + '''    static bool SystemDark()=>Environment.GetEnvironmentVariable("C142DARK")=="1";
+p.write_text(t[:t.index('    static bool SystemDark')] + '''    internal static bool fixtureMotion=true;
+    static bool SystemDark()=>Environment.GetEnvironmentVariable("C142DARK")=="1";
 ''' + t[t.index('    internal static bool Dark'):].replace('static double ReadScale() =>','internal static double fixtureScale=1; static double ReadScale()=>fixtureScale; static double SystemScale()=>'))
 p=src/'SlideWindow.cs'
 p.write_text(p.read_text().replace('WindowState = WindowState.Maximized,','WindowState = WindowState.Normal, Width = 1000, Height = 720,').replace('if (Animate && SystemParameters.ClientAreaAnimation)','if (FullScreen && Animate && SystemParameters.ClientAreaAnimation)'))
@@ -26,3 +27,6 @@ p=src/'PlanBackdrop.cs'
 t=p.read_text()
 p.write_text((t[:t.index('            enabled = !')]+'''            enabled = !fixtureOpaque;
 '''+t[t.index('            if (scroll == viewport) CaptureFill.Opacity'):]).replace('Action? refreshBackdrop;', 'bool fixtureOpaque; Action? refreshBackdrop;'))
+for name in ['Program.cs','SlideWindow.cs','Components/Layout.cs','Components/Navigation.cs']:
+    p=src/name
+    p.write_text(p.read_text().replace('SystemParameters.ClientAreaAnimation','Planner.Components.Theme.fixtureMotion'))
