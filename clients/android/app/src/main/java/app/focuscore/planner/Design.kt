@@ -27,6 +27,7 @@ object Design {
     fun breakField(dark: Boolean) = if (dark) 0xff102A26.toInt() else 0xffE1F8F2.toInt()
     fun breakSignal(dark: Boolean) = if (dark) 0xff8BD9C5.toInt() else 0xff106653.toInt()
     fun danger(dark: Boolean) = if (dark) 0xffFFB4AB.toInt() else 0xffA23425.toInt()
+    const val dayTitle = 34
     const val pageTitle = 30
     const val emptyTitle = 28
     const val summaryTitle = 20
@@ -63,6 +64,7 @@ object Design {
     const val timerTitle = 28
     const val timerDigits = 60
     const val phaseLabel = 16
+    const val barCanvasPercent = 50
     const val actionLabelSize = 15
     const val groupInset = 16
     const val groupVerticalInset = 12

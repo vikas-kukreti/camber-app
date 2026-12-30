@@ -5,7 +5,6 @@ import android.graphics.Paint
 import android.graphics.drawable.InsetDrawable
 import android.os.Bundle
 import android.text.Editable
-import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
@@ -42,7 +41,7 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
         private set
 
     private fun action(name: String, symbol: Int, click: () -> Unit) = with(host) {
-        button(name, Color.TRANSPARENT, accent, click).apply {
+        textButton(name, action = click).apply {
             leading(symbol, accent, 6)
             textSize = Design.metadata.toFloat()
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -62,7 +61,7 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
             val stacked = resources.configuration.run { screenWidthDp < 480 && fontScale > 1.3f }
             if (stacked) actions.orientation = LinearLayout.VERTICAL
             actions.add(addNotes)
-            actions.add(addStep, gap = if (stacked) 0 else 12)
+            actions.add(addStep, gap = if (stacked) 0 else Design.groupActionGap)
             view.add(actions, gap = 4)
         }
         val original = task?.optString("notes").orEmpty()
@@ -84,16 +83,7 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
     }
 
     private fun showNotes(): EditText = with(host) {
-        val input = field("Notes").apply {
-            setSingleLine(false)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-                InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
-            typeface = regular
-            gravity = Gravity.TOP or Gravity.START
-            minLines = 2
-            pad(12, 12)
-        }
+        val input = sentenceField("Notes", multiline = true).apply { pad(12) }
         notes = input
         addNotes.visibility = View.GONE
         view.addView(input, 0, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -115,19 +105,17 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
             isSoundEffectsEnabled = false
             buttonDrawable = null
         }
-        val input = field("Subtask").apply {
+        val input = sentenceField("Subtask").apply {
             background = null
             minimumHeight = dp(Design.mobileTarget)
             pad(0, 8)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            typeface = regular
             setHorizontallyScrolling(false)
             maxLines = 4
             imeOptions = EditorInfo.IME_ACTION_NEXT or EditorInfo.IME_FLAG_NO_FULLSCREEN
         }
         val line = row()
         val step = Step(check, input)
-        val remove = iconButton(R.drawable.clear, "", Color.TRANSPARENT, muted) {
+        val remove = iconButton(R.drawable.clear, "", fg = muted) {
             val index = steps.indexOf(step)
             if (index >= 0) {
                 val editing = input.hasFocus()
@@ -144,8 +132,7 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
         fun describe() {
             val title = input.text.toString().trim().ifEmpty { "subtask ${steps.indexOf(step) + 1}" }
             check.contentDescription = "Subtask: $title"
-            remove.contentDescription = "Remove $title"
-            remove.tooltipText = remove.contentDescription
+            remove.describe("Remove $title")
         }
         fun style() {
             val box = if (check.isChecked) shape(accent, 5) else shape(Color.TRANSPARENT, 5, muted)
@@ -156,11 +143,7 @@ internal class TaskContent(private val host: Agenda, private val task: JSONObjec
             input.setTextColor(if (check.isChecked) muted else ink)
         }
         check.setOnCheckedChangeListener { _, _ -> style(); refresh() }
-        input.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { describe(); refresh() }
-        })
+        input.onEdit { describe(); refresh() }
         fun advance() {
             val next = steps.getOrNull(steps.indexOf(step) + 1)
             if (next != null) next.input.beginEditing()

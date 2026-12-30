@@ -8,10 +8,8 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.*
 import android.view.inputmethod.EditorInfo
@@ -72,73 +70,6 @@ private fun Agenda.pick(title: String, options: List<String>, current: Int, sele
         }
         .setNegativeButton("Cancel", null)
         .present()
-}
-
-private fun Agenda.option(symbol: Int, action: () -> Unit) =
-    button("", paper, ink, action).apply {
-        controlSurface(paper, Design.fieldRadius, outlined = true)
-        leading(symbol, accent)
-        gravity = Gravity.START or Gravity.CENTER_VERTICAL
-        textSize = Design.metadata.toFloat()
-        pad(10, 8)
-    }
-
-private fun Agenda.selectPreset(button: TextView, selected: Boolean) {
-    button.isSelected = selected
-    button.controlSurface(if (selected) accent else paper, outlined = !selected)
-    button.setTextColor(if (selected) paper else ink)
-}
-
-private fun EditText.submitWithKeyboard(page: PlannerPage) {
-    imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
-    setOnEditorActionListener { _, action, event ->
-        if (action != EditorInfo.IME_ACTION_DONE && event?.keyCode != KeyEvent.KEYCODE_ENTER)
-            return@setOnEditorActionListener false
-        if (event == null || event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            val save = page.fieldAction
-            if (save?.isEnabled == true) save.performClick()
-        }
-        true
-    }
-}
-
-// EditText.error uses a separate popup that can land underneath the keyboard.
-private fun Surfaces.submissionError() =
-    label("", Design.metadata, danger).apply {
-        visibility = View.GONE
-        accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-    }
-
-private fun Agenda.validationFor(input: EditText): TextView {
-    val message = submissionError()
-    input.accessibilityDelegate = object : View.AccessibilityDelegate() {
-        override fun onInitializeAccessibilityNodeInfo(
-            host: View, info: android.view.accessibility.AccessibilityNodeInfo,
-        ) {
-            super.onInitializeAccessibilityNodeInfo(host, info)
-            if (message.visibility == View.VISIBLE) {
-                info.isContentInvalid = true
-                info.error = message.text
-            }
-        }
-    }
-    message.clearWhenEditing(input)
-    return message
-}
-
-private fun TextView.clearWhenEditing(vararg fields: EditText) {
-    val changes = object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        override fun afterTextChanged(s: Editable?) { visibility = View.GONE }
-    }
-    fields.forEach { it.addTextChangedListener(changes) }
-}
-
-private fun TextView.rejected(page: PlannerPage, reason: String) {
-    page.restoreControls()
-    text = reason
-    visibility = View.VISIBLE
 }
 
 private fun Agenda.customDuration(duration: Int, saved: Bundle? = null, change: (Int) -> Unit): PlannerPage {
@@ -211,7 +142,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     val skip = CheckBox(this).apply {
         text = "Skip breaks this session"
         typeface = regular
-        textSize = 15f
+        textSize = Design.actionLabelSize.toFloat()
         minHeight = dp(Design.mobileTarget)
         setTextColor(ink)
         isChecked = saved?.getBoolean("skip") == true
@@ -224,23 +155,12 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     val less = iconButton(R.drawable.minus, "Subtract 5 minutes", paper, ink) { adjust(-5) }.apply { focusPress() }
     val more = iconButton(R.drawable.add, "Add 5 minutes", paper, ink) { adjust(5) }.apply { focusPress() }
     val enlarged = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 500 }
-    val presets = column()
-    val rows = List(if (enlarged) 2 else 1) { index ->
-        row().also { presets.add(it, gap = if (index == 0) 0 else 6) }
+    val presets = PresetGroup(this, Design.focusDuration, Design.focusPresets,
+        columns = if (enlarged) 2 else Design.focusPresets.size, label = { "$it min" }) { length ->
+        input.setText(length.toString())
+        input.selectAll()
     }
-    val choices = listOf(5, 15, 25, 45)
-    val buttons = choices.mapIndexed { index, length ->
-        button("$length min", paper, ink) {
-            input.setText(length.toString())
-            input.selectAll()
-        }.apply {
-            pad(2, 6)
-            focusPress()
-            val line = rows[if (enlarged) index / 2 else 0]
-            line.add(this, 1f, if (line.childCount == 0) 0 else 6)
-        }
-    }
-    val task = option(R.drawable.subtask) {
+    val task = choiceField(R.drawable.subtask, disclose = true) {
         val options = listOf("Without a task") + tasks.map {
             "${it.getString("title")} · ${taskDetails(it, it.getString("day") != LocalDate.now().toString())}"
         }
@@ -249,22 +169,18 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
             input.setText(defaults.minutes(chosen).toString())
         }
     }.apply {
-        gravity = Gravity.CENTER_VERTICAL
-        setCompoundDrawablesRelativeWithIntrinsicBounds(
-            icon(R.drawable.subtask, accent), null, icon(R.drawable.chevron, muted), null)
         maxLines = 2
         ellipsize = TextUtils.TruncateAt.END
         visibility = if (tasks.isEmpty()) View.GONE else View.VISIBLE
     }
     var request: JSONObject? = null
-    val start = barButton(Design.startFocus, R.drawable.play_solid, accent, paper) {
+    val start = barButton(Design.startFocus, R.drawable.play_solid) {
         val minutes = input.text.toString().toIntOrNull() ?: 0
         if ((countUp || minutes in 1..1440) && !picker.closing) {
             request = focusRequest(chosen, countUp, minutes, skip.isChecked)
             picker.dismiss()
         }
     }
-    start.focusPress()
     picker.fieldAction = start
     picker.tag = Design.focusDuration
     picker.retainInputs = { input.inputState().apply {
@@ -287,7 +203,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
             }, LinearLayout.LayoutParams(dp(128), -2).apply { marginStart = dp(12); marginEnd = dp(12) })
             square(more, Design.mobileTarget)
         }, gap = 14)
-        add(presets, gap = 14)
+        add(presets.view, gap = 14)
     }
     val body = column().apply {
         add(task)
@@ -314,15 +230,12 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         skip.visibility = if (!countUp && state.optInt("rest") > 0) View.VISIBLE else View.GONE
         (modes.getChildAt(0) as TextView).selectMode(!countUp)
         (modes.getChildAt(1) as TextView).selectMode(countUp)
-        start.isEnabled = valid
-        start.alpha = if (valid) 1f else .5f
-        less.isEnabled = minutes != 1
-        more.isEnabled = minutes != 1440
-        less.alpha = if (less.isEnabled) 1f else .4f
-        more.alpha = if (more.isEnabled) 1f else .4f
+        start.actionEnabled(valid)
+        less.actionEnabled(minutes != 1, .4f)
+        more.actionEnabled(minutes != 1440, .4f)
         task.text = chosen?.getString("title") ?: "Without a task"
         task.contentDescription = "Focus on: ${task.text}"
-        buttons.forEachIndexed { index, button -> selectPreset(button, choices[index] == minutes) }
+        presets.select(minutes)
         val rest = if (skip.isChecked) 0 else state.getInt("rest")
         preview.text = when {
             countUp -> "No time limit or automatic breaks. End the session to save your focus time."
@@ -338,11 +251,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
             refresh()
         }, 1f, if (up) 6 else 0)
     }
-    input.addTextChangedListener(object : TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-        override fun afterTextChanged(s: Editable?) = refresh()
-    })
+    input.onEdit { refresh() }
     skip.setOnCheckedChangeListener { _, _ -> refresh() }
     input.submitWithKeyboard(picker)
     refresh()
@@ -364,14 +273,10 @@ fun Agenda.taskEditor(
     // separate title, so leave the entire passage intact in the notes field.
     val firstLine = initialName.substringBefore('\n').takeIf { it.toByteArray().size <= 1024 }.orEmpty()
     val initialNotes = initialName.removePrefix(firstLine).trim()
-    val title =
-        field(Design.titleHint)
-            .apply {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                typeface = regular
-                textSize = Design.summaryTitle.toFloat()
-                restoreInput(saved, task?.getString("title") ?: firstLine)
-            }
+    val title = sentenceField(Design.titleHint).apply {
+        textSize = Design.summaryTitle.toFloat()
+        restoreInput(saved, task?.getString("title") ?: firstLine)
+    }
     var day = saved?.getString("day") ?: task?.getString("day") ?: selected
     var minute = saved?.getInt("minute") ?: task?.optInt("minute", -1) ?: -1
     var duration = saved?.getInt("duration") ?: task?.getInt("minutes") ?: 0
@@ -388,29 +293,21 @@ fun Agenda.taskEditor(
     val enlarged = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 500 }
     val review = (if (enlarged) column() else row()).apply { add(result, 1f) }
     val schedule = if (enlarged) column() else row()
-    val lengths = column()
+    lateinit var lengths: PresetGroup<Int>
     val preview = label("", Design.metadata, muted)
     val pastHint = label("This date is in the past. Saving will also show this task as overdue on Today.",
         Design.metadata, muted)
     val repetition = row()
     val details = column().apply {
-        add(schedule)
-        add(label("Time estimate", 14, muted), gap = 18)
-        add(lengths, gap = 10)
-        add(preview, gap = 6)
-        add(repetition, gap = 14)
         if (task == null && saved?.getBoolean("details") != true) visibility = View.GONE
     }
     lateinit var summary: TextView
-    summary = option(R.drawable.calendar) {
+    summary = choiceField(R.drawable.calendar, disclose = true) {
         summary.visibility = View.GONE
         details.visibility = View.VISIBLE
         schedule.getChildAt(0).requestFocus()
     }.apply {
         visibility = if (details.visibility == View.GONE) View.VISIBLE else View.GONE
-        setCompoundDrawablesRelativeWithIntrinsicBounds(
-            icon(R.drawable.calendar, accent), null, icon(R.drawable.chevron, muted), null)
-        gravity = Gravity.CENTER_VERTICAL
         tooltipText = Design.taskOptions
     }
     var durationSheet: PlannerPage? = null
@@ -428,7 +325,6 @@ fun Agenda.taskEditor(
         review.visibility = if (parsedTitle == null) View.GONE else View.VISIBLE
         if (parsedTitle != null) result.text = "Title: $parsedTitle"
         schedule.removeAllViews()
-        lengths.removeAllViews()
         repetition.removeAllViews()
         val today = LocalDate.now()
         pastHint.visibility = if (task == null && day.isNotEmpty() && day < today.toString()) View.VISIBLE else View.GONE
@@ -453,7 +349,7 @@ fun Agenda.taskEditor(
             View.VISIBLE else View.GONE
         if (preview.visibility == View.VISIBLE) preview.text = focusPreview(duration, rest, true)
         schedule.add(
-            option(R.drawable.calendar) {
+            choiceField(R.drawable.calendar) {
                     val dates = listOf("Today", "Tomorrow", "Choose date…", "Inbox")
                     pick("Schedule", dates, dates.indexOf(dayLabel)) {
                         when (it) {
@@ -483,7 +379,7 @@ fun Agenda.taskEditor(
             1f,
         )
         schedule.add(
-            option(R.drawable.clock) {
+            choiceField(R.drawable.clock) {
                     val start = if (minute < 0) 540 else minute
                     TimePickerDialog(
                             this,
@@ -511,54 +407,13 @@ fun Agenda.taskEditor(
             1f,
             10,
         )
-        val presets = Design.presets
-        // A four-digit custom duration needs more room than a preset. Reflow
-        // the buttons instead of reducing the user's chosen text size.
-        val config = resources.configuration
-        val columns = when {
-            config.fontScale > 1.6f -> 2
-            config.fontScale > 1.15f || config.screenWidthDp < 400 -> 3
-            else -> 6
-        }
-        lateinit var line: LinearLayout
-        for ((index, length) in (listOf(0) + presets + -1).withIndex()) {
-            if (index % columns == 0) {
-                line = row()
-                lengths.add(line, gap = if (index == 0) 0 else 6)
-            }
-            val active = if (length < 0) duration > 0 && duration !in presets else duration == length
-            val value = when (length) {
-                -1 -> if (active) "${duration}m" else "More"
-                0 -> "None"
-                else -> "${length}m"
-            }
-            line.add(
-                button(value, paper, ink) {
-                        if (length >= 0) {
-                            duration = length
-                            refresh()
-                        } else durationSheet = customDuration(duration.takeIf { it > 0 } ?: Design.defaultMinutes) {
-                            duration = it
-                            refresh()
-                        }
-                    }
-                    .apply {
-                        selectPreset(this, active)
-                        textSize = 14f
-                        minWidth = 0
-                        pad(0, 6)
-                        contentDescription = when (length) {
-                            -1 -> if (duration == 0) "Custom duration, no estimate" else "Custom duration, $duration minutes"
-                            0 -> "No estimate"
-                            else -> "$length minutes"
-                        }
-                    },
-                1f,
-                if (index % columns == 0) 0 else 5,
-            )
-        }
+        val customLength = duration > 0 && duration !in Design.presets
+        lengths.select(if (customLength) -1 else duration)
+        lengths[-1].text = if (customLength) "${duration}m" else "More"
+        lengths[-1].contentDescription = if (duration == 0) "Custom duration, no estimate"
+            else "Custom duration, $duration minutes"
         repetition.add(
-            option(R.drawable.repeat) {
+            choiceField(R.drawable.repeat, disclose = true) {
                     pick("Repeat", options, repeat) {
                         repeat = it
                         if (repeat != 0 && day.isEmpty()) day = today.toString()
@@ -568,15 +423,36 @@ fun Agenda.taskEditor(
                 .apply {
                     text = options[repeat]
                     contentDescription = "Repeat: ${options[repeat]}"
-                    setCompoundDrawablesRelativeWithIntrinsicBounds(
-                        icon(R.drawable.repeat, accent),
-                        null,
-                        icon(R.drawable.chevron, muted),
-                        null,
-                    )
                 },
             1f,
         )
+    }
+    // A four-digit custom duration needs room at enlarged type.
+    val columns = resources.configuration.run {
+        when {
+            fontScale > 1.6f -> 2
+            fontScale > 1.15f || screenWidthDp < 400 -> 3
+            else -> 6
+        }
+    }
+    lengths = PresetGroup(this, "Time estimate", listOf(0) + Design.presets + -1, columns, compact = true,
+        label = { when (it) { 0 -> "None"; -1 -> "More"; else -> "${it}m" } }) { length ->
+        if (length >= 0) {
+            duration = length
+            refresh()
+        } else durationSheet = customDuration(duration.takeIf { it > 0 } ?: Design.defaultMinutes) {
+            duration = it
+            refresh()
+        }
+    }
+    lengths[0].contentDescription = "No estimate"
+    Design.presets.forEach { lengths[it].contentDescription = "$it minutes" }
+    details.apply {
+        add(schedule)
+        add(label("Time estimate", Design.metadata, muted), gap = 18)
+        add(lengths.view, gap = 10)
+        add(preview, gap = 6)
+        add(repetition, gap = 14)
     }
     fun parseTitle() {
         if (!interpret) return
@@ -596,7 +472,7 @@ fun Agenda.taskEditor(
         repeat = newRepeat
         refresh(manual = false)
     }
-    review.add(button("Keep as typed", Color.TRANSPARENT, muted) {
+    review.add(textButton("Keep as typed", muted) {
         parsedTitle = null
         day = selected
         minute = -1
@@ -607,11 +483,7 @@ fun Agenda.taskEditor(
     refresh(manual = false)
     if (interpret) {
         if (saved == null && title.text.isNotEmpty()) parseTitle()
-        title.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = parseTitle()
-        })
+        title.onEdit { parseTitle() }
     }
     val validation = validationFor(title)
     val contentDraft = saved?.getBundle("content") ?: initialNotes.takeIf { it.isNotEmpty() }?.let { notes ->
@@ -620,13 +492,7 @@ fun Agenda.taskEditor(
     val content = TaskContent(this, task, contentDraft)
     val originalNote = task?.optString("resumeNote").orEmpty()
     val resumeState = saved?.getBundle("resumeNote")
-    val resume = if (originalNote.isBlank()) null else field(Design.resumeNote).apply {
-        setSingleLine(false)
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-            InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN
-        minLines = 2
-        gravity = Gravity.START or Gravity.TOP
+    val resume = if (originalNote.isBlank()) null else sentenceField(Design.resumeNote, multiline = true).apply {
         restoreInput(resumeState, originalNote)
     }
     val body =
@@ -639,7 +505,7 @@ fun Agenda.taskEditor(
             if (resume != null) {
                 add(row().apply {
                     add(label(Design.resumeNote, Design.sectionTitle), 1f)
-                    square(iconButton(R.drawable.clear, "Clear resume note", Color.TRANSPARENT, muted) {
+                    square(iconButton(R.drawable.clear, "Clear resume note", fg = muted) {
                         resume.text.clear()
                     }, Design.mobileTarget)
                 }, gap = 4)
@@ -786,17 +652,9 @@ private fun Agenda.timerSettings() {
 }
 
 private fun Agenda.notificationOptions() {
-    val chip =
-        Switch(this).apply {
-            controlSurface(Color.TRANSPARENT)
-            text = "Text countdown"
-            typeface = regular
-            setTextColor(ink)
-            textSize = 16f
-            isChecked = app.textCountdown
-            minimumHeight = dp(48)
-            setOnCheckedChangeListener { _, checked -> app.textCountdown = checked }
-        }
+    val chip = switchRow("Text countdown", app.textCountdown).apply {
+        setOnCheckedChangeListener { _, checked -> app.textCountdown = checked }
+    }
     val options =
         column().apply {
             add(chip)
@@ -862,17 +720,11 @@ private fun Agenda.syncSettings(
     url.setOnEditorActionListener { _, action, _ ->
         if (action == EditorInfo.IME_ACTION_NEXT) token.requestFocus() else false
     }
-    val listen =
-        Switch(this).apply {
-            controlSurface(Color.TRANSPARENT)
-            text = "Listen for sessions in the background"
-            typeface = regular
-            setTextColor(ink)
-            textSize = 15f
-            isChecked = saved?.getBoolean("listening") ?: app.companionEnabled
-            minimumHeight = dp(56)
-            switchPadding = dp(14)
-        }
+    val listen = switchRow("Listen for sessions in the background",
+        saved?.getBoolean("listening") ?: app.companionEnabled, Design.actionLabelSize).apply {
+        minHeight = dp(56)
+        switchPadding = dp(14)
+    }
     val blocked = submissionError().apply {
         text = "Background listening is paused. Allow Camber notifications and turn on Live timer."
     }
@@ -1003,59 +855,19 @@ private fun Agenda.syncSettings(
     }
 }
 
-private class BreakOptions(private val host: Agenda) {
-    val choices = host.row()
-    private val buttons: Map<Int, TextView> = with(host) {
-        listOf(0, 5, 10).associateWith { minutes ->
-            button(if (minutes == 0) "Off" else "$minutes min", paper, ink) {
-                if (app.view?.optInt("rest") != minutes) {
-                    select(minutes)
-                    app.send(command("rest").put("minutes", minutes), failure = {
-                        select(app.view?.optInt("rest") ?: 0)
-                        app.message(it)
-                    })
-                }
-            }.apply {
-                pad(3, 8)
-                selectPreset(this, false)
-                focusPress()
-                choices.add(this, 1f, if (minutes == 0) 0 else 6)
-            }
-        }
-    }
-
-    fun select(minutes: Int): Unit = with(host) {
-        buttons.forEach { (value, choice) ->
-            val chosen = minutes == value
-            if (choice.isSelected != chosen) {
-                selectPreset(choice, chosen)
-            }
-        }
-    }
-}
-
 private fun Agenda.settingRow(name: String, value: TextView, action: () -> Unit) =
     row().apply {
         controlSurface(Color.TRANSPARENT, 12)
-        pad(0, 12)
+        pad(0, Design.groupVerticalInset)
+        actionTarget(radius = 12, action = action)
         minimumHeight = dp(56)
         val stacked = resources.configuration.run { fontScale > 1.15f || screenWidthDp < 360 }
         val labels = if (stacked) column() else textRow()
         if (stacked) value.gravity = Gravity.START
-        labels.add(label(name, 16), if (stacked) 0f else 1f)
-        labels.add(value, gap = if (stacked) 4 else 8)
+        labels.add(label(name, Design.sectionTitle), if (stacked) 0f else 1f)
+        labels.add(value, gap = if (stacked) 4 else Design.controlGap)
         add(labels, 1f)
-        add(
-            ImageView(this@settingRow).apply {
-                setImageDrawable(icon(R.drawable.back, muted))
-                if (resources.configuration.layoutDirection != View.LAYOUT_DIRECTION_RTL) rotation = 180f
-            },
-            gap = 6,
-        )
-        isFocusable = true
-        buttonFocus(accent, 12)
-        accessibilityDelegate = buttonRole
-        setOnClickListener { action() }
+        add(disclosure(), gap = 6)
     }
 
 internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : PlannerPage(agenda) {
@@ -1077,12 +889,23 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         maxWidth = agenda.dp(resources.configuration.screenWidthDp / 2)
         gravity = Gravity.END
     }
-    private val breaks = BreakOptions(agenda)
+    private val breaks = PresetGroup(agenda, Design.breakAfter, Design.breakPresets,
+        label = { if (it == 0) "Off" else "$it min" }, choose = ::chooseBreak)
     private val intervals = agenda.settingSwitch("Break every 30 min", state, "intervals")
     private val keepOpen = agenda.settingSwitch("Keep tasks open", state, "keepOpen")
     private val sounds = agenda.settingSwitch(Design.timerSounds, state, "sounds")
     private val quiet = agenda.settingSwitch("Do Not Disturb during focus", state, null)
     private var requestingAccess = false
+
+    private fun chooseBreak(minutes: Int) {
+        val app = agenda.app
+        if (app.view?.optInt("rest") == minutes) return
+        breaks.select(minutes)
+        app.send(command("rest").put("minutes", minutes), failure = {
+            breaks.select(app.view?.optInt("rest") ?: 0)
+            app.message(it)
+        })
+    }
 
     fun returned() {
         if (requestingAccess) {
@@ -1125,8 +948,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         sounds.isChecked = state.optBoolean("sounds")
         minute = state.getInt("reminder")
         goal.text = state.optInt("goal").let { if (it == 0) "Off" else "$it min" }
-        intervals.isEnabled = state.optInt("rest") > 0
-        intervals.alpha = if (intervals.isEnabled) 1f else .5f
+        intervals.actionEnabled(state.optInt("rest") > 0)
         refreshNotifications(state)
     }
 
@@ -1167,16 +989,8 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
     }
 
     private fun Agenda.settingSwitch(title: String, state: JSONObject, key: String?) =
-        Switch(this).apply {
-            controlSurface(Color.TRANSPARENT)
-            text = title
-            typeface = regular
-            textSize = 16f
-            setTextColor(ink)
-            minHeight = dp(Design.mobileTarget)
-            switchPadding = dp(12)
+        switchRow(title, key != null && state.optBoolean(key)).apply {
             if (key != null) {
-                isChecked = state.optBoolean(key)
                 setOnClickListener {
                     isEnabled = false
                     app.send(command(key).put("value", isChecked), failure = {
@@ -1239,7 +1053,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                             })
                             divider(.65f)
                             add(label(Design.breakAfter, Design.sectionTitle), gap = 12)
-                            add(breaks.choices, gap = 8)
+                            add(breaks.view, gap = Design.controlGap)
                             add(intervals, gap = 4)
                             divider(.65f)
                             add(keepOpen)

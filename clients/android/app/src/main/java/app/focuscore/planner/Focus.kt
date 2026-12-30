@@ -1,6 +1,5 @@
 package app.focuscore.planner
 
-import android.graphics.Color
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -172,19 +171,18 @@ internal fun Surfaces.toggleSession(s: JSONObject) {
     app.send(command(op).put("target", s.getString("id")))
 }
 
-internal fun Surfaces.pauseButton(s: JSONObject): LinearLayout {
+internal fun Surfaces.pauseButton(s: JSONObject): SymbolButton {
     val running = s.isNull("pause")
     val title = if (running) Design.pauseTimer else Design.resumeTimer
-    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid, accent, paper) {
+    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid) {
         toggleSession(s)
-    }.apply { tag = TimerAction.Toggle; focusPress() }
+    }.apply { tag = TimerAction.Toggle }
 }
 
 internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
     val pause = pauseButton(s)
     val end = barButton(s.finishLabel(), s.finishIcon(), secondary, ink) { finishSession(state, s) }.apply {
         tag = TimerAction.Finish
-        focusPress()
     }
     val id = s.getString("task")
     val more = if (id.isEmpty() || s.getBoolean("resting")) null else
@@ -193,9 +191,9 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
         private val gap = dp(Design.controlGap)
         private val target = dp(Design.mobileTarget)
         // Reserve the longer toggle label in both states. Reflow before either button wraps.
-        private val buttonWidth = (end.getChildAt(1) as TextView).run {
+        private val buttonWidth = end.caption.run {
             val caption = maxOf(paint.measureText(Design.resumeTimer), paint.measureText(text.toString()))
-            end.paddingLeft + end.paddingRight + end.getChildAt(0).layoutParams.width +
+            end.paddingLeft + end.paddingRight + end.glyph.layoutParams.width +
                 (layoutParams as LayoutParams).marginStart + kotlin.math.ceil(caption).toInt()
         }
 
@@ -303,7 +301,7 @@ internal fun Agenda.timer(
     capture: () -> Unit,
     expand: () -> Unit,
 ): LinearLayout {
-    val add = iconButton(R.drawable.add, addLabel, Color.TRANSPARENT, ink, capture).apply { tag = TimerAction.Add }
+    val add = iconButton(R.drawable.add, addLabel, action = capture).apply { tag = TimerAction.Add }
     return compactPlayer(s, clock, expand, add, phaseChanged = phaseChanged,
         finishLabel = s.finishLabel(), finish = { finishSession(state, s) })
 }
@@ -328,14 +326,12 @@ fun Agenda.nextTask(
             else -> "$metadata · $timing focus"
         }
         return row().apply {
-            pad(16, 12)
+            pad(Design.groupInset, Design.groupVerticalInset)
             controlSurface(if (suggested) accent else paper, Design.cardRadius)
-            isFocusable = true
-            accessibilityDelegate = buttonRole
+            actionTarget(if (suggested) paper else accent, Design.cardRadius) { start(task) }
             val retained = suggested && task.getString("id") == state.optString("continueTask")
             contentDescription = if (retained) "Continue this task: $title, $details"
                 else (if (suggested) "${Design.suggested}. " else "") + "Start $title, $details"
-            setOnClickListener { start(task) }
             add(
                 column().apply {
                     if (suggested) add(label(if (retained)
@@ -346,13 +342,7 @@ fun Agenda.nextTask(
                 },
                 1f,
             )
-            square(
-                ImageView(this@nextTask).apply {
-                    setImageDrawable(icon(R.drawable.play_solid, if (suggested) paper else accent))
-                },
-                Design.mobileIcon,
-                10,
-            )
+            square(symbol(R.drawable.play_solid, if (suggested) paper else accent), Design.mobileIcon, 10)
         }
     }
     return ScrollView(this).apply {
@@ -372,10 +362,8 @@ fun Agenda.nextTask(
                         visibility = if (nextChoices) View.VISIBLE else View.GONE
                     }
                     lateinit var toggle: TextView
-                    toggle = button(
+                    toggle = textButton(
                         if (nextChoices) Design.hideOtherTasks else Design.chooseAnother,
-                        Color.TRANSPARENT,
-                        accent,
                     ) {
                         nextChoices = !nextChoices
                         others.visibility = if (nextChoices) View.VISIBLE else View.GONE
@@ -388,7 +376,7 @@ fun Agenda.nextTask(
                 add(button(if (defaultCountUp) "Count up without a task" else Design.continueFocus,
                     if (tasks.isEmpty()) accent else secondary,
                     if (tasks.isEmpty()) paper else accent) { startTimer(preferredStart(null), "") }, gap = 14)
-                add(button(Design.addTask, Color.TRANSPARENT, accent, create), gap = 8)
+                add(textButton(Design.addTask, action = create), gap = Design.controlGap)
             }
         )
     }

@@ -90,7 +90,7 @@ class LockedTimer : Surfaces() {
         panel.removeAllViews()
         panel.addView(focusLayout(state, session, "Hide timer", ::finish) {
             add(pauseButton(session))
-            add(button("Unlock", android.graphics.Color.TRANSPARENT, muted) {
+            add(textButton("Unlock", muted) {
                 keyguard.requestDismissKeyguard(this@LockedTimer, object : KeyguardManager.KeyguardDismissCallback() {
                     override fun onDismissSucceeded() { finish() }
                 })

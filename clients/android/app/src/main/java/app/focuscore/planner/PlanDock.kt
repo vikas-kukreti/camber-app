@@ -4,8 +4,6 @@ import android.animation.ArgbEvaluator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextUtils
-import android.view.Gravity
-import android.widget.ImageView
 import android.widget.LinearLayout
 import kotlin.math.roundToInt
 
@@ -38,37 +36,24 @@ internal class PlanDock(
     private var to = PlanTab.Day
     private var progress = 1f
     private val tabs = PlanTab.entries.map { destination ->
-        with(host) {
-            row().apply {
-                gravity = Gravity.CENTER
-                // During a swipe the caption can extend beyond its idle slot.
-                clipToPadding = false
-                clipChildren = false
-                isSoundEffectsEnabled = false
-                accessibilityDelegate = buttonRole
-                isFocusable = true
-                buttonFocus(accent)
-                val inset = if (resources.configuration.fontScale > 1.3f) compactInset else regularInset
-                setPadding(inset, 0, inset, 0)
-                square(ImageView(host).apply {
-                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                    setImageDrawable(host.icon(destination.icon, host.muted))
-                }, Design.mobileIcon)
-                add(label(destination.title, Design.metadata, accent).apply {
-                    importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                    alpha = 0f
-                    visibility = INVISIBLE
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    if (resources.configuration.fontScale > 1.15f)
-                        setAutoSizeTextTypeUniformWithConfiguration(10, Design.metadata, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                    setPaddingRelative(gap, 0, 0, 0)
-                })
-                setOnClickListener {
-                    // A repeat tap during a glide must not reset the pager to
-                    // its endpoint. Keep the usual scroll-to-top at rest.
-                    if (from == to || destination != selected) open(destination)
-                }
+        SymbolButton(host, destination.title, destination.icon, host.accent, Design.metadata, 0) {
+            // Preserve scroll-to-top at rest without interrupting a glide on a repeat tap.
+            if (from == to || destination != selected) open(destination)
+        }.apply {
+            // During a swipe the caption can extend beyond its idle slot.
+            clipToPadding = false
+            clipChildren = false
+            val inset = if (resources.configuration.fontScale > 1.3f) compactInset else regularInset
+            setPadding(inset, 0, inset, 0)
+            glyph.drawable.setTint(host.muted)
+            caption.apply {
+                alpha = 0f
+                visibility = INVISIBLE
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                if (resources.configuration.fontScale > 1.15f)
+                    setAutoSizeTextTypeUniformWithConfiguration(10, Design.metadata, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+                setPaddingRelative(gap, 0, 0, 0)
             }
         }.also { addView(it, LayoutParams(LayoutParams.WRAP_CONTENT, target)) }
     }
@@ -146,7 +131,7 @@ internal class PlanDock(
     private fun blend(a: Float, b: Float, t: Float = progress) = a + (b - a) * t
 
     private fun iconCenter(i: Int, selection: PlanTab): Float {
-        val word = if (i == selection.ordinal) tabs[i].getChildAt(1).measuredWidth else 0
+        val word = if (i == selection.ordinal) tabs[i].caption.measuredWidth else 0
         return center(i, selection) - word * .5f
     }
 
@@ -154,8 +139,8 @@ internal class PlanDock(
     // (or the end of the dock)? Only narrow layouts need to limit their travel.
     private fun captionTravel(owner: PlanTab, other: PlanTab): Float {
         val i = owner.ordinal
-        val icon = tabs[i].getChildAt(0).measuredWidth
-        val word = tabs[i].getChildAt(1).measuredWidth
+        val icon = tabs[i].glyph.measuredWidth
+        val word = tabs[i].caption.measuredWidth
         fun room(selection: PlanTab): Float {
             val end = if (i == tabs.lastIndex) (width - paddingLeft - paddingRight).toFloat()
                 else iconCenter(i + 1, selection) - icon * .5f - gap
@@ -203,8 +188,8 @@ internal class PlanDock(
                 from.ordinal -> 1f - progress
                 else -> 0f
             }
-            val icon = tab.getChildAt(0) as ImageView
-            val label = tab.getChildAt(1)
+            val icon = tab.glyph
+            val label = tab.caption
             val x = blend(iconCenter(i, from), iconCenter(i, to), travel)
             icon.x = physical(x) - tab.left - icon.width * .5f
             label.x = physical(x + (icon.width + label.width) * .5f) - tab.left - label.width * .5f

@@ -5,9 +5,6 @@ import android.graphics.Paint
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
-import android.widget.LinearLayout
-import android.widget.ListView
-import android.widget.TextView
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import org.json.JSONObject
@@ -67,7 +64,7 @@ internal class GoalRing(private val host: Agenda, private val tint: Int = host.a
 
 /** Keep suggestions separate from the schedule until a person explicitly chooses one. */
 internal class Suggestions(private val host: Agenda) : PlannerPage(host, Presentation.Sheet) {
-    private val rows = ListView(host)
+    private val rows = host.resultList()
     private val empty = host.label("No suggestions right now.", 16, host.muted)
     private val feedback = host.label("", Design.metadata, host.accent)
     private var choices = emptyList<JSONObject>()
@@ -95,26 +92,9 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
                 day.isEmpty() -> Design.inbox
                 else -> Design.overdue
             }
-            val row = convertView as? LinearLayout ?: row().apply {
-                pad(0, 9)
-                add(column().apply {
-                    add(label("", Design.taskTitle).apply {
-                        maxLines = 2
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                    })
-                    add(label("", Design.metadata, muted), gap = 4)
-                }, 1f)
-                square(android.widget.ImageView(host).apply {
-                    scaleType = android.widget.ImageView.ScaleType.CENTER
-                }, Design.mobileTarget)
-            }
-            val body = row.getChildAt(0) as LinearLayout
-            (body.getChildAt(0) as TextView).text = title
+            val row = convertView as? ActionRow ?: ActionRow(host)
             val details = "$context · ${taskDetails(task, day.isNotEmpty() && !focus)}"
-            (body.getChildAt(1) as TextView).text = details
-            (row.getChildAt(1) as android.widget.ImageView).setImageDrawable(
-                icon(if (focus) R.drawable.play_solid else R.drawable.schedule, accent))
-            row.contentDescription = "$action: $title, $details"
+            row.bind(title, details, action, if (focus) R.drawable.play_solid else R.drawable.schedule)
             row.tag = task
             row
         }
@@ -127,10 +107,6 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             rows.setHeaderDividersEnabled(false)
             rows.setItemsCanFocus(true)
             rows.adapter = adapter
-            rows.divider = android.graphics.drawable.ColorDrawable(stroke)
-            rows.dividerHeight = dp(1)
-            rows.selector = shape(secondary, 12)
-            rows.isSoundEffectsEnabled = false
             rows.setOnItemClickListener { _, view, _, _ -> choose(view.tag as JSONObject) }
             val content = column().apply {
                 pad(Design.mobileGutter, 12)
@@ -185,9 +161,9 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
                 }, gap = 6)
             }
             pick.add(row().apply {
-                add(button("Start $duration min", actionFill, android.graphics.Color.WHITE) { start(duration) }, 1f)
-                if (duration != 5) add(button("Try 5 min", android.graphics.Color.TRANSPARENT, accent) { start(5) }, 1f)
-            }, gap = 12)
+                add(primaryButton("Start $duration min") { start(duration) }, 1f)
+                if (duration != 5) add(textButton("Try 5 min") { start(5) }, 1f)
+            }, gap = Design.groupActionGap)
         }
         val planned = if (active == null) open.filter { it.getString("day") == today && it !== task }.take(3) else emptyList()
         choices = open.filter { it.getString("day") < today }.sortedBy { it.getString("day").isEmpty() } + planned

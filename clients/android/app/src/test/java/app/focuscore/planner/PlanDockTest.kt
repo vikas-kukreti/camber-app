@@ -227,11 +227,17 @@ class PlanDockTest {
                 val lines = listOf(0, 31, 43, panel.footerTop, 615, 616, 639)
                 for (y in lines) image.checkLine(y, surface)
                 assertEquals(Color.MAGENTA, image.getPixel(0, 320))
-                // Sheets and Settings must preserve the same untinted pixels
-                // through their controls and safe areas when filtering returns.
+                // Settings and sheets use the app canvas at half opacity on the
+                // two filtered regions only, right through both safe areas.
+                image.eraseColor(Color.TRANSPARENT)
+                panel.drawBarOverlays(Canvas(image), blurred = true)
+                val tint = (host.paper and 0xffffff) or (128 shl 24)
+                for (y in lines) image.checkLine(y, tint)
+                for (y in listOf(44, 320, panel.footerTop - 1)) image.checkLine(y, Color.TRANSPARENT)
                 image.eraseColor(Color.MAGENTA)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
-                for (y in lines) image.checkLine(y, Color.MAGENTA)
+                val blended = if (dark) Color.rgb(127, 0, 127) else Color.rgb(255, 128, 255)
+                for (y in lines) image.checkLine(y, blended)
             }
         }
     }

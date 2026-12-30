@@ -1,7 +1,5 @@
 package app.focuscore.planner
 
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.widget.*
@@ -19,11 +17,11 @@ internal class TaskSearch(
         if (screenWidthDp < 340 || fontScale > 1.3f) "Search" else Design.searchHint
     })
     private val query get() = this.field.text.toString()
-    private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, android.graphics.Color.TRANSPARENT, agenda.muted) {
+    private val clear = agenda.iconButton(R.drawable.clear, Design.clearSearch, fg = agenda.muted) {
         field.text.clear()
         field.beginEditing()
     }
-    private val results = ListView(agenda)
+    private val results = agenda.resultList()
     var newTaskName: String? = null
         private set
     private val create = agenda.button(addLabel) {
@@ -42,18 +40,12 @@ internal class TaskSearch(
         override fun getItemId(position: Int) = position.toLong()
 
         override fun getView(position: Int, reused: View?, parent: ViewGroup): View = with(agenda) {
-            val row = reused as? LinearLayout ?: column().apply {
+            val row = reused as? DetailRow ?: DetailRow(agenda).apply {
                 minimumHeight = dp(Design.mobileTarget)
-                pad(6, if (compact) 6 else 12)
-                add(label("", Design.taskTitle).apply {
-                    maxLines = 3
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                add(label("", Design.metadata, muted), gap = 4)
+                pad(6, if (compact) 6 else Design.groupVerticalInset)
             }
             val item = getItem(position)
-            (row.getChildAt(0) as TextView).text = item.getString("title")
-            (row.getChildAt(1) as TextView).text = taskDetails(item, showDay = true)
+            row.bind(item.getString("title"), taskDetails(item, showDay = true))
             row
         }
     }
@@ -62,10 +54,6 @@ internal class TaskSearch(
         fieldAction = clear
         inputTransfer = create
         results.adapter = rows
-        results.divider = android.graphics.drawable.ColorDrawable(agenda.stroke)
-        results.dividerHeight = agenda.dp(1)
-        results.isSoundEffectsEnabled = false
-        results.selector = agenda.shape(agenda.secondary, 12)
         results.setOnItemClickListener { _, _, index, _ -> choose(index) }
         // Fullscreen IME extraction hides the matches we're filtering.
         field.imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -84,11 +72,7 @@ internal class TaskSearch(
                 true
             }
         }
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) { filter(); results.setSelection(0) }
-        })
+        field.onEdit { filter(); results.setSelection(0) }
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         with(agenda) {
             val cancel = sheetAction("Cancel", ::dismiss)

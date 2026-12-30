@@ -3,9 +3,6 @@ package app.focuscore.planner
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -26,12 +23,10 @@ internal class CaptureBar(
     private var addLabel = Design.addTask
     private var showTimer = false
     private var saving = false
-    val field = host.field(Design.addTask).apply {
+    val field = host.sentenceField(Design.addTask).apply {
         background = null
         minimumHeight = host.dp(Design.mobileTarget)
         setPaddingRelative(0, 0, host.dp(6), 0)
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        typeface = host.regular
         imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         setOnEditorActionListener { _, action, event ->
             if (action == EditorInfo.IME_ACTION_SEND || action == EditorInfo.IME_ACTION_DONE ||
@@ -49,35 +44,21 @@ internal class CaptureBar(
         blur()
         details(day, raw)
     }
-    private val plus = host.iconButton(R.drawable.add, Design.addTask, Color.TRANSPARENT, host.accent) {
+    private val plus = host.iconButton(R.drawable.add, Design.addTask, fg = host.accent) {
         destination?.let(::openEditor)
     }
     private val send = host.iconButton(R.drawable.submit, "Save task", host.actionFill, Color.WHITE, ::submit)
-    private val hint = host.button("", Color.TRANSPARENT, host.accent) { destination?.let(::openEditor) }.apply {
+    private val hint = host.textButton("") { destination?.let(::openEditor) }.apply {
         textSize = Design.metadata.toFloat()
         maxLines = 2
         ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    private val clock = host.iconButton(R.drawable.clock, Design.pomodoro, Color.TRANSPARENT, host.ink) {
+    private val clock = host.iconButton(R.drawable.clock, Design.pomodoro) {
         host.startTimer(host.preferredStart(null), "")
     }
-    private val timer = with(host) {
-        row().apply {
-            background = floatingSurface(card, 24)
-            square(clock, Design.mobileTarget)
-            square(iconButton(R.drawable.chevron, Design.focusDuration, Color.TRANSPARENT, muted) {
-                quickDuration()
-            }, Design.mobileTarget)
-        }
-    }
-    private val entry = with(host) {
-        row().apply {
-            background = floatingSurface(card, 24)
-            square(plus, Design.mobileTarget)
-            add(field, 1f)
-            square(send, Design.mobileTarget)
-        }
-    }
+    private val timer = host.floatingControls(clock,
+        host.iconButton(R.drawable.chevron, Design.focusDuration, fg = host.muted) { host.quickDuration() })
+    private val entry = host.floatingControls(plus, send, field)
     val root = with(host) {
         column().apply {
             pad(Design.mobileGutter, if (compactHeight) 3 else 10)
@@ -102,18 +83,10 @@ internal class CaptureBar(
             keyboardOpen = open
             insets
         }
-        field.onFocusChangeListener = View.OnFocusChangeListener { _, focused ->
-            entry.foreground = if (focused) host.focusOutline(host.accent, 24) else null
-            root.requestApplyInsets()
+        field.onEdit { text ->
+            destination?.let { if (text.isEmpty()) drafts.remove(it) else drafts.putString(it, text.toString()) }
+            update()
         }
-        field.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable) {
-                destination?.let { if (s.isEmpty()) drafts.remove(it) else drafts.putString(it, s.toString()) }
-                update()
-            }
-        })
     }
 
     fun bind(day: String, label: String, active: Boolean, dayTab: Boolean) {
@@ -128,8 +101,7 @@ internal class CaptureBar(
         }
         if (!active) {
             val watch = host.defaultCountUp
-            clock.contentDescription = if (watch) "Start stopwatch" else Design.pomodoro
-            clock.tooltipText = clock.contentDescription
+            clock.describe(if (watch) "Start stopwatch" else Design.pomodoro)
         }
         update()
     }
@@ -155,11 +127,7 @@ internal class CaptureBar(
             field.setHorizontallyScrolling(lines == 1)
         }
         send.visibility = if (empty) View.GONE else View.VISIBLE
-        plus.contentDescription = when {
-            running || !empty -> "Edit task details"
-            else -> addLabel
-        }
-        plus.tooltipText = plus.contentDescription
+        plus.describe(if (running || !empty) "Edit task details" else addLabel)
         plus.setImageDrawable(host.icon(if (empty && !running) R.drawable.add else R.drawable.calendar, host.accent))
         val parsed = if (empty) null else host.quickParse(text, day)
         hint.visibility = if (parsed?.optBoolean("parsed") == true) View.VISIBLE else View.GONE
@@ -231,11 +199,8 @@ internal fun Agenda.restoreJot(saved: Bundle) {
 
 private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null) {
     val thought = task == null
-    val input = field(if (thought) "What's on your mind?" else Design.resumeNote).apply {
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        typeface = regular
+    val input = sentenceField(if (thought) "What's on your mind?" else Design.resumeNote).apply {
         restoreInput(draft, initial)
-        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
     }
     val body = column().apply {
         add(input)
@@ -266,10 +231,5 @@ private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null
             putBundle("input", input.inputState())
         }
     }
-    input.setOnEditorActionListener { _, action, event ->
-        if (action == EditorInfo.IME_ACTION_DONE || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
-            if (event == null || event.action == KeyEvent.ACTION_DOWN) page.fieldAction?.performClick()
-            true
-        } else false
-    }
+    input.submitWithKeyboard(page, EditorInfo.IME_FLAG_NO_EXTRACT_UI)
 }
