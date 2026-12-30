@@ -105,9 +105,10 @@ struct PlannerApp: App {
         #else
             WindowGroup {
                 #if FOCUS_SHORTCUT_TEST
+                let enlarged = ProcessInfo.processInfo.arguments.contains("-enlarged")
                 MobileAgenda(store: store)
-                    .frame(width: 320)
-                    .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-enlarged") ? .accessibility3 : .large)
+                    .frame(width: 320, height: enlarged ? 568 : nil)
+                    .dynamicTypeSize(enlarged ? .accessibility3 : .large)
                 #else
                 MobileAgenda(store: store)
                     .task { await PreviewUpdates.check() }
