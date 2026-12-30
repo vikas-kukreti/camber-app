@@ -3,6 +3,9 @@ package app.focuscore.planner
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import java.time.Duration
 import org.json.JSONArray
@@ -60,6 +63,91 @@ class FocusScreenTest {
         controller.pause().stop().destroy()
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun immersiveAnnouncesEachForegroundPhaseOnceAndNeverReadsTicks() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.findViewById<ViewGroup>(android.R.id.content)
+        val manager = host.getSystemService(AccessibilityManager::class.java)
+        val enabled = manager.isEnabled
+        val focused = host.app.agendaFocused
+        val announcements = mutableListOf<String>()
+        val parent = object : FrameLayout(host) {
+            override fun onRequestSendAccessibilityEvent(child: View, event: AccessibilityEvent): Boolean {
+                if (event.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) {
+                    assertNull(event.contentDescription)
+                    announcements.add(event.text.single().toString())
+                }
+                return super.onRequestSendAccessibilityEvent(child, event)
+            }
+        }
+        val screen = ImmersiveTimer(host, ImmersiveSession("s")) {}
+        val state = JSONObject().put("offset", 0)
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("id", "s").put("task", "a").put("title", "Break")
+            .put("resting", false).put("start", now).put("end", now + 1_500_000)
+        fun publish() {
+            screen.bind(state, session)
+            screen.bind(state, JSONObject(session.toString())) // Same phase from sync.
+        }
+        fun tick() {
+            val clock = screen.nodes().filterIsInstance<SessionClock>().single()
+            clock.onVisibilityAggregated(true)
+            val before = clock.text.toString()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2200))
+            assertNotEquals(before, clock.text.toString())
+            assertTrue(screen.nodes().all { it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_NONE })
+        }
+        try {
+            shadowOf(manager).setEnabled(true)
+            host.app.agendaFocused = true
+            root.addView(parent)
+            parent.addView(screen)
+            publish()
+            tick()
+            assertTrue(announcements.isEmpty())
+
+            // The visible title is already "Break". Preparation and rest are
+            // distinct transitions even though the title never changes.
+            session.put("id", "s-rest").put("resting", true).put("preparing", true)
+                .put("start", now + 7_000).put("end", now + 307_000)
+            publish()
+            assertEquals(listOf("Preparing for break"), announcements)
+            session.put("preparing", false)
+            publish()
+            tick()
+            assertEquals(listOf("Preparing for break", "Break"), announcements)
+
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            publish()
+            assertTrue(screen.nodes().none { it is SessionClock })
+            session.put("id", "s:1").put("resting", false).put("title", "Private task")
+            publish()
+            session.put("title", "Edited private task")
+            publish()
+            assertTrue(screen.nodes().none { it is SessionClock })
+            assertEquals(listOf("Preparing for break", "Break", "Focusing"), announcements)
+
+            // A background break belongs to the notification. Refocusing,
+            // rebinding and changing visibility must not repeat the alert.
+            host.app.agendaFocused = false
+            session.put("id", "s:1-rest").put("resting", true)
+            publish()
+            host.app.agendaFocused = true
+            publish()
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            publish()
+            assertTrue(screen.nodes().any { it is SessionClock })
+            assertEquals(listOf("Preparing for break", "Break", "Focusing"), announcements)
+        } finally {
+            root.removeView(parent)
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            host.app.agendaFocused = focused
+            shadowOf(manager).setEnabled(enabled)
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun immersivePhaseAndDurationAreAvailableSeparatelyWithoutExtraLabels() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
@@ -102,6 +190,9 @@ class FocusScreenTest {
             checkLabels("Break", "Focusing · Task: Break")
             session.put("resting", true).put("preparing", true)
             checkLabels("Break", "Preparing for break")
+            session.put("pause", now)
+            checkLabels("Break", "Paused · Preparing for break")
+            session.remove("pause")
             session.put("preparing", false)
             checkLabels("Break", "Break")
         } finally {

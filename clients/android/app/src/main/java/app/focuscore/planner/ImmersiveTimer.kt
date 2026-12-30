@@ -34,6 +34,7 @@ internal class ImmersiveTimer(
         if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
     }
     private var clock: SessionClock? = null
+    private var lastPhase: String? = null
     private val visibilityChanged = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         if (key == hideFocusDigits) {
             if (prefs.getBoolean(key, false)) {
@@ -89,6 +90,19 @@ internal class ImmersiveTimer(
         clock = null
     }
 
+    // The regular players are covered. DayApp handles background alerts, so
+    // consume unfocused transitions without replaying them when focus returns.
+    @Suppress("DEPRECATION")
+    private fun updatePhase(phase: String) {
+        val previous = lastPhase
+        lastPhase = phase
+        if (previous != null && previous != phase && isShown && host.app.agendaFocused) {
+            // A live region on the topic would also read task edits. Keep this
+            // one-shot event separate from both the private title and the clock.
+            announceForAccessibility(phase)
+        }
+    }
+
     fun bind(state: JSONObject, current: JSONObject) {
         val resting = current.getBoolean("resting")
         val task = !resting && current.optString("task").isNotEmpty()
@@ -114,6 +128,7 @@ internal class ImmersiveTimer(
         if (topic.text.toString() != title) topic.text = title
         if (topic.contentDescription != description) topic.contentDescription = description
         removeClock()
+        updatePhase(if (resting && paused && !preparing) "${Design.paused} · ${Design.onBreak}" else phase)
         if (host.focusPrefs.getBoolean(hideFocusDigits, false)) return
         clock = SessionClock(host, state, current, describeDuration = true).apply {
             textDirection = TEXT_DIRECTION_LTR
