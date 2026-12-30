@@ -136,8 +136,14 @@ struct SidebarButton: View {
             }
         }
         .onHover { hovered = $0 }
+        .onKeyPress(.return) {
+            guard focused else { return .ignored }
+            action()
+            return .handled
+        }
         .navigationLabel(item, selected: selected)
         #if FOCUS_SMOKE_TEST
+        .onReceive(ClockRenderProbe.previewSidebarHover) { hovered = $0 == item.title }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
             ClockRenderProbe.sidebarFrames[item.title] = $0
         }

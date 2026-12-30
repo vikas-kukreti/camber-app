@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-26-intel
+    runs-on: macos-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
@@ -22,8 +22,7 @@ jobs:
           device=$(xcrun simctl list devices available -j | jq -r '[.devices[] | .[] | select(.name|startswith("iPhone"))] | last | .udid')
           echo "$device"
           xcrun simctl boot "$device"
-          sed -i '' 's/ARCHS: arm64/ARCHS: x86_64/' clients/apple/project.yml
-          sed -e 's/aarch64-apple-ios-sim/x86_64-apple-ios/g' -e '/^xcodegen generate/,$d' clients/apple/build.sh > clients/apple/test-build.sh
+          sed -e '/^xcodegen generate/,$d' clients/apple/build.sh > clients/apple/test-build.sh
           bash clients/apple/test-build.sh iphonesimulator
           (cd clients/apple && xcodegen generate --spec shortcut-tests.yml)
           xcrun simctl bootstatus "$device" -b

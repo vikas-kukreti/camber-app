@@ -111,6 +111,10 @@ struct PlanSidebar: View {
                     self.returnFocus = nil
                 }
             }
+            #if FOCUS_SMOKE_TEST
+            .onReceive(ClockRenderProbe.requestSidebarFocus) { focused = $0 }
+            .onChange(of: focused, initial: true) { _, item in ClockRenderProbe.sidebarFocus = item }
+            #endif
             .animation(reduced ? nil : Design.arrivalMotion, value: destination)
     }
 }
