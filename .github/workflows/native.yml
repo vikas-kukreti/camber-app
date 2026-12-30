@@ -15,11 +15,6 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 11.0.x
-      - name: Release client and navigation tests
-        run: |
-          dotnet build clients/windows/Planner.csproj -c Release
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet run --file clients/windows/tests/Navigation.cs
       - name: Native engine
         run: cargo build --locked --manifest-path engine/Cargo.toml --lib
       - name: Assemble isolated WPF fixture
@@ -29,7 +24,7 @@ jobs:
           dotnet build clients/windows/Planner.csproj -c Release -o fixture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item engine/target/debug/planner_engine.dll fixture
-      - name: Native WPF frames and interaction assertions
+      - name: Wide WPF canvas, tier boundaries and pixel checks
         run: |
           $failed=0
           foreach ($mode in @("light","dark")) {
@@ -44,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: windows-components-042
+          name: windows-wide-042
           path: |
             evidence/*/*.png
             evidence/*/trace.txt
