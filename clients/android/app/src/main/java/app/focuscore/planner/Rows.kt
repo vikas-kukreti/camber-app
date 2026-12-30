@@ -6,6 +6,40 @@ import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.TextView
+
+/** A separator belongs between two pieces of text on the same line. Re-evaluate
+ * against the actual text slot, including when a cached row changes width. */
+@android.annotation.SuppressLint("ViewConstructor")
+internal class PairedCaption(host: Surfaces, color: Int) : TextView(host) {
+    private var inline = ""
+    private var stacked = ""
+
+    init {
+        typeface = host.regular
+        textSize = Design.metadata.toFloat()
+        fontFeatureSettings = "tnum"
+        includeFontPadding = false
+        setTextColor(color)
+    }
+
+    fun bind(first: String, separator: String, second: String, lineBreak: String = "\n") {
+        val value = "$first$separator$second"
+        if (inline == value) return
+        inline = value
+        stacked = "$first$lineBreak$second"
+        text = inline
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val available = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
+        val wrap = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
+            paint.measureText(inline) > available
+        val value = if (wrap) stacked else inline
+        if (!value.contentEquals(text)) text = value
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
 
 /** A native list keeps keyboard selection and row recycling for search and action sheets. */
 internal fun Surfaces.resultList() = ListView(this).apply {
