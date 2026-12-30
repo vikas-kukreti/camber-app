@@ -87,9 +87,9 @@ sealed partial class Agenda : Window
         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
     static bool dark = SystemDark();
     static readonly List<(SolidColorBrush brush, Func<bool, string> role)> palette = new();
-    static SolidColorBrush Swatch(Func<bool, string> role)
+    static SolidColorBrush Swatch(Func<bool, string> role, double opacity = 1)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(role(dark)));
+        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(role(dark))) { Opacity = opacity };
         palette.Add((brush, role));
         return brush;
     }
@@ -107,6 +107,8 @@ sealed partial class Agenda : Window
         FeaturedSignal = Swatch(Design.FeaturedSignal), FeaturedPlayInk = Swatch(Design.FeaturedPlayInk);
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
     static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge);
+    // The selected break preset can scroll directly behind Back in narrow windows.
+    static readonly SolidColorBrush BackFill = Swatch(Design.Canvas, .84);
     void ApplyAppearance()
     {
         refreshBackdrop?.Invoke();
@@ -1698,7 +1700,13 @@ sealed partial class Agenda : Window
     void Settings(bool openSync)
     {
         if (state == null || refreshSettings != null || overlay != null) return;
-        var layout = new DockPanel { Background = Paper };
+        var back = BackToPlan(() => settingsPage?.Close());
+        back.Background = BackFill;
+        var body = new StackPanel { MaxWidth = 620, Margin = new Thickness(24, 0, 24, 24) };
+        var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var layout = ReadingColumn(scroll, back, scroll);
+        layout.Background = Paper;
+        ScrollBackdrop(layout, scroll, body, back);
         var dialog = SlideWindow.FullPage(layout, TimerVisibility);
         dialog.Owner = this;
         dialog.Title = "Settings";
@@ -1706,11 +1714,7 @@ sealed partial class Agenda : Window
         dialog.FontSize = 16;
         dialog.Foreground = Ink;
         dialog.Resources["PlannerCanvas"] = Paper;
-        var back = BackToPlan(dialog.Close);
-        Docked(layout, back, Dock.Top);
         dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(); } };
-        var body = new StackPanel { MaxWidth = 620, Margin = new Thickness(24, 0, 24, 24) };
-        layout.Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var url = new TextBox { Text = state["url"]!.ToString() };
         var token = new PasswordBox();
         bool savingSync = false;

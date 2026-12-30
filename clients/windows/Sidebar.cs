@@ -72,7 +72,7 @@ sealed partial class Agenda
         var bottomBar = new StackPanel { Children = { notice, player } };
         var pane = ReadingColumn(viewport, topBar, viewport, bottomBar);
         var shell = ReadingRow(pane, sidebar, pane);
-        PlanBackdrop(pane, content, topBar, bottomBar);
+        ScrollBackdrop(pane, viewport, content, topBar, bottomBar);
         topBar.MaxWidth = viewport.MaxWidth = bottomBar.MaxWidth = Design.WorkspaceWidth;
         var destinations = new StackPanel();
         var tools = new StackPanel();
