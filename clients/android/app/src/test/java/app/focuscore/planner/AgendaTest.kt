@@ -124,6 +124,36 @@ class AgendaTest {
     }
 
     @Test
+    @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun planFooterLeavesBlurUntintedAndCoversUnfilteredContent() {
+        // Keep the native graphics sandbox independent of the plan engine.
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        val dock = PlanDock(host) {}
+        val pager = TabPager(host, dock, { _, _ -> false }, { host.column() }) {}
+        val player = TimerHandle(host, {}) { _, _ -> }
+        val page = PlanFrame(host, pager, host.row(), host.row(), host.row(), player, dock)
+        page.applyInsets(0, 40, 0, 24)
+        page.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
+        page.layout(0, 0, 390, 780)
+
+        // Start with a known backdrop color to isolate any paint above the GPU blur.
+        val pixels = android.graphics.Bitmap.createBitmap(page.width, page.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(pixels)
+        val sample = 0xff607080.toInt()
+        val x = page.width / 2
+        for (blurred in listOf(true, false, true)) {
+            pixels.eraseColor(sample)
+            page.drawBarOverlays(canvas, blurred)
+            assertTrue(pixels.getPixel(x, 0) != sample)
+            if (blurred) assertEquals(sample, pixels.getPixel(x, page.footerTop - 1))
+            for (y in page.footerTop until page.height)
+                assertEquals("Footer at $y", if (blurred) sample else host.paper, pixels.getPixel(x, y))
+        }
+    }
+
+    @Test
     fun captureBarKeepsTouchTargetsAndParsesScheduleWithoutOpeningEditor() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val activity = controller.get()
