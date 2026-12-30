@@ -16,6 +16,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w320dp-h640dp-mdpi")
@@ -24,6 +25,46 @@ class ComponentsTest {
         measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun durationScalesWithoutShrinkingOrClippingFourDigits() {
+        val original = RuntimeEnvironment.getFontScale()
+        val previous = mutableMapOf<Int, Float>()
+        try {
+            for (scale in listOf(1f, 1.25f, 1.26f, 1.3f, 1.5f, 1.8f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                with(host) {
+                    val input = field("Min", "1440").apply { background = null; pad(0, 2) }
+                    val less = iconButton(R.drawable.minus, "Subtract 5 minutes") {}
+                    val more = iconButton(R.drawable.add, "Add 5 minutes") {}
+                    val stepper = durationStepper(less, input, more)
+                    val requested = input.textSize
+                    for (screen in listOf(280, 320, 390, 600)) {
+                        val width = dp(screen - 2 * Design.mobileGutter)
+                        stepper.place(width)
+                        assertTrue("$screen dp at $scale×", input.textSize >= previous.getOrDefault(screen, 0f))
+                        previous[screen] = input.textSize
+                        assertTrue(input.paint.measureText("1440") <= input.width - dp(8))
+                        assertEquals(dp(Design.mobileTarget), less.width)
+                        assertEquals(dp(Design.mobileTarget), more.width)
+                        assertTrue(less.left >= 0 && more.right <= width)
+                        if (screen == 600) assertEquals(requested, input.textSize, .01f)
+                        val size = input.textSize
+                        input.setText("1")
+                        stepper.place(width)
+                        assertEquals(size, input.textSize, .01f)
+                        input.setText("1440")
+                    }
+                }
+            }
+            assertTrue(previous.getValue(320) > 38f)
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
     }
 
     @Test

@@ -42,8 +42,7 @@ internal abstract class BarFrame(
     internal open val backdropBottom get() = height
     private var frost: PlanFrost? = null
     private val opaqueCanvas = Paint().apply { color = fill }
-    private val barCanvas = Paint().apply {
-        color = host.paper
+    private val barCanvas = Paint(opaqueCanvas).apply {
         alpha = (255 * Design.barCanvasPercent + 50) / 100
     }
 
@@ -94,8 +93,8 @@ internal abstract class BarFrame(
     }
 
     internal fun drawBarOverlays(canvas: Canvas, blurred: Boolean) {
-        // Match the two blur clips exactly. The keyboard and opaque fallback keep
-        // the surface's own fill, including on sheets with a neutral background.
+        // Use the active page's fill so empty bars blend into the page, including
+        // neutral sheets. Keep the keyboard and unfiltered fallback opaque.
         val paint = if (blurred) barCanvas else opaqueCanvas
         val visibleBottom = if (blurred) backdropBottom else height
         canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), paint)
