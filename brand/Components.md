@@ -17,6 +17,19 @@ The shared [specification](design.json) generates `Design` for SwiftUI, Android 
 | Presets | `presets` = 15, 25, 45 and 60 minutes for task estimates. `focusPresets` = 5, 15, 25 and 45 minutes for a session. `breakPresets` = Off, 5 and 10 minutes. | Wrap choices when needed. A focus override leaves the estimate unchanged. Keep selection readable by assistive technology. |
 | Backdrop | Within the header and footer blur bounds, draw live blur, then a single `canvas` layer at `barCanvasPercent` (50%), then the controls. Block clicks through the bar. | Use the existing safe-area coverage on phones. On desktop exclude the sidebar. Keep the opaque fallback for high contrast and reduced transparency. |
 
+## Native implementations
+
+| Use | [SwiftUI](../clients/apple/App/Components) | [Android Views](../clients/android/app/src/main/java/app/focuscore/planner) | [WPF](../clients/windows/Components) |
+| --- | --- | --- | --- |
+| Destination and action | `NavigationItem`, `SidebarButton`, `IconButton`, `Press` | `PlanDock`, `navigationButton`, `SymbolButton`, `primaryButton` | `NavigationPane`, `NavigationItem`, `Btn`, `IconButton` |
+| Task and search result | `TaskRow`, `GroupedRowSurface`, `DetailRow` | `TaskSurface`, `CompletionButton`, `DetailRow`, `ActionRow` | `TaskRow`, `GroupRow`, `ReadingRow` |
+| Capture and focus shortcut | `QuickCapture`, `floatingCapsule` | `CaptureBar`, `floatingControls` | `InlineInput`, `FloatingField` |
+| Timer | `MobilePlayer`, `TimerActions`, `PlayerRow`, `TimerProgress` | `TimerHandle`, `TimerPanel`, `TimerChange` | `PlayerStrip`, `TransportButtons`, `ClockLine`, `ElapsedBar` |
+| Editor and settings | `fieldSurface`, `DurationPresets`, `ChoiceSegments`, `PageControls` | `field`, `PresetGroup`, `switchRow`, `validationFor` | `Field`, `MinutePresets`, `SettingSwitch`, `Sheet` |
+| Scrolling backdrop | `ScrollStage`, `MacBackdrop`, `BarCanvas` | `BarFrame`, `PlanFrost` | `ScrollBackdrop` in `PlanBackdrop.cs` |
+
+For example, [SwiftUI search](../clients/apple/App/Inbox.swift) and [Upcoming](../clients/apple/App/Upcoming.swift) supply group positions to the same row surface. [Android task and focus pages](../clients/android/app/src/main/java/app/focuscore/planner/TaskPages.kt) supply the appropriate options to `PresetGroup`. [Windows capture](../clients/windows/DayActions.cs) and [search](../clients/windows/TaskSearch.cs) supply different accessories to `InlineInput`. Keep these variants together when adding a new state.
+
 ## Sizing and accessibility
 
 Treat type sizes as defaults. Use the platform’s text scaling, native line height and baseline metrics. Keep Today semibold at `dayTitle` (32 in a more compact type treatment), other headings at `pageTitle`, and actions at `actionLabelSize`. Allow the title, metadata, inline validation and action rows to grow independently. A minimum hit area never limits text height.
