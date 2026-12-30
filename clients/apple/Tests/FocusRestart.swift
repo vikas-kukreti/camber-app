@@ -1,5 +1,6 @@
 #if FOCUS_SMOKE_TEST
     import AppKit
+    import Combine
     import SwiftUI
     import UserNotifications
 
@@ -7,6 +8,11 @@
     // miss repeated layout of the compact clock delaying the status label.
     @MainActor
     enum ClockRenderProbe {
+        // Deliver actions to the rendered Agenda, not the copy retained by
+        // the startup task before SwiftUI installed the new page's focus.
+        enum Navigation { case choose(Date), reveal(Date), back }
+        static let navigation = PassthroughSubject<Navigation, Never>()
+        static var page: Destination?
         static var calendarHeight: CGFloat?
         static var detailDay: String?
         static private(set) var windowLabels = [String: Int]()
@@ -236,8 +242,7 @@
     // parent process also detects a main thread that can no longer service its own timers.
     @MainActor
     func checkFocusRestart(_ store: Store, expanded: Binding<Bool>, settings: Binding<Bool>, calendar: CalendarPull,
-                           upcoming: Binding<UpcomingCalendar>, choose: (Date) -> Void, reveal: (Date?) -> Void, back: () -> Void,
-                           destination: Binding<Destination>,
+                           upcoming: Binding<UpcomingCalendar>, destination: Binding<Destination>,
                            openPlan: () -> Void, prompt: (Item) -> Void) async {
         // Release assertions trap without a message. Keep the last native
         // checkpoint in the smoke log, including when AppKit terminates early.
@@ -249,6 +254,8 @@
             }
             if !condition() {
                 print("Focus timeout at line \(line): \(store.error), clock \(store.menuClock.label)")
+                print("Page:", ClockRenderProbe.page as Any, "day:", ClockRenderProbe.detailDay as Any,
+                      "calendar:", ClockRenderProbe.calendarHeight as Any, "progress:", calendar.progress)
                 for window in NSApp.windows {
                     print(type(of: window), window.title, window.isVisible, window.isMiniaturized, window.isKeyWindow)
                 }
@@ -397,26 +404,28 @@
             precondition(!calendar.expanded && calendar.progress == 0 && ClockRenderProbe.calendarHeight == weekHeight)
             calendar.finish(100, reduced: true)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
-            back()
-            await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
+            ClockRenderProbe.navigation.send(.back)
+            await waitFor { !calendar.expanded && ClockRenderProbe.calendarHeight == weekHeight }
             let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!
-            choose(yesterday)
+            ClockRenderProbe.navigation.send(.choose(yesterday))
             await waitFor { ClockRenderProbe.detailDay == yesterday.day }
             precondition(destination.wrappedValue == .upcoming && upcoming.wrappedValue.captureDay == yesterday.day)
-            back()
+            ClockRenderProbe.navigation.send(.back)
             await waitFor { ClockRenderProbe.detailDay == nil && ClockRenderProbe.calendarHeight == weekHeight }
             precondition(upcoming.wrappedValue.selected == nil)
             precondition(destination.wrappedValue == .upcoming)
-            back()
-            await waitFor { ClockRenderProbe.calendarHeight == nil }
+            ClockRenderProbe.navigation.send(.back)
+            await waitFor { ClockRenderProbe.page == .day && ClockRenderProbe.calendarHeight == nil }
             precondition(destination.wrappedValue == .day)
             destination.wrappedValue = .progress
-            reveal(yesterday)
+            await waitFor { ClockRenderProbe.page == .progress }
+            ClockRenderProbe.navigation.send(.reveal(yesterday))
             await waitFor { ClockRenderProbe.detailDay == yesterday.day }
-            back()
-            await waitFor { destination.wrappedValue == .progress && ClockRenderProbe.detailDay == nil }
+            ClockRenderProbe.navigation.send(.back)
+            await waitFor { ClockRenderProbe.page == .progress && ClockRenderProbe.detailDay == nil }
             precondition(upcoming.wrappedValue.selected == nil)
             destination.wrappedValue = .day
+            await waitFor { ClockRenderProbe.page == .day }
             window.appearance = nil
             store.start(store.plan.tasks[0])
         }

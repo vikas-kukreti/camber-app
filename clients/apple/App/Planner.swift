@@ -998,10 +998,18 @@ struct Agenda: View {
         #else
             workspace
                 #if FOCUS_SMOKE_TEST
+                    .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
+                    .onReceive(ClockRenderProbe.navigation) { action in
+                        print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
+                        switch action {
+                        case .choose(let date): choose(date)
+                        case .reveal(let date): reveal(date)
+                        case .back: goBack()
+                        }
+                    }
                     .task {
                         await checkFocusRestart(store, expanded: $expanded, settings: $settings, calendar: overviewPull,
-                                                upcoming: $upcoming, choose: choose, reveal: reveal, back: goBack,
-                                                destination: $destination,
+                                                upcoming: $upcoming, destination: $destination,
                                                 openPlan: { openWindow(id: "plan") }) {
                             startFocus($0)
                         }
