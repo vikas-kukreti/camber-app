@@ -375,8 +375,8 @@
 
     #if FOCUS_SMOKE_TEST
     extension ClockRenderProbe {
-        static func lastRowClear(in scroll: NSScrollView, id: String) -> Bool {
-            guard let document = scroll.documentView else { return false }
+        static func rowBounds(in scroll: NSScrollView, id: String) -> (row: CGRect, header: CGRect, footer: CGRect)? {
+            guard let document = scroll.documentView else { return nil }
             func find(_ view: NSView) -> ScrollFragment? {
                 if let row = view as? ScrollFragment, row.rowID == id { return row }
                 for child in view.subviews {
@@ -384,13 +384,16 @@
                 }
                 return nil
             }
-            guard let row = find(document), let header = row.source?.header, let footer = row.source?.footer else {
+            guard let row = find(document), let header = row.source?.header, let footer = row.source?.footer else { return nil }
+            return (row.convert(row.bounds, to: nil), header.convert(header.bounds, to: nil),
+                    footer.convert(footer.bounds, to: nil))
+        }
+
+        static func lastRowClear(in scroll: NSScrollView, id: String) -> Bool {
+            guard let (frame, top, bottom) = rowBounds(in: scroll, id: id) else {
                 print("Missing last row or fixed bars:", id)
                 return false
             }
-            let frame = row.convert(row.bounds, to: nil)
-            let top = header.convert(header.bounds, to: nil)
-            let bottom = footer.convert(footer.bounds, to: nil)
             print("Last row:", id, frame, "header:", top, "notice and player:", bottom, "gap:", frame.minY - bottom.maxY)
             return frame.height >= Design.desktopTarget && frame.maxY <= top.minY &&
                 frame.minY > bottom.maxY && bottom.height >= player.height + Design.desktopTarget

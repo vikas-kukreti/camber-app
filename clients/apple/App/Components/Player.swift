@@ -1,5 +1,14 @@
 import SwiftUI
 
+struct PauseBars: View {
+    var body: some View {
+        HStack(spacing: 5) {
+            Capsule().frame(width: 2.3, height: 14)
+            Capsule().frame(width: 2.3, height: 14)
+        }
+    }
+}
+
 // Identical action geometry and ink in the compact, moving and expanded player.
 struct TransportIcon: View {
     let symbol: String
@@ -8,10 +17,7 @@ struct TransportIcon: View {
     var body: some View {
         Group {
             if symbol == "pause.fill" {
-                HStack(spacing: 5) {
-                    Capsule().frame(width: 2.3, height: 14)
-                    Capsule().frame(width: 2.3, height: 14)
-                }
+                PauseBars()
             } else {
                 Image(systemName: symbol).font(.system(size: primary ? 16 : 17)).controlSymbol()
             }
@@ -61,6 +67,27 @@ struct TimerProgress: View {
 }
 
 #if os(macOS)
+// Keep the pause explicit without widening either compact column. Only
+// use “in” when the frozen countdown immediately follows the phase.
+struct DesktopPhaseLabel: View {
+    let session: Session
+    let showsTime: Bool
+
+    var body: some View {
+        let phase = session.desktopPhase(hideTime: !showsTime)
+        HStack(alignment: .center, spacing: 4) {
+            if session.pausedPreparation != nil {
+                PauseBars()
+                Text(showsTime ? (session.resting ? Design.breakIn : Design.focusIn)
+                               : (session.resting ? "Break start" : "Focus start"))
+            } else {
+                Text(phase)
+            }
+        }.contentTransition(.identity)
+            .accessibilityElement(children: .ignore).accessibilityLabel(phase)
+    }
+}
+
 enum PlayerSize {
     case standard, compact, stacked
 

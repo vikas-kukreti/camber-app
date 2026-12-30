@@ -269,7 +269,11 @@ struct TabHeading: ViewModifier {
 
     func body(content: Content) -> some View {
         let frame = drag.frame
-        return content.opacity(frame.opacity(page)).offset(x: (rtl ? -12 : 12) * frame.offset(page))
+        if frame[page] > 0 {
+            content.opacity(frame.opacity(page)).offset(x: (rtl ? -12 : 12) * frame.offset(page))
+        } else {
+            content.hidden()
+        }
     }
 }
 #endif

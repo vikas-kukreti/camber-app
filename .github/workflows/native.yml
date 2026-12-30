@@ -43,7 +43,18 @@ jobs:
             sleep 3
             xcrun simctl io "$device" screenshot "screens/$2.png"
           }
+          record() {
+            SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
+            xcrun simctl io "$device" recordVideo --codec=h264 "screens/$2.mp4" &
+            rec=$!
+            sleep "$3"
+            kill -INT "$rec"
+            wait "$rec" || true
+            test -s "screens/$2.mp4"
+            xcrun simctl io "$device" screenshot "screens/$2-end.png"
+          }
           capture seed seed
+          record route-tabs tabs 9
           capture today today
           capture today-edge edge
           capture today-half half
@@ -88,7 +99,9 @@ jobs:
           wait "$rec" || true
           test -s screens/playback.mp4
           capture pause paused
+          record route-player travel 11
           xcrun simctl ui "$device" content_size accessibility-large
+          record route-player enlarged 11
           capture upcoming large-compact
           capture lift large-lift
           capture full large-focus
@@ -100,46 +113,6 @@ jobs:
           capture today-end logged-end
           xcrun simctl ui "$device" appearance dark
           capture today-end logged-end-dark
-          immersive() {
-            SIMCTL_CHILD_TEST_IMMERSIVE=timer SIMCTL_CHILD_TEST_CASE="$1" SIMCTL_CHILD_TEST_STEP="$2" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
-            sleep 5
-            xcrun simctl io "$device" screenshot "screens/immersive-$1-$2.png"
-          }
-          immersive paused 0
-          sleep 52
-          xcrun simctl io "$device" screenshot screens/immersive-before.png
-          xcrun simctl io "$device" recordVideo --codec=h264 screens/relocation.mp4 &
-          rec=$!
-          sleep 7
-          kill -INT "$rec"
-          wait "$rec" || true
-          xcrun simctl io "$device" screenshot screens/immersive-shift.png
-          immersive running 0
-          immersive running 1
-          immersive break 2
-          immersive free 3
-          immersive count-up 4
-          xcrun simctl ui "$device" appearance light
-          xcrun simctl ui "$device" content_size accessibility-large
-          immersive long 5
-          immersive long 6
-          immersive hidden 7
-          immersive running 8
-          xcrun simctl ui "$device" content_size large
-          immersive chain 0
-          sleep 14
-          xcrun simctl io "$device" screenshot screens/chain-break.png
-          sleep 20
-          xcrun simctl io "$device" screenshot screens/chain-continued.png
-          sleep 16
-          xcrun simctl io "$device" recordVideo --codec=h264 screens/reduced.mp4 &
-          rec=$!
-          sleep 9
-          kill -INT "$rec"
-          wait "$rec" || true
-          xcrun simctl io "$device" screenshot screens/chain-shift.png
-          sleep 10
-          xcrun simctl io "$device" screenshot screens/chain-replaced.png
       - uses: actions/upload-artifact@v7
         if: always()
         with:
