@@ -1,8 +1,6 @@
 package app.focuscore.planner
 
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.view.View
 
 /** The gap between rows exposes the canvas, including along the inside corners. */
 internal class TaskSurface(host: Agenda, first: Boolean, last: Boolean) : GradientDrawable() {
@@ -18,8 +16,4 @@ internal class TaskSurface(host: Agenda, first: Boolean, last: Boolean) : Gradie
 
 internal fun Agenda.taskRowHeight(details: Boolean) = dp(if (details) 66 else 58)
 
-internal fun Agenda.featuredSurface() = GradientDrawable(
-    if (resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL)
-        GradientDrawable.Orientation.TR_BL else GradientDrawable.Orientation.TL_BR,
-    intArrayOf(Design.focusField(dark), if (dark) Color.rgb(25, 52, 88) else Color.rgb(216, 232, 255)),
-).apply { cornerRadius = dp(Design.bannerRadius).toFloat() }
+internal fun Agenda.featuredSurface() = shape(Design.featuredField(dark), Design.bannerRadius)

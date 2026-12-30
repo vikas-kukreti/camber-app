@@ -4,9 +4,12 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 
 ## P0
 
+- In both appearances, sample both ends of Up next and the icon background for a uniform `#03180C`. Compare the lightness and title contrast with an ordinary dark task row. Check supporting text, the completion ring, mint play circle and caption. Start a different task and verify that the former suggestion regains ordinary row colors. Stop the timer and check the new suggestion.
 - Open Today with only overdue work, then with a mix of past, current and completed tasks. Expect **Overdue · count** first or directly below Up next, with every pending row visible in the list. Check the static heading, original dates and screen-reader labels in light and dark mode. Completing, rescheduling, undoing and syncing must update the count. Check midnight, year boundaries and repeat previews. Returning from another date or restarting must never fold the group.
 - Select each tab at 320dp and wider, including Upcoming, with normal and enlarged text. Check horizontal icon and label alignment, centered inactive icons, RTL and touch areas. Hold and reverse a swipe to check for clipped or overlapping labels.
 - Scroll a long agenda and Settings slowly: rows pass under fixed elements and the final control clears the bottom area. Check short content, gesture and three-button navigation, cutouts, landscape, large text and both appearances.
+- In Upcoming, scroll a repeating task under the timer and dock until it reaches the home indicator. The same blur and tint must continue below the dock to the screen edge. Compare with high contrast or reduced transparency and with the keyboard open. Keep controls clear of system gestures.
+- Tap Today → Progress and back. Check early, middle and late frames: one capsule moves continuously, the intervening destinations stay unselected and slim icons keep their weight. Interrupt and reverse before arrival. Repeat with adjacent tabs and larger type.
 - Open search, a nested editor and sync preferences. Move focus to the last field, hide the keyboard and return. Check insets, focus and drafts, including a remote timer start.
 - Hold and reverse a tab swipe and predictive Back. Check one stationary Search and More, stable timer, coordinated title and indicator, correct date and preserved vertical positions. Check horizontal swipes on calendar dates separately.
 - Hold just before and after the midpoint in both directions. The outgoing title and date must fade out before the incoming title appears. Check the same handoff when jumping directly from Progress to Day.
@@ -17,6 +20,7 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 ## P1
 
 - Hold the card at several intermediate positions, change direction, cancel, flick and tap. Keep the same clock running and ensure no unintended button fires. Check the reverse path, predictive Back, and screen-reader expand and collapse.
+- Start a timed task. Check **Focusing**, the thin track and elapsed fill at the first movement, halfway, and just before arrival in both directions. Include pause/resume and a partially elapsed timer. Hide time during use and make sure no digits or progress reappear in transit.
 - Exercise a task, free timer, stopwatch, break, hidden time, an hour boundary, a long title, next step and resume note. Finish completes the task; ending focus alone leaves it open.
 - Compare Pause and Resume while expanding and reversing the timer. Check both themes and large text. The icon must retain its shape and weight as the caption appears. Verify that the calendar, clock and repeat labels sit beside their icons, and that duration presets retain their selected style across sheets.
 - Pause or replace a session remotely during motion. Check that input and visual state now belong to the current session. Verify privacy on lock and no extra session or completion after reconnect.

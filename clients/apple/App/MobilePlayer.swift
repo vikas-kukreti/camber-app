@@ -43,10 +43,22 @@ struct PlayerFlight {
 
     func rect(_ part: PlayerPart) -> CGRect? {
         guard let start = frame(part, full: false), let end = frame(part, full: true) else { return nil }
+        return interpolate(start, end)
+    }
+
+    func interpolate(_ start: CGRect, _ end: CGRect) -> CGRect {
         return CGRect(x: start.minX + (end.minX - start.minX) * fraction,
                       y: start.minY + (end.minY - start.minY) * fraction,
                       width: start.width + (end.width - start.width) * fraction,
                       height: start.height + (end.height - start.height) * fraction)
+    }
+
+    // Keep the full layout's spacing between the rail, caption and context
+    // while the latter two become visible, including a wrapped caption.
+    func below(_ part: PlayerPart, following anchor: PlayerPart) -> CGRect? {
+        guard let end = frame(part, full: true), let base = frame(anchor, full: true),
+              let current = rect(anchor) else { return nil }
+        return end.offsetBy(dx: 0, dy: current.maxY - base.maxY)
     }
 }
 
@@ -72,8 +84,7 @@ struct MobilePlayer: View {
     private var ink: Color { Design.ink(scheme) }
     private var muted: Color { Design.muted(scheme) }
     private var running: Bool { session.pause == nil }
-    private var timed: Bool { !store.hideTime && !session.countUp && !session.preparing }
-    private var animate: Bool { live && !reduced && flight == nil }
+    private var animate: Bool { !reduced && (live || motion.moving) }
     private var interactive: Bool { live && flight == nil && motion.acceptsControls && store.current(session) }
     private var phase: String {
         if session.resting && !running { return "Break paused" }
@@ -88,23 +99,16 @@ struct MobilePlayer: View {
 
     private var phaseLabel: some View {
         Text(phase).font(Design.actionLabel.weight(.medium)).foregroundStyle(signal)
-            .contentTransition(animate ? .interpolate : .identity)
-    }
-
-    private func blend(_ color: Color, fraction: CGFloat) -> Color {
-        if fraction == 0 { return signal }
-        if fraction == 1 { return color }
-        let a = signal.resolve(in: EnvironmentValues())
-        let b = color.resolve(in: EnvironmentValues())
-        func channel(_ from: Float, _ to: Float) -> Double { Double(from + (to - from) * Float(fraction)) }
-        return Color(red: channel(a.red, b.red), green: channel(a.green, b.green), blue: channel(a.blue, b.blue))
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .contentTransition(animate && !store.hideTime ? .interpolate : .identity)
+            .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
 
     private func title(_ progress: CGFloat) -> some View {
         let size = smallTitle + ((wide ? largeTitle * 0.8 : largeTitle) - smallTitle) * progress
         return Text(session.displayTitle)
             .font(.custom("GoogleSans-Regular", fixedSize: size)).foregroundStyle(ink)
-            .multilineTextAlignment(progress < 0.5 ? .leading : .center)
+            .multilineTextAlignment(.center)
     }
 
     private func digits(_ remaining: TimeInterval, progress: CGFloat) -> some View {
@@ -113,26 +117,44 @@ struct MobilePlayer: View {
         return Text(verbatim: TimerStyle.clockText(seconds))
             .font(.custom("GoogleSans-Regular", fixedSize: size)).monospacedDigit()
             .tracking(-2.6 * progress).lineLimit(1).minimumScaleFactor(0.28)
-            .foregroundStyle(blend(ink, fraction: progress))
             .accessibilityLabel(session.timeDescription(seconds))
     }
 
-    private func progressBar(_ remaining: TimeInterval) -> some View {
+    // Anchor the whole readout outside the clock. Pausing and switching the
+    // live timeline between layouts must never remove a measurement.
+    private func clock(_ progress: CGFloat) -> some View {
+        SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
+            digits(remaining, progress: progress)
+        }.privateReading()
+            .foregroundStyle(signal.toward(ink, by: progress))
+            .animation(animate ? Design.phaseMotion : nil, value: phase)
+    }
+
+    private var progressBar: some View {
         let duration = max(1, Double(session.end - session.start) / 1000)
-        return Capsule().fill(signal.opacity(0.16))
+        return Capsule().fill(signal.opacity(0.2))
             .overlay {
-                Capsule().fill(signal)
-                    .scaleEffect(x: CGFloat(min(1, max(0, 1 - remaining / duration))), y: 1, anchor: .leading)
-            }.accessibilityHidden(true)
+                SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
+                    let elapsed = session.preparing ? 0 : min(1, max(0, 1 - remaining / duration))
+                    Capsule().fill(signal)
+                        .scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
+                }
+            }
+            .opacity(session.preparing ? 0 : 1)
+            .animation(animate ? Design.phaseMotion : nil, value: phase)
+            .transition(.identity).accessibilityHidden(true).allowsHitTesting(false)
     }
 
     private var caption: some View {
         Text(store.plan.phaseDetail(session)).font(.subheadline).foregroundStyle(muted)
             .multilineTextAlignment(.center)
+            .contentTransition(animate ? .interpolate : .identity)
+            .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
 
     private func note(_ task: Item) -> some View {
         Label(task.resumeNote, systemImage: "note.text")
+            .labelStyle(ControlLabelStyle())
             .font(.subheadline).lineLimit(1).foregroundStyle(muted)
             .accessibilityLabel("\(Design.resumeNote): \(task.resumeNote)")
     }
@@ -156,6 +178,7 @@ struct MobilePlayer: View {
                         store.timerSheet = .note(task, session)
                     } label: {
                         Label(task.resumeNote, systemImage: "note.text").lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                            .labelStyle(ControlLabelStyle())
                             .font(.subheadline).foregroundStyle(muted).frame(minHeight: Design.controlTarget)
                     }.accessibilityHint(Design.editResumeNote)
                 }
@@ -167,7 +190,6 @@ struct MobilePlayer: View {
         let label = primary ? session.toggleLabel : session.finishLabel
         let reveal = min(1, max(0, (progress - 0.4) / 0.4))
         let icon = session.actionIcon(primary: primary)
-            .contentTransition(animate ? .symbolEffect(.replace) : .identity)
         let width = flight?.frame(primary ? .pause : .finish, full: true).map { max(1, $0.width - 47) }
         return HStack(spacing: 7 * reveal) {
             icon.fixedSize()
@@ -184,11 +206,12 @@ struct MobilePlayer: View {
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)
         .background {
             Capsule()
-                .fill(primary ? ink : Design.selection(scheme))
+                .fill(primary ? Design.focusSignal(scheme) : Design.selection(scheme))
                 .padding(.vertical, 4 * (1 - progress))
                 .padding(.horizontal, 4 * (1 - progress))
         }
         .contentShape(Rectangle())
+        .animation(animate ? Design.phaseMotion : nil, value: label)
     }
 
     private func action(primary: Bool, full: Bool) -> some View {
@@ -212,23 +235,17 @@ struct MobilePlayer: View {
     private var compact: some View {
         let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 4))
-        let information = stacked ? AnyLayout(HStackLayout(spacing: 8))
-                                  : AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
         return layout {
             Button { if interactive { expand?() } } label: {
                 HStack(spacing: 2) {
                     Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal)
                         .frame(width: 24, height: Design.mobileTarget).accessibilityHidden(true)
                         .playerPart(.chevron, full: false)
-                    information {
-                        if store.hideTime {
-                            phaseLabel.lineLimit(1).playerPart(.phase, full: false)
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        phaseLabel.playerPart(.phase, full: false)
                         title(0).lineLimit(!stacked && typeSize >= .xxxLarge ? 2 : 1).playerPart(.title, full: false)
                         if !store.hideTime {
-                            SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                                digits(remaining, progress: 0).playerPart(.digits, full: false)
-                            }.layoutPriority(stacked ? 1 : 0).privateReading()
+                            clock(0).playerPart(.digits, full: false)
                         }
                         if !stacked, !running, let task, !task.resumeNote.isEmpty {
                             note(task).playerPart(.note, full: false)
@@ -237,7 +254,6 @@ struct MobilePlayer: View {
                 }.frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
                     .contentShape(Rectangle())
             }.buttonStyle(Press(scale: 1)).accessibilityHint(Design.expandTimer)
-                .accessibilityValue(store.hideTime ? "" : phase)
             HStack(spacing: stacked ? 24 : 4) {
                 action(primary: true, full: false)
                 action(primary: false, full: false)
@@ -246,10 +262,9 @@ struct MobilePlayer: View {
             }
         }.padding(.horizontal, 4).padding(.vertical, 7)
             .overlay(alignment: .bottom) {
-                if timed {
-                    SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                        progressBar(remaining).frame(height: 2).playerPart(.progress, full: false)
-                    }.privateReading().padding(.horizontal, 18).padding(.bottom, 3).allowsHitTesting(false)
+                if !store.hideTime && !session.countUp {
+                    progressBar.frame(height: 2).playerPart(.progress, full: false)
+                        .padding(.horizontal, 18).padding(.bottom, 3)
                 }
             }
     }
@@ -259,16 +274,14 @@ struct MobilePlayer: View {
             phaseLabel.playerPart(.phase, full: true)
             title(1).timerTitleLines(wide ? 2 : 3, for: session).playerPart(.title, full: true)
             if !store.hideTime {
-                SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                    VStack(spacing: wide ? 6 : 16) {
-                        digits(remaining, progress: 1).playerPart(.digits, full: true)
-                        if timed {
-                            progressBar(remaining).frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
-                                .playerPart(.progress, full: true).padding(.horizontal, 18)
-                        }
+                VStack(spacing: wide ? 6 : 16) {
+                    clock(1).playerPart(.digits, full: true)
+                    if !session.countUp {
+                        progressBar.frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
+                            .playerPart(.progress, full: true).padding(.horizontal, 18)
                     }
-                }.privateReading()
-                caption.playerPart(.caption, full: true).privateReading()
+                }.transition(.identity)
+                caption.playerPart(.caption, full: true).transition(.identity)
             }
             context.playerPart(.context, full: true)
         }.padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 8 : 18)
@@ -294,15 +307,11 @@ struct MobilePlayer: View {
 
     @ViewBuilder private func movingTime(_ flight: PlayerFlight) -> some View {
         if !store.hideTime {
-            SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                ZStack {
-                    if let rect = flight.rect(.digits) {
-                        place(digits(remaining, progress: flight.fraction), in: rect, flight)
-                    }
-                    if timed, let rect = flight.rect(.progress) {
-                        place(progressBar(remaining), in: rect, flight)
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let rect = flight.rect(.digits) {
+                place(clock(flight.fraction), in: rect, flight)
+            }
+            if !session.countUp, let rect = flight.rect(.progress) {
+                place(progressBar, in: rect, flight)
             }
         }
     }
@@ -310,6 +319,7 @@ struct MobilePlayer: View {
     @ViewBuilder private func moving(_ flight: PlayerFlight) -> some View {
         let p = flight.fraction
         let reveal = Double(min(1, max(0, (p - 0.55) / 0.45)))
+        let last: PlayerPart = store.hideTime ? .title : session.countUp ? .digits : .progress
         if let surface = flight.rect(.surface) {
             let shape = RoundedRectangle(cornerRadius: Design.cardRadius * (1 - p))
             ZStack {
@@ -318,12 +328,10 @@ struct MobilePlayer: View {
                     .position(x: surface.midX, y: surface.midY)
                 Design.canvas(scheme).opacity(Double(p))
                 if let rect = flight.rect(.title) {
-                    place(title(p).lineLimit(3), in: rect, flight)
+                    place(title(p).lineLimit(wide ? 2 : 3), in: rect, flight)
                 }
                 if let rect = flight.rect(.phase) {
                     place(phaseLabel, in: rect, flight)
-                } else if let rect = flight.frame(.phase, full: true) {
-                    place(phaseLabel, in: rect, flight).opacity(reveal)
                 }
                 movingTime(flight)
                 if let rect = flight.rect(.pause) {
@@ -337,24 +345,29 @@ struct MobilePlayer: View {
                         .rotationEffect(.degrees(180 * Double(p))), in: rect, flight)
                 }
                 if let rect = flight.rect(.more) {
-                    place(Image(systemName: "ellipsis").font(.title3), in: rect, flight)
+                    place(OverflowIcon(), in: rect, flight)
                 }
-                if let rect = flight.frame(.eye, full: true) {
+                if let rect = flight.frame(.eye, full: true), let more = flight.frame(.more, full: false) {
                     place(Image(systemName: store.hideTime ? "eye" : "eye.slash").controlSymbol(),
-                          in: rect, flight).opacity(reveal)
+                          in: flight.interpolate(more, rect), flight).opacity(reveal)
                 }
-                if !store.hideTime, let rect = flight.frame(.caption, full: true) {
+                if let rect = flight.frame(.sync, full: true), let more = flight.frame(.more, full: false) {
+                    place(Image(systemName: store.plan.syncSymbol).controlSymbol()
+                        .foregroundStyle(Design.pauseSignal(scheme)), in: flight.interpolate(more, rect), flight)
+                        .opacity(reveal)
+                }
+                if !store.hideTime, let rect = flight.below(.caption, following: last) {
                     place(caption, in: rect, flight).opacity(reveal)
                 }
-                if let rect = flight.frame(.context, full: true) {
-                    place(context, in: rect.offsetBy(dx: 0, dy: 12 * CGFloat(1 - reveal)), flight)
-                        .opacity(reveal).disabled(true)
+                if let rect = flight.below(.context, following: last) {
+                    place(context.foregroundStyle(ink), in: rect, flight).opacity(reveal)
                 }
                 if let rect = flight.frame(.note, full: false), let task {
-                    place(note(task), in: rect, flight).opacity(Double(max(0, 1 - p * 4)))
+                    let end = flight.frame(.context, full: true) ?? rect
+                    place(note(task), in: flight.interpolate(rect, end), flight).opacity(Double(max(0, 1 - p * 4)))
                 }
             }
-            .foregroundStyle(blend(muted, fraction: p))
+            .foregroundStyle(signal.toward(muted, by: p))
             .mask { shape.frame(width: surface.width, height: surface.height)
                     .position(x: surface.midX, y: surface.midY) }
             .allowsHitTesting(false).accessibilityHidden(true)

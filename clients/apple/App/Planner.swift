@@ -195,10 +195,10 @@ struct PlannerApp: App {
                 }
                 NSColor.black.setFill()
                 if paused {
-                    for x in [center.x - 2.3, center.x + 0.3] {
+                    for x in [center.x - 2.2, center.x + 0.7] {
                         let bar = NSBezierPath(
-                            roundedRect: NSRect(x: x, y: center.y - 2.5, width: 2, height: 5),
-                            xRadius: 1, yRadius: 1)
+                            roundedRect: NSRect(x: x, y: center.y - 2.5, width: 1.5, height: 5),
+                            xRadius: 0.75, yRadius: 0.75)
                         bar.fill()
                     }
                 } else {
@@ -445,65 +445,13 @@ private struct NextTaskChoice: View {
 }
 
 #if os(iOS)
-// Only page placement, labels and the dock selection read the live drag.
-// Keep task rows and the running timer out of per-frame updates.
-@Observable
-final class TabDrag {
-    var distance: CGFloat = 0
-    var width: CGFloat = 1
-
-    func selection(from destination: Destination, rtl: Bool) -> CGFloat {
-        let pages = Destination.allCases
-        let index = CGFloat(pages.firstIndex(of: destination)!)
-        return min(CGFloat(pages.count - 1), max(0, index + (rtl ? distance : -distance) / max(1, width)))
-    }
-}
-
-private struct TabOffset: ViewModifier {
-    let drag: TabDrag
-    let position: Int
-    let width: CGFloat
-    let animated: Bool
-
-    func body(content: Content) -> some View {
-        content.offset(x: CGFloat(position) * width + (animated ? drag.distance : 0))
-            .animation(animated ? .smooth(duration: 0.26) : nil, value: position)
-    }
-}
-
-// Animate distance from the selected tab, then derive opacity per frame.
-// Two independent opacity animations would overlap the titles when settling.
-private struct HeadingFade: ViewModifier, Animatable {
-    var animatableData: CGFloat
-
-    func body(content: Content) -> some View {
-        let x = min(1, max(0, 1 - 2 * animatableData))
-        return content.opacity(Double(x * (2 - x)))
-    }
-}
-
-private struct TabHeading: ViewModifier {
-    let drag: TabDrag
-    let position: Int
-    let width: CGFloat
-    let animated: Bool
-
-    func body(content: Content) -> some View {
-        let distance = CGFloat(position) + (animated ? drag.distance / max(1, width) : 0)
-        let progress = min(1, max(-1, distance))
-        return content.modifier(HeadingFade(animatableData: abs(progress)))
-            .offset(x: animated ? 12 * progress : 0)
-            .animation(animated ? .smooth(duration: 0.26) : nil, value: position)
-    }
-}
-
 private struct CompletionCheck: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appeared = false
 
     var body: some View {
-        Image(systemName: "checkmark.circle.fill")
-            .font(.system(size: Design.mobileIcon))
+        Image(systemName: "checkmark.circle")
+            .font(.system(size: Design.mobileIcon)).controlSymbol()
             .scaleEffect(reduced || appeared ? 1 : 0.55)
             .onAppear {
                 if !reduced {
@@ -640,7 +588,7 @@ private struct QuickCapture<Trailing: View>: View {
         let detail = [task.dateLabel, task.details].filter { !$0.isEmpty }.joined(separator: " · ")
         return Button { details(task) } label: {
             HStack(spacing: 6) {
-                Image(systemName: task.day.isEmpty ? "tray" : "calendar")
+                Image(systemName: task.day.isEmpty ? "tray" : "calendar").controlSymbol()
                 Text(detail).lineLimit(2)
                 Image(systemName: "pencil").controlSymbol()
             }.font(Design.detailLabel).foregroundStyle(Design.focusSignal(scheme))
@@ -996,7 +944,7 @@ struct Agenda: View {
                     id != nil && store.notice?.completed == true && phase == .active
                 }
         #else
-            workspace
+            workspace.tint(accent)
                 #if FOCUS_SMOKE_TEST
                     .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
                     .onReceive(ClockRenderProbe.navigation) { action in
@@ -1026,10 +974,10 @@ struct Agenda: View {
                 if notice.completed {
                     CompletionCheck().foregroundStyle(accent).id(notice.id)
                 } else {
-                    Image(systemName: "checkmark.circle")
+                    Image(systemName: "checkmark.circle").controlSymbol()
                 }
             #else
-                Image(systemName: "checkmark.circle")
+                Image(systemName: "checkmark.circle").controlSymbol()
             #endif
         }
         let actions = HStack(spacing: 12) {
@@ -1422,10 +1370,16 @@ struct Agenda: View {
                         .playerPart(.chevron, full: true)
                 #endif
                 Spacer()
-                if store.plan.syncNeedsAttention { syncRecovery(compact: true) }
+                if store.plan.syncNeedsAttention {
+                    syncRecovery(compact: true)
+                        #if os(iOS)
+                        .playerPart(.sync, full: true)
+                        #endif
+                }
                 #if os(macOS)
                     Button { store.timerSheet = .capture } label: {
                         Label("Capture", systemImage: "tray.and.arrow.down").font(Design.actionLabel)
+                            .labelStyle(ControlLabelStyle())
                             .frame(minHeight: Design.controlTarget)
                     }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
                 #endif
@@ -1499,13 +1453,15 @@ struct Agenda: View {
         let back = Button {
             store.send("dismissBreak", ["target": prompt])
         } label: {
-            Label(Design.backToPlan, systemImage: "chevron.backward").frame(minHeight: Design.controlTarget)
+            Label(Design.backToPlan, systemImage: "chevron.backward").labelStyle(ControlLabelStyle())
+                .frame(minHeight: Design.controlTarget)
         }.foregroundStyle(muted)
         let content = LazyVStack(alignment: .leading, spacing: 12) {
                 #if os(macOS)
                     back
                 #endif
                 Label(store.promptAfterFocus ? "Focus complete" : Design.breakComplete, systemImage: "sun.max")
+                    .labelStyle(ControlLabelStyle())
                     .font(Design.actionLabel).foregroundStyle(Design.breakSignal(scheme)).padding(.top, 18)
                 Text(Design.whatsNext).font(Design.pageHeading)
                 if tasks.isEmpty { Text(Design.emptyDay).foregroundStyle(muted) }
@@ -1536,6 +1492,7 @@ struct Agenda: View {
                 HStack(spacing: 6) {
                     Button(action: startPomodoro) {
                         Label("\(store.timerLabel) without a task", systemImage: "timer")
+                            .labelStyle(ControlLabelStyle())
                             .foregroundStyle(tasks.isEmpty ? Color.white : accent)
                             .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                             .controlCapsule(tasks.isEmpty ? actionFill : Design.selection(scheme), scheme: scheme, primary: tasks.isEmpty)
@@ -1549,6 +1506,7 @@ struct Agenda: View {
                     }
                 } label: {
                     Label(Design.addTask, systemImage: "plus").font(Design.actionLabel).foregroundStyle(accent)
+                        .labelStyle(ControlLabelStyle())
                         .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                 }
         }.frame(maxWidth: 560).padding(20).frame(maxWidth: .infinity)
@@ -1578,7 +1536,7 @@ struct Agenda: View {
     private var addInTimerMenu: Bool {
         #if os(iOS)
             guard phone, let session = store.plan.session else { return false }
-            return !session.resting && !session.task.isEmpty
+            return typeSize.isAccessibilitySize || (!session.resting && !session.task.isEmpty)
         #else
             return false
         #endif
@@ -1614,7 +1572,7 @@ struct Agenda: View {
                     #if os(macOS)
                         addShortcut
                     #else
-                        if !showsDock && !addInTimerMenu { addShortcut }
+                        if !showsDock && !addInTimerMenu { addShortcut.modifier(PlayerDockFade(motion: player)) }
                     #endif
                 }.transition(swap)
                 if solo { Spacer(minLength: 0) }
@@ -1641,7 +1599,7 @@ struct Agenda: View {
     private var addShortcut: some View {
         let label = captureLabel
         return Button(action: showCapture) {
-            Image(systemName: "plus").font(.title3.weight(.medium)).controlSymbol().foregroundStyle(accent)
+            Image(systemName: "plus").font(.title3).controlSymbol().foregroundStyle(accent)
                 #if os(macOS)
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
                     .background(surface, in: RoundedRectangle(cornerRadius: 9))
@@ -1768,8 +1726,6 @@ struct Agenda: View {
     #if os(iOS)
     private func mobileHeading(width: CGFloat) -> some View {
         let pages = Destination.allCases
-        let current = pages.firstIndex(of: destination)!
-        let sign = direction == .leftToRight ? 1 : -1
         let gutter = desktop ? Design.desktopGutter : Design.mobileGutter
         let controls = (showSyncRecovery ? 3 : 2) + (backLabel == nil ? 0 : 1)
         let available = min(Design.desktopWidth, width - 2 * gutter) - CGFloat(controls) * actionSize
@@ -1786,13 +1742,11 @@ struct Agenda: View {
                 ZStack {
                     ForEach(pages, id: \.self) { page in
                         let active = page == destination
-                        let position = (pages.firstIndex(of: page)! - current) * sign
                         mobileTitle(page, available: available)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .disabled(!active).allowsHitTesting(active).accessibilityHidden(!active)
                             .environment(\.layoutDirection, direction)
-                            .modifier(TabHeading(drag: tabDrag, position: position, width: width,
-                                                 animated: showsDock && !reduceMotion))
+                            .modifier(TabHeading(drag: tabDrag, page: page, rtl: direction == .rightToLeft))
                             .environment(\.layoutDirection, .leftToRight)
                     }
                 }
@@ -1892,7 +1846,7 @@ struct Agenda: View {
                     .keyboardShortcut(",")
                 #endif
             } label: {
-                Image(systemName: "ellipsis").font(.title3).controlSymbol()
+                OverflowIcon()
                     .frame(width: actionSize, height: actionSize)
                     .foregroundStyle(Design.ink(scheme)).contentShape(Rectangle())
             }
@@ -1907,20 +1861,13 @@ struct Agenda: View {
 
     private func syncRecovery(compact: Bool) -> some View {
         let status = store.plan.syncLabel
-        let symbol: String
-        switch store.plan.status {
-        case "Check token": symbol = "key"
-        case "Offline": symbol = "icloud.slash"
-        case "Sending": symbol = "arrow.triangle.2.circlepath"
-        default: symbol = "exclamationmark.circle"
-        }
         return Button {
             capturing = false
             showSyncFirst = true
             settings = true
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: symbol).controlSymbol()
+                Image(systemName: store.plan.syncSymbol).controlSymbol()
                 #if os(macOS)
                     if !compact { Text(status).font(Design.detailLabel) }
                 #endif
@@ -1943,7 +1890,7 @@ struct Agenda: View {
                     HStack(spacing: 8) {
                         Text(anchor.formatted(.dateTime.month(.wide).year())).font(Design.sectionHeading.weight(.medium))
                             .multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.down").font(.footnote.weight(.medium)).foregroundStyle(muted)
+                        Image(systemName: "chevron.down").font(.footnote).controlSymbol().foregroundStyle(muted)
                             .rotationEffect(.degrees(pull.expanded ? 180 : 0)).animation(motion, value: pull.expanded)
                     }.frame(minHeight: Design.controlTarget)
                 }.accessibilityHint(hint).help(hint)
@@ -1989,6 +1936,7 @@ struct Agenda: View {
         return layout {
             Button(action: allUpcoming) {
                 Label("All upcoming", systemImage: "chevron.backward").font(Design.actionLabel)
+                    .labelStyle(ControlLabelStyle())
                     .foregroundStyle(accent).frame(minHeight: Design.controlTarget)
             }.buttonStyle(Press()).help("All upcoming")
             if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
@@ -2073,6 +2021,13 @@ struct Agenda: View {
             }.tint(accent).foregroundStyle(Design.ink(scheme))
                 .background { mobileShortcuts }
                 .accessibilityAction(.escape) { goBack() }
+                .onChange(of: destination, initial: true) { previous, page in
+                    tabDrag.settle(page, animated: previous != page && showsDock && !reduceMotion)
+                }
+                .onChange(of: showsDock && !reduceMotion && !expanded && !settings && phase == .active) { _, enabled in
+                    if !enabled { tabDrag.settle(destination, animated: false) }
+                }
+                .onDisappear { tabDrag.settle(destination, animated: false) }
         #endif
     }
 
@@ -2110,29 +2065,23 @@ struct Agenda: View {
 
         private func tabPages(size: CGSize) -> some View {
             let pages = Destination.allCases
-            let current = pages.firstIndex(of: destination)!
-            let sign = direction == .leftToRight ? 1 : -1
             let enabled = showsDock && !capturePresented && !expanded && !settings && phase == .active
             // Stable page identities retain vertical scroll and the selected
             // progress week. Only the foreground page participates in input.
             return ZStack {
                 ForEach(pages, id: \.self) { page in
                     let active = page == destination
-                    let position = (pages.firstIndex(of: page)! - current) * sign
                     mobilePage(page, size: size)
                         .frame(width: size.width).frame(maxHeight: .infinity)
                         .environment(\.tabPan, enabled && active ? swipeTab : nil)
                         .disabled(!active).allowsHitTesting(active).accessibilityHidden(!active)
                         .environment(\.layoutDirection, direction)
-                        .modifier(TabOffset(drag: tabDrag, position: position, width: size.width,
-                                            animated: showsDock && !reduceMotion))
+                        .modifier(TabOffset(drag: tabDrag, page: page, width: size.width,
+                                            rtl: direction == .rightToLeft))
                         // Drag translation is in physical window coordinates.
                         .environment(\.layoutDirection, .leftToRight)
                 }
             }.clipped()
-                .onChange(of: enabled) { _, _ in tabDrag.distance = 0 }
-                .onChange(of: destination) { _, _ in tabDrag.distance = 0 }
-                .onDisappear { tabDrag.distance = 0 }
         }
 
         private func swipeTab(_ gesture: UIPanGestureRecognizer) {
@@ -2143,21 +2092,23 @@ struct Agenda: View {
             let dx = gesture.translation(in: view.window).x
             let next = index + ((dx < 0) == (direction == .leftToRight) ? 1 : -1)
             switch gesture.state {
-            case .began, .changed:
+            case .began:
+                if !reduceMotion { tabDrag.begin() }
+                fallthrough
+            case .changed:
                 if !reduceMotion {
-                    if tabDrag.width != width { tabDrag.width = width }
-                    tabDrag.distance = pages.indices.contains(next) ? min(width, max(-width, dx)) : 0
+                    tabDrag.drag(to: pages.indices.contains(next) ? pages[next] : destination,
+                                 fraction: abs(dx) / width)
                 }
             case .ended:
                 let projected = dx + gesture.velocity(in: view.window).x * 0.16
                 if pages.indices.contains(next), abs(dx) > 20, dx * projected > 0, abs(projected) > width * 0.3 {
-                    tabDrag.distance = 0
                     openDestination(pages[next])
                     return
                 }
                 fallthrough
             default:
-                withAnimation(motion) { tabDrag.distance = 0 }
+                tabDrag.settle(destination, animated: !reduceMotion)
             }
         }
     #endif
@@ -2386,7 +2337,7 @@ struct Agenda: View {
     private func disclosure(_ label: String, count: Int, expanded: Bool, toggle: @escaping () -> Void) -> some View {
         Button(action: toggle) {
             HStack(spacing: 8) {
-                Image(systemName: "chevron.forward").font(.caption.weight(.medium)).frame(width: 14)
+                Image(systemName: "chevron.forward").font(.caption).controlSymbol().frame(width: 14)
                     .rotationEffect(.degrees(expanded ? (direction == .rightToLeft ? -90 : 90) : 0))
                 Text(label).font(Design.sectionHeading).foregroundStyle(Design.ink(scheme))
                 Text("\(count)").font(Design.detailLabel).monospacedDigit()
@@ -2417,6 +2368,7 @@ struct Agenda: View {
                 }
                 if empty && destination == .inbox && sections.completed.isEmpty {
                     Label(Design.emptyInbox, systemImage: "tray").font(Design.sectionHeading)
+                        .labelStyle(ControlLabelStyle())
                     Text(Design.inboxHint).foregroundStyle(muted)
                 }
                 if let featured = sections.featured {

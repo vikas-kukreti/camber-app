@@ -87,6 +87,34 @@ extension Notification.Name {
     static let monthRequest = Notification.Name("Camber.monthRequest")
 }
 
+extension Color {
+    func toward(_ color: Color, by fraction: CGFloat) -> Color {
+        if fraction == 0 { return self }
+        if fraction == 1 { return color }
+        let a = resolve(in: EnvironmentValues())
+        let b = color.resolve(in: EnvironmentValues())
+        func channel(_ from: Float, _ to: Float) -> Double { Double(from + (to - from) * Float(fraction)) }
+        return Color(red: channel(a.red, b.red), green: channel(a.green, b.green), blue: channel(a.blue, b.blue))
+    }
+}
+
+// SF Symbols' ellipsis uses heavy dots even at light weight. Share the
+// same face with the moving player so Menu styling cannot change its size.
+struct OverflowIcon: View {
+    var body: some View {
+        HStack(spacing: 4.5) {
+            ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 2.6, height: 2.6) }
+        }.frame(width: 22, height: 22).accessibilityHidden(true)
+    }
+}
+
+struct ControlLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label { configuration.title } icon: { configuration.icon.controlSymbol() }
+            .labelStyle(.titleAndIcon)
+    }
+}
+
 struct BackToPlan: View {
     let action: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -94,6 +122,7 @@ struct BackToPlan: View {
     var body: some View {
         Button(action: action) {
             Label(Design.backToPlan, systemImage: "chevron.down")
+                .labelStyle(ControlLabelStyle())
                 .font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
                 .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
         }.buttonStyle(Press())
@@ -571,6 +600,15 @@ struct SessionTime<Content: View>: View {
 }
 
 extension Plan {
+    var syncSymbol: String {
+        switch status {
+        case "Check token": return "key"
+        case "Offline": return "icloud.slash"
+        case "Sending": return "arrow.triangle.2.circlepath"
+        default: return "exclamationmark.circle"
+        }
+    }
+
     func phaseDetail(_ session: Session) -> String {
         if session.countUp { return "Count up" }
         let minutes = Int((session.end - session.start) / 60_000)
@@ -600,6 +638,7 @@ struct NextStep: View {
     var body: some View {
         Button(action: complete) {
             Label("\(Design.nextStep) · \(title)", systemImage: "circle")
+                .labelStyle(ControlLabelStyle())
                 .font(Design.detailLabel).lineLimit(typeSize.isAccessibilitySize ? nil : 2).multilineTextAlignment(.leading)
                 .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
         }.buttonStyle(Press()).accessibilityLabel("\(Design.nextStep): \(title)")
@@ -675,12 +714,14 @@ struct TimerCard: View {
                 } else {
                     Button { store.timerSheet = .note(task, session) } label: {
                         Label(task.resumeNoteAction, systemImage: "note.text")
+                            .labelStyle(ControlLabelStyle())
                             .frame(minHeight: Design.controlTarget)
                     }
                 }
                 Spacer(minLength: 0)
                 Button { store.stop(session) } label: {
-                    Label(session.stopLabel, systemImage: "stop").frame(minHeight: Design.controlTarget)
+                    Label(session.stopLabel, systemImage: "stop").labelStyle(ControlLabelStyle())
+                        .frame(minHeight: Design.controlTarget)
                 }.fixedSize()
             }.font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
                 .buttonStyle(Press()).padding(.horizontal, 20)
@@ -711,6 +752,7 @@ struct TimerCard: View {
     @ViewBuilder private var clock: some View {
         if !store.hideTime {
             SessionTime(session: session, end: store.plan.clockEnd(session)) { digits($0) }
+                .transition(.identity)
         }
     }
     private var duration: TimeInterval { max(1, Double(session.end - session.start) / 1000) }
@@ -721,8 +763,8 @@ struct TimerCard: View {
         } else {
             SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                 let fraction = min(1, remaining / (session.preparing ? 5 : duration))
-                Dial(fraction: fraction, signal: signal).id(session.phase).transition(.identity)
-            }
+                Dial(fraction: fraction, signal: signal)
+            }.transition(.identity)
         }
     }
     private var compactTime: some View {
@@ -749,6 +791,7 @@ struct TimerCard: View {
                         compactTime.foregroundStyle(signal)
                         if session.pause != nil, let task, !task.resumeNote.isEmpty {
                             Label(task.resumeNote, systemImage: "note.text")
+                                .labelStyle(ControlLabelStyle())
                                 .font(Design.detailLabel).lineLimit(1).foregroundStyle(Design.muted(scheme))
                                 .accessibilityLabel("\(Design.resumeNote): \(task.resumeNote)")
                         }
@@ -785,7 +828,7 @@ struct TimerCard: View {
                     handoff
                 #endif
             }.foregroundStyle(Design.ink(scheme))
-                .animation(reduced ? nil : Design.phaseMotion, value: session.style.phase)
+                .animation(reduced ? nil : Design.phaseMotion, value: phase)
         }
     }
 }
@@ -827,7 +870,6 @@ struct LedgerTime<Content: View>: View {
 }
 
 struct WorkedTime: View {
-    @Environment(\.colorScheme) private var scheme
     let entry: DayLog.Entry
     let log: DayLog
     let offset: Int64
@@ -835,7 +877,7 @@ struct WorkedTime: View {
     var body: some View {
         LedgerTime(running: entry.running, log: log, offset: offset) { delta in
             Text(Design.focused + " " + TimerStyle.clockText(Int((entry.displayMs + delta) / 1000)))
-                .font(Design.detailLabel).monospacedDigit().foregroundStyle(Design.detailInk(scheme))
+                .font(Design.detailLabel).monospacedDigit()
         }
     }
 }
@@ -859,7 +901,7 @@ struct FocusGoal: View {
                         .stroke(Design.focusSignal(scheme), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     if minutes >= goal {
-                        Image(systemName: "checkmark").font(.system(size: 11, weight: .medium))
+                        Image(systemName: "checkmark").font(.system(size: 11)).controlSymbol()
                             .foregroundStyle(Design.focusSignal(scheme))
                     } else {
                         Circle().fill(Design.focusSignal(scheme)).frame(width: 6, height: 6)
@@ -947,6 +989,11 @@ struct TaskRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var typeSize
     private var featured: Bool { focusMinutes != nil }
+    private var detailInk: Color { featured ? Design.featuredDetail(scheme) : Design.detailInk(scheme) }
+    private var titleInk: Color {
+        if featured { return Design.featuredInk(scheme) }
+        return task.done ? Design.muted(scheme) : Design.ink(scheme)
+    }
     private var small: Bool { compact || typeSize >= .xxLarge }
     private var estimate: String {
         guard let minutes = focusMinutes else { return "" }
@@ -993,12 +1040,12 @@ struct TaskRow: View {
             VStack(alignment: .leading, spacing: featured ? 5 : 3) {
                 if featured {
                     Text("\(Design.nextUp) · \(estimate)").font(Design.detailLabel.weight(.medium))
-                        .foregroundStyle(Design.focusSignal(scheme))
+                        .foregroundStyle(Design.featuredSignal(scheme))
                 }
                 Text(task.title)
                     .font(featured ? .system(size: titleSize, weight: .semibold, design: .rounded) : Design.taskHeading)
                     .lineSpacing(2).strikethrough(task.done)
-                    .foregroundStyle(task.done ? Design.muted(scheme) : Design.ink(scheme))
+                    .foregroundStyle(titleInk)
                 if overdue || !detail.isEmpty || !task.notes.isEmpty {
                     HStack(spacing: 5) {
                         if overdue || !detail.isEmpty {
@@ -1009,14 +1056,16 @@ struct TaskRow: View {
                             Image(systemName: "note.text").controlSymbol().accessibilityLabel("Notes")
                         }
                     }.font(Design.detailLabel)
-                        .foregroundStyle(Design.detailInk(scheme))
+                        .foregroundStyle(detailInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !task.resumeNote.isEmpty && !task.done {
                     Label(task.resumeNote, systemImage: "note.text").lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                        .font(Design.detailLabel).foregroundStyle(Design.focusSignal(scheme))
+                        .labelStyle(ControlLabelStyle())
+                        .font(Design.detailLabel)
+                        .foregroundStyle(featured ? Design.featuredDetail(scheme) : Design.focusSignal(scheme))
                 }
-                worked
+                if let worked { worked.foregroundStyle(detailInk) }
             }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
                 .contentShape(Rectangle())
@@ -1029,9 +1078,9 @@ struct TaskRow: View {
             let target: CGFloat = small ? 54 : 66
             Image(systemName: "play.fill").resizable().scaledToFit()
                 .frame(width: small ? 13 : 15, height: small ? 15 : 17)
-                .foregroundStyle(Design.canvas(scheme)).offset(x: 1)
+                .foregroundStyle(Design.featuredField(scheme)).offset(x: 1)
                 .frame(width: size, height: size)
-                .background(Design.focusSignal(scheme), in: Circle())
+                .background(Design.featuredSignal(scheme), in: Circle())
                 .frame(width: target, height: target)
         } else {
             Image(systemName: "play.fill").font(.system(size: 13))
@@ -1044,16 +1093,18 @@ struct TaskRow: View {
 
     @ViewBuilder private func surface<Content: View>(_ content: Content) -> some View {
         if featured {
-            let gradient = LinearGradient(colors: [.clear, Design.focusSignal(scheme).opacity(hovered ? 0.16 : 0.09)],
-                                          startPoint: .leading, endPoint: .trailing)
             content.frame(minHeight: small ? 88 : 110)
                 .background {
-                    RoundedRectangle(cornerRadius: Design.bannerRadius).fill(Design.focusField(scheme))
-                        .overlay { RoundedRectangle(cornerRadius: Design.bannerRadius).fill(gradient) }
+                    RoundedRectangle(cornerRadius: Design.bannerRadius).fill(Design.featuredField(scheme))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: Design.bannerRadius)
+                                .fill(Design.featuredSignal(scheme).opacity(hovered ? 0.07 : 0))
+                        }
                 }
                 .overlay {
                     if selected {
-                        RoundedRectangle(cornerRadius: Design.bannerRadius).strokeBorder(.tint, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: Design.bannerRadius)
+                            .strokeBorder(Design.featuredSignal(scheme), lineWidth: 2)
                             .allowsHitTesting(false)
                     }
                 }
@@ -1099,7 +1150,7 @@ struct TaskRow: View {
     }
 
     private var content: some View {
-        let muted = Design.muted(scheme)
+        let muted = featured ? Design.featuredDetail(scheme) : Design.muted(scheme)
         let stacked = typeSize.isAccessibilitySize
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Design.taskGap))
                              : AnyLayout(HStackLayout(spacing: Design.taskGap))

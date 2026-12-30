@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Camber</string>
-    <color name="primary">#162639</color>
-    <color name="deep">#030913</color>
-    <color name="highlight">#76FFB8</color>
-    <color name="paper">#F5FAFF</color>
+    <color name="primary">#03180C</color>
+    <color name="deep">#01160C</color>
+    <color name="highlight">#A2F5AD</color>
+    <color name="paper">#F4FBF6</color>
 </resources>

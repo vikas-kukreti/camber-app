@@ -17,7 +17,7 @@ sealed partial class Agenda
 
     static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
     {
-        var icon = Glyph(glyph, Muted, 18);
+        var icon = glyph == Symbol.More ? Glyph(glyph, Ink) : Glyph(glyph, Muted, 18);
         var button = Btn(icon, null, Brushes.Transparent);
         button.Padding = new Thickness(2);
         button.ToolTip = name;
@@ -39,9 +39,9 @@ sealed partial class Agenda
     FrameworkElement TaskStart(JsonNode task, int? featuredMinutes = null)
     {
         bool primary = featuredMinutes.HasValue;
-        var triangle = Glyph(Symbol.Play, primary ? Paper : TaskPlayInk, primary ? 24 : 17);
+        var triangle = Glyph(Symbol.Play, primary ? FeaturedField : TaskPlayInk, primary ? 24 : 17);
         var face = new Border { Width = 36, Height = 36,
-            CornerRadius = new CornerRadius(24), Background = primary ? Accent : TaskPlay, Child = triangle };
+            CornerRadius = new CornerRadius(24), Background = primary ? FeaturedSignal : TaskPlay, Child = triangle };
         var play = Btn(face, () => Act("start", task), Brushes.Transparent);
         if (primary)
         {
@@ -64,6 +64,7 @@ sealed partial class Agenda
         };
         if (session == null) choices.Add(("Choose duration…", () => ChooseDuration(task)));
         var options = MenuButton(Symbol.Down, $"Focus options for {task["title"]}", choices.ToArray());
+        if (primary) options.Content = Glyph(Symbol.Down, FeaturedDetail, 18);
         TrackFocus(options, (task["id"]!.ToString(), "options"));
         return new StackPanel { Orientation = Orientation.Horizontal, Children = { play, options } };
     }

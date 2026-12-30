@@ -106,7 +106,7 @@ struct UpcomingList: View {
                         Text(planned.isEmpty ? stamp : "\(stamp) · \(planned)")
                     }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Image(systemName: "chevron.forward").font(.caption.weight(.medium)).foregroundStyle(accent)
+                Image(systemName: "chevron.forward").font(.caption).controlSymbol().foregroundStyle(accent)
             }
             .font(detail).foregroundStyle(muted).multilineTextAlignment(.leading)
             .frame(minHeight: Design.controlTarget)

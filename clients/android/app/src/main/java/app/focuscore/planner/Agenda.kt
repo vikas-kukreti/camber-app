@@ -1720,7 +1720,7 @@ class Agenda : Surfaces() {
                                     setImageDrawable(icon(R.drawable.chevron, muted))
                                     rotation = if (collapsed) -90f else 0f
                                 },
-                                24,
+                                Design.mobileIcon,
                             )
                             isFocusable = true
                             accessibilityDelegate = buttonRole
@@ -1802,6 +1802,7 @@ class Agenda : Surfaces() {
     private inner class TaskRow(
         val view: View, val task: JSONObject, val title: TextView, val caption: TextView,
         val play: ImageButton?, val work: TextView?, val metadata: TextView?,
+        val ring: ImageView?, val resume: TextView?,
     ) {
         private var style: RowStyle? = null
 
@@ -1820,7 +1821,21 @@ class Agenda : Surfaces() {
             val size = if (feature && !dense) 72 else if (feature) 60 else 48
             val inset = if (dense) (if (feature) 5 else 1) else if (feature) 10 else 4
             view.setPaddingRelative(dp(4), dp(inset), dp(inset), dp(inset))
-            val tint = if (switching) muted else if (primary) paper else Design.taskPlayInk(dark)
+            val tint = if (switching) muted else if (primary) Design.featuredField(dark) else Design.taskPlayInk(dark)
+            // A cached row can gain or lose Up next when a timer starts or a
+            // suggestion changes. Restore every foreground on the same views.
+            if (primary != (previous?.mode != null)) {
+                val detail = if (primary) Design.featuredDetail(dark) else Design.taskDetail(dark)
+                val outline = if (primary) Design.featuredSignal(dark) else accent
+                title.setTextColor(if (primary) Design.featuredInk(dark) else ink)
+                metadata?.setTextColor(detail)
+                work?.setTextColor(detail)
+                resume?.setTextColor(if (primary) detail else muted)
+                ring?.background?.setTint(if (primary) detail else muted)
+                (ring?.parent as? View)?.buttonFocus(outline)
+                (title.parent as View).buttonFocus(outline, 12)
+                play.buttonFocus(outline)
+            }
             val minutes = when (mode) {
                 null, FocusDefault.CountUp -> 0
                 else -> mode.minutes(task)
@@ -1856,7 +1871,7 @@ class Agenda : Surfaces() {
             }
             val oval = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(if (primary) accent else Design.taskPlay(dark))
+                setColor(if (primary) Design.featuredSignal(dark) else Design.taskPlay(dark))
             }
             play.background = android.graphics.drawable.InsetDrawable(oval, dp((size - face) / 2))
             play.scaleType = ImageView.ScaleType.FIT_CENTER
@@ -1874,8 +1889,10 @@ class Agenda : Surfaces() {
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
         val title = t.getString("title")
         var play: ImageButton? = null
+        var ring: ImageView? = null
+        var resume: TextView? = null
         val titleLabel = label(title, Design.mobileTaskTitle, if (t.getBoolean("done")) muted else ink)
-        val caption = label("", Design.metadata, accent).apply {
+        val caption = label("", Design.metadata, Design.featuredSignal(dark)).apply {
             paint.isFakeBoldText = true
             setPadding(0, 0, 0, dp(if (compactHeight) 2 else 4))
             visibility = View.GONE
@@ -1904,7 +1921,8 @@ class Agenda : Surfaces() {
                         contentDescription = if (done) "Reopen $title" else "Complete $title"
                         addView(
                             ImageView(this@Agenda).apply {
-                                background = shape(Color.TRANSPARENT, 14, muted)
+                                background = icon(R.drawable.task_ring, muted)
+                                ring = this
                                 if (done) setImageDrawable(icon(R.drawable.check, muted))
                             },
                             FrameLayout.LayoutParams(dp(Design.mobileIcon), dp(Design.mobileIcon), Gravity.CENTER),
@@ -1946,6 +1964,7 @@ class Agenda : Surfaces() {
                     if (!done) {
                         val note = t.optString("resumeNote")
                         if (note.isNotBlank() && !preview) add(label(note, Design.metadata, muted).apply {
+                            resume = this
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                         }, gap = 4)
@@ -2011,7 +2030,7 @@ class Agenda : Surfaces() {
                     4,
                 )
         }
-        return TaskRow(view, t, titleLabel, caption, play, work, metadata)
+        return TaskRow(view, t, titleLabel, caption, play, work, metadata, ring, resume)
     }
 
     private fun TextView.showDetails(summary: String, task: JSONObject, focusMinutes: Int? = null,
@@ -2180,7 +2199,6 @@ class Agenda : Surfaces() {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 background = shape(accent, Design.mobileIcon / 2)
                 setImageDrawable(icon(R.drawable.check, paper))
-                pad(3)
                 if (ValueAnimator.areAnimatorsEnabled()) {
                     scaleX = .55f
                     scaleY = .55f

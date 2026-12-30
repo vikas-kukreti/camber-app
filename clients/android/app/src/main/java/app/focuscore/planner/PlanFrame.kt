@@ -35,6 +35,15 @@ internal class PlanFrame(
     private var headerBottom = 0
     private var footerTop = 0
     private var followingKeyboard = false
+    // System bars reserve space for controls, but the list and its blur
+    // continue behind the gesture handle. Only the keyboard covers the list.
+    private var keyboardBottom = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+    internal val backdropBottom get() = (height - keyboardBottom).coerceAtLeast(0)
     private val shield = object : View(host) {
         override fun dispatchTouchEvent(event: MotionEvent) = event.y < headerBottom || event.y >= footerTop
     }
@@ -81,6 +90,13 @@ internal class PlanFrame(
         super.onDetachedFromWindow()
     }
 
+    override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= 30 && !followingKeyboard) {
+            keyboardBottom = insets.getInsets(WindowInsets.Type.ime()).bottom
+        }
+        return super.dispatchApplyWindowInsets(insets)
+    }
+
     fun applyInsets(left: Int, top: Int, right: Int, bottom: Int) {
         // Android sends the end state before the first frame of an IME animation.
         if (followingKeyboard) return
@@ -105,6 +121,7 @@ internal class PlanFrame(
                 if (!followingKeyboard) return insets
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 val keyboard = insets.getInsets(ime).bottom
+                keyboardBottom = keyboard
                 // The keyboard covers the dock first. Only then should it push the
                 // composer upward. Never reserve both the dock and the keyboard.
                 val space = if (host.compactHeight) 0 else host.dp(Design.mobileTarget + 20)
@@ -166,7 +183,7 @@ internal class PlanFrame(
         val backdrop = frost?.takeIf {
             canvas.isHardwareAccelerated && pager.width > 0 && footerTop > headerBottom + headerFade + fade
         }
-        val visibleBottom = height - paddingBottom
+        val visibleBottom = backdropBottom
         val result: Boolean
         if (Build.VERSION.SDK_INT >= 31 && backdrop != null) {
             val recording = backdrop.begin(width, height)
@@ -191,7 +208,7 @@ internal class PlanFrame(
         bottomShade.setBounds(0, footerTop - fade, width, footerTop)
         bottomShade.draw(canvas)
         canvas.drawColorBand(host.paper, footerTop, visibleBottom, controlsOpacity)
-        canvas.drawColorBand(host.paper, visibleBottom, height, 255)
+        if (visibleBottom < height) canvas.drawColorBand(host.paper, visibleBottom, height, 255)
         return result
     }
 

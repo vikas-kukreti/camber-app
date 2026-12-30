@@ -3,12 +3,12 @@
   <desc>A desktop planner and an Android notification both show 17:42 remaining on the task Write project brief.</desc>
   <defs>
     <linearGradient id="wall" x2=".8" y2="1">
-      <stop stop-color="#edeff4"/>
-      <stop offset="1" stop-color="#b8c7e0"/>
+      <stop stop-color="#edf4ef"/>
+      <stop offset="1" stop-color="#b8d8c3"/>
     </linearGradient>
     <linearGradient id="screen" x2=".2" y2="1">
-      <stop stop-color="#edf3ff"/>
-      <stop offset="1" stop-color="#809bc8"/>
+      <stop stop-color="#ebf6ee"/>
+      <stop offset="1" stop-color="#81b797"/>
     </linearGradient>
     <clipPath id="frame"><rect width="1080" height="604" rx="32"/></clipPath>
     <clipPath id="phone"><rect x="775" y="93" width="254" height="482" rx="35"/></clipPath>
@@ -20,7 +20,7 @@
       text { font-family: "Google Sans", Inter, Roboto, system-ui, sans-serif; fill: #202124; font-size: 17px; font-weight: 400 }
       .caption { font-size: 15px; fill: #53565b }
       .light { fill: #e3e3e3 }
-      .accent { fill: #8ab4ff }
+      .accent { fill: #83d5a6 }
       .large { font-size: 34px }
     </style>
   </defs>
@@ -49,14 +49,14 @@
     </g>
     <text x="96" y="195" class="caption">Tuesday, June 9</text>
     <text x="728" y="195" class="caption" text-anchor="end">55 min planned</text>
-    <rect x="96" y="212" width="632" height="141" rx="20" fill="#161a21"/>
-    <circle cx="125" cy="241" r="7.5" fill="none" stroke="#8ab4ff" stroke-width="1.5"/>
-    <path d="M125 237v5l3 1m-6-13h6" fill="none" stroke="#8ab4ff" stroke-width="1.5" stroke-linecap="round"/>
+    <rect x="96" y="212" width="632" height="141" rx="20" fill="#0f2319"/>
+    <circle cx="125" cy="241" r="7.5" fill="none" stroke="#83d5a6" stroke-width="1.4"/>
+    <path d="M125 237v5l3 1m-6-13h6" fill="none" stroke="#83d5a6" stroke-width="1.4" stroke-linecap="round"/>
     <text x="143" y="247" class="accent">Focusing</text>
     <text x="118" y="282" class="light" style="font-size:24px">Write project brief</text>
     <text x="116" y="333" class="large light" style="font-size:46px">17:42</text>
     <path d="M684 240l9-9m-7 0h7v7m-5 8-9 9m7 0h-7v-7" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="509" y="291" width="98" height="40" rx="20" fill="#8ab4ff"/>
+    <rect x="509" y="291" width="98" height="40" rx="20" fill="#83d5a6"/>
     <rect x="618" y="291" width="86" height="40" rx="20" fill="#28282a" stroke="#353537"/>
     <text x="558" y="317" text-anchor="middle">Pause</text>
     <text x="661" y="317" text-anchor="middle" class="light">Stop</text>
@@ -74,16 +74,16 @@
     <g clip-path="url(#phone)">
       <rect x="775" y="93" width="254" height="482" fill="url(#screen)"/>
       <path d="M765 545Q810 262 1040 170V600H765Z" fill="#fff" opacity=".22"/>
-      <path d="M754 546Q909 535 1044 287V600H754Z" fill="#6387be"/>
-      <path d="M752 601Q986 420 1063 436V600Z" fill="#34558d"/>
-      <path d="M778 605Q901 561 1046 488V602Z" fill="#183057"/>
+      <path d="M754 546Q909 535 1044 287V600H754Z" fill="#5d9975"/>
+      <path d="M752 601Q986 420 1063 436V600Z" fill="#367452"/>
+      <path d="M778 605Q901 561 1046 488V602Z" fill="#104b33"/>
     </g>
     <circle cx="902" cy="111" r="6" fill="#161a21"/>
     <text x="902" y="164" text-anchor="middle" class="caption">Tue, Jun 9</text>
     <text x="902" y="228" text-anchor="middle" style="font-size:64px">10:07</text>
     <rect x="785" y="259" width="234" height="148" rx="23" fill="#f6f6f7" fill-opacity=".96" stroke="#e3e4e7"/>
     <g transform="translate(798 273) scale(.053)">
-      <!-- mark --><g stroke="#162639" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M371.84 142.16 A161 161 0 1 0 371.84 369.84" stroke-width="57" opacity="1"/>
+      <!-- mark --><g stroke="#03180C" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M371.84 142.16 A161 161 0 1 0 371.84 369.84" stroke-width="57" opacity="1"/>
 <path d="M423.86 195.63 L396.14 205.72" stroke-width="18" opacity=".4"/>
 <path d="M431.82 225.35 L402.77 230.47" stroke-width="18" opacity=".62"/>
 <path d="M434.5 256 L405 256" stroke-width="18" opacity="1"/>
@@ -95,8 +95,8 @@
     <text x="1002" y="292" text-anchor="end">17:42</text>
     <text x="803" y="327">Write project brief</text>
     <text x="803" y="350" class="caption">Focusing</text>
-    <text x="803" y="387" style="fill:#1956af">Pause</text>
-    <text x="879" y="387" style="fill:#1956af">Stop</text>
+    <text x="803" y="387" style="fill:#115c3b">Pause</text>
+    <text x="879" y="387" style="fill:#115c3b">Stop</text>
     <rect x="857" y="560" width="90" height="5" rx="2.5" fill="#fff"/>
   </g>
 </svg>

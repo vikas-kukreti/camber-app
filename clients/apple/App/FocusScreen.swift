@@ -45,15 +45,18 @@ struct FocusScreen: View {
                 .font(.custom("GoogleSans-Regular", fixedSize: wide ? 54 : 100))
                 .monospacedDigit().tracking(wide ? -1 : -3)
                 .lineLimit(1).minimumScaleFactor(0.3)
+                .contentTransition(.identity)
                 .accessibilityLabel(session.timeDescription(seconds))
-            if !session.countUp && !session.preparing {
+            if !session.countUp {
                 let duration = max(1, Double(session.end - session.start) / 1000)
+                let elapsed = session.preparing ? 0 : min(1, max(0, 1 - remaining / duration))
                 Capsule().fill(Design.selection(scheme))
                     .overlay {
                         Capsule().fill(signal)
-                            .scaleEffect(x: CGFloat(max(0, 1 - remaining / duration)), y: 1, anchor: .leading)
+                            .scaleEffect(x: CGFloat(elapsed), y: 1, anchor: .leading)
                     }
                     .frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
+                    .opacity(session.preparing ? 0 : 1)
                     .padding(.horizontal, 30).accessibilityHidden(true)
             }
         }
@@ -64,7 +67,7 @@ struct FocusScreen: View {
             Text(phase).font(.custom("GoogleSans-Regular", size: Design.metadata, relativeTo: .subheadline))
                 .foregroundStyle(signal).padding(.horizontal, 14).padding(.vertical, 6)
                 .background(session.style.field(scheme), in: Capsule())
-                .animation(reduced ? nil : .timingCurve(0.32, 0.72, 0, 1, duration: 0.26), value: phase)
+                .contentTransition(.identity)
             Text(session.displayTitle)
                 .font(.custom("GoogleSans-Regular", size: wide ? 21 : Design.timerTitle, relativeTo: .title))
                 #if os(iOS)
@@ -80,13 +83,15 @@ struct FocusScreen: View {
                 if let task, !task.resumeNote.isEmpty {
                     Button { store.timerSheet = .note(task, session) } label: {
                         Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(.subheadline)
+                            .labelStyle(ControlLabelStyle())
                     }.foregroundStyle(Design.muted(scheme)).help(Design.editResumeNote)
                 }
                 step
             }
             if !store.hideTime {
                 SessionTime(session: session, end: store.plan.clockEnd(session)) { clock($0) }
-                Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme))
+                    .transition(.identity)
+                Text(detail).font(.subheadline).foregroundStyle(Design.muted(scheme)).transition(.identity)
             }
         }.multilineTextAlignment(.center)
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 20)
@@ -112,6 +117,7 @@ struct FocusScreen: View {
                     if let task {
                         Button { store.timerSheet = .note(task, session) } label: {
                             Label(task.resumeNoteAction, systemImage: "note.text")
+                                .labelStyle(ControlLabelStyle())
                                 .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                         }
                     }
@@ -146,6 +152,8 @@ struct FocusScreen: View {
             }
         }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)
             .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
+            .animation(reduced ? nil : Design.phaseMotion, value: phase)
+            .animation(reduced ? nil : Design.phaseMotion, value: store.hideTime)
     }
 }
 #endif

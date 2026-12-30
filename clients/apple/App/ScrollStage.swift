@@ -5,12 +5,13 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     let shape: S
     let tint: Double
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque {
+                if opaque || contrast == .increased {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -31,9 +32,8 @@ extension View {
 }
 
 #if os(iOS)
-    // Keep the controls in the keyboard-safe region. Only the scrolling layer
-    // extends to the screen/sheet edges. Its margins include the system insets
-    // exactly once (the keyboard replaces the home indicator).
+    // Keep controls keyboard-safe. Extend the scroll view and backdrop to
+    // the edges; the content margins count the system insets exactly once.
     struct ScrollStage<Header: View, Footer: View, Pages: View>: View {
         var floatingFooter = false
         @ViewBuilder let header: () -> Header
@@ -43,6 +43,7 @@ extension View {
         @State private var bottom: CGFloat = 0
         @Environment(\.colorScheme) private var scheme
         @Environment(\.accessibilityReduceTransparency) private var opaque
+        @Environment(\.colorSchemeContrast) private var contrast
 
         var body: some View {
             GeometryReader { safe in
@@ -74,12 +75,22 @@ extension View {
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
                 .background {
                     let canvas = Design.canvas(scheme)
-                    if opaque {
+                    if opaque || contrast == .increased {
                         canvas.ignoresSafeArea(.container, edges: edge)
                     } else if floatingFooter && edge == .bottom {
-                        // The individual controls sample the scrolling rows directly.
-                        LinearGradient(colors: [.clear, canvas.opacity(0.42)], startPoint: .top, endPoint: .bottom)
-                            .ignoresSafeArea(.container, edges: edge)
+                        // One live backdrop under the gaps and home indicator.
+                        // Extend the combined material, tint and fade, leaving
+                        // the keyboard and measured footer height untouched.
+                        Rectangle().fill(.thinMaterial)
+                            .overlay { canvas.opacity(0.36) }
+                            .mask {
+                                VStack(spacing: 0) {
+                                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 12)
+                                    Color.black
+                                }
+                            }
+                            .ignoresSafeArea(.container, edges: .bottom)
                     } else {
                         Rectangle().fill(.regularMaterial).overlay(canvas.opacity(0.24))
                             .ignoresSafeArea(.container, edges: edge)

@@ -7,8 +7,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class PlanTab(val title: String, val icon: Int) {
@@ -31,17 +29,10 @@ internal class PlanDock(
     private val gap = host.dp(5)
     private val target = host.dp(Design.mobileTarget)
     private var selected: PlanTab? = null
-    private var slots = PlanTab.Day
+    private var settling = false
     private var from = PlanTab.Day
     private var to = PlanTab.Day
     private var progress = 1f
-    // Move the extra space only as the two captions trade places. This must be
-    // symmetric: catching a glide can swap its endpoints at the same frame.
-    private val shift: Float
-        get() {
-            val t = ((progress - .36f) / .28f).coerceIn(0f, 1f)
-            return t * t * (3 - 2 * t)
-        }
     private val tabs = PlanTab.entries.map { destination ->
         with(host) {
             row().apply {
@@ -57,7 +48,7 @@ internal class PlanDock(
                 square(ImageView(host).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     setImageDrawable(host.icon(destination.icon, host.muted))
-                }, 22)
+                }, Design.mobileIcon)
                 add(label(destination.title, Design.metadata, accent).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     alpha = 0f
@@ -68,8 +59,11 @@ internal class PlanDock(
                         setAutoSizeTextTypeUniformWithConfiguration(10, Design.metadata, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                     setPaddingRelative(gap, 0, 0, 0)
                 })
-                setOnClickListener { open(destination) }
-                focusPress()
+                setOnClickListener {
+                    // A repeat tap during a glide must not reset the pager to
+                    // its endpoint. Keep the usual scroll-to-top at rest.
+                    if (from == to || destination != selected) open(destination)
+                }
             }
         }.also { addView(it, LayoutParams(LayoutParams.WRAP_CONTENT, target)) }
     }
@@ -103,17 +97,12 @@ internal class PlanDock(
         transition(current, destination ?: current, fraction.coerceIn(0f, 1f))
     }
 
-    fun transition(from: PlanTab, to: PlanTab, progress: Float) {
-        if (this.from == from && this.to == to && this.progress == progress) return
+    fun transition(from: PlanTab, to: PlanTab, progress: Float, settling: Boolean = false) {
+        if (this.from == from && this.to == to && this.progress == progress && this.settling == settling) return
         this.from = from
         this.to = to
-        this.progress = progress
-        // Keep touch targets still during a drag. Commit their new bounds
-        // only once the pager settles, including when motion is disabled.
-        if (from == to && slots != to) {
-            slots = to
-            if (width > 0) layoutTabs()
-        }
+        this.progress = progress.coerceIn(0f, 1f)
+        this.settling = settling
         place()
         invalidate()
     }
@@ -132,33 +121,69 @@ internal class PlanDock(
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        layoutTabs()
-        place()
+        place(layout = true)
     }
 
     private fun boundary(index: Int, selection: PlanTab): Float {
         val available = width - paddingLeft - paddingRight
         val expanded = maxOf(available / tabs.size.toFloat(), tabs[selection.ordinal].measuredWidth.toFloat())
         val other = (available - expanded) / (tabs.size - 1)
-        val offset = if (index <= selection.ordinal) index * other else (index - 1) * other + expanded
-        return if (layoutDirection == LAYOUT_DIRECTION_RTL) width - paddingRight - offset else paddingLeft + offset
+        return if (index <= selection.ordinal) index * other else (index - 1) * other + expanded
     }
+
+    // Work from the logical start edge, mirroring the completed geometry once.
+    private fun physical(x: Float) =
+        if (layoutDirection == LAYOUT_DIRECTION_RTL) width - paddingRight - x else paddingLeft + x
 
     private fun center(index: Int, selection: PlanTab) =
         (boundary(index, selection) + boundary(index + 1, selection)) * .5f
 
-    private fun layoutTabs() {
-        var edge = boundary(0, slots).roundToInt()
+    private fun blend(a: Float, b: Float, t: Float = progress) = a + (b - a) * t
+
+    private fun iconCenter(i: Int, selection: PlanTab): Float {
+        val word = if (i == selection.ordinal) tabs[i].getChildAt(1).measuredWidth else 0
+        return center(i, selection) - word * .5f
+    }
+
+    // How far can the icons move before this word would meet its neighbour
+    // (or the end of the dock)? Only narrow layouts need to limit their travel.
+    private fun captionTravel(owner: PlanTab, other: PlanTab): Float {
+        val i = owner.ordinal
+        val icon = tabs[i].getChildAt(0).measuredWidth
+        val word = tabs[i].getChildAt(1).measuredWidth
+        fun room(selection: PlanTab): Float {
+            val end = if (i == tabs.lastIndex) (width - paddingLeft - paddingRight).toFloat()
+                else iconCenter(i + 1, selection) - icon * .5f - gap
+            return end - iconCenter(i, selection) - icon * .5f
+        }
+        val start = room(owner)
+        val finish = room(other)
+        return if (finish >= start) .4f else ((start - word) / (start - finish)).coerceIn(0f, .4f)
+    }
+
+    private fun layoutTabs(travel: Float) {
+        var edge = physical(0f).roundToInt()
         for (i in tabs.indices) {
-            val next = boundary(i + 1, slots).roundToInt()
+            val next = physical(blend(boundary(i + 1, from), boundary(i + 1, to), travel)).roundToInt()
             tabs[i].layout(minOf(edge, next), paddingTop, maxOf(edge, next), paddingTop + target)
             edge = next
         }
     }
 
-    private fun place() {
+    private fun place(layout: Boolean = false) {
         if (width == 0) return
-        val position = shift
+        // Interpolate the whole row together so no icon reverses or jumps
+        // when a large caption hands its space to the next one.
+        val leave = captionTravel(from, to)
+        val arrive = 1f - captionTravel(to, from)
+        val travel = when {
+            progress < .4f -> leave * (progress / .4f)
+            progress > .6f -> 1f - (1f - arrive) * ((1f - progress) / .4f)
+            else -> blend(leave, arrive, (progress - .4f) / .2f)
+        }
+        // Keep targets still under a gesture. During a glide a second tap
+        // should hit the icon where it is now, even on a narrow phone.
+        if (layout || settling || from == to) layoutTabs(travel)
         for (i in tabs.indices) {
             val tab = tabs[i]
             val emphasis = when (i) {
@@ -168,16 +193,11 @@ internal class PlanDock(
             }
             val icon = tab.getChildAt(0) as ImageView
             val label = tab.getChildAt(1)
-            // Keep the word at its reading size throughout a reversible swipe.
-            val x = center(i, from) * (1f - position) + center(i, to) * position
-            val offset = x - tab.left - tab.width * .5f
-            val collapse = ((.56f - emphasis) / .15f).coerceIn(0f, 1f)
-            icon.translationX = offset + (tab.width - icon.left - icon.right) * .5f * collapse
-            val opacity = ((emphasis - .56f) / .15f).coerceIn(0f, 1f)
-            label.translationX = offset
-            icon.scaleX = 1f + .06f * emphasis
-            icon.scaleY = icon.scaleX
+            val x = blend(iconCenter(i, from), iconCenter(i, to), travel)
+            icon.x = physical(x) - tab.left - icon.width * .5f
+            label.x = physical(x + (icon.width + label.width) * .5f) - tab.left - label.width * .5f
             icon.drawable?.setTint(tint.evaluate(emphasis, host.muted, host.accent) as Int)
+            val opacity = (emphasis * 2.5f - 1.5f).coerceIn(0f, 1f)
             label.alpha = opacity
             label.visibility = if (opacity == 0f) INVISIBLE else VISIBLE
         }
@@ -188,36 +208,11 @@ internal class PlanDock(
         val a = tabs[from.ordinal]
         val b = tabs[to.ordinal]
         val radius = (height - paddingTop - paddingBottom) / 2f
-        val position = shift
-        fun draw(center: Float, half: Float, opacity: Float) {
-            pill.alpha = (34 * opacity).roundToInt()
-            canvas.drawRoundRect(center - half, paddingTop.toFloat(), center + half,
-                (height - paddingBottom).toFloat(), radius, radius, pill)
-        }
-        if (abs(from.ordinal - to.ordinal) > 1) {
-            // A direct jump never selects the intervening tabs. Crossfade
-            // between the two actual controls, keeping each tint on its icon.
-            fun highlight(tab: LinearLayout, opacity: Float) {
-                if (opacity <= 0f) return
-                val icon = tab.getChildAt(0)
-                val label = tab.getChildAt(1)
-                val extension = label.width * label.alpha * .5f
-                val x = tab.left + icon.x + icon.width * .5f
-                val half = radius + (tab.measuredWidth * .5f - radius) * label.alpha
-                draw(if (layoutDirection == LAYOUT_DIRECTION_RTL) x - extension else x + extension, half, opacity)
-            }
-            highlight(a, 1f - position)
-            highlight(b, position)
-            return
-        }
-        val start = center(from.ordinal, from)
-        val end = center(to.ordinal, to)
-        val center = start + (end - start) * position
-        // Contract in transit, then expand to fit the incoming caption.
-        val width = a.measuredWidth * (1f - position) + b.measuredWidth * position
-        // Ease the width at both ends so two consecutive legs meet smoothly.
-        val contraction = if (from == to) 0f else 4f * position * (1f - position)
-        val half = width * .5f + (radius - width * .5f) * contraction * contraction
-        draw(center, half, 1f)
+        // The pager already eased this fraction. One uninterrupted capsule
+        // follows it even when the page pair spans the whole dock.
+        val x = physical(blend(center(from.ordinal, from), center(to.ordinal, to)))
+        val half = blend(a.measuredWidth.toFloat(), b.measuredWidth.toFloat()) * .5f
+        canvas.drawRoundRect(x - half, paddingTop.toFloat(), x + half,
+            (height - paddingBottom).toFloat(), radius, radius, pill)
     }
 }

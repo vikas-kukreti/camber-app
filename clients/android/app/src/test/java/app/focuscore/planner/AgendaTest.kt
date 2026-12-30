@@ -56,9 +56,13 @@ class AgendaTest {
         val foreground = (icon.foreground as BitmapDrawable).bitmap
         assertEquals(background.width, foreground.width)
         assertEquals(foreground.width, foreground.height)
-        val navy = app.resources.openRawResource(R.drawable.launcher_background).use { ImageIO.read(it) }
-        for (y in 0 until navy.height) for (x in 0 until navy.width)
-            assertEquals(0xff061220.toInt(), navy.getRGB(x, y))
+        val field = app.resources.openRawResource(R.drawable.launcher_background).use { ImageIO.read(it) }
+        val primary = app.getColor(R.color.primary)
+        assertEquals(0xff03180C.toInt(), primary)
+        assertEquals(primary, Design.featuredField(false))
+        assertEquals(primary, Design.featuredField(true))
+        for (y in 0 until field.height) for (x in 0 until field.width)
+            assertEquals(primary, field.getRGB(x, y))
         // Robolectric's legacy Bitmap shadow doesn't preserve hasAlpha.
         val art = app.resources.openRawResource(R.drawable.launcher_mark).use { ImageIO.read(it) }
         val center = art.width / 2.0
@@ -116,6 +120,7 @@ class AgendaTest {
             val scroll = page.tree().filterIsInstance<CalendarScroll>().first()
             assertEquals(0, scroll.top)
             assertEquals(page.height, scroll.height)
+            assertEquals(page.height, (page as PlanFrame).backdropBottom)
             assertTrue(scroll.getChildAt(0).paddingTop > page.paddingTop)
             assertTrue(scroll.getChildAt(0).paddingBottom >= page.height - bar.top)
             assertTrue(page.getChildAt(0).background == null && bar.background == null)
@@ -154,7 +159,7 @@ class AgendaTest {
         val root = host.window.decorView
         until { root.tree().any { it.contentDescription == Design.addTask } }
         val dock = root.tree().filterIsInstance<PlanDock>().single()
-        val page = dock.parent as View
+        val page = dock.parent as PlanFrame
         val input = root.tree().filterIsInstance<EditText>().single()
         fun tab(name: String) = dock.tree().single { it.contentDescription?.toString()?.startsWith("Open $name") == true }
         for (name in listOf("Today", "Inbox", "Upcoming", "Progress")) {
@@ -187,8 +192,11 @@ class AgendaTest {
         input.requestFocusFromTouch()
         fun keyboard(height: Int) {
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24))
                 .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, height))
                 .setVisible(WindowInsets.Type.ime(), height > 0).build())
+            assertEquals(maxOf(24, height), page.paddingBottom)
+            assertEquals(page.height - height, page.backdropBottom)
         }
         keyboard(230)
         assertFalse(dock.isShown)
@@ -834,7 +842,7 @@ class AgendaTest {
             .put("minutes", 5).put("repeat", "none")
         app.send(command("save").put("task", alternative))
         until { control("Start Arrange files") != null }
-        assertEquals(controller.get().accent, playFill(control("Start Study trees")!!))
+        assertEquals(Design.featuredSignal(controller.get().dark), playFill(control("Start Study trees")!!))
         assertEquals(Design.taskPlay(controller.get().dark), playFill(control("Start Arrange files")!!))
         view().menu("Suggestions")
         val suggestions = controller.get().currentPage!!
@@ -1156,6 +1164,9 @@ class AgendaTest {
                     } else if (action == TimerAction.Toggle) {
                         assertEquals(if (paused) "Resume" else "Pause", compact.contentDescription)
                         assertEquals(compact.contentDescription, full.contentDescription)
+                        // Count antialiased coverage across the middle: two slim bars or solid play.
+                        val ink = (0 until glyph.width).sumOf { glyph.getPixel(it, glyph.height / 2) ushr 24 } / 255f
+                        assertTrue("Toggle center: $ink dp", if (paused) ink > 10f else ink in 3f..4.5f)
                         val locked = host.pauseButton(session)
                         layout(locked)
                         assertTrue(glyph.sameAs(pixels(locked)))
@@ -1513,12 +1524,15 @@ class AgendaTest {
         }.toList()
         val suggested = tasks.getValue(suggestedFocus().getString("task"))
         assertEquals(suggested.getString("id"), (plays.first().parent as View).tag)
-        assertEquals(activity.paper, plays.first().imageTintList!!.defaultColor)
+        assertEquals(Design.featuredField(activity.dark), plays.first().imageTintList!!.defaultColor)
         assertTrue(plays.drop(1).all { it.imageTintList!!.defaultColor == Design.taskPlayInk(activity.dark) })
         for (play in plays) {
             val row = play.parent as ViewGroup
             if (play === plays.first()) {
-                assertEquals(activity.accent, playFill(play))
+                assertEquals(Design.featuredSignal(activity.dark), playFill(play))
+                assertEquals(Design.featuredField(activity.dark), (row.background as GradientDrawable).color!!.defaultColor)
+                val title = row.tree().filterIsInstance<TextView>().single { it.text == suggested.getString("title") }
+                assertEquals(Design.featuredInk(activity.dark), title.currentTextColor)
                 val time = if (suggested.optInt("minutes") == 0) "25 min timer" else durationText(suggested.getInt("minutes"))
                 assertTrue(row.tree().filterIsInstance<TextView>().any { it.text == "Up next  ·  $time" })
                 assertTrue(play.layoutParams.width >= activity.dp(60))

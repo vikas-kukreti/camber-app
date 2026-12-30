@@ -4,13 +4,14 @@ import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.animation.StateListAnimator
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.PathInterpolator
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -196,6 +197,7 @@ internal fun Surfaces.focusLayout(
         actions()
     }
     return ScrollView(this).apply {
+        tag = TimerIdentity(session.optString("id"), hideTime)
         isFillViewport = true
         clipChildren = false
         clipToPadding = false
@@ -219,18 +221,30 @@ internal fun Surfaces.focusLayout(
     }
 }
 
-internal fun Surfaces.timerProgress(clock: SessionClock, tint: Int) = FrameLayout(this).apply {
-    tag = "session-rail"
-    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    background = shape(secondary, 2)
-    val fill = View(context).apply {
-        background = shape(tint, 2)
-        pivotX = 0f
-        scaleX = clock.progress
-        addOnLayoutChangeListener { view, left, _, right, _, _, _, _, _ ->
-            view.pivotX = if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) (right - left).toFloat() else 0f
-        }
+internal fun Surfaces.timerProgress(clock: SessionClock, tint: Int) = TimerRail(this, clock, tint)
+
+/** A single drawing for the card, moving panel and fullscreen. Even at zero
+ * elapsed time the entire track is visible against the tinted card. */
+internal class TimerRail(host: Surfaces, private val clock: SessionClock, var tint: Int) : View(host) {
+    private val pen = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        tag = "session-rail"
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        clock.onProgress = { invalidate() }
     }
-    addView(fill)
-    clock.onProgress = { fill.scaleX = it }
+
+    override fun onDraw(canvas: Canvas) = drawRail(canvas, width.toFloat(), height.toFloat(), tint)
+
+    fun drawRail(canvas: Canvas, w: Float, h: Float, color: Int) {
+        val radius = h * .5f
+        pen.color = color
+        pen.alpha = 48
+        canvas.drawRoundRect(0f, 0f, w, h, radius, radius, pen)
+        val elapsed = w * clock.progress
+        if (elapsed <= 0f) return
+        val x = if (layoutDirection == LAYOUT_DIRECTION_RTL) w - elapsed else 0f
+        pen.alpha = 255
+        canvas.drawRoundRect(x, 0f, x + elapsed, h, radius, radius, pen)
+    }
 }

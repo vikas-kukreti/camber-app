@@ -101,16 +101,15 @@ sealed partial class Agenda : Window
         White = Brushes.White, Accent = Swatch(Design.FocusSignal),
         Paused = Swatch(Design.PauseSignal), Resting = Swatch(Design.BreakSignal),
         FocusField = Swatch(Design.FocusField), PauseField = Swatch(Design.PauseField), BreakField = Swatch(Design.BreakField);
-    static Color NextTint => dark ? Color.FromRgb(25, 52, 88) : Color.FromRgb(216, 232, 255);
-    static readonly LinearGradientBrush NextFill = new(FocusField.Color, NextTint, new Point(), new Point(1, 1));
+    static readonly SolidColorBrush FeaturedField = Swatch(Design.FeaturedField),
+        FeaturedInk = Swatch(Design.FeaturedInk), FeaturedDetail = Swatch(Design.FeaturedDetail),
+        FeaturedSignal = Swatch(Design.FeaturedSignal);
     void ApplyAppearance()
     {
         var next = SystemDark();
         if (dark == next) return;
         dark = next;
         foreach (var (brush, role) in palette) brush.Color = (Color)ColorConverter.ConvertFromString(role(dark));
-        NextFill.GradientStops[0].Color = FocusField.Color;
-        NextFill.GradientStops[1].Color = NextTint;
         LoadDesk();
     }
     void PreferencesChanged(object? sender, Microsoft.Win32.UserPreferenceChangedEventArgs args) =>
@@ -1121,11 +1120,7 @@ sealed partial class Agenda : Window
             }
             else
             {
-                var check = Btn(new Border {
-                    BorderBrush = done ? Muted : TaskDetail,
-                    BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
-                    Child = done ? Glyph(Symbol.Check, Muted, 16) : null
-                }, () => Toggle(t), Brushes.Transparent);
+                var check = Btn(featured ? Glyph(Symbol.Ring, FeaturedDetail) : TaskMark(done), () => Toggle(t), Brushes.Transparent);
                 check.Padding = new Thickness(4);
                 TrackFocus(check, (t["id"]!.ToString(), "toggle"));
                 check.ToolTip = done ? "Reopen task" : "Complete task";
@@ -1148,7 +1143,7 @@ sealed partial class Agenda : Window
                 System.Windows.Automation.AutomationProperties.SetName(move, $"{Design.MoveToToday}: {t["title"]}");
             }
             var body = new StackPanel();
-            var title = Text(t["title"]!.ToString(), Design.TaskTitle, done ? Muted : Ink);
+            var title = Text(t["title"]!.ToString(), Design.TaskTitle, featured ? FeaturedInk : done ? Muted : Ink);
             if (done) title.TextDecorations = TextDecorations.Strikethrough;
             if (featuredMinutes is int duration)
             {
@@ -1162,20 +1157,20 @@ sealed partial class Agenda : Window
                 });
                 var timing = duration == 0 ? "Count up" : (int)t["minutes"]! == duration ?
                     $"{duration} min" : $"{duration} min timer";
-                var next = Text($"{Design.NextUp} · {timing}", Design.Metadata, Accent);
+                var next = Text($"{Design.NextUp} · {timing}", Design.Metadata, FeaturedSignal);
                 body.Children.Add(next);
                 details = details.Length == 0 ? next.Text : $"{next.Text} · {details}";
             }
             body.Children.Add(title);
             if (!done && !preview && t["resumeNote"]?.ToString() is { Length: > 0 } note)
             {
-                var resume = Text("Resume: " + note, Design.Metadata, Accent);
+                var resume = Text("Resume: " + note, Design.Metadata, featured ? FeaturedDetail : Accent);
                 resume.TextWrapping = TextWrapping.NoWrap;
                 resume.TextTrimming = TextTrimming.CharacterEllipsis;
                 resume.ToolTip = note;
                 body.Children.Add(resume);
             }
-            var metadata = Text(meta, Design.Metadata, featured ? Muted : t == suggestion ? Accent : TaskDetail);
+            var metadata = Text(meta, Design.Metadata, featured ? FeaturedDetail : t == suggestion ? Accent : TaskDetail);
             if (overdue)
             {
                 var due = DateTime.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -1193,6 +1188,7 @@ sealed partial class Agenda : Window
             if (times.TryGetValue(t["id"]!.ToString(), out var time))
             {
                 var worked = WorkedTime(time, log);
+                if (featured) worked.Foreground = FeaturedDetail;
                 if (!hasMetadata) body.Children.Add(worked);
                 else
                 {
@@ -1225,7 +1221,7 @@ sealed partial class Agenda : Window
             var row = ReadingRow(edit, leading, edit, move, trailing);
             if (featured)
             {
-                var feature = new Border { Background = NextFill, Child = row,
+                var feature = new Border { Background = FeaturedField, Child = row,
                     CornerRadius = new CornerRadius(Design.BannerRadius), Padding = new Thickness(6, 4, 8, 4) };
                 OnArrangePlan(() =>
                 {

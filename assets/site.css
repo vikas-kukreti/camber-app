@@ -1,6 +1,6 @@
 :root {
   color-scheme: light dark;
-  --accent: #1956af;
+  --accent: #115c3b;
   --paper: #fff;
   --surface: #f6f6f7;
   --muted: #53565b;
@@ -12,7 +12,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #8ab4ff;
+    --accent: #83d5a6;
     --paper: #000;
     --surface: #1d1d1e;
     --muted: #a0a0a5;
@@ -46,13 +46,13 @@ p { color: var(--muted); margin: 1em 0 0; font-size: 1.08rem; text-wrap: pretty;
   justify-content: center;
   gap: 10px;
   margin-top: 30px;
-  background: #2368d7;
+  background: #116b46;
   color: white;
   padding: 11px 21px;
   min-height: 48px;
   border-radius: 100px;
 }
-.button:hover { background: #1956af; }
+.button:hover { background: #115c3b; }
 .preview { display: block; width: 100%; height: auto; margin-top: clamp(38px, 4.5vw, 68px); }
 .split, .systems { display: grid; gap: 7%; grid-template-columns: 1fr 1fr; }
 .split, .platforms { padding-block: clamp(50px, 7vw, 94px); }

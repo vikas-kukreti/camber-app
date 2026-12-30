@@ -1,10 +1,10 @@
 package app.focuscore.planner
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -46,6 +46,7 @@ internal class TimerHandle(
     private val drag: (Float) -> Unit,
     private val release: (Boolean, Float) -> Unit,
 ) : FrameLayout(context) {
+    private val change = TimerChange(this)
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private val fling = resources.displayMetrics.density * 540
     private var downX = 0f
@@ -62,9 +63,25 @@ internal class TimerHandle(
     }
 
     override fun onViewRemoved(child: View) {
+        change.removed(child)
         super.onViewRemoved(child)
         // A remote session change must not inherit a drag on the previous timer.
         if (!dragging) resetTouch()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        change.layout(getChildAt(0))
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        change.draw(canvas)
+    }
+
+    override fun onDetachedFromWindow() {
+        change.reset()
+        super.onDetachedFromWindow()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -142,6 +159,7 @@ internal fun Agenda.compactPlayer(
     task: JSONObject? = null, edit: (() -> Unit)? = null, phaseChanged: Boolean = false,
     finishLabel: String, finish: () -> Unit,
 ) = column().apply {
+    tag = TimerIdentity(session.optString("id"), clock.hideDigits)
     val paused = !session.isNull("pause")
     val tint = signal(session)
     val title = if (session.getBoolean("resting")) Design.breakTitle
@@ -185,8 +203,9 @@ internal fun Agenda.compactPlayer(
             }
         }
         add(caption)
-        add(playerTiming(status, tint, clock), gap = 2)
+        add(playerTiming(session, status, tint, clock), gap = 2)
         if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
+            tag = "session-context"
             maxLines = if (note.isNotBlank()) 2 else 1
             ellipsize = TextUtils.TruncateAt.END
             if (note.isNotBlank()) {
@@ -214,10 +233,11 @@ internal fun Agenda.compactPlayer(
             focusPress()
         }, target)
         square(trailing.apply { focusPress() }, target)
-        if (phaseChanged) emphasizePhase()
+        if (phaseChanged) summary.findViewWithTag<View>("session-phase").accessibilityLiveRegion =
+            View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     setPadding(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(if (compactHeight) 3 else 8))
-    add(object : LinearLayout(this@compactPlayer) {
+    val card = object : LinearLayout(this@compactPlayer) {
         // Reserve the same space for both states so pausing never moves a control.
         private val controlsWidth = dp(target) * actions.childCount
         private val labelWidth = toggleLabel.paint.measureText(Design.resumeTimer).toInt() + dp(24)
@@ -231,13 +251,7 @@ internal fun Agenda.compactPlayer(
             isBaselineAligned = false
             gravity = Gravity.CENTER_VERTICAL
             pad(6, if (compactHeight) 3 else 8)
-            val surface = floatingSurface(phaseField(session), Design.cardRadius, 222)
-            background = if (compactHeight) surface else
-                LayerDrawable(arrayOf(surface, shape(tint, 2).apply { alpha = 78 })).apply {
-                    setLayerSize(1, dp(26), dp(3))
-                    setLayerGravity(1, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-                    setLayerInsetTop(1, dp(4))
-                }
+            background = floatingSurface(phaseField(session), Design.cardRadius, 222)
             add(summary)
             add(actions)
         }
@@ -261,6 +275,16 @@ internal fun Agenda.compactPlayer(
             (actions.layoutParams as LayoutParams).topMargin = if (stacked) dp(4) else 0
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }
+    }
+    add(FrameLayout(this@compactPlayer).apply {
+        addView(card, FrameLayout.LayoutParams(-1, -2))
+        if (!compactHeight) addView(View(context).apply {
+            tag = "session-grip"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            background = shape(tint, 2).apply { alpha = 78 }
+        }, FrameLayout.LayoutParams(dp(26), dp(3), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(4)
+        })
     })
 }
 
@@ -311,7 +335,7 @@ private fun Agenda.timerOptions(
 }
 
 /** Reflow the two labels together instead of shrinking or clipping a long clock. */
-private fun Agenda.playerTiming(status: String, tint: Int, clock: SessionClock): LinearLayout {
+private fun Agenda.playerTiming(session: JSONObject, status: String, tint: Int, clock: SessionClock): LinearLayout {
     if (clock.hideDigits) return row().apply {
         add(label(status, Design.metadata, tint).apply { tag = "session-phase" })
         // Keep the clock attached and visible to Android so Progress and the goal still tick.
@@ -328,8 +352,20 @@ private fun Agenda.playerTiming(status: String, tint: Int, clock: SessionClock):
     }
     val gap = dp(8)
     return object : LinearLayout(this@playerTiming) {
+        // Reserve the longer state so a pause can't move the clock to a
+        // different line or change the card's height on a narrow phone.
+        private val phaseWidth = phase.paint.run {
+            val running = when {
+                session.getBoolean("resting") -> "Remaining"
+                session.countUp -> "Counting up"
+                else -> Design.focusing
+            }
+            maxOf(measureText(Design.paused), measureText(running), measureText(phase.text.toString()))
+        }
+
         init {
             gravity = Gravity.TOP or Gravity.START
+            clipChildren = false
             add(phase)
             // The spacer takes no vertical space when the labels wrap.
             addView(Space(context), LayoutParams(gap, 0))
@@ -338,8 +374,8 @@ private fun Agenda.playerTiming(status: String, tint: Int, clock: SessionClock):
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val available = MeasureSpec.getSize(widthMeasureSpec)
-            val together = phase.paint.measureText(phase.text.toString()) + gap +
-                clock.paint.measureText(clock.text.toString()) + dp(2) <= available
+            val time = if (session.optBoolean("preparing")) "00:05" else clock.text.toString()
+            val together = phaseWidth + gap + clock.paint.measureText(time) + dp(2) <= available
             orientation = if (together) HORIZONTAL else VERTICAL
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         }

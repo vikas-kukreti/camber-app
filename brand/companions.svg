@@ -6,7 +6,7 @@
     <g id="head">
       <rect x="186" y="54" width="108" height="22" rx="9"/>
       <rect x="193" y="34" width="94" height="62" rx="27"/>
-      <rect x="202" y="43" width="76" height="44" rx="21" fill="#ECF2FF" stroke="none"/>
+      <rect x="202" y="43" width="76" height="44" rx="21" fill="#EBF6EE" stroke="none"/>
       <path d="M235 70q5 6 10 0" stroke-width="3" fill="none"/>
     </g>
   </defs>
@@ -18,17 +18,17 @@
     <circle cx="72" cy="71" r="2" fill="#202124" stroke="none"/>
     <path d="M73 125q1-10 11-10h26q10 0 11 10Z"/>
     <g transform="rotate(-34 141 50)">
-      <circle cx="141" cy="63" r="8" fill="#ECF2FF"/>
-      <path d="M117 61q2-30 24-30t24 30Z" stroke="#2368D7" fill="#2368D7"/>
+      <circle cx="141" cy="63" r="8" fill="#EBF6EE"/>
+      <path d="M117 61q2-30 24-30t24 30Z" stroke="#116B46" fill="#116B46"/>
     </g>
     <!-- Potted plant -->
     <path d="M386 94q5-24-3-46M388 87l16-21M388 92l-17-18" fill="none" stroke-width="2.2"/>
     <path d="M385 58q-19-6-14-26 18 6 14 26M398 75q-2-21 19-23 0 19-19 23M380 84q-21 0-22-18 19-1 22 18"
-          fill="#2368D7" stroke="none"/>
-    <path d="M370 92h36l-4 29q-1 4-5 4h-18q-4 0-5-4Z" fill="#ECF2FF"/>
+          fill="#116B46" stroke="none"/>
+    <path d="M370 92h36l-4 29q-1 4-5 4h-18q-4 0-5-4Z" fill="#EBF6EE"/>
     <rect x="368" y="89" width="40" height="8" rx="3"/>
   </g>
-  <g id="rays" fill="none" stroke="#2368D7">
+  <g id="rays" fill="none" stroke="#116B46">
     <path d="M153 77l5 8M165 67l8 4M140 80v7"/>
   </g>
   <g id="body">
@@ -36,8 +36,8 @@
   </g>
   <g id="reading">
     <g transform="rotate(5 240 73)">
-      <path d="M240 36v-13" stroke="#2368D7" stroke-width="3"/>
-      <path d="M240 30q-16 2-19-13 15-1 19 13M240 25q1-16 19-17-2 15-19 17" stroke="none" fill="#2368D7"/>
+      <path d="M240 36v-13" stroke="#116B46" stroke-width="3"/>
+      <path d="M240 30q-16 2-19-13 15-1 19 13M240 25q1-16 19-17-2 15-19 17" stroke="none" fill="#116B46"/>
       <use xlink:href="#head"/>
       <path d="M223 62v9m34-9v9" stroke-width="5.5"/>
     </g>
@@ -46,14 +46,14 @@
     <!-- Open book, pages and ribbon -->
     <path d="M183 93q27-5 57 10 30-15 57-10l-4 27q-23-4-53 5-30-9-53-5Z"/>
     <path d="M240 103v21M196 102q15-1 31 6m26 0q14-6 30-6" fill="none" stroke-width="2" stroke="#53565B"/>
-    <path d="M266 96l-1 18 5-4 5 2 1-18Z" fill="#2368D7" stroke="none"/>
+    <path d="M266 96l-1 18 5-4 5 2 1-18Z" fill="#116B46" stroke="none"/>
     <rect x="177" y="100" width="16" height="18" rx="8" transform="rotate(-14 185 109)"/>
     <rect x="287" y="100" width="16" height="18" rx="8" transform="rotate(14 295 109)"/>
   </g>
   <g id="celebrating" display="none">
     <g transform="rotate(-4 240 73)">
-      <path d="M240 35V22" stroke="#2368D7" stroke-width="3"/>
-      <g fill="#2368D7" stroke="none">
+      <path d="M240 35V22" stroke="#116B46" stroke-width="3"/>
+      <g fill="#116B46" stroke="none">
         <circle cx="240" cy="11" r="5.5"/>
         <circle cx="247" cy="16" r="5.5"/>
         <circle cx="244" cy="24" r="5.5"/>
@@ -68,12 +68,12 @@
   <g id="closed" display="none">
     <rect x="184" y="107" width="112" height="18" rx="5"/>
     <path d="M194 116h92" stroke="#DADCE0" stroke-width="2"/>
-    <path d="M202 108v14l5-4 5 4v-14Z" fill="#2368D7" stroke="none"/>
+    <path d="M202 108v14l5-4 5 4v-14Z" fill="#116B46" stroke="none"/>
     <rect x="217" y="96" width="19" height="13" rx="6.5"/>
     <rect x="244" y="96" width="19" height="13" rx="6.5"/>
   </g>
   <g id="check" display="none">
-    <circle cx="323" cy="45" r="18" fill="#ECF2FF" stroke="none"/>
-    <path d="M314 45l6 6 12-13" stroke="#2368D7" stroke-width="4" fill="none"/>
+    <circle cx="323" cy="45" r="18" fill="#EBF6EE" stroke="none"/>
+    <path d="M314 45l6 6 12-13" stroke="#116B46" stroke-width="4" fill="none"/>
   </g>
 </svg>

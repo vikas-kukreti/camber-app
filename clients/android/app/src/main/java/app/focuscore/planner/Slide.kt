@@ -47,6 +47,14 @@ internal class Slide(
     var closing = false
         private set
 
+    init {
+        // On the first Back preview the plan can still be measuring the player.
+        // Reapply the held position when the real anchor becomes available.
+        if (view is TimerPanel) view.onPlayerLayout {
+            if (timerMotion && position != 0f) place(position)
+        }
+    }
+
     private fun place(value: Float) {
         position = value
         val parent = view.parent as? View

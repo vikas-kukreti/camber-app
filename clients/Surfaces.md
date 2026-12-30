@@ -7,9 +7,10 @@ Use this map when changing a screen, modal, or session transition. Each row desc
 ## Shared checks
 
 - Start with [the design specification](../brand/design.json). Run `python3 brand/design.py --check` to verify generated clients, text contrast and presets. Native pickers, menus and system prompts keep their platform conventions.
-- Check the white canvas in light mode and black in dark mode, muted metadata, blue selection and distinct destructive actions. Use regular weight for ordinary text, restrained emphasis for Today, the featured task and primary action, thin outline icons and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
+- Check the white canvas in light mode and black in dark mode, muted metadata, green selection and distinct destructive actions. Use regular weight for ordinary text, restrained emphasis for Today, the featured task and primary action, thin outline icons and tabular countdowns. Test narrow windows, long titles, large text, software keyboards and a day longer than the viewport.
 - Check meaningful names, roles, enabled/selected states, keyboard or swipe order and the return destination. Test Escape/Back, system dismissal and cancellation while an edit or session is active. Verify hidden surfaces don't absorb input.
-- Compare hover (130 ms), arrival (190 ms), phase (260 ms) and dial (480 ms) against the shared motion tokens. Keep ordinary taps quiet: no ripple, bounce or tap haptic. Navigation, IME and predictive gestures follow the OS. Reduced motion must leave the final state legible. Only the affected content should animate.
+- Compare hover (130 ms), arrival (190 ms), phase (260 ms), full tab travel (340 ms) and dial (480 ms) against the shared motion tokens. Keep ordinary taps quiet: no ripple, bounce or tap haptic. Interactive paging, IME and predictive gestures follow the finger or OS. Reduced motion must leave the final state legible. Only the affected content should animate.
+- Compare adjacent icons at their actual size in both appearances. Match the optical weight of a slim rounded 1.4/24 outline. Check selected tabs against their idle icons, Pause against Finish, and Search against More. Preserve hit areas independently of glyph size.
 - Sample both clocks from the same native frames. Check entry, pause, resume, switching, expiry and the hour boundary. Count missing samples separately. Compare equivalent scrolling and phase changes with recording off; distinguish app CPU, layout, draw and compositor waits.
 
 ## State inventory
@@ -19,7 +20,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
 | Plan | Empty day | all | Pip looks across the book as the lamp lights up. Verify light and dark themes, still pose with reduced motion, hint and working entry action |
-| Plan | Today with open tasks | all | Static date, one solid Up next play button when idle, Add task and quiet secondary start actions. Check a short timer, a long estimate and Count up: the caption changes, the button stays the same. No date picker on the heading |
+| Plan | Today with open tasks | all | Static date, very dark green Up next matching the icon in both themes, one solid mint play button when idle, Add task and quiet secondary start actions. Check a short timer, a long estimate and Count up: the caption changes, the button stays the same. No date picker on the heading |
 | Plan | Agenda alignment | all | Align featured and ordinary task titles. Check 2-unit canvas gaps, outer and inner radii and neutral fills in both themes. Repeat previews have a bare repeat icon with space before the title |
 | Plan | Selected day and return to Today | all | Browse a week without changing capture. Select an empty day, then a repeat preview, then a past date. Check date-specific capture and past-date review. All upcoming restores the overview and Today always shows today's work. |
 | Plan | Week and month strip | all | Fixed weekday headings, selected circle, task dots, pull to expand and collapse, local week start and paging |

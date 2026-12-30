@@ -146,7 +146,7 @@ internal class TabPager(
         }
         outgoing.translationX = -distance * fraction
         incoming.translationX = outgoing.translationX + distance
-        dock.transition(from, to, fraction)
+        dock.transition(from, to, fraction, settling = animation != null)
         transition(from, to, fraction)
     }
 
@@ -182,8 +182,10 @@ internal class TabPager(
         val route = Route(checkNotNull(active))
         if (route.length == 0f || !ValueAnimator.areAnimatorsEnabled()) return reset()
         val glide = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = (280 * route.length).toLong().coerceIn(100, 360)
-            interpolator = PathInterpolator(.2f, 0f, 0f, 1f)
+            // One symmetric glide for the pages, heading and dock. A caught
+            // gesture only needs the remaining fraction of a full transition.
+            duration = (Design.tabMs * route.length).toLong().coerceIn(100, Design.tabMs.toLong())
+            interpolator = PathInterpolator(.33f, 0f, .67f, 1f)
             addUpdateListener { route.move(it.animatedFraction) }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animator: Animator) {
@@ -276,11 +278,13 @@ internal class TabPager(
             val speed = tracker.xVelocity * -step * direction
             // A resumed swipe toward the selected tab must not commit the
             // outgoing one just because much of it was still on screen.
+            // A third tap may still be approaching the pair's shared page.
+            // A short grab should resume that tap, not select the nearer preview.
+            val distance = if (active == anchor) passed else minOf(passed, travel)
             val commit = position * delta > 0 && speed > -fling &&
-                (passed > width * .28f || (passed > slop && speed > fling))
-            val destination = if (commit && next != null) next else anchor
+                (distance > width * .28f || (distance > slop && speed > fling))
             resetTouch()
-            if (destination != active) select(destination) else cancelDrag()
+            if (commit && next != null && next != active) select(next) else cancelDrag()
         }
         return true
     }

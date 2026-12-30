@@ -45,12 +45,7 @@ sealed partial class Agenda
         var title = task["title"]!.ToString();
         bool done = (bool)task["done"]!;
         var line = new DockPanel();
-        var check = Btn(new Border
-        {
-            BorderBrush = done ? Muted : TaskDetail,
-            BorderThickness = new Thickness(1.5), CornerRadius = new CornerRadius(10), Height = 20, Width = 20,
-            Child = done ? Glyph(Symbol.Check, Muted, 16) : null
-        }, () => Toggle(task), Brushes.Transparent);
+        var check = Btn(TaskMark(done), () => Toggle(task), Brushes.Transparent);
         check.Padding = new Thickness(1);
         AutomationProperties.SetName(check, (done ? "Reopen " : "Complete ") + title);
         Docked(line, check, Dock.Left);

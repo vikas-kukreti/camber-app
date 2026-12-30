@@ -101,7 +101,7 @@ struct PlanSidebar: View {
                 let name = count ? "Inbox, \(inboxCount) open" : item.rawValue
                 Button { open(item) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: item.symbol).font(.system(size: 17)).frame(width: 20)
+                        Image(systemName: item.symbol).font(.system(size: 17)).controlSymbol().frame(width: 20)
                         if !iconsOnly {
                             Text(item.rawValue).lineLimit(1)
                             Spacer(minLength: 0)
@@ -148,64 +148,65 @@ struct PlanDock: View {
     let desktop: Bool
     let open: (Destination) -> Void
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
     @Environment(TabDrag.self) private var drag
-    @Environment(\.layoutDirection) private var direction
-    private let height = Design.mobileTarget
-    private var position: CGFloat {
-        if reduced { return CGFloat(Destination.allCases.firstIndex(of: destination)!) }
-        return drag.selection(from: destination, rtl: direction == .rightToLeft)
-    }
+    @ScaledMetric(relativeTo: .callout) private var labelSize: CGFloat = 15
+    private let iconWidth: CGFloat = 26
+    private let gap: CGFloat = 5
 
-    private func label(_ item: Destination, highlighted: Bool) -> some View {
-        let index = CGFloat(Destination.allCases.firstIndex(of: item)!)
-        let emphasis = max(0, 1 - abs(position - index))
-        return HStack(spacing: 5) {
-            Image(systemName: item.symbol)
-                .font(.system(size: Design.mobileIcon)).controlSymbol()
-            if desktop || highlighted {
+    private func label(_ item: Destination, width: CGFloat, word: CGFloat, frame: TabFrame) -> some View {
+        let emphasis = frame[item]
+        let extra = gap + word
+        let shift = (desktop ? 1 : emphasis) * extra / 2
+        // Keep the word at its final typeset width. Fade it before it can
+        // touch the next icon, even at accessibility sizes on a narrow phone.
+        let clearance = (width - iconWidth) / 2 + shift - extra
+        let alpha = min(frame.opacity(item), Double(max(0, min(1, (clearance + 8) / 12))))
+        return Image(systemName: item.symbol)
+            .font(.system(size: Design.mobileIcon)).controlSymbol()
+            .frame(width: iconWidth, height: Design.mobileTarget)
+            .overlay(alignment: .leading) {
                 Text(item.rawValue).font(Design.actionLabel).lineLimit(1)
-                    .minimumScaleFactor(0.4).allowsTightening(true)
-                    .transition(.opacity)
+                    .minimumScaleFactor(0.25).allowsTightening(true)
+                    .frame(width: word).padding(.leading, iconWidth + gap)
+                    .opacity(desktop ? 1 : alpha)
             }
-        }.padding(.horizontal, 4)
-            .foregroundStyle(highlighted ? Design.focusSignal(scheme) : Design.muted(scheme))
-            .frame(minWidth: Design.controlTarget, maxWidth: highlighted && !desktop ? 142 : .infinity,
-                   minHeight: height)
-            .background(Design.focusSignal(scheme).opacity(0.13 * Double(emphasis)), in: Capsule())
+            .padding(.trailing, 2 * shift)
+            .foregroundStyle(Design.muted(scheme).toward(Design.focusSignal(scheme), by: emphasis))
+            .frame(width: width, height: Design.mobileTarget)
+            .contentShape(Rectangle())
     }
 
     var body: some View {
-        let preview = Destination.allCases[Int(position.rounded())]
-        HStack(spacing: 0) {
-            ForEach(Destination.allCases, id: \.self) { item in
-                let active = destination == item
-                let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
-                Button { open(item) } label: {
-                    label(item, highlighted: active)
-                        .opacity(preview == destination ? 1 : 0)
-                        .contentShape(Rectangle())
-                }.buttonStyle(Press(scale: 0.95))
-                    .layoutPriority(active && !desktop ? 1 : 0)
-                    .accessibilityLabel("Open \(name)").help(name)
-                    .accessibilityAddTraits(active ? .isSelected : [])
-            }
-        }
-            // Preview the destination without changing any hit bounds. A
-            // cancelled pan simply reveals the original controls again.
-            .overlay {
-                if preview != destination {
-                    HStack(spacing: 0) {
-                        ForEach(Destination.allCases, id: \.self) { item in
-                            label(item, highlighted: item == preview)
-                                .layoutPriority(item == preview && !desktop ? 1 : 0)
-                        }
-                    }.allowsHitTesting(false).accessibilityHidden(true)
+        let pages = Destination.allCases
+        let font = UIFont(name: "GoogleSans-Regular", size: labelSize) ?? .systemFont(ofSize: labelSize)
+        let ideal = pages.map { ceil(($0.rawValue as NSString).size(withAttributes: [.font: font]).width) }
+        return GeometryReader { bounds in
+            let width = bounds.size.width
+            let equal = width / CGFloat(pages.count)
+            let limit = min(142, width - CGFloat(pages.count - 1) * Design.mobileTarget)
+            let widths = ideal.map { desktop ? equal : min(limit, max(equal, $0 + iconWidth + gap + 20)) }
+            let frame = drag.frame
+            let dock = frame.dock(width: width, selectedWidths: widths)
+            HStack(spacing: 0) {
+                ForEach(pages.indices, id: \.self) { i in
+                    let item = pages[i]
+                    let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" : item.rawValue
+                    let word = max(1, min(ideal[i], widths[i] - iconWidth - gap - 8))
+                    Button { open(item) } label: {
+                        label(item, width: dock.tabs[i], word: word, frame: frame)
+                    }.buttonStyle(Press(scale: 1))
+                        .accessibilityLabel("Open \(name)").help(name)
+                        .accessibilityAddTraits(destination == item ? .isSelected : [])
                 }
             }
+            .background(alignment: .leading) {
+                Capsule().fill(Design.focusSignal(scheme).opacity(0.13))
+                    .frame(width: dock.selection.width, height: dock.selection.height)
+                    .padding(.leading, dock.selection.minX)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }.frame(minWidth: CGFloat(pages.count) * Design.mobileTarget).frame(height: Design.mobileTarget)
             .padding(4).planMaterial(Design.surface(scheme), in: Capsule())
-            .animation(reduced ? nil : .smooth(duration: 0.2), value: destination)
     }
 }
 #endif

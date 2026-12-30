@@ -1,7 +1,7 @@
 <resources>
     <color name="canvas">@android:color/white</color>
     <color name="ink">#202124</color>
-    <color name="focus_signal">#1956AF</color>
+    <color name="focus_signal">#115C3B</color>
     <color name="pause_signal">#89450F</color>
     <color name="break_signal">#106653</color>
     <style name="Camber" parent="android:style/Theme.Material.Light.NoActionBar">

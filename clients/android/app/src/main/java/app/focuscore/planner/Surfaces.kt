@@ -304,6 +304,7 @@ abstract class Surfaces : Activity() {
     fun View.buttonFocus(color: Int, radius: Int = 24) {
         isSoundEffectsEnabled = false
         defaultFocusHighlightEnabled = false
+        if (isFocused) foreground = focusOutline(color, radius)
         setOnFocusChangeListener { view, focused ->
             view.foreground = if (focused) focusOutline(color, radius) else null
         }
@@ -332,6 +333,8 @@ abstract class Surfaces : Activity() {
     fun iconButton(id: Int, description: String, bg: Int, fg: Int, action: () -> Unit) =
         ImageButton(this).apply {
             controlSurface(bg)
+            // Keep the drawable at its intrinsic size inside the full touch target.
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
             setImageDrawable(icon(id, fg))
             contentDescription = description
             tooltipText = description

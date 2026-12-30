@@ -1,4 +1,4 @@
-# Camber 0.10.38 · cross-platform design checklist
+# Camber 0.10.39 · cross-platform design checklist
 
 ## P0 · Safe actions and accessibility
 
@@ -25,4 +25,4 @@
 
 ## Release gate
 
-Before publishing build 73, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).
+Before publishing build 74, check generated design values, all native builds, interaction tests, desktop and phone layouts, timer continuity and two-device sync. See [native regression cases](Surfaces.md) and [phone checks](MobileChecks.md).

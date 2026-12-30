@@ -73,7 +73,7 @@ sealed partial class Agenda
         sidebar.Child = items;
         foreach (var (target, path) in new[] {
             (Page.Today, Symbol.Sun), (Page.Inbox, Symbol.Inbox), (Page.Upcoming, Symbol.Calendar),
-            (Page.Progress, "M3,20H21 M6,16V11 M12,16V4 M18,16V8")
+            (Page.Progress, Symbol.Progress)
         })
         {
             var icon = Glyph(path, Muted, 20);

@@ -18,6 +18,7 @@ struct DaySuggestions: View {
             Text(task.title).font(Design.summaryHeading)
             if !task.resumeNote.isEmpty {
                 Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(Design.actionLabel)
+                    .labelStyle(ControlLabelStyle())
             }
             Text(suggestion.reason).foregroundStyle(Design.muted(scheme))
             buttons {
@@ -101,6 +102,7 @@ struct DaySuggestions: View {
             HStack {
                 if !typeSize.isAccessibilitySize {
                     Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
+                        .labelStyle(ControlLabelStyle())
                         .accessibilityAddTraits(.isHeader)
                 }
                 Spacer()

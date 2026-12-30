@@ -4,7 +4,7 @@ namespace Planner;
 static class Brand
 {
     public const string Name = "Camber";
-    public const string Primary = "#162639";
-    public const string Highlight = "#76FFB8";
-    public const string Paper = "#F5FAFF";
+    public const string Primary = "#03180C";
+    public const string Highlight = "#A2F5AD";
+    public const string Paper = "#F4FBF6";
 }

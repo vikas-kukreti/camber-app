@@ -27,6 +27,8 @@ source = ElementTree.parse(brand / "mark.svg").getroot()
 for element in source.iter():
     element.tag = element.tag.split("}")[-1]
 layers = {g.attrib["id"]: g for g in source.findall("g")}
+if layers["background"].find("rect").get("fill").upper() != colors["primary"].upper():
+    raise ValueError("The app icon background in mark.svg must match the brand primary")
 foreground = ("dial", "check")
 paths = [p for key in foreground for p in layers[key].findall("path") if "filter" not in p.attrib]
 
@@ -48,7 +50,7 @@ def artwork(keys, inset=0):
     body = "".join(ElementTree.tostring(layers[key], encoding="unicode") for key in keys)
     side = 512 + 2 * inset
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="{-inset} {-inset} {side} {side}">
-{ElementTree.tostring(source.find("defs"), encoding="unicode")}{body}</svg>"""
+{body}</svg>"""
 
 
 def icon(radius):
@@ -85,11 +87,7 @@ def public_assets():
     write(assets / "banner.svg", f"""
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img">
   <title>{name} — {escape(config["tagline"])}</title>
-  <linearGradient id="sky" x2="1" y2=".2">
-    <stop stop-color="{colors['deep']}"/>
-    <stop offset="1" stop-color="{colors['primary']}"/>
-  </linearGradient>
-  <rect width="1200" height="320" rx="28" fill="url(#sky)"/>
+  <rect width="1200" height="320" rx="28" fill="{colors['primary']}"/>
   <g fill="none" stroke="{colors['highlight']}" transform="translate(1090 232)">
     <g opacity=".12" stroke-width="2">
       <circle r="106"/><circle r="158"/><circle r="216"/><circle r="278"/><circle r="344"/>

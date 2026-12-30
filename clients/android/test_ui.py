@@ -265,11 +265,11 @@ def tab_back():
     check_tab("Progress")
     find("This week")
     # The preview is deliberately hidden from accessibility. Look for Today's
-    # blue featured task in the revealed strip at its original vertical position.
+    # green featured task in the revealed strip at its original vertical position.
     with Image.open(out / "back-progress.png") as image:
         strip = image.crop((0, play[1], image.width // 4, play[3])).convert("RGB")
-        blue = sum(n for n, (r, g, b) in strip.getcolors(strip.width * strip.height) if b - r > 12)
-        assert blue > strip.width * strip.height // 8, "Back did not reveal Today's task"
+        green = sum(n for n, rgb in strip.getcolors(strip.width * strip.height) if rgb == (3, 24, 12))
+        assert green > strip.width * strip.height // 8, "Back did not reveal Today's task"
     edge_back()
     check_tab("Today")
     assert find("Start Write project brief") == play
@@ -527,6 +527,27 @@ def choose_daily():
     raise AssertionError("Repeat picker did not settle after keyboard dismissal")
 
 
+def check_gesture_backdrop():
+    # The daily series supplies enough rows to pass behind the entire player
+    # and dock. Sample left of the system gesture handle, at two scroll offsets.
+    timer = find("Expand timer")
+    tap("Open Upcoming")
+    find("Open Tomorrow: Idle deadline")
+    width, height = device.window_size()
+    samples = []
+    for name in ("safe-area", "safe-area-scrolled"):
+        if samples:
+            shell("input", "swipe", width // 2, height // 2, width // 2, height * 42 // 100, 700)
+        capture(name)
+        assert find("Expand timer") == timer
+        with Image.open(out / f"{name}.png") as image:
+            band = image.crop((width // 8, height - 8, width * 3 // 10, height - 2)).convert("L")
+            samples.append(sum(band.histogram()[210:254]) / (band.width * band.height))
+    assert max(samples) > .25, ("Opaque strip below the dock", samples)
+    tap("Open Today")
+    check_tab("Today")
+
+
 def idle_expiry():
     tap("Add task")
     find("Save")
@@ -540,6 +561,7 @@ def idle_expiry():
     find("Focusing")
     tap("Back to plan")
     find("Pause")
+    check_gesture_backdrop()
     shell("input", "keyevent", "HOME")
     assert "1 min focus" in timer_record()
     (out / "alarms.txt").write_text(shell("dumpsys", "alarm"))
@@ -898,10 +920,10 @@ def calendar_pull(predictive=False):
         assert len(days) == count, (name, len(days))
         chosen, = [node for node in days if node.get("selected") == "true"]
         bounds = [int(v) for v in re.findall(r"\d+", chosen.get("bounds"))]
-        # The selected date always uses the standard blue action color.
+        # The selected date always uses the standard green action color.
         with Image.open(out / f"{name}.png") as image:
             colors = image.crop(bounds).convert("RGB").getcolors(10000)
-        assert any(color == (35, 104, 215) and n > 500 for n, color in colors), name
+        assert any(color == (17, 107, 70) and n > 500 for n, color in colors), name
         return chosen.get("content-desc"), bounds
 
     tap("Open Upcoming")
@@ -1107,14 +1129,14 @@ def check_agenda(name):
             if index == 0:
                 assert title[3] < bounds[1] < title[3] + play.height
                 assert play.width > controls[0][3] - controls[0][1]
-                fill = (138, 180, 255) if night else (25, 86, 175)
+                fill = (131, 213, 166)
                 assert colors.get(fill, 0) > play.width * play.height * .25, (name, task, colors.get(fill, 0))
                 # Only the filled circle belongs here, with clear space around it.
                 for x in range(play.width):
                     for y in range(play.height):
                         if (x - play.width / 2) ** 2 + (y - play.height / 2) ** 2 > (play.width * .37) ** 2:
                             r, g, b = play.getpixel((x, y))
-                            assert b - r < 75, (name, task, x, y)
+                            assert (r, g, b) == (3, 24, 12), (name, task, x, y, (r, g, b))
             else:
                 # Check both the larger gap after Up next and the 2dp row seams.
                 gap = [y for y in range(previous[3], bounds[1])
@@ -1364,7 +1386,11 @@ def scenario():
     y = (top + bottom) // 2
     try:
         shell(f"""cmd input motionevent DOWN {x} {y}
-            for dy in {y // 18} {y // 9} {y // 4} {y // 2}; do
+            for dy in {y // 30} {y // 18} {y // 9}; do
+                cmd input motionevent MOVE {x} $(({y} - dy))
+            done""")
+        (out / "timer-lift-start.png").write_bytes(adb("exec-out", "screencap", "-p"))
+        shell(f"""for dy in {y // 4} {y // 2}; do
                 cmd input motionevent MOVE {x} $(({y} - dy))
             done""")
         time.sleep(.25)
