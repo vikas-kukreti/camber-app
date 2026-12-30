@@ -256,13 +256,17 @@
             }
             .overlay(alignment: .top) {
                 header().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    .background { MacBackdrop(source: source, top: true).ignoresSafeArea(.container, edges: .top) }
+                    .background {
+                        MacBackdrop(source: source, top: true)
+                            .overlay { BarCanvas() }
+                            .ignoresSafeArea(.container, edges: .top)
+                    }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }
                     .accessibilitySortPriority(1)
             }
             .overlay(alignment: .bottom) {
                 footer().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
-                    .background { MacBackdrop(source: source, top: false) }
+                    .background { MacBackdrop(source: source, top: false).overlay { BarCanvas() } }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
                     .accessibilitySortPriority(-1)
             }
@@ -306,9 +310,9 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 4) { fields() }
                 .font(Design.actionLabel).toggleStyle(MacFormSwitch())
-                .padding(.horizontal, 16).padding(.vertical, 10)
+                .padding(.horizontal, Design.groupInset).padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
+                .cardSurface(Design.surface(scheme))
         }
     }
 
@@ -317,53 +321,6 @@
         var body: some View {
             Rectangle().fill(Design.edge(scheme)).frame(height: 1)
                 .accessibilityHidden(true)
-        }
-    }
-
-    struct MacChoiceRow<Value: Hashable>: View {
-        let label: String
-        let options: [Value]
-        @Binding var selection: Value
-        let title: (Value) -> String
-        @Environment(\.colorScheme) private var scheme
-
-        var body: some View {
-            Menu {
-                Picker(label, selection: $selection) {
-                    ForEach(options, id: \.self) { value in Text(title(value)).tag(value) }
-                }.labelsHidden().pickerStyle(.inline)
-            } label: {
-                HStack(spacing: 8) {
-                    Text(label).foregroundStyle(Design.ink(scheme))
-                    Spacer(minLength: 4)
-                    Text(title(selection)).font(Design.detailLabel)
-                    Image(systemName: "chevron.down").font(.system(size: 12)).controlSymbol()
-                }.foregroundStyle(Design.muted(scheme))
-                    .frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
-            }.menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
-                .accessibilityLabel(label).accessibilityValue(title(selection))
-        }
-    }
-
-    struct MacPreset: View {
-        let label: String
-        let selected: Bool
-        let choose: () -> Void
-        @Environment(\.colorScheme) private var scheme
-        @Environment(\.dynamicTypeSize) private var typeSize
-
-        var body: some View {
-            Button(action: choose) {
-                Text(label).font(typeSize.formFont(Design.actionLabel, size: 15))
-                    .frame(maxWidth: .infinity, minHeight: 38)
-                    .foregroundStyle(selected ? Design.canvas(scheme) : Design.ink(scheme))
-                    .background(selected ? Design.focusSignal(scheme) : Design.canvas(scheme), in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(selected ? Color.clear : Design.edge(scheme))
-                            .allowsHitTesting(false)
-                    }
-                    .frame(minHeight: Design.desktopTarget)
-            }.buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
 
@@ -397,13 +354,14 @@
     }
 
     struct MacHover: ViewModifier {
+        var brighten = true
         @Environment(\.isEnabled) private var enabled
         @Environment(\.accessibilityReduceMotion) private var reduced
         @State private var hovering = false
 
         func body(content: Content) -> some View {
             let control = content.contentShape(Rectangle())
-                .brightness(hovering && enabled ? 0.09 : 0)
+                .brightness(brighten && hovering && enabled ? 0.09 : 0)
                 .onHover { hovering = $0 }
                 .animation(reduced ? nil : Design.pressMotion, value: hovering)
             if #available(macOS 15, *) {
@@ -502,13 +460,8 @@
                 }.menuStyle(.borderlessButton).menuOrder(.fixed).fixedSize()
                     .frame(minHeight: Design.desktopTarget).modifier(MacHover()).help("Change year")
                 Spacer()
-                ForEach([-1, 1], id: \.self) { direction in
-                    Button { move(.month, direction) } label: {
-                        Image(systemName: direction < 0 ? "chevron.backward" : "chevron.forward")
-                            .font(.body).controlSymbol().frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                    }.buttonStyle(Press())
-                        .accessibilityLabel(direction < 0 ? "Previous month" : "Next month")
-                }
+                PageControls(previous: "Previous month", next: "Next month") { move(.month, $0) }
+                    .font(.body)
             }
         }
 

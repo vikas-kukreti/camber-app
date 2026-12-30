@@ -49,7 +49,7 @@ extension Design {
     }
     static var pageHeading: Font { .custom("GoogleSans-Regular", size: pageTitle, relativeTo: .largeTitle) }
     #if os(macOS)
-        static var agendaHeading: Font { .system(size: 34, weight: .semibold, design: .rounded) }
+        static var agendaHeading: Font { .system(size: dayTitle, weight: .semibold, design: .rounded) }
     #else
         static var agendaHeading: Font { .system(.largeTitle, design: .rounded, weight: .semibold) }
     #endif
@@ -73,7 +73,7 @@ extension Design {
     #endif
     static func detailInk(_ scheme: ColorScheme) -> Color { taskDetail(scheme) }
     static var summaryHeading: Font { .custom("GoogleSans-Regular", size: summaryTitle, relativeTo: .title3) }
-    static var actionLabel: Font { .custom("GoogleSans-Regular", size: 15, relativeTo: .callout) }
+    static var actionLabel: Font { .custom("GoogleSans-Regular", size: actionLabelSize, relativeTo: .callout) }
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
     static var arrivalMotion: Animation { .snappy(duration: Double(arrivalMs) / 1000) }
     static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
@@ -105,65 +105,7 @@ extension Color {
     }
 }
 
-// SF Symbols' ellipsis uses heavy dots even at light weight. Share the
-// same face with the moving player so Menu styling cannot change its size.
-struct OverflowIcon: View {
-    var body: some View {
-        HStack(spacing: 4.5) {
-            ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 2.6, height: 2.6) }
-        }.frame(width: 22, height: 22).accessibilityHidden(true)
-    }
-}
-
-struct ControlLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Label { configuration.title } icon: { configuration.icon.controlSymbol() }
-            .labelStyle(.titleAndIcon)
-    }
-}
-
-struct BackToPlan: View {
-    let action: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        Button(action: action) {
-            Label(Design.backToPlan, systemImage: "chevron.down")
-                .labelStyle(ControlLabelStyle())
-                .font(Design.actionLabel).foregroundStyle(Design.muted(scheme))
-                .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
-        }.buttonStyle(Press())
-    }
-}
-
-struct Press: ButtonStyle {
-    var scale: CGFloat = 0.98
-    @Environment(\.accessibilityReduceMotion) private var reduced
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed && !reduced ? scale : 1)
-            .opacity(configuration.isPressed ? 0.76 : 1)
-            .animation(reduced ? nil : Design.pressMotion, value: configuration.isPressed)
-            #if os(macOS)
-                .modifier(MacHover())
-            #endif
-    }
-}
-
 extension View {
-    // Keep symbols inside their fixed touch surfaces as adjacent text grows.
-    func controlSymbol() -> some View { fontWeight(.light).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
-
-    func controlCapsule(_ fill: Color, scheme: ColorScheme, primary: Bool = false) -> some View {
-        background(fill.opacity(primary ? 1 : 0.92), in: Capsule())
-            .overlay {
-                Capsule().strokeBorder(primary ? Color.clear : Design.edge(scheme), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-    }
-
     #if os(iOS)
         // Measure whole lines so a long name can scroll without moving the controls.
         func timerTitleLines(_ lines: Int, for session: Session) -> some View {
@@ -173,9 +115,6 @@ extension View {
         }
     #endif
 
-    @ViewBuilder func formAction(primary: Bool = false) -> some View {
-        buttonStyle(FormAction(primary: primary))
-    }
 }
 
 // macOS can keep custom fonts at their base size even when the layout has
@@ -196,33 +135,6 @@ extension DynamicTypeSize {
         #else
         return font
         #endif
-    }
-}
-
-private struct FormAction: ButtonStyle {
-    var primary = false
-    @Environment(\.isEnabled) private var enabled
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(typeSize.formFont(Design.actionLabel, size: 15))
-            #if os(macOS)
-            .foregroundStyle(primary && enabled ? Design.canvas(scheme) : Design.muted(scheme))
-            .padding(.horizontal, primary ? 20 : 0)
-            .frame(minWidth: Design.desktopTarget, minHeight: Design.desktopTarget)
-            .background(primary ? (enabled ? Design.focusSignal(scheme) : Design.surface(scheme)) : Color.clear, in: Capsule())
-            .opacity(configuration.isPressed ? 0.76 : 1)
-            .modifier(MacHover())
-            #else
-            .foregroundStyle(primary && enabled ? Color.white : Design.muted(scheme))
-            .padding(.horizontal, primary ? 14 : 0)
-            .padding(.vertical, 7)
-            .background(primary ? (enabled ? actionFill : Design.canvas(scheme)) : Color.clear, in: Capsule())
-            .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-            #endif
-            .contentShape(Rectangle())
     }
 }
 
@@ -668,7 +580,7 @@ struct TimerCard: View {
     @ObservedObject var store: Store
     let session: Session
     var viewport: CGSize? = nil
-    var stackedControls = false
+    var size: PlayerSize = .standard
     var expand: (() -> Void)?
     var edit: (() -> Void)?
     var add: TimerAdd?
@@ -705,23 +617,8 @@ struct TimerCard: View {
             if let task { store.act("finish", task, session: session) }
         }
     }
-    private var controls: some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            Button {
-                store.togglePause(session)
-            } label: {
-                TimerActionLabel(session: session, primary: true, expanded: stackedControls)
-                    #if FOCUS_SMOKE_TEST
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                        ClockRenderProbe.pauseFrame = $0
-                    }
-                    #endif
-            }
-            Button(action: finish) {
-                TimerActionLabel(session: session, primary: false, expanded: stackedControls)
-            }.help(task == nil ? session.finishLabel : "Complete the task and end focus")
-        }.buttonStyle(Press())
+    private var clockFont: Font {
+        typeSize.formFont(.custom("GoogleSans-Regular", fixedSize: 18), size: 18)
     }
 
     private func digits(_ remaining: TimeInterval) -> some View {
@@ -731,7 +628,7 @@ struct TimerCard: View {
             let _ = ClockRenderProbe.window(label, expanded: false)
         #endif
         return Text(verbatim: label).monospacedDigit()
-            .font(.custom("GoogleSans-Regular", fixedSize: 18))
+            .font(clockFont)
             .lineLimit(1).fixedSize().contentTransition(.identity)
             .accessibilityLabel(Text(verbatim: session.timeDescription(seconds)))
     }
@@ -749,25 +646,41 @@ struct TimerCard: View {
         }
     }
     private var compactTime: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(phase).foregroundStyle(signal).contentTransition(.identity)
-                .font(Design.detailLabel).lineLimit(1)
-                .frame(minWidth: 62, alignment: .leading)
-            clock
-        }
+        let gap: CGFloat = size == .compact ? 5 : Design.controlGap
+        let font = typeSize.formFont(Design.detailLabel, size: Design.metadata)
+        ZStack(alignment: .leading) {
+            // Size the two longest combinations, including the hour boundary.
+            // Keep these probes out of the timeline and accessibility tree.
+            if !store.hideTime {
+                HStack(alignment: .firstTextBaseline, spacing: gap) {
+                    Text(Design.focusing).font(font).frame(minWidth: 62)
+                    Text("88:88:88").monospacedDigit().font(clockFont)
+                }.hidden().accessibilityHidden(true)
+                HStack(alignment: .firstTextBaseline, spacing: gap) {
+                    Text(Session.breakPaused).font(font)
+                    Text("88:88").monospacedDigit().font(clockFont)
+                }.hidden().accessibilityHidden(true)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: gap) {
+                Text(phase).foregroundStyle(signal).contentTransition(.identity)
+                    .font(font).lineLimit(1)
+                    .frame(minWidth: 62, alignment: .leading)
+                clock
+            }
+        }.fixedSize()
     }
     private var strip: some View {
-        let layout = stackedControls ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
+        PlayerRow(size: size) {
             Button { expand?() } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: size == .compact ? 4 : 6) {
                     Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
-                        .foregroundStyle(signal).frame(width: 24).accessibilityHidden(true)
+                        .foregroundStyle(signal).frame(width: size == .compact ? 20 : 24).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)
                         if let compactTitle {
                             Text(compactTitle)
-                                .lineLimit(1).font(Design.taskHeading)
+                                .lineLimit(1).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
+                                .accessibilityLabel(compactTitle)
                         }
                         progress
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -775,8 +688,14 @@ struct TimerCard: View {
                     .multilineTextAlignment(.leading).contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help("\(Design.expandTimer) · \(session.displayTitle)")
             HStack(spacing: 4) {
-                controls.fixedSize(horizontal: !stackedControls, vertical: true)
+                TimerActions(session: session, size: size, toggle: { store.togglePause(session) }, finish: finish)
+                    .fixedSize(horizontal: size != .stacked, vertical: true)
                 TimerTools(store: store, session: session, edit: edit, add: add).foregroundStyle(signal)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        ClockRenderProbe.moreFrame = $0
+                    }
+                    #endif
             }
         }.buttonStyle(Press())
             .padding(.leading, 8).padding(.trailing, 6)
@@ -882,47 +801,19 @@ struct FocusGoal: View {
     }
 }
 
-// Round just the ends of each section. Keep each item a single lazy row so
-// keyboard selection and scroll-to-result still address the original IDs.
-struct AgendaRowSurface: ViewModifier {
-    let first: Bool
-    let last: Bool
-    var hovered = false
-    var selected = false
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let top = first ? Design.rowOuter : Design.rowInner
-        let bottom = last ? Design.rowOuter : Design.rowInner
-        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
-                                           bottomTrailingRadius: bottom, topTrailingRadius: top)
-        content
-            .background(hovered ? Design.selection(scheme) : Design.taskField(scheme), in: shape)
-            .overlay {
-                if selected {
-                    shape.strokeBorder(Design.focusSignal(scheme), lineWidth: 2).allowsHitTesting(false)
-                }
-            }
-    }
-}
-
 struct MoveToToday: View {
     let task: Item
     let move: () -> Void
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Button(action: move) {
-            Group {
-                #if os(macOS)
-                    Image(systemName: "calendar.badge.plus").font(.system(size: 18)).controlSymbol()
-                #else
-                    Image(systemName: "calendar.badge.plus").font(.title3).controlSymbol()
-                #endif
-            }.foregroundStyle(Design.focusSignal(scheme))
-                .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-        }.buttonStyle(Press()).accessibilityLabel(Design.moveToToday).accessibilityValue(task.title)
-            .help(Design.moveToToday)
+        #if os(macOS)
+        let font = Font.system(size: 18)
+        #else
+        let font = Font.title3
+        #endif
+        IconButton(label: Design.moveToToday, symbol: "calendar.badge.plus", font: font, action: move)
+            .foregroundStyle(Design.focusSignal(scheme)).accessibilityValue(task.title)
     }
 }
 
@@ -1046,33 +937,7 @@ struct TaskRow: View {
                 .background(Design.featuredSignal(scheme), in: Circle())
                 .frame(width: target, height: target)
         } else {
-            Image(systemName: "play.fill").font(.system(size: 13))
-                .foregroundStyle(Design.taskPlayInk(scheme))
-                .frame(width: 36, height: 36)
-                .background(Design.taskPlay(scheme), in: Circle())
-                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
-        }
-    }
-
-    @ViewBuilder private func surface<Content: View>(_ content: Content) -> some View {
-        if featured {
-            content.frame(minHeight: small ? 88 : 110)
-                .background {
-                    RoundedRectangle(cornerRadius: Design.bannerRadius).fill(Design.featuredField(scheme))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Design.bannerRadius)
-                                .fill(Design.featuredSignal(scheme).opacity(hovered ? 0.07 : 0))
-                        }
-                }
-                .overlay {
-                    if selected {
-                        RoundedRectangle(cornerRadius: Design.bannerRadius)
-                            .strokeBorder(Design.featuredSignal(scheme), lineWidth: 2)
-                            .allowsHitTesting(false)
-                    }
-                }
-        } else {
-            content.modifier(AgendaRowSurface(first: first, last: last, hovered: hovered, selected: selected))
+            RoundActionIcon(target: Design.mobileTarget)
         }
     }
 
@@ -1105,7 +970,7 @@ struct TaskRow: View {
         #if os(macOS)
             if let active {
                 let phase = active.desktopRowPhase
-                HStack(spacing: 12) {
+                HStack(spacing: Design.groupActionGap) {
                     scheduling
                         #if FOCUS_SMOKE_TEST
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -1167,8 +1032,6 @@ struct TaskRow: View {
     private var content: some View {
         let muted = featured ? Design.featuredDetail(scheme) : Design.muted(scheme)
         let stacked = typeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Design.taskGap))
-                             : AnyLayout(HStackLayout(spacing: Design.taskGap))
         return HStack(alignment: stacked ? .top : .center, spacing: Design.taskGap) {
             if active?.resting == true {
                 Image(systemName: "clock").font(.title2).controlSymbol().foregroundStyle(muted)
@@ -1178,23 +1041,18 @@ struct TaskRow: View {
                 Image(systemName: "repeat").controlSymbol().foregroundStyle(muted)
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
             } else {
-                Button {
-                    act("done")
-                } label: {
-                    Image(systemName: task.done ? "checkmark.circle" : "circle")
-                        .font(.title2).controlSymbol().foregroundStyle(muted)
-                        .frame(width: Design.controlTarget, height: Design.controlTarget)
-                }.buttonStyle(Press()).accessibilityLabel((task.done ? "Reopen " : "Complete ") + task.title)
+                CompletionButton(name: task.title, done: task.done) { act("done") }
+                    .foregroundStyle(muted)
             }
-            layout {
+            AdaptiveRow(spacing: Design.taskGap) {
                 title
                 if !task.done { actions }
             }
         }.buttonStyle(Press())
             .padding(.leading, 4)
             #if os(macOS)
-            .padding(.trailing, active != nil || preview || task.done ? 16 : 10)
-            .padding(.vertical, 12)
+            .padding(.trailing, active != nil || preview || task.done ? Design.groupInset : 10)
+            .padding(.vertical, Design.groupVerticalInset)
             #else
             .padding(.trailing, featured ? (small ? 12 : 18) : 8)
             .padding(.vertical, featured ? 12 : 6)
@@ -1202,7 +1060,8 @@ struct TaskRow: View {
     }
 
     var body: some View {
-        surface(content)
+        content.frame(minHeight: featured ? (small ? 88 : 110) : nil)
+            .modifier(GroupedRowSurface(first: first, last: last, hovered: hovered, selected: selected, featured: featured))
             .contextMenu {
                 Button(preview ? Design.viewTask : Design.editTask, systemImage: "pencil", action: edit)
                 if overdue { Button(Design.moveToToday, systemImage: "calendar.badge.plus") { act("moveToday") } }

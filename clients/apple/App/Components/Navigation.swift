@@ -1,0 +1,113 @@
+import SwiftUI
+
+struct NavigationItem {
+    let title: String
+    let symbol: String
+    var hint: String?
+    var count: Int = 0
+
+    var name: String { count > 0 ? "\(title), \(count) open" : hint ?? title }
+    var badge: String? { count > 0 ? (count > 999 ? "999+" : String(count)) : nil }
+}
+
+extension Destination {
+    func navigationItem(inboxCount: Int) -> NavigationItem {
+        NavigationItem(title: rawValue, symbol: symbol, count: self == .inbox ? inboxCount : 0)
+    }
+}
+
+extension View {
+    func navigationLabel(_ item: NavigationItem, selected: Bool?) -> some View {
+        accessibilityLabel(selected == nil ? item.name : "Open \(item.name)")
+            .help(item.name)
+            .accessibilityAddTraits(selected == true ? .isSelected : [])
+    }
+}
+
+#if os(macOS)
+struct DesktopLayout {
+    let sidebar: CGFloat
+    let gutter: CGFloat
+    let content: CGFloat
+    let contentLeading: CGFloat
+    var contentTrailing: CGFloat { contentLeading + content }
+
+    init(width: CGFloat) {
+        switch width {
+        case ..<Design.sidebarThreshold: (sidebar, gutter) = (Design.railWidth, 16)
+        case ..<Design.sidebarMedium: (sidebar, gutter) = (Design.sidebarWidth, 20)
+        case ..<Design.sidebarWide: (sidebar, gutter) = (Design.sidebarMediumWidth, 28)
+        default: (sidebar, gutter) = (Design.sidebarWideWidth, Design.desktopGutter)
+        }
+        content = max(0, min(Design.workspaceWidth, width - sidebar - 2 * gutter))
+        contentLeading = sidebar + (width - sidebar - content) / 2
+    }
+
+    var narrow: Bool { content < Design.playerCompactWidth }
+}
+
+// Utilities share the same columns and keyboard ring as destinations, but
+// never take selection. Keep the entire rail row clickable around the tile.
+struct SidebarButton: View {
+    let item: NavigationItem
+    let rail: Bool
+    let selected: Bool?
+    let selection: Namespace.ID
+    let focused: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var hovered = false
+
+    private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous) }
+    private var tileWidth: CGFloat? { rail ? 52 : nil }
+
+    var body: some View {
+        let accent = Design.focusSignal(scheme)
+        Button(action: action) {
+            HStack(spacing: Design.sidebarIconGap) {
+                Image(systemName: item.symbol).font(.system(size: Design.sidebarIconSize)).controlSymbol()
+                    .frame(width: 22)
+                if !rail {
+                    Text(item.title)
+                        .font(typeSize.formFont(.custom("GoogleSans-Regular", size: Design.sidebarLabelSize),
+                                                size: Design.sidebarLabelSize))
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Spacer(minLength: 0)
+                    if let badge = item.badge {
+                        Text(badge).font(Design.detailLabel).monospacedDigit().fixedSize()
+                    }
+                }
+            }
+            .foregroundStyle(selected == true ? accent : Design.muted(scheme))
+            .padding(.horizontal, rail ? 0 : Design.sidebarInset)
+            .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
+            .background {
+                if selected == true {
+                    tile.fill(accent.opacity(0.13)).frame(width: tileWidth)
+                        .matchedGeometryEffect(id: "selected", in: selection)
+                } else {
+                    tile.fill(Design.selection(scheme)).frame(width: tileWidth)
+                        .opacity(hovered ? 1 : 0)
+                        .animation(reduced ? nil : Design.pressMotion, value: hovered)
+                }
+            }
+        }
+        .buttonStyle(Press(scale: 1, brighten: false))
+        .focusEffectDisabled()
+        .overlay {
+            if focused {
+                tile.strokeBorder(accent, lineWidth: 2).frame(width: tileWidth).allowsHitTesting(false)
+            }
+        }
+        .onHover { hovered = $0 }
+        .navigationLabel(item, selected: selected)
+        #if FOCUS_SMOKE_TEST
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+            ClockRenderProbe.sidebarFrames[item.title] = $0
+        }
+        #endif
+    }
+}
+#endif

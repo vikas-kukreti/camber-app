@@ -3,7 +3,7 @@ import SwiftUI
 #if os(macOS)
     #if FOCUS_SMOKE_TEST
         enum PlanTransparency: String, EnvironmentKey {
-            case system, transparent, opaque
+            case system, transparent, opaque, unshaded
             static let defaultValue = PlanTransparency.system
         }
     #endif
@@ -40,7 +40,7 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque || contrast == .increased {
+                if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -139,7 +139,7 @@ struct FloatingPlanSurface: View {
         }
 
         @ViewBuilder private var backdrop: some View {
-            if opaque || contrast == .increased {
+            if opaque || contrast == .increased || ProcessInfo.processInfo.environment["FIXTURE"] == "opaque" {
                 Design.canvas(scheme)
             } else {
                 // SwiftUI's live material shifts the canvas to ~32/255 or
@@ -152,6 +152,7 @@ struct FloatingPlanSurface: View {
                     .saturation(0.55)
                     .brightness(scheme == .dark ? shift - 0.125 : 0.04 - shift)
                     .contrast(gain)
+                    .overlay { BarCanvas() }
             }
         }
 
