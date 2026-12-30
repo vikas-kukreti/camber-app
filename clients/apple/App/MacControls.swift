@@ -123,14 +123,17 @@
         }
     }
 
+    private enum ScrollSpace: Hashable { case viewport }
+
     extension View {
         func macScrollFragment(rowID: String? = nil) -> some View {
             background {
                 GeometryReader { proxy in
-                    // Lazy stacks may retain previously visited rows. Limit
-                    // both registration and tile storage to the viewport.
+                    // Scroll content margins can exclude a whole row behind a
+                    // bar. Keep markers through the physical edges of the stage.
                     let frame = CGRect(origin: .zero, size: proxy.size)
-                    if proxy.bounds(of: .scrollView)?.intersects(frame) != false {
+                    let viewport = proxy.bounds(of: .named(ScrollSpace.viewport)) ?? proxy.bounds(of: .scrollView)
+                    if viewport?.intersects(frame) != false {
                         FragmentMarker(content: self, rowID: rowID)
                             .frame(width: proxy.size.width, height: proxy.size.height)
                             .accessibilityHidden(true)
@@ -152,6 +155,7 @@
         private enum AppearancePhase { case displaying, settling, ready }
         private var appearancePhase = AppearancePhase.ready
         var canReadLayers: Bool { appearancePhase == .ready }
+        var scrollView: NSScrollView? { marker?.enclosingScrollView }
         #if FOCUS_SMOKE_TEST
         var settled: Bool { canReadLayers && !scheduled }
         #endif
@@ -249,7 +253,7 @@
             let revision = appearanceRevision
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in
                 guard let self, self.appearanceRevision == revision else { return }
-                let scroll = self.marker?.enclosingScrollView
+                let scroll = self.scrollView
                 if self.clip !== scroll?.contentView, let marker = self.marker { self.attach(marker) }
                 self.scheduled = false
                 self.header?.sample(scroll)
@@ -371,17 +375,25 @@
                 return false
             }
 
+            // Use the active document's current markers, never a snapshot of
+            // a row left behind by a previous page or appearance.
+            func forEachFragment(in scroll: NSScrollView, _ visit: (ScrollFragment, CGRect) -> Void) {
+                guard let source, scroll.window === window else { return }
+                for fragment in source.fragments.allObjects where fragment.enclosingScrollView === scroll {
+                    guard fragment.render?.scheme == scheme else { continue }
+                    let frame = convert(fragment.bounds, from: fragment)
+                    if !frame.isEmpty, frame.intersects(bounds) { visit(fragment, frame) }
+                }
+            }
+
             private func drawFragments(_ scroll: NSScrollView, in bitmap: CGContext, scale: CGFloat) -> Int {
-                guard let source else { return 0 }
                 var count = 0
                 bitmap.saveGState()
                 defer { bitmap.restoreGState() }
                 bitmap.scaleBy(x: CGFloat(bitmap.width) / bounds.width, y: CGFloat(bitmap.height) / bounds.height)
                 // Backdrop is an unflipped NSView, like the bitmap. Convert
                 // from each fragment's live position, including scroll insets.
-                for fragment in source.fragments.allObjects where fragment.enclosingScrollView === scroll {
-                    let frame = convert(fragment.bounds, from: fragment)
-                    guard frame.intersects(bounds), !frame.isEmpty else { continue }
+                forEachFragment(in: scroll) { fragment, frame in
                     let resolution = min(scale, 768 / frame.width, 192 / frame.height)
                     if let tile = fragment.image(scale: resolution, scheme: scheme) {
                         bitmap.draw(tile, in: frame)
@@ -482,6 +494,10 @@
         func updateNSView(_ view: Backdrop, context: Context) {
             if top { source.header = view } else { source.footer = view }
             let changed = view.source === source && view.scheme != scheme
+            // The first edge leaving opaque mode starts one shared post-commit
+            // refresh. The initial sample can be empty even in the same scheme.
+            let resuming = view.source === source && !opaque &&
+                source.header?.live != true && source.footer?.live != true
             view.source = source
             view.scheme = scheme
             let canvas = NSColor(Design.canvas(scheme)).cgColor
@@ -490,7 +506,7 @@
                 view.clear()
             }
             view.live = !opaque
-            if changed { source.appearanceChanged() }
+            if changed || resuming { source.appearanceChanged() }
             else if view.live { source.invalidate() }
             #if FOCUS_SMOKE_TEST
             let env = context.environment
@@ -501,6 +517,30 @@
 
     #if FOCUS_SMOKE_TEST
     extension ClockRenderProbe {
+        static func hasHeaderFragment(in window: NSWindow) -> Bool {
+            guard let root = window.contentView else { return false }
+            func find(_ view: NSView) -> Bool {
+                if let bar = view as? MacBackdrop.Backdrop, let source = bar.source,
+                   source.header === bar, bar.live, !bar.bounds.isEmpty, !bar.isHiddenOrHasHiddenAncestor,
+                   let scroll = source.scrollView {
+                    var found = false
+                    let scale = min(0.25, 768 / bar.bounds.width, 192 / bar.bounds.height)
+                    bar.forEachFragment(in: scroll) { fragment, frame in
+                        guard !found, fragment.rowID != nil,
+                              bar.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return }
+                        let resolution = min(scale, 768 / frame.width, 192 / frame.height)
+                        if let tile = fragment.image(scale: resolution, scheme: bar.scheme) {
+                            found = tile.width > 0 && tile.height > 0
+                        }
+                    }
+                    if found { return true }
+                }
+                for child in view.subviews where find(child) { return true }
+                return false
+            }
+            return find(root)
+        }
+
         // Reading readiness must never force a display, invalidation or sample.
         static func liveBackdropsReady(in window: NSWindow, dark: Bool, requireFooter: Bool = true) -> Bool {
             guard let root = window.contentView else { return false }
@@ -590,6 +630,7 @@
                     .contentMargins(.bottom, bottom, for: .scrollContent)
                     .contentMargins(.top, above, for: .scrollIndicators)
                     .contentMargins(.bottom, bottom, for: .scrollIndicators)
+                    .coordinateSpace(name: ScrollSpace.viewport)
                     .ignoresSafeArea(.container, edges: .top)
             }
             .overlay(alignment: .top) {

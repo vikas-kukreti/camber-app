@@ -2874,10 +2874,24 @@ struct Agenda: View {
         rows(.day, tasks, compact: compact, previews: previews, times: times, log: log)
     }
 
+    @ViewBuilder private func rowStack<Content: View>(singleLead: Bool, @ViewBuilder content: () -> Content) -> some View {
+        #if os(macOS)
+            // Keep the single featured or active row mounted for live blur
+            // when its entire group is behind the header.
+            if singleLead {
+                VStack(spacing: Design.rowGap, content: content)
+            } else {
+                LazyVStack(spacing: Design.rowGap, content: content)
+            }
+        #else
+            LazyVStack(spacing: Design.rowGap, content: content)
+        #endif
+    }
+
     private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, featured: Bool = false,
                       overdue: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog, active: Session? = nil) -> some View {
-        LazyVStack(spacing: Design.rowGap) {
+        rowStack(singleLead: featured || active != nil) {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 let minutes = featured ? store.startLength(task) : nil
