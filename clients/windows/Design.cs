@@ -65,6 +65,7 @@ static class Design
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
+    public const int BarCanvasPercent = 50;
     public const int ActionLabelSize = 15;
     public const int GroupInset = 16;
     public const int GroupVerticalInset = 12;

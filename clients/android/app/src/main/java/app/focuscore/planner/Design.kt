@@ -64,6 +64,7 @@ object Design {
     const val timerTitle = 28
     const val timerDigits = 60
     const val phaseLabel = 16
+    const val barCanvasPercent = 50
     const val actionLabelSize = 15
     const val groupInset = 16
     const val groupVerticalInset = 12

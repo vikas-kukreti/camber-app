@@ -66,6 +66,9 @@
     "phaseLabel": 16
   },
   "components": {
+    "backdrop": {
+      "barCanvasPercent": 50
+    },
     "action": {
       "actionLabelSize": 15
     },

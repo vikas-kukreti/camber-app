@@ -15,7 +15,7 @@ The shared [specification](design.json) generates `Design` for SwiftUI, Android 
 | Player | Reserve both action widths through phase changes. Change the glyph and verb together. Keep focus, break, pause and hidden-time states distinct. | Phones interpolate between two measured layouts. On desktop, use standard, compact or stacked controls according to the available width. |
 | Form | Show a label, current value and any validation. Keep the primary action reachable as content grows. Use system pickers and menus. | Desktop supports Tab, Escape, Return and resize. On phones allow scrolling above the keyboard, respecting the bottom safe area. |
 | Presets | `presets` = 15, 25, 45 and 60 minutes for task estimates. `focusPresets` = 5, 15, 25 and 45 minutes for a session. `breakPresets` = Off, 5 and 10 minutes. | Wrap choices when needed. A focus override leaves the estimate unchanged. Keep selection readable by assistive technology. |
-| Backdrop | Filter only the content behind the controls. Over an empty canvas, leave the canvas color unchanged. Cover the full bar and block clicks through it. | Extend through phone safe areas. On desktop limit the filter to the main pane. Honor high contrast and reduced transparency immediately. |
+| Backdrop | Within the header and footer blur bounds, draw live blur, then a single `canvas` layer at `barCanvasPercent` (50%), then the controls. Block clicks through the bar. | Use the existing safe-area coverage on phones. On desktop exclude the sidebar. Keep the opaque fallback for high contrast and reduced transparency. |
 
 ## Sizing and accessibility
 

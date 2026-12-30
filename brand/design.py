@@ -95,6 +95,8 @@ def component_metrics(spec):
         raise ValueError("The compact player must fit below the standard player width")
     if metrics["desktopTarget"] < 44 or metrics["mobileTarget"] < 48:
         raise ValueError("Minimum target sizes are 44 on desktop and 48 on phones")
+    if metrics["barCanvasPercent"] >= 100:
+        raise ValueError("The live backdrop must keep scrolling colors visible")
     return metrics
 
 

@@ -24,6 +24,7 @@ class ComponentTests(unittest.TestCase):
 
     def test_invalid_layouts_are_rejected(self):
         for family, key, value in [
+            ("backdrop", "barCanvasPercent", 100),
             ("sidebar", "railInset", 40),
             ("sidebar", "sidebarMediumWidth", 170),
             ("sidebar", "sidebarItemGap", -1),
@@ -42,3 +43,7 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(choices["presets"], [15, 25, 45, 60])
         self.assertEqual(choices["focusPresets"], [5, 15, 25, 45])
         self.assertEqual(choices["breakPresets"], [0, 5, 10])
+
+    def test_bar_canvas_layer(self):
+        self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 50)
+        self.assertEqual(self.spec["palette"]["canvas"], ["#FFFFFF", "#000000"])
