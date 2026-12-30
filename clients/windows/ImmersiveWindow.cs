@@ -59,12 +59,12 @@ sealed class ImmersiveWindow : Window
         group.Child = new StackPanel { Children = { topic, clock } };
         group.RenderTransform = translation;
         group.SizeChanged += (_, _) => Position(false);
-        SizeChanged += (_, e) =>
+        void FitToDisplay()
         {
             // Leave travel on both axes, including at 225% text size. Fit the
             // digits independently so a long clock doesn't shrink the topic.
-            var width = Math.Max(1, e.NewSize.Width - 2 * Design.ImmersiveInset);
-            var height = Math.Max(1, e.NewSize.Height - 2 * Design.ImmersiveInset);
+            var width = Math.Max(1, ActualWidth - 2 * Design.ImmersiveInset);
+            var height = Math.Max(1, ActualHeight - 2 * Design.ImmersiveInset);
             topic.MaxWidth = width * .70;
             topic.FontSize = Math.Min(TypeSize(Design.TimerTitle), Math.Min(width * .06, height * .08));
             topic.LineHeight = Math.Ceiling(topic.FontSize * 1.32);
@@ -74,7 +74,9 @@ sealed class ImmersiveWindow : Window
             clock.Height = Math.Min(height * .36, digits.FontSize * 1.33);
             group.MaxHeight = height * .72;
             Position(false);
-        };
+        }
+        SizeChanged += (_, _) => FitToDisplay();
+        OnTypeChange(group, FitToDisplay);
         exit = new Button { Content = group, Template = (ControlTemplate)FindResource("ImmersiveExit"),
             HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
             FocusVisualStyle = null };
@@ -94,7 +96,12 @@ sealed class ImmersiveWindow : Window
             Position(SystemParameters.ClientAreaAnimation);
         };
         SourceInitialized += (_, _) => CoverMonitor();
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(CoverMonitor);
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() =>
+        {
+            if (closing) return;
+            CoverMonitor();
+            FitToDisplay();
+        });
         Deactivated += (_, _) =>
         {
             if (closing) return;
@@ -162,7 +169,11 @@ sealed class ImmersiveWindow : Window
         digits.Text = label;
         clock.Visibility = label.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         AutomationProperties.SetName(digits, description);
-        AutomationProperties.SetItemStatus(exit, description.Length == 0 ? $"{title}, {phase}" : $"{title}, {phase}, {description}");
+        // The break phase already names the topic. A task named “Break”
+        // still needs its title when the phase is Focusing or Paused.
+        var status = title == Design.OnBreak && phase.Contains(Design.OnBreak, StringComparison.OrdinalIgnoreCase)
+            ? phase : $"{title}, {phase}";
+        AutomationProperties.SetItemStatus(exit, description.Length == 0 ? status : $"{status}, {description}");
     }
 
     void Position(bool animate)
