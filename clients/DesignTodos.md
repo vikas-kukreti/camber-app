@@ -1,4 +1,4 @@
-# Camber 0.10.40 · cross-platform design checklist
+# Camber 0.10.41 · cross-platform design checklist
 
 ## P0 · Safe actions and accessibility
 
@@ -8,6 +8,9 @@
 - [x] Check selected-state contrast, goal rings, Mac settings, and control targets. Make the current desktop destination recognizable without relying on color.
 
 ## P1 · Consistent flows
+
+- [x] Keep the active task at the top of Today on desktop and use the same compact player across all four pages.
+- [x] Leave room for Mac window controls, the focus shortcut and long Suggestions rows. Blur scrolling content under both desktop bars.
 
 - [x] Give Progress one weekly summary, date range, focused time, completion count, chart dates and Focus by task. Select a day to filter; offer Show week and Open day.
 - [x] Put Up next above its title. Keep Overdue expanded and label Schedule and Anytime when both groups remain.
