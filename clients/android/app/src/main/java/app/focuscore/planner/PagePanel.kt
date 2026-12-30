@@ -36,7 +36,7 @@ internal class PagePanel(
     private val viewport: ViewGroup,
     private val footer: View?,
     fill: Int,
-) : BarFrame(host, viewport, fill, host.dp(if (host.compactHeight) 4 else 8)) {
+) : BarFrame(host, viewport, fill) {
     // Shield blank space between controls as well. PullFrame can still claim a downward pull.
     private fun overlay() = object : FrameLayout(context) {
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -52,9 +52,8 @@ internal class PagePanel(
     private val bottomGap = host.dp(if (host.compactHeight) 4 else 12)
     private val bottomSpace = header.paddingBottom
     private val fieldHeight = host.dp(52)
-    // Keep both fades inside the reserved space, clear of resting rows.
-    override val headerBottom get() = viewport.paddingTop - fade
-    override val footerTop get() = height - viewport.paddingBottom + fade
+    override val headerBottom get() = head.measuredHeight
+    override val footerTop get() = height - foot.measuredHeight
 
     init {
         header.removeView(viewport)
