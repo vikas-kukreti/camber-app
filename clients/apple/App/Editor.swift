@@ -583,7 +583,16 @@ struct FocusDuration: View {
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+                    #if os(iOS)
+                    .accessibilityIdentifier("duration.cancel")
+                    .accessibilityActivationPoint(.center)
+                    #endif
             }
+            #if os(iOS)
+            // At accessibility sizes Cancel is the only header element.
+            // Keep its activation point on the button, outside the spacer.
+            .accessibilityElement(children: .contain)
+            #endif
         } footer: {
             Button(action: start) {
                 Label(Design.startFocus, systemImage: "play.fill")
@@ -621,16 +630,25 @@ struct FocusDuration: View {
                     } else if countUp {
                         Text("Track elapsed time until you stop. No automatic breaks.").foregroundStyle(Design.muted(scheme))
                     } else if let minutes {
-                        Text(store.plan.focusPreview(minutes, skipBreaks: skip))
+                        let preview = store.plan.focusPreview(minutes, skipBreaks: skip)
+                        #if os(macOS)
+                        // If the whole estimate won't fit, wrap at the addition
+                        // sign so the number of breaks stays with its duration.
+                        ViewThatFits(in: .horizontal) {
+                            Text(preview).fixedSize()
+                            Text(preview.replacingOccurrences(of: " + ", with: "\n+ "))
+                        }
                             .font(detailFont).foregroundStyle(Design.muted(scheme))
-                            #if os(macOS)
                             .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                            .accessibilityElement(children: .ignore).accessibilityLabel(preview)
                             #if FOCUS_SMOKE_TEST
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                                 ClockRenderProbe.durationPreview = $0
                             }
                             #endif
-                            #endif
+                        #else
+                        Text(preview).font(detailFont).foregroundStyle(Design.muted(scheme))
+                        #endif
                     } else {
                         Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
                     }
