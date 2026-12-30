@@ -484,6 +484,9 @@ struct OpenDay: View {
             }
             Text(completed > 0 ? Design.allDone : today ? Design.emptyDay : "No tasks scheduled")
                 .font(today ? Design.emptyHeading : Design.summaryHeading)
+                #if os(iOS)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                #endif
             if focused > 0 {
                 let amount = focused < 60_000 ? "<1 min" : Design.durationText(Int(focused / 60_000))
                 Text("\(amount) focused" + (today ? " today" : ""))
