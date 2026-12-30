@@ -1,6 +1,97 @@
 #if os(macOS)
     import AppKit
+    import CoreImage
+    import QuartzCore
     import SwiftUI
+
+    // The two stationary bars sample the same scrolling layer. AppKit's
+    // background filter leaves a blank canvas unchanged and does not filter
+    // controls above it. Keep the view hit-testable over covered task buttons.
+    struct MacBackdrop: NSViewRepresentable {
+        var forceOpaque = false
+        @Environment(\.colorScheme) private var scheme
+        @Environment(\.accessibilityReduceTransparency) private var opaque
+        @Environment(\.colorSchemeContrast) private var contrast
+
+        final class Backdrop: NSView {
+            let blur = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 14])
+            override var mouseDownCanMoveWindow: Bool { true }
+        }
+
+        func makeNSView(context: Context) -> Backdrop {
+            let view = Backdrop()
+            view.wantsLayer = true
+            view.setAccessibilityElement(false)
+            return view
+        }
+
+        func updateNSView(_ view: Backdrop, context: Context) {
+            if let blur = view.blur, !opaque && !forceOpaque && contrast != .increased {
+                view.layer?.backgroundColor = nil
+                if view.backgroundFilters.isEmpty { view.backgroundFilters = [blur] }
+            } else {
+                view.backgroundFilters = []
+                view.layer?.backgroundColor = NSColor(Design.canvas(scheme)).cgColor
+            }
+        }
+    }
+
+    // Reserve only the measured occlusion in the list. In particular a notice
+    // or a draft above a live timer changes the last row's clearance, without
+    // moving the timer or remounting the scroll view.
+    struct MacScrollStage<Header: View, Footer: View, Pages: View>: View {
+        @ViewBuilder let header: () -> Header
+        @ViewBuilder let footer: () -> Footer
+        @ViewBuilder let pages: (CGSize) -> Pages
+        @State private var top: CGFloat = 0
+        @State private var bottom: CGFloat = 0
+        #if FOCUS_SMOKE_TEST
+        @State private var forceOpaque = false
+        #else
+        private let forceOpaque = false
+        #endif
+
+        var body: some View {
+            GeometryReader { safe in
+                let visible = CGSize(width: safe.size.width, height: max(0, safe.size.height - top - bottom))
+                let above = top + safe.safeAreaInsets.top
+                pages(visible)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentMargins(.top, above, for: .scrollContent)
+                    .contentMargins(.bottom, bottom, for: .scrollContent)
+                    .contentMargins(.top, above, for: .scrollIndicators)
+                    .contentMargins(.bottom, bottom, for: .scrollIndicators)
+                    .ignoresSafeArea(.container, edges: .top)
+            }
+            .overlay(alignment: .top) {
+                header().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
+                    .background { MacBackdrop(forceOpaque: forceOpaque).ignoresSafeArea(.container, edges: .top) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }
+                    .accessibilitySortPriority(1)
+            }
+            .overlay(alignment: .bottom) {
+                footer().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
+                    .background { MacBackdrop(forceOpaque: forceOpaque) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
+                    .accessibilitySortPriority(-1)
+            }
+            .modifier(MacScrollEdges())
+            #if FOCUS_SMOKE_TEST
+            .onReceive(ClockRenderProbe.transparency) { forceOpaque = $0 }
+            #endif
+        }
+    }
+
+    // Tahoe's automatic edge treatment would apply a second tint and blur.
+    private struct MacScrollEdges: ViewModifier {
+        func body(content: Content) -> some View {
+            if #available(macOS 26, *) {
+                content.scrollEdgeEffectHidden(true, for: .vertical)
+            } else {
+                content
+            }
+        }
+    }
 
     // Only the plan window controls its ticks. Menus, panels and alerts
     // have independent visibility notifications.

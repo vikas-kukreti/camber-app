@@ -47,6 +47,7 @@ struct UpcomingList: View {
     let highlighted: String?
     let open: (Date) -> Void
     let edit: (Item) -> Void
+    var session: Session?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     private var muted: Color { Design.muted(scheme) }
@@ -134,8 +135,13 @@ struct UpcomingList: View {
                 }
             }
             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+            #else
             .padding(.horizontal, 16).padding(.vertical, height < 350 ? 6 : 10)
             .frame(maxWidth: .infinity, minHeight: Design.controlTarget + (height < 350 ? 0 : 8), alignment: .leading)
+            #endif
             .modifier(AgendaRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
                                        selected: selected))
         }.buttonStyle(Press()).accessibilityHint(action).help(action)
@@ -143,6 +149,9 @@ struct UpcomingList: View {
 
     private func metadata(_ task: Item, preview: Bool) -> String {
         var parts = [String]()
+        #if os(macOS)
+            if !preview, let session, session.isActive(task) { parts.append(session.style.phase) }
+        #endif
         if let minute = task.minute {
             // Format a wall-clock minute with the user's hour cycle, even
             // if that time falls in a daylight-saving gap on the task date.

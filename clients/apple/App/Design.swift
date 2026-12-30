@@ -104,7 +104,7 @@ enum Design {
     static let desktopGutter: CGFloat = 32
     static let desktopWidth: CGFloat = 650
     static let workspaceWidth: CGFloat = 840
-    static let railWidth: CGFloat = 64
+    static let railWidth: CGFloat = 88
     static let sidebarWidth: CGFloat = 156
     static let sidebarThreshold: CGFloat = 700
     static let sidebarMedium: CGFloat = 900

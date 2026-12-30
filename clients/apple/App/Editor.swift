@@ -376,7 +376,9 @@ struct Editor: View {
                 .interactiveDismissDisabled(dirty || saving)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     actions.buttonStyle(.bordered).disabled(saving)
-                        .padding(.horizontal, 20).padding(.vertical, 12).background(Design.canvas(scheme))
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity)
+                        .background { MacBackdrop() }
                 }
                 .frame(width: 460, height: expanded ? 460 : 290)
             #else
@@ -599,7 +601,7 @@ struct FocusDuration: View {
                 .contentShape(Rectangle())
         }
             #if os(macOS)
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
             #else
                 .buttonStyle(.plain)
             #endif
@@ -691,7 +693,7 @@ struct FocusDuration: View {
             .disabled(starting).interactiveDismissDisabled(starting)
             .onAppear { countUp = store.preferredMinutes == 0; select(nil) }
             #if os(macOS)
-                .frame(width: 400, height: 470)
+                .frame(width: 440, height: 460)
             #else
                 .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(480), .large]).presentationDragIndicator(.visible)
             #endif
@@ -757,12 +759,15 @@ struct Preferences: View {
                     settingsForm.frame(maxWidth: Design.desktopWidth)
                 }
             #else
-                VStack(alignment: .leading, spacing: 0) {
-                    close
+                MacScrollStage {
                     VStack(alignment: .leading, spacing: 0) {
-                        title
-                        settingsForm
-                    }.frame(maxWidth: Design.desktopWidth).frame(maxWidth: .infinity)
+                        close
+                        title.padding(.bottom, 8)
+                            .frame(maxWidth: Design.desktopWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity)
+                    }
+                } footer: { EmptyView() } pages: { _ in
+                    settingsForm.frame(maxWidth: Design.desktopWidth)
                 }
             #endif
         }
@@ -889,6 +894,9 @@ struct Preferences: View {
                 Text(store.error).foregroundStyle(Design.danger(scheme))
             }
         }.formStyle(.grouped).fontWeight(.regular).textCase(nil)
+            #if os(macOS)
+            .environment(\.defaultMinListRowHeight, Design.desktopTarget)
+            #endif
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
             #if os(iOS)
                 .scrollDismissesKeyboard(.interactively)

@@ -59,9 +59,21 @@ struct DaySuggestions: View {
 
     @ViewBuilder private func group(_ title: String, _ tasks: [Item], start: Bool = false) -> some View {
         if !tasks.isEmpty {
-            Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader).padding(.top, 12).padding(.bottom, 6)
+            Text(title).font(Design.sectionHeading).accessibilityAddTraits(.isHeader)
+                #if os(macOS)
+                .foregroundStyle(title == Design.overdue ? Design.danger(scheme) : Design.ink(scheme))
+                .padding(.top, 16).padding(.bottom, 8)
+                #else
+                .padding(.top, 12).padding(.bottom, 6)
+                #endif
             ForEach(tasks) { task in
-                HStack(spacing: 12) {
+                #if os(macOS)
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                                                         : AnyLayout(HStackLayout(spacing: 12))
+                #else
+                let layout = HStackLayout(spacing: 12)
+                #endif
+                layout {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(task.title).font(Design.taskHeading)
                         let detail = [!start && !task.day.isEmpty ? task.dateLabel : "", task.details].filter { !$0.isEmpty }
@@ -69,6 +81,9 @@ struct DaySuggestions: View {
                             Text(detail.joined(separator: " · ")).font(Design.detailLabel).foregroundStyle(Design.detailInk(scheme))
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                        #if os(macOS)
+                        .fixedSize(horizontal: false, vertical: true)
+                        #endif
                     if !start && !task.day.isEmpty {
                         MoveToToday(task: task) { add(task) }
                     } else {
@@ -80,12 +95,18 @@ struct DaySuggestions: View {
                                 .font(start ? .system(size: 16) : .title3.weight(.light))
                                 .frame(width: 36, height: 36).foregroundStyle(Design.taskPlayInk(scheme))
                                 .background(Design.taskPlay(scheme), in: Circle())
-                                .frame(width: Design.mobileTarget, height: Design.mobileTarget)
+                                .frame(width: Design.controlTarget, height: Design.controlTarget)
                         }.buttonStyle(Press())
                             .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
                             .help(start ? Design.startFocus : "Add to Today")
                     }
-                }.padding(.vertical, 4).padding(.leading, 14).padding(.trailing, 8)
+                }
+                    #if os(macOS)
+                    .frame(minHeight: Design.desktopTarget)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    #else
+                    .padding(.vertical, 4).padding(.leading, 14).padding(.trailing, 8)
+                    #endif
                     .modifier(AgendaRowSurface(first: task.id == tasks.first?.id, last: task.id == tasks.last?.id))
             }
         }
@@ -122,17 +143,19 @@ struct DaySuggestions: View {
                     }
                     group("Today", planned.filter { $0.id != suggestion?.task }, start: true)
                     group(Design.overdue, overdue)
+                    #if os(iOS)
                     if !inbox.isEmpty {
                         Text("Use + to add an Inbox task to Today.").font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
                             .padding(.top, 8)
                     }
+                    #endif
                     group(Design.inbox, inbox)
                 }
             }
         }.foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
             .disabled(saving).interactiveDismissDisabled(saving)
             #if os(macOS)
-                .frame(width: 480, height: 430)
+                .frame(width: 500, height: 440)
             #else
                 .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large]).presentationDragIndicator(.visible)
             #endif
@@ -189,7 +212,11 @@ struct TaskSearch: View {
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
-                            }.multilineTextAlignment(.leading).padding(12).frame(minHeight: Design.controlTarget).contentShape(Rectangle())
+                            }.multilineTextAlignment(.leading).padding(12)
+                                #if os(macOS)
+                                .padding(.horizontal, 4).frame(minHeight: 68)
+                                #endif
+                                .frame(minHeight: Design.controlTarget).contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
                             .modifier(AgendaRowSurface(first: task.id == results.first?.id, last: task.id == results.last?.id,
                                                        selected: selection == task.id))

@@ -257,9 +257,11 @@ struct UpcomingDay: Identifiable {
     var minutes: Int { rows.reduce(0) { $0 + $1.task.minutes } }
 }
 
-// A live occurrence has exactly one home, in the pinned timer. Keep the same
-// partition for mouse, VoiceOver and arrow-key navigation.
+// Keep the same partition for mouse, VoiceOver and arrow-key navigation.
+// On desktop the current task leads Today and its own list, independently
+// of the player. A projected repeat never represents the running occurrence.
 struct AgendaSections {
+    private(set) var current: Item?
     var open = [Item]()
     var overdue = [Item]()
     private(set) var featured: Item?
@@ -276,13 +278,25 @@ struct AgendaSections {
         for item in plan.tasks {
             let projected = self.previews.contains(item.id)
             let active = plan.session?.isActive(item) == true
-            if active && !projected && destination != .upcoming { continue }
+            #if os(macOS)
+                if active && !projected {
+                    let home = destination == .day && !planning && day == today
+                    let source = destination == .inbox && item.day.isEmpty || destination == .day && item.day == day
+                    if home || source {
+                        current = item
+                        continue
+                    }
+                }
+                let includeFuture = true
+            #else
+                if active && !projected && destination != .upcoming { continue }
+                let includeFuture = !active
+            #endif
             switch destination {
             case .progress: continue
             case .upcoming:
                 guard !item.done, !item.day.isEmpty else { continue }
-                // The timer owns this occurrence, not later dates in the series.
-                if !active && item.day > today {
+                if includeFuture && item.day > today {
                     future[item.day, default: []].append(AgendaChoice(task: item))
                 }
                 if item.repeat != "none" {
@@ -331,6 +345,7 @@ struct AgendaSections {
         if !upcoming.isEmpty { return upcoming.flatMap(\.rows) }
         var tasks = open
         tasks.insert(contentsOf: overdue, at: featured == nil ? 0 : 1)
+        if let current { tasks.insert(current, at: 0) }
         if completedExpanded { tasks += completed }
         return tasks.map { AgendaChoice(task: $0) }
     }

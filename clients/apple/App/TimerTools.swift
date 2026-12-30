@@ -66,12 +66,10 @@ enum TimerSheet: Identifiable {
     }
 }
 
-#if os(iOS)
 struct TimerAdd {
     let label: String
     let show: () -> Void
 }
-#endif
 
 struct TimerTools: View {
     @ObservedObject var store: Store
@@ -79,14 +77,16 @@ struct TimerTools: View {
     var edit: (() -> Void)?
     #if os(iOS)
         var fullscreen = false
-        var add: TimerAdd?
         @Environment(\.liveTimerFace) private var live
         @Environment(PlayerMotion.self) private var motion
     #endif
+    var add: TimerAdd?
 
     private func perform(_ task: Item? = nil, action: () -> Void) {
         #if os(iOS)
             guard live, motion.acceptsControls, store.current(session, task: task) else { return }
+        #else
+            guard store.plan.session?.id == session.id else { return }
         #endif
         action()
     }
@@ -97,6 +97,10 @@ struct TimerTools: View {
                 if let add, !fullscreen {
                     Button(add.label, systemImage: "plus") { perform(action: add.show) }
                         .keyboardShortcut(live ? KeyboardShortcut("n") : nil)
+                }
+            #else
+                if let add {
+                    Button(add.label, systemImage: "plus") { perform(action: add.show) }
                 }
             #endif
             Button("Capture to Inbox", systemImage: "tray.and.arrow.down") {
@@ -122,7 +126,8 @@ struct TimerTools: View {
                 .frame(width: Design.controlTarget, height: Design.controlTarget).contentShape(Rectangle())
         }
         #if os(macOS)
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(Press()).menuIndicator(.hidden)
+            .frame(width: Design.desktopTarget, height: Design.desktopTarget)
         #else
             .buttonStyle(.plain).menuOrder(.fixed)
         #endif
