@@ -242,7 +242,7 @@ struct PlannerApp: App {
             if store.plan.serial == 0 {
                 Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
             } else if let session = store.plan.session {
-                Text("\(store.hideTime ? session.style.phase : session.phase) · \(session.displayTitle)")
+                Text("\(session.desktopPhase(hideTime: store.hideTime)) · \(session.displayTitle)")
                 if session.pause == nil && !store.hideTime {
                     Text(store.plan.phaseDetail(session))
                 }
@@ -2187,6 +2187,7 @@ struct Agenda: View {
                     } pages: { visible in
                         pane(width: visible.width, height: visible.height, narrow: narrow,
                              gutter: layout.gutter, short: short)
+                            .environment(\.hideTimerDigits, store.hideTime)
                     }
                 }
             }.tint(accent).foregroundStyle(Design.ink(scheme))
@@ -2484,7 +2485,11 @@ struct Agenda: View {
         .background {
             Color.clear
                 .planMaterial(session.style.field(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius), tint: 0.62)
+                #if os(macOS)
+                .animation(Design.timerPhaseMotion(reduced: reduceMotion), value: session.style.phase)
+                #else
                 .animation(reduceMotion ? nil : Design.phaseMotion, value: session.style.phase)
+                #endif
         }
         #if os(iOS)
         .overlay {

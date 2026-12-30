@@ -77,6 +77,15 @@ extension Design {
     static var pressMotion: Animation { .easeOut(duration: Double(pressMs) / 1000) }
     static var arrivalMotion: Animation { .snappy(duration: Double(arrivalMs) / 1000) }
     static var phaseMotion: Animation { .easeOut(duration: Double(phaseMs) / 1000) }
+    #if os(macOS)
+        @MainActor static func timerPhaseMotion(reduced: Bool) -> Animation? {
+            #if FOCUS_SMOKE_TEST
+            // Stretch the same easing curve for the composited mid-phase captures.
+            if ClockRenderProbe.slowPhase { return phaseMotion.speed(0.16) }
+            #endif
+            return reduced ? nil : phaseMotion
+        }
+    #endif
 }
 
 extension Notification.Name {
@@ -178,11 +187,20 @@ private struct FormAction: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Design.actionLabel)
+            #if os(macOS)
+            .foregroundStyle(primary && enabled ? Design.canvas(scheme) : Design.muted(scheme))
+            .padding(.horizontal, primary ? 20 : 0)
+            .frame(minWidth: Design.desktopTarget, minHeight: Design.desktopTarget)
+            .background(primary ? (enabled ? Design.focusSignal(scheme) : Design.surface(scheme)) : Color.clear, in: Capsule())
+            .opacity(configuration.isPressed ? 0.76 : 1)
+            .modifier(MacHover())
+            #else
             .foregroundStyle(primary && enabled ? Color.white : Design.muted(scheme))
             .padding(.horizontal, primary ? 14 : 0)
             .padding(.vertical, 7)
             .background(primary ? (enabled ? actionFill : Design.canvas(scheme)) : Color.clear, in: Capsule())
             .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
+            #endif
             .contentShape(Rectangle())
     }
 }
@@ -638,14 +656,14 @@ struct TimerCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var signal: Color { session.style.signal(scheme) }
     private var detail: String { store.hideTime ? "" : store.plan.phaseDetail(session) }
-    private var phase: String {
-        if store.hideTime && session.resting && session.pause != nil { return "Break paused" }
-        return store.hideTime ? session.style.phase : session.phase
-    }
+    private var phase: String { session.desktopPhase(hideTime: store.hideTime) }
     private var compactTitle: String? {
         guard session.resting else { return session.title }
-        if !store.hideTime && !session.intermediateBreak { return session.displayTitle }
-        return session.breakCaption(hideTime: store.hideTime, next: store.breakPreview)
+        if store.hideTime { return session.breakCaption(hideTime: true, next: store.breakPreview) }
+        // The phase already identifies a break. Keep the full next interval
+        // readable beside the controls at the single-line width threshold.
+        if session.intermediateBreak { return "Next: \(min(30, session.remainingFocus)) min focus" }
+        return session.displayTitle
     }
     private var task: Item? {
         guard !session.resting, !session.task.isEmpty else { return nil }
@@ -748,7 +766,7 @@ struct TimerCard: View {
             FocusScreen(store: store, session: session, viewport: viewport, step: step, detail: detail, finish: finish)
         } else {
             strip.foregroundStyle(Design.ink(scheme))
-                .animation(reduced ? nil : Design.phaseMotion, value: phase)
+                .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
         }
     }
 }
@@ -876,7 +894,7 @@ struct MoveToToday: View {
         Button(action: move) {
             Group {
                 #if os(macOS)
-                    Text(Design.moveToToday).font(Design.actionLabel).fixedSize()
+                    Image(systemName: "calendar.badge.plus").font(.system(size: 18)).controlSymbol()
                 #else
                     Image(systemName: "calendar.badge.plus").font(.title3).controlSymbol()
                 #endif
@@ -904,6 +922,9 @@ struct TaskRow: View {
     let edit: () -> Void
     let act: (String) -> Void
     var active: Session?
+    #if os(macOS)
+    @Environment(\.hideTimerDigits) private var hideTimerDigits
+    #endif
     @State private var hovered = false
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
     @Environment(\.colorScheme) private var scheme
@@ -1037,39 +1058,16 @@ struct TaskRow: View {
         }
     }
 
-    @ViewBuilder private var actions: some View {
-        #if os(macOS)
-            if let active {
-                if overdue {
-                    MoveToToday(task: task) { act("moveToday") }
-                } else if let schedule {
-                    Button { act("schedule") } label: {
-                        Image(systemName: "calendar.badge.plus").font(.system(size: 18)).controlSymbol()
-                            .foregroundStyle(Design.focusSignal(scheme))
-                            .frame(width: Design.desktopTarget, height: Design.desktopTarget)
-                    }.accessibilityLabel("Move \(task.title) to \(schedule)").help("Move to \(schedule)")
-                }
-                Button { act("expand") } label: {
-                    HStack(spacing: 6) {
-                        Text(active.style.phase).font(Design.detailLabel)
-                        Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
-                    }
-                    .foregroundStyle(active.style.signal(scheme))
-                    .fixedSize().frame(minHeight: Design.desktopTarget)
-                }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
-            } else {
-                idleActions
+    @ViewBuilder private var scheduling: some View {
+        if overdue {
+            MoveToToday(task: task) { act("moveToday") }
+        } else {
+            #if os(macOS)
+            if schedule != nil {
+                MoveToToday(task: task) { act("schedule") }
             }
-        #else
-            idleActions
-        #endif
-    }
-
-    private var idleActions: some View {
-        HStack(spacing: Design.taskGap) {
-            if overdue && !task.done {
-                MoveToToday(task: task) { act("moveToday") }
-            } else if !task.done, let target = schedule {
+            #else
+            if let target = schedule {
                 Button { act("schedule") } label: {
                     Group {
                         if small && (target != "Today" || typeSize.isAccessibilitySize) {
@@ -1081,6 +1079,37 @@ struct TaskRow: View {
                         .frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
                 }.accessibilityLabel("Move \(task.title) to \(target)").help("Move to \(target)")
             }
+            #endif
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        #if os(macOS)
+            if let active {
+                let phase = active.desktopPhase(hideTime: hideTimerDigits)
+                HStack(spacing: 12) {
+                    scheduling
+                    Button { act("expand") } label: {
+                        HStack(spacing: 6) {
+                            Text(phase).font(Design.detailLabel).contentTransition(.identity)
+                            Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
+                        }
+                        .foregroundStyle(active.style.signal(scheme))
+                        .fixedSize().frame(minHeight: Design.desktopTarget)
+                        .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
+                    }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
+                }
+            } else {
+                idleActions
+            }
+        #else
+            idleActions
+        #endif
+    }
+
+    private var idleActions: some View {
+        HStack(spacing: Design.taskGap) {
+            scheduling
             if preview {
                 Button(action: edit) {
                     Group {

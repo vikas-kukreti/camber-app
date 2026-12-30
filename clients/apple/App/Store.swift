@@ -370,6 +370,15 @@ final class Store: ObservableObject {
         @MainActor lazy var quickPanel = QuickPanel()
     #endif
     @Published private(set) var plan = Plan()
+    #if os(macOS) && FOCUS_SMOKE_TEST
+    // Render pre-aged snapshots after all engine interactions. Never send the
+    // synthetic session to the engine, notifications, or persistent storage.
+    @MainActor func displayFixtureSession(_ session: Session?) {
+        plan.session = session
+        breakPreview = session?.resting == true ? session?.title : nil
+        menuClock.update(plan)
+    }
+    #endif
     @Published private(set) var openError = ""
     @Published var error = ""
     @Published var anytimeOpened: UUID?

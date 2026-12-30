@@ -2,22 +2,23 @@ import SwiftUI
 
 #if os(macOS)
     #if FOCUS_SMOKE_TEST
-        private enum OpaquePlan: EnvironmentKey {
-            static let defaultValue = false
+        enum PlanTransparency: String, EnvironmentKey {
+            case system, transparent, opaque
+            static let defaultValue = PlanTransparency.system
         }
     #endif
 
     extension EnvironmentValues {
         #if FOCUS_SMOKE_TEST
-            var forceOpaquePlan: Bool {
-                get { self[OpaquePlan.self] }
-                set { self[OpaquePlan.self] = newValue }
+            var planTransparency: PlanTransparency {
+                get { self[PlanTransparency.self] }
+                set { self[PlanTransparency.self] = newValue }
             }
         #endif
 
         var opaquePlan: Bool {
             #if FOCUS_SMOKE_TEST
-            if forceOpaquePlan { return true }
+            if planTransparency != .system { return planTransparency == .opaque }
             #endif
             return accessibilityReduceTransparency || colorSchemeContrast == .increased
         }
