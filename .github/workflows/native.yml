@@ -37,19 +37,24 @@ jobs:
             rec=$!
             sleep 3
             xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner -enlarged
-            sleep 11
-            xcrun simctl io "$device" screenshot "screens/$mode-running.png"
-            sleep 5
-            xcrun simctl io "$device" screenshot "screens/$mode-paused.png"
-            sleep 5
-            xcrun simctl io "$device" screenshot "screens/$mode-resumed.png"
-            sleep 6
-            xcrun simctl io "$device" screenshot "screens/$mode-reversed.png"
+            for stage in running paused resumed reversed; do
+              marker="$dir/Documents/rail-$stage"
+              for i in {1..90}; do
+                [[ -s "$marker" ]] && break
+                sleep 1
+              done
+              xcrun simctl io "$device" screenshot "screens/$mode-$stage.png"
+              if [[ ! -s "$marker" ]]; then
+                kill -INT "$rec"
+                wait "$rec" || true
+                ls -l "$dir/Documents"
+                exit 1
+              fi
+              mv "$marker" "screens/$mode-$stage.txt"
+            done
             kill -INT "$rec"
             wait "$rec" || true
             test -s "screens/$mode.mp4"
-            test -s "$dir/Documents/rail-done"
-            mv "$dir/Documents/rail-done" "screens/$mode-done.txt"
             xcrun simctl terminate "$device" app.focuscore.planner
           done
       - uses: actions/upload-artifact@v7

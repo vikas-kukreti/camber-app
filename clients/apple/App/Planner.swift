@@ -107,7 +107,7 @@ struct PlannerApp: App {
                 #if FOCUS_SHORTCUT_TEST
                 let enlarged = ProcessInfo.processInfo.arguments.contains("-enlarged")
                 MobileAgenda(store: store)
-                    .frame(width: 320, height: enlarged ? 568 : nil)
+                    .frame(width: ProcessInfo.processInfo.environment["TEST_IMMERSIVE"] == nil ? 320 : nil, height: enlarged ? 568 : nil)
                     .dynamicTypeSize(enlarged ? .accessibility3 : .large)
                 #else
                 MobileAgenda(store: store)
@@ -1461,35 +1461,47 @@ struct Agenda: View {
 
     private var plan: some View {
         planLayers
-        .task {
+        .task(id: phase == .active && store.plan.serial > 0) {
+            guard phase == .active, store.plan.serial > 0 else { return }
+            func mark(_ stage: String) async {
+                let file = URL.documentsDirectory.appendingPathComponent("rail-" + stage)
+                try! Data(stage.utf8).write(to: file)
+                for _ in 0..<600 {
+                    if !FileManager.default.fileExists(atPath: file.path) { return }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                preconditionFailure("No screenshot acknowledgment: " + stage)
+            }
             try? await Task.sleep(for: .seconds(2))
             destination = .upcoming
             try? await Task.sleep(for: .seconds(1))
             startFreeTimer(minutes: 5)
-            try? await Task.sleep(for: .seconds(12))
+            try? await Task.sleep(for: .seconds(10))
             let current = store.plan.session!
             precondition(expanded && !player.moving && current.pause == nil && !current.preparing)
+            await mark("running")
             store.togglePause(current)
             try? await Task.sleep(for: .seconds(3))
             let paused = store.plan.session!
             precondition(paused.id == current.id && paused.pause != nil)
+            await mark("paused")
             store.togglePause(paused)
             try? await Task.sleep(for: .seconds(4))
             let resumed = store.plan.session!
             precondition(resumed.id == current.id && resumed.pause == nil)
+            await mark("resumed")
             store.togglePause(resumed)
-            try? await Task.sleep(for: .milliseconds(110))
-            if let reversing = store.plan.session, reversing.pause != nil {
-                store.togglePause(reversing)
-            } else {
-                try? await Task.sleep(for: .milliseconds(90))
-                let reversing = store.plan.session!
-                precondition(reversing.pause != nil)
-                store.togglePause(reversing)
+            for _ in 0..<200 {
+                if store.plan.session?.pause != nil { break }
+                try? await Task.sleep(for: .milliseconds(10))
             }
+            try? await Task.sleep(for: .milliseconds(110))
+            let reversing = store.plan.session!
+            precondition(reversing.pause != nil)
+            store.togglePause(reversing)
             try? await Task.sleep(for: .seconds(2))
             precondition(store.plan.session?.id == current.id && store.plan.session?.pause == nil)
-            try! Data("done".utf8).write(to: URL.documentsDirectory.appendingPathComponent("rail-done"))
+            await mark("reversed")
         }
         .onChange(of: destination) { _, page in
             closeCapture()
