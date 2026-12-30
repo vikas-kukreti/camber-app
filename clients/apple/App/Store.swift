@@ -414,7 +414,7 @@ final class Store: ObservableObject {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.recheckSync() }
         #endif
-        #if !FOCUS_SMOKE_TEST
+        #if false
             let center = UNUserNotificationCenter.current()
             reminders.openToday = { [weak self] in self?.anytimeOpened = UUID() }
             center.delegate = reminders
@@ -901,7 +901,7 @@ final class Store: ObservableObject {
                 choosingDuration = false
             }
             #if os(macOS)
-                #if !FOCUS_SMOKE_TEST
+                #if false
                     if old.serial == 0 { quickPanel.attach(self) }
                 #endif
                 if old.session?.id != update.session?.id || old.session?.pause != update.session?.pause
@@ -944,7 +944,7 @@ final class Store: ObservableObject {
         }
     }
     @MainActor func refreshReminders() {
-        #if !FOCUS_SMOKE_TEST
+        #if false
             if plan.serial > 0 { reminders.update(plan) }
         #endif
     }
