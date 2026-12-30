@@ -528,6 +528,55 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    private func checkCompactUpcomingClearance(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
+        let name = "\(prefix)-09-compact-Upcoming-scrolled"
+        let labels = app.staticTexts.matching(NSPredicate(format: "label == 'No upcoming tasks'"))
+        XCTAssertEqual(labels.count, 1)
+        let before = labels.firstMatch.frame
+        let paused = readout.firstMatch.label
+        scrollContent(app)
+
+        let viewport = app.scrollViews.matching(NSPredicate(format: "isEnabled == YES")).firstMatch.frame
+        let headerBottom = button(app, "Search open tasks").frame.maxY
+        // The readout starts 7pt inside the compact card. Leave another
+        // 16pt above the card so both lines clear the filtered footer.
+        let playerTop = readout.firstMatch.frame.minY - 7
+        guard let label = settledTarget(labels, fits: { frame in
+            viewport.contains(frame) && frame.minY >= headerBottom + 12 &&
+                frame.maxY <= playerTop - 16 && frame.minY < before.minY
+        }) else {
+            captureFailure(app, "\(name)-obstructed")
+            XCTFail("No upcoming tasks must scroll fully above the paused player (top: \(playerTop))")
+            return
+        }
+        capture(app, name)
+        XCTAssertEqual(viewport.width, 320, accuracy: 1)
+        XCTAssertEqual(viewport.height, 568, accuracy: 1)
+        XCTAssertEqual(labels.count, 1)
+        XCTAssertGreaterThan(label.frame.height, 70, "Expected both enlarged lines")
+        XCTAssertEqual(label.frame.height, before.height, accuracy: 1)
+        XCTAssertEqual(label.frame.width, before.width, accuracy: 1)
+        XCTAssertEqual(readout.firstMatch.label, paused)
+        XCTAssertTrue(app.buttons["Open Upcoming"].isSelected)
+    }
+
+    @MainActor
+    private func checkFiveMinuteCaption(_ app: XCUIApplication, paused: Bool) -> CGFloat {
+        let elements = app.descendants(matching: .any)
+        let projection = elements.matching(NSPredicate(format: "label BEGINSWITH '5 min break at '"))
+        let duration = elements.matching(NSPredicate(format: "label == '5 min focus'"))
+        let detail = (paused ? duration : projection).firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertEqual((paused ? projection : duration).count, 0, "The sizing caption must stay inaccessible")
+        let digits = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH ' remaining'")).firstMatch
+        let bottom = digits.frame.maxY
+        // The decorative rail is hidden from accessibility. Its 3pt track
+        // and two 6pt gaps must fit between the clock and the caption.
+        XCTAssertGreaterThanOrEqual(detail.frame.minY - bottom, 14)
+        return bottom
+    }
+
+    @MainActor
     private func checkMenu(_ choice: String, minutes: Int, name: String, enlarged: Bool = false, custom: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -595,11 +644,21 @@ final class FocusShortcutTests: XCTestCase {
         capture(app, "\(prefix)-07-timer-running")
         checkPlayerTree(app, expanded: true, paused: false)
         checkExpandedActions(app, stage: "\(prefix)-07-running", paused: false)
+        let runningBottom = minutes == 5 ? checkFiveMinuteCaption(app, paused: false) : nil
         button(app, "Pause").tap()
         _ = button(app, "Resume")
         capture(app, "\(prefix)-08-timer-paused")
         checkPlayerTree(app, expanded: true, paused: true)
         checkExpandedActions(app, stage: "\(prefix)-08-paused", paused: true)
+        if let runningBottom {
+            XCTAssertEqual(checkFiveMinuteCaption(app, paused: true), runningBottom, accuracy: 1)
+            button(app, "Resume").tap()
+            _ = button(app, "Pause")
+            capture(app, "\(prefix)-08-resumed")
+            XCTAssertEqual(checkFiveMinuteCaption(app, paused: false), runningBottom, accuracy: 1)
+            button(app, "Pause").tap()
+            _ = button(app, "Resume")
+        }
         button(app, "Back to plan").tap()
         XCTAssertTrue(button(app, "Open Upcoming").isSelected)
         _ = button(app, "Resume")
@@ -610,6 +669,7 @@ final class FocusShortcutTests: XCTestCase {
             let readout = app.buttons.matching(NSPredicate(format: "label ENDSWITH ' remaining'"))
             XCTAssertEqual(readout.count, 1)
             checkCompactNavigation(app, prefix: prefix, readout: readout)
+            checkCompactUpcomingClearance(app, prefix: prefix, readout: readout)
             guard let compact = settledTarget(readout) else {
                 captureFailure(app, "\(prefix)-09-blocked-readout")
                 XCTFail("Compact readout is not hittable")
