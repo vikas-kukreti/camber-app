@@ -5,7 +5,7 @@ permissions:
 jobs:
   preview:
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -28,85 +28,38 @@ jobs:
           codesign --force --deep --sign - "$app"
           xcrun simctl install "$device" "$app"
           mkdir -p screens
-          capture() {
-            SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
-            sleep 3
-            xcrun simctl io "$device" screenshot "screens/$2.png"
-          }
-          capture seed today
-          capture start starting
-          capture upcoming upcoming-timer
-          capture initial lift-initial
-          capture approach lift-approach
-          capture early lift-early
-          capture pass lift-pass
-          capture quarter lift-quarter
-          capture lift lift
-          capture threeQuarter lift-three-quarter
-          capture late lift-late
-          capture last lift-last
-          capture lower lowering
-          capture scrolled scrolled
-          capture header header
-          capture opaque opaque
-          capture full focus
-          capture reduced reduced
-          video() {
-            xcrun simctl io "$device" recordVideo --codec=h264 "screens/$1.mp4" &
-            recorder=$!
-            sleep 1
-            SIMCTL_CHILD_FIXTURE=playback xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
-            sleep 11
-            kill -INT "$recorder" || true
-            wait "$recorder" || true
-          }
-          video playback
-          SIMCTL_CHILD_FIXTURE=phase xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
-          sleep 2
-          for i in 1 2 3 4 5; do
-            xcrun simctl io "$device" screenshot "screens/pause-phase-$i.png"
-            sleep .6
-          done
-          capture full paused-full
-          capture lift paused-lift
-          capture today paused
-          capture stop stopped
-          capture today settled
-          capture jumpStart jump-start
-          capture jump jump
-          capture jumpEnd jump-end
-          capture reverse reverse
-          capture cancel cancel
-          capture swipe swipe
-          capture progress progress
-          capture inbox inbox
-          xcrun simctl ui "$device" appearance dark
-          capture today dark
-          capture inbox dark-inbox
-          capture start dark-start
-          capture lift dark-lift
-          capture scrolled dark-scrolled
-          capture header dark-header
-          capture full dark-focus
-          xcrun simctl ui "$device" content_size accessibility-large
-          capture upcoming large-compact
-          capture initial large-initial
-          capture early large-early
-          capture quarter large-quarter
-          capture third large-third
-          capture midpoint large-midpoint
-          capture lift large-lift
-          capture after large-after
-          capture threeQuarter large-late
-          capture late large-85
-          capture almost large-92
-          capture last large-last
-          capture final large-final
-          capture lower large-lowering
-          capture full large-focus
-          video enlarged
-          capture stop large-stop
-          capture today large-today
+          export device
+          python3 - <<'PY'
+          import os,subprocess as sp,time,signal,pathlib
+          device=os.environ['device']
+          app='app.focuscore.planner'
+          def ctl(cmd,*args): return ['xcrun','simctl',cmd,device,*args]
+          folder=pathlib.Path(sp.check_output(ctl('get_app_container',app,'data'),text=True).strip())/'Documents'
+          for key in ('regular','large'):
+              if key=='large':
+                  sp.run(ctl('ui','appearance','dark'),check=True)
+                  sp.run(ctl('ui','content_size','accessibility-large'),check=True)
+              sp.run(ctl('launch','--terminate-running-process',app),env=dict(os.environ,SIMCTL_CHILD_FIXTURE=key),check=True)
+              while True:
+                  marker=next(folder.glob('*.ready'),None)
+                  limit=time.monotonic()+180
+                  while not marker:
+                      assert time.monotonic()<limit
+                      time.sleep(.25)
+                      marker=next(folder.glob('*.ready'),None)
+                  name=marker.stem
+                  print(name,flush=True)
+                  if name.endswith('.begin'):
+                      movie=sp.Popen(ctl('io','recordVideo','--codec=h264','screens/'+name.split('.')[0]+'.mp4'))
+                      time.sleep(3)
+                  elif name.endswith('.end'):
+                      movie.send_signal(signal.SIGINT)
+                      movie.wait(timeout=80)
+                  elif not name.endswith('.done'):
+                      sp.run(ctl('io','screenshot','screens/'+name+'.png'),check=True)
+                  marker.unlink()
+                  if name.endswith('.done'): break
+          PY
       - uses: actions/upload-artifact@v7
         if: always()
         with:

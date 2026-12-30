@@ -1245,7 +1245,18 @@ struct Agenda: View {
 
         .task {
             let key = ProcessInfo.processInfo.environment["FIXTURE"] ?? "today"
-            if key == "seed" {
+
+            let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            func snapshot(_ name: String) async {
+                try? await Task.sleep(for: .milliseconds(850))
+                let wait = dir.appendingPathComponent(name + ".ready")
+                try! Data().write(to: wait, options: .atomic)
+                while FileManager.default.fileExists(atPath: wait.path) {
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            }
+            let large = key == "large"
+            if !large {
                 let today = Date.now
                 let late = Calendar.current.date(byAdding: .day, value: -1, to: today)!
                 let next = Calendar.current.date(byAdding: .day, value: 1, to: today)!
@@ -1256,51 +1267,36 @@ struct Agenda: View {
                 store.save(Item(title: "Plan the workshop", day: next.day)) {}
                 store.save(Item(title: "Book train tickets")) {}
                 store.send("goal", ["minutes":60])
-            } else if key == "progress" || key == "filtered" { destination = .progress }
-            else if key == "upcoming" { destination = .upcoming }
-            else if key == "detail" { choose(UpcomingCalendar.tomorrow()) }
-            else if key == "month" { destination = .upcoming; overviewPull.toggle(reduced: true) }
-            else if key == "inbox" { destination = .inbox }
-            else if ["swipe","jump","reverse","jumpStart","jumpEnd","cancel"].contains(key) {
-                try? await Task.sleep(for: .milliseconds(1300))
-                tabDrag.begin()
-                let amount: CGFloat = key == "jumpStart" ? 0.20 : (key == "jump" || key == "swipe" ? 0.50 : 0.80)
-                tabDrag.drag(to: key == "swipe" ? .inbox : .progress, fraction: amount)
-                if key == "reverse" || key == "cancel" {
-                    tabDrag.begin()
-                    tabDrag.drag(by: -0.60)
-                    precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
-                    if key == "cancel" { tabDrag.settle(.day, animated: true) }
+
+                try? await Task.sleep(for: .seconds(2))
+                await snapshot("today")
+                let task = store.plan.tasks.first { $0.title == "Write the project brief" }!
+                store.start(task)
+                try? await Task.sleep(for: .seconds(3))
+            }
+            expanded = false
+            destination = .upcoming
+            try? await Task.sleep(for: .seconds(3))
+            if let session = store.plan.session {
+                await snapshot(large ? "large-compact" : "upcoming-timer")
+                player.begin(session.id)
+                let span = player.compact.minY - player.canvas.minY
+                let steps: [(String,CGFloat)] = [("initial",0.03),("early",0.12),("quarter",0.25),
+                    ("third",0.33),("midpoint",0.42),("lift",0.50),("after",0.60),("late",0.75),
+                    ("85",0.85),("92",0.92),("last",0.97),("final",0.995),("lowering",0.50)]
+                for (step,p) in steps {
+                    player.drag(up: span * p)
+                    await snapshot(large ? "large-" + step : "normal-" + step)
                 }
-            } else if ["lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
-                destination = .upcoming
-                try? await Task.sleep(for: .milliseconds(1300))
-                if let id = store.plan.session?.id {
-                    player.begin(id)
-                    let span = player.compact.minY - player.canvas.minY
-                    if key == "lower" { player.drag(up: span * 0.85) }
-                    let samples: [String: CGFloat] = ["initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
-                    player.drag(up: span * (samples[key] ?? 0.50))
-                }
-            } else if key == "scrolled" || key == "opaque" || key == "header" {
-                destination = .upcoming
-                try? await Task.sleep(for: .milliseconds(1300))
-                func scroll(_ view: UIView) {
-                    if let list = view as? UIScrollView, list.contentSize.height > list.bounds.height {
-                        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + (key == "header" ? 300 : 65)), animated: false)
-                    }
-                    for subview in view.subviews { scroll(subview) }
-                }
-                for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-                    for window in scene.windows { scroll(window) }
-                }
-            } else if key == "start" {
-                if let item = store.plan.tasks.first(where: { $0.title == "Write the project brief" }) {
-                    store.start(item)
-                }
-            } else if key == "playback" {
-                try? await Task.sleep(for: .milliseconds(1800))
-                if let session = store.plan.session {
+                player.settle(open:true,reduced:false)
+                expanded = true
+                try? await Task.sleep(for: .seconds(1))
+                await snapshot(large ? "large-focus" : "focus")
+                expanded = false
+                destination = .day
+                try? await Task.sleep(for: .seconds(2))
+                await snapshot(large ? "enlarged.begin" : "playback.begin")
+                try? await Task.sleep(for: .seconds(2))
                     for open in [false, true] {
                         if open {
                             player.settle(open: true, reduced: false)
@@ -1314,25 +1310,11 @@ struct Agenda: View {
                     }
                     player.settle(open: false, reduced: false)
                     expanded = false
-                }
-            } else if key == "phase" {
-                try? await Task.sleep(for: .milliseconds(1300))
-                if let session = store.plan.session { store.send("pause", ["target":session.id]) }
-            } else if key == "full" || key == "pause" || key == "reduced" {
-                if key == "pause", let session = store.plan.session {
-                    store.send("pause", ["target":session.id])
-                }
-                try? await Task.sleep(for: .milliseconds(1300))
-                player.settle(open: true, reduced: reduceMotion)
-                expanded = true
-                if key == "reduced" { precondition(reduceMotion && !player.moving && player.fraction == 1) }
-            } else if key == "stop", let session = store.plan.session {
-                store.stop(session)
-            } else if key == "finish" {
-                for task in store.plan.tasks where !task.day.isEmpty && task.day <= Date.now.day && !task.done {
-                    store.act("done", task)
-                }
+
+                try? await Task.sleep(for: .seconds(2))
+                await snapshot(large ? "enlarged.end" : "playback.end")
             }
+            await snapshot(key + ".done")
         }
         .onChange(of: destination) { _, page in
             closeCapture()
