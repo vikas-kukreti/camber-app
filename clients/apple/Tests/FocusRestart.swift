@@ -55,6 +55,24 @@
         }
     }
 
+    // The recording indicator belongs to macOS and appears only in the
+    // display composite. Match the entire antialiased disk observed on the
+    // 1× runner, centered eight pixels from the top and right edges. A partial
+    // disk, wrong color, or even one extra edge pixel must fail the check.
+    private func recordingPixel(x: Int, y: Int, width: Int, red: Int, green: Int, blue: Int) -> Bool {
+        let dx = abs(2 * (width - 8 - x) - 1)
+        let dy = abs(2 * (8 - y) - 1)
+        let expected: (Int, Int, Int)
+        switch dx * dx + dy * dy {
+        case 2, 10: expected = (84, 82, 204)
+        case 18: expected = (73, 71, 177)
+        case 26: expected = (42, 41, 101)
+        case 34: expected = (17, 16, 39)
+        default: return false
+        }
+        return max(abs(red - expected.0), abs(green - expected.1), abs(blue - expected.2)) <= 5
+    }
+
     // Measure the window-server composite, including the strip *outside*
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
@@ -438,6 +456,7 @@
                 precondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
             }
         }
+        let captureDisplay = ProcessInfo.processInfo.environment["TEST_IMMERSIVE_DISPLAY"] == "1"
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
             guard let folder = ProcessInfo.processInfo.environment["TEST_SCREENS"] else { return }
             let previous = NSApp.appearance
@@ -452,24 +471,38 @@
             let artwork = name == "empty" || name.hasPrefix("finished")
             try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
             // NSView.cacheDisplay leaves the layer-backed scroll area transparent.
-            // Capture only this smoke-test window, including its composited layers.
             let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
-            let capture = Process()
-            capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            func capture(_ arguments: [String], to file: URL) {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                process.arguments = ["-x"] + arguments + [file.path]
+                try! process.run()
+                process.waitUntilExit()
+                precondition(process.terminationStatus == 0)
+            }
             let immersive = name.hasPrefix("immersive-")
             let target = immersive ? NSApp.keyWindow! : sheet ? window.attachedSheet! : window
-            capture.arguments = ["-x", "-o", "-l\(target.windowNumber)", url.path]
             if immersive {
                 precondition(target !== window && target.screen === window.screen && target.frame == window.screen!.frame)
-                // Opt in on a dedicated test desktop with Screen Recording permission.
-                if ProcessInfo.processInfo.environment["TEST_IMMERSIVE_DISPLAY"] == "1",
-                   let index = NSScreen.screens.firstIndex(where: { $0 === target.screen }) {
-                    capture.arguments = ["-x", "-D\(index + 1)", url.path]
+            }
+            // Preserve both unmodified PNGs before checking either of them.
+            let display = immersive && captureDisplay
+            if display, !store.hideTime, let session = store.plan.session, session.pause == nil {
+                // Capture on the settled side of a tick so a changing seconds
+                // digit cannot be mistaken for an overlay between the two reads.
+                let untilTick = store.plan.clockEnd(session).timeIntervalSinceNow.truncatingRemainder(dividingBy: 1)
+                if untilTick < 0.5 {
+                    try! await Task.sleep(for: .seconds(untilTick + 0.16))
+                } else if untilTick > 0.84 {
+                    try! await Task.sleep(for: .seconds(untilTick - 0.84))
                 }
             }
-            try! capture.run()
-            capture.waitUntilExit()
-            precondition(capture.terminationStatus == 0)
+            let windowURL = display ? url.deletingLastPathComponent().appendingPathComponent(name + "-window.png") : url
+            capture(["-o", "-l\(target.windowNumber)"], to: windowURL)
+            if display {
+                let index = NSScreen.screens.firstIndex(where: { $0 === target.screen })!
+                capture(["-D\(index + 1)"], to: url)
+            }
             if name == "settings" {
                 precondition(window.isKeyWindow && window.attachedSheet == nil)
                 return
@@ -481,24 +514,45 @@
             }
             // Verify the first task and compact timer have a tinted surface,
             // and that Pip appears on empty and finished days.
-            guard let image = NSBitmapImageRep(data: try! Data(contentsOf: url))?.cgImage else {
-                preconditionFailure("Missing plan screenshot")
+            func readPixels(_ file: URL) -> CGContext {
+                guard let image = NSBitmapImageRep(data: try! Data(contentsOf: file))?.cgImage else {
+                    preconditionFailure("Missing plan screenshot")
+                }
+                // Normalize the capture to top-down RGBA bytes.
+                let width = image.width, height = image.height
+                let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                        bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                return context
             }
-            // Normalize the capture to top-down RGBA bytes.
-            let width = image.width, height = image.height
-            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let context = readPixels(windowURL)
+            let width = context.width, height = context.height
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             if immersive {
                 let inset = Int(Design.immersiveInset * CGFloat(width) / target.frame.width) - 2
                 var left = width, right = 0, top = height, bottom = 0, peak = 0
-                withExtendedLifetime(context) {
+                let composite = display ? readPixels(url) : nil
+                if let composite { precondition(composite.width == width && composite.height == height) }
+                let screen = composite?.data?.assumingMemoryBound(to: UInt8.self)
+                var indicator = 0
+                withExtendedLifetime((context, composite)) {
                     for y in 0..<height {
                         for x in 0..<width {
                             let index = 4 * (y * width + x)
-                            let value = Int(max(pixels[index], pixels[index + 1], pixels[index + 2]))
+                            let r = Int(pixels[index]), g = Int(pixels[index + 1]), b = Int(pixels[index + 2])
+                            let value = max(r, g, b)
+                            precondition(pixels[index + 3] == 255 && value - min(r, g, b) <= 10)
+                            if let screen {
+                                let sr = Int(screen[index]), sg = Int(screen[index + 1]), sb = Int(screen[index + 2])
+                                if max(abs(sr - r), abs(sg - g), abs(sb - b)) > 2 {
+                                    guard value <= 2, recordingPixel(x: x, y: y, width: width, red: sr, green: sg, blue: sb) else {
+                                        print("Unexpected screen difference at", x, y, "window:", r, g, b, "display:", sr, sg, sb)
+                                        preconditionFailure("Unexpected fullscreen overlay")
+                                    }
+                                    indicator += 1
+                                }
+                            }
                             guard value > 2 else { continue }
                             left = min(left, x); right = max(right, x)
                             top = min(top, y); bottom = max(bottom, y)
@@ -506,13 +560,16 @@
                         }
                     }
                 }
-                print("Fullscreen \(name) \(width)×\(height):", left, top, right, bottom, "peak:", peak)
+                print("Fullscreen \(name) \(width)×\(height):", left, top, right, bottom, "peak:", peak, "recording indicator pixels:", indicator)
+                precondition(indicator == 0 || indicator == 32)
                 precondition(left >= inset && top >= inset && right < width - inset && bottom < height - inset)
                 precondition(store.hideTime ? (145...185).contains(peak) : peak > 200)
-                if name == "immersive-center" {
+                if ["immersive-center", "immersive-before-minute", "immersive-recentered", "immersive-paused"].contains(name) {
                     precondition(abs(left + right - width) < width / 10 && abs(top + bottom - height) < height / 8)
-                } else if name == "immersive-moved" {
+                } else if name == "immersive-moved" || name == "immersive-minute" {
                     precondition(left + right < width && top + bottom < height)
+                } else if name == "immersive-paused-moved" {
+                    precondition(left + right > width && top + bottom > height)
                 }
                 return
             }
@@ -1135,7 +1192,23 @@
                     store.immersive.present(store, session: store.plan.session!)
                     await waitFor { store.immersive.isPresented && NSApp.keyWindow != nil && NSApp.keyWindow !== window }
                     let presentation = NSApp.keyWindow!
+                    let clock = ContinuousClock()
+                    let entered = clock.now
                     await capturePlan("immersive-center", .aqua)
+                    if captureDisplay {
+                        let period = Design.immersiveShiftSeconds
+                        precondition(store.menuClock.remaining > Double(period + 10))
+                        let beforeShift = store.menuClock.remaining
+                        try! await clock.sleep(until: entered + .seconds(period - 2))
+                        await capturePlan("immersive-before-minute", .aqua)
+                        try! await clock.sleep(until: entered + .seconds(period))
+                        await capturePlan("immersive-minute", .aqua, settle: 650)
+                        precondition(store.plan.session?.id == id && store.immersive.isPresented)
+                        precondition(abs(beforeShift - store.menuClock.remaining - Double(period)) < 3)
+                        // Return to center before exercising the explicit step independently.
+                        ClockRenderProbe.immersiveStep.send(0)
+                        await capturePlan("immersive-recentered", .darkAqua, settle: 440)
+                    }
                     ClockRenderProbe.immersiveStep.send(1)
                     await capturePlan("immersive-moved", .darkAqua, settle: 440)
                     let escape = NSEvent.keyEvent(
