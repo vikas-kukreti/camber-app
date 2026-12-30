@@ -150,7 +150,7 @@ internal fun Agenda.quickDuration(
     }
     val preview = PairedCaption(this, muted).apply {
         gravity = Gravity.CENTER
-        breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+        if (Build.VERSION.SDK_INT >= 29) breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val skip = CheckBox(this).apply {

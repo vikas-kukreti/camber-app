@@ -138,8 +138,15 @@ internal class WeekStrip(
             val name = day.format(full)
             val details = listOfNotNull("Today".takeIf { day == today },
                 "Has open tasks".takeIf { day.toString() in busy })
-            sheet.option((listOf(name) + details).joinToString(" · "), day) { choose(day) }
-            sheet.items.getChildAt(index).isSelected = day == selected
+            val option = sheet.option((listOf(name) + details).joinToString(" · "), day) { choose(day) }
+            if (day == selected) with(host) {
+                option.isSelected = true
+                option.background = shape(Design.focusField(dark), Design.fieldRadius)
+                option.setTextColor(accent)
+                option.leading(R.drawable.check, accent)
+                option.pad(10, 10)
+                option.buttonFocus(accent, Design.fieldRadius)
+            }
         }
         sheet.show()
     }

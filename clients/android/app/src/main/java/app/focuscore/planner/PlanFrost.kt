@@ -92,7 +92,9 @@ internal abstract class BarFrame(
         return result
     }
 
+    var reference = false
     internal fun drawBarOverlays(canvas: Canvas, blurred: Boolean) {
+        if (reference && blurred) return
         // Use the active page's fill so empty bars blend into the page, including
         // neutral sheets. Keep the keyboard and unfiltered fallback opaque.
         val paint = if (blurred) barCanvas else opaqueCanvas
