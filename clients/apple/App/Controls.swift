@@ -656,14 +656,14 @@ struct TimerCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private var signal: Color { session.style.signal(scheme) }
     private var detail: String { store.hideTime ? "" : store.plan.phaseDetail(session) }
-    private var phase: String {
-        if store.hideTime && session.resting && session.pause != nil { return "Break paused" }
-        return store.hideTime ? session.style.phase : session.phase
-    }
+    private var phase: String { session.desktopPhase(hideTime: store.hideTime) }
     private var compactTitle: String? {
         guard session.resting else { return session.title }
-        if !store.hideTime && !session.intermediateBreak { return session.displayTitle }
-        return session.breakCaption(hideTime: store.hideTime, next: store.breakPreview)
+        if store.hideTime { return session.breakCaption(hideTime: true, next: store.breakPreview) }
+        // The phase already identifies a break. Keep the full next interval
+        // readable beside the controls at the single-line width threshold.
+        if session.intermediateBreak { return "Next: \(min(30, session.remainingFocus)) min focus" }
+        return session.displayTitle
     }
     private var task: Item? {
         guard !session.resting, !session.task.isEmpty else { return nil }
@@ -922,6 +922,9 @@ struct TaskRow: View {
     let edit: () -> Void
     let act: (String) -> Void
     var active: Session?
+    #if os(macOS)
+    @Environment(\.hideTimerDigits) private var hideTimerDigits
+    #endif
     @State private var hovered = false
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
     @Environment(\.colorScheme) private var scheme
@@ -1083,16 +1086,17 @@ struct TaskRow: View {
     @ViewBuilder private var actions: some View {
         #if os(macOS)
             if let active {
+                let phase = active.desktopPhase(hideTime: hideTimerDigits)
                 HStack(spacing: 12) {
                     scheduling
                     Button { act("expand") } label: {
                         HStack(spacing: 6) {
-                            Text(active.phase).font(Design.detailLabel)
+                            Text(phase).font(Design.detailLabel).contentTransition(.identity)
                             Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
                         }
                         .foregroundStyle(active.style.signal(scheme))
                         .fixedSize().frame(minHeight: Design.desktopTarget)
-                        .animation(Design.timerPhaseMotion(reduced: reduced), value: active.phase)
+                        .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
                     }.accessibilityHint(Design.expandTimer).help(Design.expandTimer)
                 }
             } else {

@@ -26,6 +26,25 @@ extension Session {
 }
 
 #if os(macOS)
+extension Session {
+    func desktopPhase(hideTime: Bool) -> String {
+        if resting && pause != nil { return "Break paused" }
+        if preparing && pause == nil && hideTime { return "Starting soon" }
+        return phase
+    }
+}
+
+private enum HideTimerDigits: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var hideTimerDigits: Bool {
+        get { self[HideTimerDigits.self] }
+        set { self[HideTimerDigits.self] = newValue }
+    }
+}
+
 struct TimerProgress: View {
     let session: Session
     let remaining: TimeInterval
@@ -45,8 +64,8 @@ struct TimerProgress: View {
     }
 }
 
-// Both window sizes use the same symbol, type and capsule. Reserve the longer
-// toggle label so pausing cannot shift the other buttons or the task title.
+// Measure each action against every verb it can display. The compact controls
+// are trailing-aligned, so changing either width would move Pause.
 struct TimerActionLabel: View {
     let session: Session
     let primary: Bool
@@ -54,17 +73,23 @@ struct TimerActionLabel: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: expanded ? 7 : 6) {
             session.actionIcon(primary: primary)
-            if primary {
-                Text(Design.resumeTimer).hidden().overlay { Text(session.toggleLabel) }
-            } else {
-                Text(session.finishLabel)
+            ZStack {
+                if primary {
+                    Text(Design.pauseTimer).hidden()
+                    Text(Design.resumeTimer).hidden()
+                } else {
+                    Text(Design.finishTask).hidden()
+                    Text(Design.skipBreak).hidden()
+                    Text(Design.endSession).hidden()
+                }
+                Text(primary ? session.toggleLabel : session.finishLabel)
             }
         }
         .transaction { $0.animation = nil }
         .font(Design.actionLabel)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, expanded ? 12 : 10)
         .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
         .foregroundStyle(primary ? Design.canvas(scheme) : Design.ink(scheme))
         .background(primary ? Design.focusSignal(scheme) : Design.selection(scheme), in: Capsule())

@@ -161,7 +161,7 @@
 
     private func checkFocusOptions() {
         checkWeekReport()
-        for (width, sidebar, content) in [(560, 88, 440), (700, 156, 504), (740, 156, 544),
+        for (width, sidebar, content) in [(560, 88, 440), (640, 88, 520), (700, 156, 504), (740, 156, 544),
                                           (900, 184, 660), (1100, 200, 836), (1440, 200, 840)] {
             let layout = DesktopLayout(width: CGFloat(width))
             precondition(layout.sidebar == CGFloat(sidebar) && layout.content == CGFloat(content))
@@ -228,6 +228,8 @@
             return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
         }
         plan.session = session("first", start: 5, end: 1805)
+        precondition(plan.session?.desktopPhase(hideTime: true) == "Starting soon")
+        precondition(plan.session?.desktopPhase(hideTime: false) == Design.focusIn)
         precondition(plan.session?.toggleSymbol == "pause.fill" && plan.session?.toggleLabel == "Pause")
         precondition(plan.session?.finishSymbol == "checkmark" && plan.session?.finishLabel == Design.finishTask)
         checkUpcoming(active: plan.session!)
@@ -513,6 +515,9 @@
             let current = AgendaSections(store.plan, destination: .day, day: today, today: today)
             precondition(current.current == task && current.visible(completedExpanded: true).count == 1)
             await capturePlan("preparing", .darkAqua)
+            store.hideTime = true
+            await capturePlan("preparing-hidden", .darkAqua)
+            store.hideTime = false
             await waitFor { store.plan.session?.preparing == false }
             await capturePlan("active-sole-dark", .darkAqua)
             let strip = ClockRenderProbe.player
@@ -523,6 +528,7 @@
                 let button = ClockRenderProbe.pauseFrame
                 print("Compact toggle:", button, "in", ClockRenderProbe.player)
                 precondition(ClockRenderProbe.player == strip && !button.isEmpty)
+                precondition(button.size == pause.size)
                 precondition(abs(pause.midX - button.midX) <= 1 && abs(pause.midY - button.midY) <= 1)
             }
             await capturePlan("active-sole-light", .aqua)
@@ -700,6 +706,16 @@
             store.notice = nil
             ClockRenderProbe.transparency.send(.transparent)
             let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
+            // Freeze the exact hour boundary in the narrowest single-line
+            // player. Keep the task title and the longer Resume verb visible.
+            window.setContentSize(NSSize(width: 640, height: 628))
+            let hour = Session(id: "fixture-hour", title: title, task: task.id, start: now - 60_000,
+                               end: now + 3_600_000, pause: now, resting: false,
+                               preparing: false, countdown: true, rest: 0)
+            store.displayFixtureSession(hour)
+            await capturePlan("hour-520", .darkAqua, settle: 480)
+            precondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: 520, height: strip.height))
+            window.setContentSize(NSSize(width: 735, height: 628))
             var elapsed = Session(id: "fixture", title: title, task: task.id, start: now - 720_000,
                                   end: now + 1_080_000, pause: nil, resting: false,
                                   preparing: false, countdown: true, rest: 5)
@@ -727,12 +743,25 @@
                 precondition(rest.finishLabel == Design.skipBreak && rest.toggleLabel == (paused ? Design.resumeTimer : Design.pauseTimer))
                 // A running break automatically opens the expanded player.
                 // A paused break stays where the user left it.
-                if paused { await capturePlan(name, .darkAqua, settle: 480) }
+                if paused {
+                    precondition(rest.desktopPhase(hideTime: true) == "Break paused" && rest.desktopPhase(hideTime: false) == "Break paused")
+                    await capturePlan(name, .darkAqua, settle: 480)
+                    checkAnchor()
+                }
                 expanded.wrappedValue = true
                 await capturePlan(name + "-expanded", .aqua, settle: 480)
                 expanded.wrappedValue = false
-                if !paused { await capturePlan(name, .darkAqua, settle: 480) }
+                if !paused {
+                    await capturePlan(name, .darkAqua, settle: 480)
+                    checkAnchor()
+                }
             }
+            let free = Session(id: "fixture-free", title: "Pomodoro", task: "", start: now - 60_000,
+                               end: now + 1_440_000, pause: nil, resting: false,
+                               preparing: false, countdown: true, rest: 5)
+            store.displayFixtureSession(free)
+            await capturePlan("free-focus", .darkAqua, settle: 480)
+            checkAnchor()
             store.displayFixtureSession(nil)
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
