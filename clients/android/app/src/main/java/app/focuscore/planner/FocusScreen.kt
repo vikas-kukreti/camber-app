@@ -1,8 +1,5 @@
 package app.focuscore.planner
 
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
-import android.animation.StateListAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,7 +8,6 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -19,20 +15,6 @@ import org.json.JSONObject
 
 internal val Context.focusPrefs get() = getSharedPreferences("prefs", Context.MODE_PRIVATE)
 internal const val hideFocusDigits = "hideFocusDigits"
-
-internal fun View.focusPress(pressedScale: Float = .98f) {
-    fun scale(factor: Float) = ObjectAnimator.ofPropertyValuesHolder(this,
-        PropertyValuesHolder.ofFloat(View.SCALE_X, factor),
-        PropertyValuesHolder.ofFloat(View.SCALE_Y, factor),
-    ).apply {
-        duration = Design.pressMs.toLong()
-        interpolator = PathInterpolator(.32f, .72f, 0f, 1f)
-    }
-    stateListAnimator = StateListAnimator().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), scale(pressedScale))
-        addState(intArrayOf(), scale(1f))
-    }
-}
 
 internal fun Agenda.focusScreen(
     state: JSONObject, session: JSONObject, title: String, phaseChanged: Boolean = false, back: () -> Unit,
@@ -70,22 +52,22 @@ internal fun Surfaces.focusLayout(
     val header = row().apply {
         tag = "session-header"
         pad(8, if (wide) 0 else 4)
-        square(iconButton(R.drawable.chevron, backLabel, Color.TRANSPARENT, ink, back)
+        square(iconButton(R.drawable.chevron, backLabel, action = back)
             .apply { tag = TimerAction.Back }, Design.mobileTarget)
         val warning = state.syncWarning()
         if (warning.isNotEmpty() && this@focusLayout is Agenda && toggleTime != null) {
-            add(button(warning, Color.TRANSPARENT, Design.pauseSignal(dark), ::reviewSync).apply {
+            add(textButton(warning, Design.pauseSignal(dark), ::reviewSync).apply {
                 textSize = Design.metadata.toFloat()
                 pad(2, 4)
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             }, 1f)
         } else add(android.widget.Space(this@focusLayout), 1f)
         if (capture != null)
-            square(iconButton(R.drawable.capture_thought, "Capture thought", Color.TRANSPARENT, ink, capture)
+            square(iconButton(R.drawable.capture_thought, "Capture thought", action = capture)
                 .apply { tag = TimerAction.Capture }, Design.mobileTarget)
         if (toggleTime != null)
             square(iconButton(if (hideTime) R.drawable.eye else R.drawable.eye_off,
-                if (hideTime) "Show time" else "Hide time", Color.TRANSPARENT, ink) { toggleTime(!hideTime) }
+                if (hideTime) "Show time" else "Hide time") { toggleTime(!hideTime) }
                 .apply { tag = TimerAction.Visibility }, Design.mobileTarget)
     }
     val clock = if (hideTime) null else SessionClock(this, state, session).apply {

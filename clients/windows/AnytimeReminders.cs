@@ -6,6 +6,8 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 

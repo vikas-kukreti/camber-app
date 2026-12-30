@@ -7,6 +7,8 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
@@ -55,9 +57,8 @@ sealed partial class Agenda
 
             static Button AddButton(string name)
             {
-                var button = Btn(IconLabel(Symbol.Add, name, Accent), null, Paper, Accent);
+                var button = SymbolButton(Symbol.Add, name, null, Paper, Accent);
                 button.Padding = new Thickness(4, 4, 10, 4);
-                AutomationProperties.SetName(button, name);
                 return button;
             }
             var actions = new WrapPanel();
@@ -146,9 +147,7 @@ sealed partial class Agenda
             };
             var title = new TextBox { Text = value, MinHeight = Design.DesktopTarget };
             var input = InputFrame(title);
-            var remove = Btn(Glyph(Symbol.Close, Muted, 18), null, Paper, Muted);
-            remove.Padding = new Thickness(4);
-            remove.ToolTip = "Remove subtask";
+            var remove = IconButton(Symbol.Close, "Remove subtask", ink: Muted, size: 18);
             var line = ReadingRow(input, check, input, remove);
             line.Margin = new Thickness(0, 0, 0, 4);
             list.Children.Add(line);

@@ -42,6 +42,10 @@ internal abstract class BarFrame(
     internal open val backdropBottom get() = height
     private var frost: PlanFrost? = null
     private val opaqueCanvas = Paint().apply { color = fill }
+    private val barCanvas = Paint().apply {
+        color = host.paper
+        alpha = (255 * Design.barCanvasPercent + 50) / 100
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -90,14 +94,15 @@ internal abstract class BarFrame(
     }
 
     internal fun drawBarOverlays(canvas: Canvas, blurred: Boolean) {
-        val visibleBottom = backdropBottom
-        if (!blurred) {
-            canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), opaqueCanvas)
-            canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
-        } else if (visibleBottom < height) {
-            // Only the keyboard area is excluded from the live backdrop.
+        // Match the two blur clips exactly. The keyboard and opaque fallback keep
+        // the surface's own fill, including on sheets with a neutral background.
+        val paint = if (blurred) barCanvas else opaqueCanvas
+        val visibleBottom = if (blurred) backdropBottom else height
+        canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), paint)
+        if (footerTop < visibleBottom)
+            canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), visibleBottom.toFloat(), paint)
+        if (visibleBottom < height)
             canvas.drawRect(0f, visibleBottom.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
-        }
     }
 }
 

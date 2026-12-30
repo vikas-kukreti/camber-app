@@ -10,7 +10,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.ImageView
 import android.widget.TextView
 
 /** Draw the two measured layouts in a common coordinate space while the card
@@ -138,11 +137,11 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
 
     /** Widen the button around a single icon, revealing its label once there
      * is room. Drawing two complete button faces produces overlapping glyphs. */
-    private fun Canvas.button(source: View, target: LinearLayout, cx: Float, cy: Float, p: Float) {
-        val icon = target.getChildAt(0) as ImageView
-        val label = target.getChildAt(1) as TextView
-        val startIcon = if (source is ViewGroup) source.getChildAt(0) else source
-        val startLabel = (source as? ViewGroup)?.getChildAt(1)
+    private fun Canvas.button(source: View, target: SymbolButton, cx: Float, cy: Float, p: Float) {
+        val icon = target.glyph
+        val label = target.caption
+        val startIcon = (source as? SymbolButton)?.glyph ?: source
+        val startLabel = (source as? SymbolButton)?.caption
         val width = source.width + p * (target.width - source.width)
         val height = source.height + p * (target.height - source.height)
         val face = if (target.tag == TimerAction.Toggle) toggleFace else finishFace
@@ -241,7 +240,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 }
             }
             var cx = mix(a.exactCenterX() + dx, b.exactCenterX(), stretch)
-            if (target is LinearLayout) {
+            if (target is SymbolButton) {
                 canvas.button(source, target, cx, cy, stretch)
                 continue
             }

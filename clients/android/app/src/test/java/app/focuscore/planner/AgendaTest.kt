@@ -130,7 +130,7 @@ class AgendaTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun planBarsLeaveBlurUntintedAndCoverUnfilteredContent() {
+    fun planBarsBlendHalfCanvasOverBlurAndCoverUnfilteredContent() {
         // Keep the native graphics sandbox independent of the plan engine.
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         val dock = PlanDock(host) {}
@@ -164,7 +164,11 @@ class AgendaTest {
                 page.drawBarOverlays(canvas, blurred)
                 for (y in 0 until page.height) {
                     val covered = y < header.bottom || y >= page.footerTop
-                    val expected = if (y >= page.backdropBottom || !blurred && covered) host.paper else sample
+                    val expected = when {
+                        y >= page.backdropBottom || !blurred && covered -> host.paper
+                        covered -> 0xff303840.toInt() // 50% black over the known backdrop
+                        else -> sample
+                    }
                     for (x in listOf(0, page.width / 2, page.width - 1))
                         assertEquals("Bar at $x,$y", expected, pixels.getPixel(x, y))
                 }
@@ -599,12 +603,16 @@ class AgendaTest {
         until { root().tree().any { it.contentDescription == Design.focusDuration } }
         root().tree().first { it.contentDescription == Design.focusDuration }.performClick()
         checkPrimary(controller.get(), page().fieldAction!!)
-        page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }.performClick()
+        val preset = page().tree().filterIsInstance<TextView>().first { it.text == "45 min" }
+        preset.performClick()
+        assertTrue(preset.isSelected)
         assertEquals("45", field().text.toString())
         fun adjust(name: String) = page().tree().first { it.contentDescription == name }.performClick()
         adjust("Add 5 minutes")
+        assertFalse(preset.isSelected)
         assertEquals("50", field().text.toString())
         adjust("Subtract 5 minutes")
+        assertTrue(preset.isSelected)
         assertEquals("45", field().text.toString())
         field().setText("1439")
         adjust("Add 5 minutes")

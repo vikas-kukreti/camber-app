@@ -6,6 +6,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
@@ -37,18 +39,13 @@ sealed partial class Agenda
     {
         if (state == null || refreshSettings != null || state["breakPrompt"] != null) return;
         var body = new StackPanel();
-        var cancel = Btn("Cancel", null, Surface);
-        cancel.IsCancel = true;
+        var cancel = CancelButton();
         cancel.HorizontalAlignment = HorizontalAlignment.Right;
         var dialog = Sheet(Design.SearchTasks, body, this, cancel, animate: true);
         dialog.Width = 490;
         var query = new TextBox();
-        var search = new DockPanel();
-        var clear = Btn(Glyph(Symbol.Close, Muted), () => { query.Clear(); query.Focus(); }, Surface);
-        clear.ToolTip = Design.ClearSearch;
-        AutomationProperties.SetName(clear, Design.ClearSearch);
-        Docked(search, clear, Dock.Right);
-        search.Children.Add(InputFrame(query));
+        var clear = IconButton(Symbol.Close, Design.ClearSearch, () => { query.Clear(); query.Focus(); }, Muted);
+        var search = InlineInput(query, null, clear);
         Field(body, Design.SearchHint, search);
         AutomationProperties.SetName(query, Design.SearchHint);
         var count = Text("", Design.Metadata, Muted);
@@ -62,13 +59,14 @@ sealed partial class Agenda
             ItemTemplate = (DataTemplate)Application.Current.FindResource("TaskMatch")
         };
         results.Resources["TaskHeading"] = Body;
+        results.Resources["TaskHeadingSize"] = TypeSize(Design.TaskTitle);
+        results.Resources["TaskDetailSize"] = TypeSize(Design.Metadata);
         ScrollViewer.SetHorizontalScrollBarVisibility(results, ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(results, Design.SearchTasks);
         body.Children.Add(results);
         void Filter()
         {
             var selected = (results.SelectedItem as Match)?.Task["id"]?.ToString();
-            clear.Visibility = query.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             var term = query.Text.Trim();
             var matches = state["tasks"]!.AsArray().OfType<JsonNode>()
                 .Where(t => !(bool)t["done"]! && TaskContent.Matches(t, term))

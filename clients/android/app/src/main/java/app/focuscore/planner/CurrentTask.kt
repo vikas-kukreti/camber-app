@@ -1,7 +1,6 @@
 package app.focuscore.planner
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
@@ -15,9 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Space
-import android.widget.TextView
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -140,9 +137,7 @@ internal fun Agenda.currentTask(
     task: JSONObject, session: JSONObject, clock: SessionClock,
     expand: () -> Unit, edit: () -> Unit, capture: () -> Unit,
 ): LinearLayout {
-    val options = iconButton(R.drawable.more, "Timer options", Color.TRANSPARENT, ink) {
-        timerOptions(session, task.optString("resumeNote").isNotBlank(), edit, capture)
-    }.apply { tag = TimerAction.Options }
+    val options = timerMenu(task, session, edit, capture)
     return compactPlayer(session, clock, expand, options, task, edit,
         finishLabel = "Complete ${task.getString("title")}", finish = { complete(task, session.getString("id")) })
 }
@@ -170,14 +165,11 @@ internal fun Agenda.compactPlayer(
         paint.isFakeBoldText = true
     }
     val summary = column().apply {
-        buttonFocus(tint, 12)
-        isFocusable = true
-        minimumHeight = dp(target)
+        actionTarget(tint, 12, expand)
         gravity = Gravity.CENTER_VERTICAL
         pad(8, 2)
         contentDescription = Design.expandTimer
         tag = TimerAction.Expand
-        setOnClickListener { expand() }
         if (edit != null) {
             tooltipText = "Expand timer · Hold to edit"
             setOnLongClickListener { edit(); true }
@@ -215,10 +207,10 @@ internal fun Agenda.compactPlayer(
         background = InsetDrawable(controlFace(accent), dp(3))
         tooltipText = contentDescription
     }
-    val toggleLabel = toggle.getChildAt(1) as TextView
+    val toggleLabel = toggle.caption
     val actions = row().apply {
         add(toggle, 1f)
-        square(iconButton(session.finishIcon(), finishLabel, Color.TRANSPARENT, ink, finish).apply {
+        square(iconButton(session.finishIcon(), finishLabel, action = finish).apply {
             tag = TimerAction.Finish
             background = InsetDrawable(controlFace(secondary), dp(3))
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -277,49 +269,30 @@ internal fun Agenda.compactPlayer(
     })
 }
 
-internal fun Agenda.timerMenu(task: JSONObject?, session: JSONObject): View =
-    iconButton(R.drawable.more, "Timer options", Color.TRANSPARENT, ink) {
-        timerOptions(session, task?.optString("resumeNote").orEmpty().isNotBlank(),
-            task?.let { { editTimerTask(it) } }, { editTimerTask(null) })
+internal fun Agenda.timerMenu(
+    task: JSONObject?, session: JSONObject,
+    edit: (() -> Unit)? = task?.let { { editTimerTask(it) } },
+    capture: () -> Unit = { editTimerTask(null) },
+): View =
+    iconButton(R.drawable.more, "Timer options") {
+        timerOptions(session, task?.optString("resumeNote").orEmpty().isNotBlank(), edit, capture)
     }.apply { tag = TimerAction.Options; focusPress() }
 
 private fun Agenda.timerOptions(
     session: JSONObject, hasNote: Boolean, edit: (() -> Unit)?, capture: () -> Unit,
 ) {
     if (currentPage != null) return
-    val page = PlannerPage(this, Presentation.Sheet)
-    var pending: (() -> Unit)? = null
-    fun option(label: String, action: TimerAction, run: () -> Unit) =
-        button(label, Color.TRANSPARENT, ink) {
-            if (!page.closing) {
-                pending = run
-                page.dismiss()
-            }
-        }.apply {
-            tag = action
-            contentDescription = label
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            pad(4, 10)
-        }
-    page.install(column().apply {
-        pad(Design.mobileGutter, 12)
-        add(sheetHeader("Timer options", sheetAction("Done", page::dismiss)))
-        val options = column().apply {
-            // The same player stays attached while the user switches tabs.
-            add(option(timerAddLabel, TimerAction.Add, capture))
-            if (edit != null) {
-                add(option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) })
-                add(option(Design.editTask, TimerAction.Edit, edit))
-            }
-            divider(.6f)
-            add(option(endKeepingTask, TimerAction.Stop) { stopSession(session) })
-        }
-        addView(ScrollView(this@timerOptions).apply { addView(options) }, LinearLayout.LayoutParams(-1, -2, 1f))
-    })
-    page.onClosed = {
+    val page = ActionSheet(this, "Timer options") {
         // Do not open an editor or stop another timer if a sync replaced this session.
-        if (app.view?.optJSONObject("session")?.optString("id") == session.optString("id")) pending?.invoke()
+        app.view?.optJSONObject("session")?.optString("id") == session.optString("id")
     }
+    page.option(timerAddLabel, TimerAction.Add, capture)
+    if (edit != null) {
+        page.option(resumeNoteLabel(hasNote), TimerAction.Note) { resumeNote(session) }
+        page.option(Design.editTask, TimerAction.Edit, edit)
+    }
+    page.items.divider(.6f)
+    page.option(endKeepingTask, TimerAction.Stop) { stopSession(session) }
     page.show()
 }
 

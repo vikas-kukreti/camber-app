@@ -49,9 +49,9 @@ internal class TimerChange(private val root: ViewGroup) {
         val phase = content.findViewWithTag<TextView>("session-phase") ?: return
         val positions = mutableMapOf<Any, Rect>()
         for (key in keys) content.findViewWithTag<View>(key)?.let { positions[key] = bounds(content, it) }
-        val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
+        val toggle = content.findViewWithTag<SymbolButton>(TimerAction.Toggle)
         before = Frame(identity, phase.text.toString(), phase.alpha, phase.currentTextColor,
-            card(content)?.color?.defaultColor, positions, toggle?.getChildAt(0)?.x)
+            card(content)?.color?.defaultColor, positions, toggle?.glyph?.x)
     }
 
     fun layout(content: View?) {
@@ -69,8 +69,8 @@ internal class TimerChange(private val root: ViewGroup) {
         val grip = content.findViewWithTag<View>("session-grip")?.background as? GradientDrawable
         val rail = content.findViewWithTag<TimerRail>("session-rail")
         val clock = content.findViewWithTag<SessionClock>("session-clock")
-        val toggle = content.findViewWithTag<ViewGroup>(TimerAction.Toggle)
-        val icon = toggle?.getChildAt(0)
+        val toggle = content.findViewWithTag<SymbolButton>(TimerAction.Toggle)
+        val icon = toggle?.glyph
         val shift = if (icon != null && old.toggleIconX != null) old.toggleIconX - icon.left else 0f
         val detail = content.findViewWithTag<View>("session-detail") as? TextView
         phase.animate().cancel()
@@ -105,7 +105,7 @@ internal class TimerChange(private val root: ViewGroup) {
                 // Move the live pair together as the caption changes width.
                 // Never paint the previous verb beside the new symbol.
                 icon?.translationX = shift * (1f - p)
-                toggle?.getChildAt(1)?.translationX = shift * (1f - p)
+                toggle?.caption?.translationX = shift * (1f - p)
                 detail?.alpha = p
                 if (root is TimerPanel && root.opening < 1f) root.place(root.opening) else root.invalidate()
                 if (p == 1f) animation = null

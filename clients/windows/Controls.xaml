@@ -75,9 +75,9 @@
     </ControlTemplate>
     <DataTemplate x:Key="TaskMatch">
         <StackPanel Margin="8,6">
-            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="17" FontWeight="Normal"
+            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="{DynamicResource TaskHeadingSize}" FontWeight="Normal"
                        FontFamily="{DynamicResource TaskHeading}"/>
-            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14"/>
+            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="{DynamicResource TaskDetailSize}"/>
         </StackPanel>
     </DataTemplate>
     <Style x:Key="Action" TargetType="ButtonBase">
@@ -88,7 +88,7 @@
                 <ControlTemplate TargetType="ButtonBase">
                     <!-- Keep the gutter inside the target so the whole 44-unit
                          cell responds, without growing the visible button. -->
-                    <Border Background="Transparent" Padding="3">
+                    <Border x:Name="Target" Background="Transparent" Padding="3">
                         <Grid>
                             <Border x:Name="Face" CornerRadius="26" Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
@@ -107,13 +107,22 @@
                         <Trigger Property="Tag" Value="Disclosure">
                             <Setter TargetName="Feedback" Property="Visibility" Value="Collapsed"/>
                         </Trigger>
+                        <Trigger Property="Tag" Value="Preset">
+                            <Setter TargetName="Focus" Property="Margin" Value="-3"/>
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource ItemFocus}"/>
+                        </Trigger>
                         <Trigger Property="HorizontalContentAlignment" Value="Stretch">
                             <Setter TargetName="Feedback" Property="CornerRadius" Value="10"/>
                             <Setter TargetName="Focus" Property="CornerRadius" Value="10"/>
                         </Trigger>
                         <Trigger Property="Tag" Value="Sidebar">
-                            <Setter TargetName="Feedback" Property="CornerRadius" Value="24"/>
-                            <Setter TargetName="Focus" Property="CornerRadius" Value="24"/>
+                            <Setter TargetName="Target" Property="Padding" Value="0"/>
+                            <Setter TargetName="Face" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
+                            <Setter TargetName="Feedback" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
+                            <Setter TargetName="Focus" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource ItemFocus}"/>
+                            <Setter TargetName="Feedback" Property="Background" Value="{DynamicResource ItemHover}"/>
+                            <Setter TargetName="Feedback" Property="Opacity" Value="0"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Feedback" Property="Opacity" Value="0.18"/>

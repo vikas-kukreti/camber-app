@@ -9,6 +9,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
@@ -19,18 +21,6 @@ sealed partial class Agenda
     int? progressDay;
 
     static string DayKey(DateTime date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    static Border TaskRow(UIElement child, int index, int count)
-    {
-        var top = index == 0 ? Design.RowOuter : Design.RowInner;
-        var bottom = index == count - 1 ? Design.RowOuter : Design.RowInner;
-        return new Border
-        {
-            Child = child, Background = TaskField,
-            CornerRadius = new CornerRadius(top, top, bottom, bottom),
-            Margin = new Thickness(0, index == 0 ? 0 : Design.RowGap, 0, 0)
-        };
-    }
 
     // Ask for consecutive local midnights so DST and sessions crossing
     // midnight are accounted for by the same ledger used on the day page.
@@ -77,24 +67,15 @@ sealed partial class Agenda
             list.Children.Add(head);
             foreach (var (index, task) in scheduled.OrderBy(t => (int?)t["minute"] ?? 1440).Index())
             {
-                var info = new StackPanel();
-                info.Children.Add(Text(task["title"]!.ToString(), Design.TaskTitle));
                 var details = TaskDetails(task, false, compact: true, preview: task["day"]!.ToString() != key);
-                if (details.Length > 0)
-                {
-                    var detail = Text(details, Design.Metadata, TaskDetail);
-                    detail.Margin = new Thickness(0, 4, 0, 0);
-                    info.Children.Add(detail);
-                }
+                var info = DetailLabel(task["title"]!.ToString(), details, out _);
                 var id = task["id"]!.ToString();
                 bool active = task == pinned && task["day"]!.ToString() == key;
-                var row = Btn(active ? ReadingRow(info, info, ActivePhase(session!)) : info,
-                    () => RevealTask(id, date), Brushes.Transparent);
+                var row = RowButton(active ? ReadingRow(info, info, ActivePhase(session!)) : info,
+                    () => RevealTask(id, date), GroupPadding);
                 TrackFocus(row, (key, id));
-                row.Padding = new Thickness(16, 10, 16, 10);
                 AutomationProperties.SetName(row, $"{label}, {stamp}, {task["title"]} {details}".TrimEnd());
-                row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-                list.Children.Add(TaskRow(row, index, scheduled.Count));
+                list.Children.Add(GroupRow(row, index, scheduled.Count));
             }
         }
         if (list.Children.Count == 0)
@@ -114,18 +95,12 @@ sealed partial class Agenda
         DateTime WeekStart(DateTime date) => date.AddDays(-((7 + (int)date.DayOfWeek - (int)first) % 7));
         var currentWeek = WeekStart(today);
         var start = WeekStart(progressDate > today ? today : progressDate);
-        var heading = Text("Progress", Design.PageTitle);
-        header.Children.Add(ReadingRow(heading, heading, SearchButton()));
+        PageHeader("Progress");
         var period = Text("", Design.SectionTitle);
         var range = Text("", Design.Metadata, Muted);
         var dates = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { period, range } };
-        var previous = Btn(Glyph(Symbol.Left, Ink), null, Paper);
-        var next = Btn(Glyph(Symbol.Right, Ink), null, Paper);
-        previous.Padding = next.Padding = new Thickness(0);
-        previous.ToolTip = "Previous week";
-        next.ToolTip = "Next week";
-        AutomationProperties.SetName(previous, "Previous week");
-        AutomationProperties.SetName(next, "Next week");
+        var previous = IconButton(Symbol.Left, "Previous week");
+        var next = IconButton(Symbol.Right, "Next week");
         TrackFocus(previous, "Previous week");
         TrackFocus(next, "Next week");
         var navigation = ReadingRow(dates, dates, previous, next);
@@ -153,12 +128,7 @@ sealed partial class Agenda
             var completedLabel = Text($"{completedCount} completed", Design.Metadata, Muted);
             completedLabel.Margin = new Thickness(0, 4, 0, 10);
             var chart = new UniformGrid { Rows = 1, Columns = 7 };
-            summary.Children.Add(new Border
-            {
-                Background = Surface, CornerRadius = new CornerRadius(Design.CardRadius),
-                Padding = new Thickness(18, 16, 18, 12),
-                Child = new StackPanel { Children = { week, completedLabel, chart } }
-            });
+            summary.Children.Add(Card(new StackPanel { Children = { week, completedLabel, chart } }));
             var byTask = Text(Design.FocusByTask, Design.SectionTitle);
             byTask.Margin = new Thickness(0, 18, 0, 8);
             AutomationProperties.SetHeadingLevel(byTask, AutomationHeadingLevel.Level2);
@@ -227,12 +197,9 @@ sealed partial class Agenda
                     .ThenBy(entry => entry.Value.Title).ThenBy(entry => entry.Key))
                 {
                     var label = Text(title, Design.TaskTitle);
-                    label.Margin = new Thickness(0, 6, 12, 6);
                     var worked = Text(Duration(ms), 15, running == key ? Accent : Muted);
                     if (running == key) adjustRow = delta => worked.Text = Duration(ms + delta);
-                    var row = ReadingRow(label, label, worked);
-                    row.Margin = new Thickness(16, 6, 16, 6);
-                    list.Children.Add(TaskRow(row, list.Children.Count, entries.Count));
+                    list.Children.Add(GroupRow(ActionRow(label, worked), list.Children.Count, entries.Count, GroupPadding));
                 }
                 foreach (var (n, item) in chart.Children.OfType<ToggleButton>().Index())
                 {
@@ -265,12 +232,11 @@ sealed partial class Agenda
                 weekday.TextAlignment = number.TextAlignment = TextAlignment.Center;
                 var button = new ToggleButton
                 {
-                    Style = (Style)Application.Current.FindResource("Action"),
-                    MinWidth = Design.DesktopTarget, MinHeight = Design.DesktopTarget,
-                    Cursor = Cursors.Hand, BorderBrush = Accent, Foreground = Accent,
+                    BorderBrush = Accent, Foreground = Accent,
                     Padding = new Thickness(0, 8, 0, 8),
                     Content = new StackPanel { Children = { bar, weekday, number } }
                 };
+                StyleAction(button);
                 KeyboardNavigation.SetAcceptsReturn(button, true);
                 button.Click += (_, _) =>
                 {

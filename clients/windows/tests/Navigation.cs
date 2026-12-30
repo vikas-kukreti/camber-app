@@ -2,14 +2,42 @@
 #:include ../PlanNavigation.cs
 #:include ../Design.cs
 #:include ../FocusPlan.cs
+#:include ../Components/WorkspaceLayout.cs
 
 using Planner;
+using Planner.Components;
 using System.Text.Json.Nodes;
 
 static void Check(bool ok, string scenario)
 {
     if (!ok) throw new InvalidOperationException(scenario);
 }
+
+foreach (var (width, sidebar, gutter, player) in new[]
+{
+    (580, 106, 16, PlayerLayout.Stacked),
+    (610, 106, 16, PlayerLayout.Compact),
+    (699, 106, 16, PlayerLayout.Standard),
+    (700, 187, 20, PlayerLayout.Compact),
+    (735, 187, 20, PlayerLayout.Compact),
+    (740, 187, 20, PlayerLayout.Compact),
+    (746, 187, 20, PlayerLayout.Compact),
+    (747, 187, 20, PlayerLayout.Standard),
+    (899, 187, 20, PlayerLayout.Standard),
+    (900, 221, 28, PlayerLayout.Standard),
+    (1099, 221, 28, PlayerLayout.Standard),
+    (1100, 240, 32, PlayerLayout.Standard)
+})
+{
+    var layout = WorkspaceLayout.At(width);
+    Check(layout.Sidebar == sidebar && layout.Gutter == gutter, $"Sidebar at {width}");
+    Check(layout.Compact == (width < 700) && layout.Inset == (width < 700 ? 16 : 12), $"Inset at {width}");
+    Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter) == player, $"Player at {width}");
+}
+Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
+Check(Design.BarCanvasPercent == 50, "Half-opacity canvas above the live bar blur");
+Check(Design.Presets.SequenceEqual([15, 25, 45, 60]) && Design.FocusPresets.SequenceEqual([5, 15, 25, 45])
+    && Design.BreakPresets.SequenceEqual([0, 5, 10]), "Separate estimates, focus and break durations");
 
 var today = new DateTime(2026, 12, 31);
 var tomorrow = today.AddDays(1);
