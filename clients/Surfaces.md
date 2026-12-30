@@ -19,6 +19,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 
 | Area | Surface or state | Platforms | Check |
 |---|---|---|---|
+| App icon | System appearance change | all | Switch between light and dark with the standard icon style. Check the same solid `#03180C` background, soft white dial and mint check in the launcher, Dock, taskbar, installers, site header and favicon. Check user-selected system tints separately. |
 | Plan | Empty day | all | Pip looks across the book as the lamp lights up. Verify light and dark themes, still pose with reduced motion, hint and working entry action |
 | Plan | Today with open tasks | all | Static date, solid pale green Up next in light mode and deep forest green in dark mode, one solid play button when idle, Add task and quiet secondary start actions. Check a short timer, a long estimate and Count up: the caption changes, the button stays the same. No date picker on the heading |
 | Plan | Agenda alignment | all | Align featured and ordinary task titles. Check 2-unit canvas gaps, outer and inner radii and neutral fills in both themes. Repeat previews have a bare repeat icon with space before the title |

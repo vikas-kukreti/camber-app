@@ -12,9 +12,9 @@ The open **C** stands for Camber. Five minute marks follow its right edge, and t
 
 Use [`mark.svg`](mark.svg) as the original artwork. Its 512 × 512 view box contains three layers: `background` (very dark forest green `#03180C`, matching `brand.json`), `dial` (soft white) and `check` (mint). The C has a 57-unit stroke, the check 43 and the marks 18. Center the combined bounds of the C and minute marks at (256, 256). Use round ends and joins. Keep all three layers flat, without gradients, glow or shadow.
 
-- **Appearances:** Match the flat Up next field in each theme. Generate the light variant from the original paths using `featuredField`, `featuredInk` and `featuredSignal`. Keep the forest green mark as the fallback wherever only one image is supported.
-- **Android:** Supply separate 108 dp background and foreground layers, with a `notnight` override for the light appearance. Keep all foreground pixels inside the central 66 dp circle. The launcher chooses the mask and uses the monochrome vector for themed icons. Use the compact single-color mark for notifications.
-- **iOS and macOS:** The shared `AppIcon.icon` gives the dial and check separate transparent layers, each with light and dark variants. Let the system apply tint, clear effects and corner masks. Xcode generates compatibility icons for earlier releases. The idle Mac menu bar uses a template image.
+- **Appearances:** Always use the original forest green background (`#03180C`), soft white dial and mint check. Keep the icon independent of changes to the Up next row and the system appearance.
+- **Android:** Supply one pair of 108 dp background and foreground layers for both appearances. Keep all foreground pixels inside the central 66 dp circle. The launcher chooses the mask and uses the monochrome vector for themed icons. Use the compact single-color mark for notifications.
+- **iOS and macOS:** The shared `AppIcon.icon` gives the dial and check separate transparent layers over one solid forest green fill. Let the system apply tint, clear effects and corner masks. Xcode generates compatibility icons for earlier releases. The idle Mac menu bar uses a template image.
 - **Windows:** Use the multi-size `App.ico` for the app, taskbar, tray and installer. Keep the silhouette legible at 16 px.
 - **Web:** Use the rounded SVG for the favicon and site header. Use the full-bleed square PNG for maskable shortcuts, Apple touch icons and the Play Store.
 
