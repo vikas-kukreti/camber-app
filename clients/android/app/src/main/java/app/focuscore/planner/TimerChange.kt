@@ -87,7 +87,11 @@ internal class TimerChange(private val root: ViewGroup) {
         if (content !is ViewGroup || content.tag != old.identity || !root.isShown ||
             !ValueAnimator.areAnimatorsEnabled()) return
         val phase = content.findViewWithTag<TextView>("session-phase") ?: return
-        if (old.phase == phase.text.toString() && old.labels.none { it.alpha < 1f }) return
+        val name = phase.text.toString()
+        if (old.phase == name && old.labels.none { it.alpha < 1f }) return
+        // An early reversal can bring back the phase still fading out. Pick
+        // up its displayed opacity instead of taking the same words to zero.
+        val returning = old.labels.firstOrNull { it.key == "session-phase" && it.text?.text?.toString() == name }
         val color = phase.currentTextColor
         val surface = card(content)
         val field = surface?.color?.defaultColor
@@ -124,8 +128,9 @@ internal class TimerChange(private val root: ViewGroup) {
                     view.translationX = x * (1f - p)
                     view.translationY = y * (1f - p)
                 }
-                val enter = ((p - .45f) / .55f).coerceIn(0f, 1f)
-                val exit = (1f - p / .45f).coerceAtLeast(0f)
+                val enter = if (returning == null) ((p - .45f) / .55f).coerceIn(0f, 1f)
+                    else returning.alpha + (1f - returning.alpha) * p
+                val exit = if (returning == null) (1f - p / .45f).coerceAtLeast(0f) else 0f
                 phase.alpha = enter
                 toggle?.getChildAt(1)?.alpha = enter
                 toggle?.getChildAt(0)?.alpha = enter

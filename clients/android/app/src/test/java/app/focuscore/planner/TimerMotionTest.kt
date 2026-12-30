@@ -2,6 +2,7 @@ package app.focuscore.planner
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Looper
 import android.view.View
@@ -19,6 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowUiAutomation
 
 @RunWith(RobolectricTestRunner::class)
@@ -99,6 +101,7 @@ class TimerMotionTest {
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun pauseReversesFromDisplayedTintAndReplacementAndHiddenTimeClearImmediately() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
@@ -113,40 +116,63 @@ class TimerMotionTest {
                 View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.AT_MOST))
             player.layout(0, 0, 320, player.measuredHeight)
         }
-        fun rail() = player.findViewWithTag<TimerRail>("session-rail")
+        fun phase() = player.findViewWithTag<TextView>("session-phase")
+        fun frames(count: Int) = repeat(count) { main.idleFor(Duration.ofMillis(16)) }
+        fun fill(): Int {
+            val bar = player.findViewWithTag<TimerRail>("session-rail")
+            val bounds = Rect(0, 0, bar.width, bar.height)
+            player.offsetDescendantRectToMyCoords(bar, bounds)
+            val bitmap = Bitmap.createBitmap(player.width, player.height, Bitmap.Config.ARGB_8888)
+            player.draw(Canvas(bitmap))
+            val painted = bitmap.getPixel(bounds.left + bar.width / 4, bounds.centerY())
+            assertEquals(bar.tint, painted)
+            assertEquals(painted, phase().currentTextColor)
+            return painted
+        }
         try {
             ShadowUiAutomation.setAnimationScaleCompat(1f)
+            // Keep Robolectric from advancing all the way to the animator's end
+            // while processing the first frame.
+            ShadowChoreographer.setPaused(true)
             update()
-            val running = rail().tint
+            val running = fill()
             session.put("pause", now)
             update()
-            main.idleFor(Duration.ofMillis(90))
+            assertEquals("first pause frame", running, fill())
+            frames(6)
             val paused = host.signal(session)
-            val intermediate = rail().tint
+            val intermediate = fill()
             assertNotEquals(running, intermediate)
             assertNotEquals(paused, intermediate)
             assertEquals(.5f, player.findViewWithTag<SessionClock>("session-clock").progress, 0f)
             assertEquals("Resume", player.findViewWithTag<View>(TimerAction.Toggle).contentDescription)
             session.remove("pause")
             update()
-            assertEquals(intermediate, rail().tint)
-            main.idleFor(Duration.ofMillis(350))
-            assertEquals(running, rail().tint)
+            assertEquals("first reverse frame", intermediate, fill())
+            val returning = phase().alpha
+            assertTrue(returning > 0f && returning < 1f)
+            frames(7)
+            val reversing = fill()
+            assertTrue(Color.red(reversing) in (Color.red(running) + 1) until Color.red(intermediate))
+            assertTrue(phase().alpha > returning && phase().alpha < 1f)
+            frames(14)
+            assertEquals(running, fill())
+            assertEquals(1f, phase().alpha, 0f)
             session.put("pause", now)
             update()
-            main.idleFor(Duration.ofMillis(70))
+            frames(5)
             host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
             update()
             assertNull(player.findViewWithTag<TimerRail>("session-rail"))
             assertTrue(player.findViewWithTag<SessionClock>("session-clock").text.isEmpty())
             session.put("id", "new").remove("pause")
             update()
-            assertEquals(1f, player.findViewWithTag<TextView>("session-phase").alpha, 0f)
+            assertEquals(1f, phase().alpha, 0f)
             ShadowUiAutomation.setAnimationScaleCompat(0f)
             session.put("pause", now)
             update()
-            assertEquals(paused, player.findViewWithTag<TextView>("session-phase").currentTextColor)
-            assertEquals(1f, player.findViewWithTag<TextView>("session-phase").alpha, 0f)
+            assertEquals(paused, phase().currentTextColor)
+            assertEquals(1f, phase().alpha, 0f)
         } finally {
             host.focusPrefs.edit().remove(hideFocusDigits).apply()
             ShadowUiAutomation.setAnimationScaleCompat(0f)
