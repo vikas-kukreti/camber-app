@@ -144,6 +144,9 @@ struct UpcomingList: View {
             #endif
             .modifier(AgendaRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
                                        selected: selected))
+            #if os(macOS)
+            .macScrollFragment()
+            #endif
         }.buttonStyle(Press()).accessibilityHint(action).help(action)
             #if os(macOS) && FOCUS_SMOKE_TEST
             .onChange(of: details, initial: true) { _, value in

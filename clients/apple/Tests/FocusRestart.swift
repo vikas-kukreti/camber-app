@@ -467,13 +467,12 @@
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
             precondition(samples > (tinted ? 3000 : 350))
         }
-        // Offset an already visible row by points to put a play control
-        // across the edge. ScrollViewReader only aligns whole rows.
-        func scrollBy(_ distance: CGFloat, in target: NSWindow? = nil) -> Bool {
+        func scrollView(in target: NSWindow) -> NSScrollView? {
             func find(_ view: NSView) -> NSScrollView? {
                 guard !view.isHiddenOrHasHiddenAncestor else { return nil }
                 if let scroll = view as? NSScrollView, scroll.bounds.width > 350,
-                   let document = scroll.documentView, document.bounds.height > scroll.contentView.bounds.height {
+                   let document = scroll.documentView,
+                   document.bounds.height + scroll.contentInsets.top + scroll.contentInsets.bottom > scroll.contentView.bounds.height {
                     return scroll
                 }
                 for child in view.subviews.reversed() {
@@ -481,7 +480,12 @@
                 }
                 return nil
             }
-            guard let root = (target ?? window).contentView, let scroll = find(root) else { return false }
+            return target.contentView.flatMap(find)
+        }
+        // Offset an already visible row by points to put a play control
+        // across the edge. ScrollViewReader only aligns whole rows.
+        func scrollBy(_ distance: CGFloat, in target: NSWindow? = nil) -> Bool {
+            guard let scroll = scrollView(in: target ?? window) else { return false }
             let clip = scroll.contentView
             let old = clip.bounds.origin
             let delta = scroll.documentView?.isFlipped == true ? distance : -distance
@@ -489,6 +493,13 @@
             scroll.reflectScrolledClipView(clip)
             print("Native plan offset:", old, "→", clip.bounds.origin)
             return abs(clip.bounds.origin.y - old.y) > 1
+        }
+        func endOffset(_ scroll: NSScrollView) -> NSPoint {
+            let clip = scroll.contentView
+            let document = scroll.documentView!
+            let travel = document.frame.height + clip.bounds.height + scroll.contentInsets.top + scroll.contentInsets.bottom
+            let proposed = clip.bounds.offsetBy(dx: 0, dy: document.isFlipped ? travel : -travel)
+            return clip.constrainBoundsRect(proposed).origin
         }
         func checkPinned(_ task: Item) {
             let today = Date.now.day
@@ -707,9 +718,26 @@
             store.act("moveToday", late)
             await waitFor { store.notice?.undo?.id == late.id }
             let move = store.notice!
-            let last = store.plan.tasks.last { $0.day == today }!
-            ClockRenderProbe.scroll.send(last.id)
+            let sections = AgendaSections(store.plan, destination: .day, day: today, today: today)
+            let last = sections.visible(completedExpanded: false).last!.task
+            let scroll = scrollView(in: window)!
+            // The notice changes the bottom margin while the lazy stack
+            // resolves the heights of the final tasks. Settle both changes.
+            for delay in [350, 180, 120] {
+                try! await Task.sleep(for: .milliseconds(delay))
+                window.contentView?.layoutSubtreeIfNeeded()
+                let end = endOffset(scroll)
+                scroll.contentView.scroll(to: end)
+                scroll.reflectScrolledClipView(scroll.contentView)
+                print("Scroll to end:", end, "last:", last.title)
+            }
             await capturePlan("scroll-end-notice", .darkAqua)
+            let atEnd = abs(scroll.contentView.bounds.minY - endOffset(scroll).y) <= 1
+            let clear = ClockRenderProbe.lastRowClear(in: scroll, id: last.id)
+            print("Maximum scroll reached:", atEnd, "last row clear:", clear)
+            if !atEnd || !clear { edgesVerified = false }
+            precondition(store.notice?.id == move.id && store.plan.session?.id == session.id)
+            checkAnchor()
             store.undoNotice(move)
             await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
             precondition(store.plan.session?.id == session.id)
@@ -849,7 +877,7 @@
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
             // Keep all diagnostic captures if the host cannot render the strips.
-            precondition(edgesVerified, "Live edge blur, clear canvas or covered hits failed")
+            precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if !restarting {
             await capturePlan("empty", .aqua)
