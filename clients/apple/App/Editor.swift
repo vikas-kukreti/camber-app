@@ -591,6 +591,9 @@ struct FocusDuration: View {
     }
     private var skip: Bool { store.plan.rest > 0 && skipBreaks }
     private var accent: Color { Design.focusSignal(scheme) }
+    private var detailFont: Font { typeSize.formFont(Design.detailLabel, size: Design.metadata) }
+    private var actionFont: Font { typeSize.formFont(Design.actionLabel, size: 15) }
+    private var titleFont: Font { typeSize.formFont(Design.summaryHeading, size: Design.summaryTitle) }
     private var minutes: Int? {
         if countUp { return 0 }
         guard let value = Int(duration.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -631,7 +634,7 @@ struct FocusDuration: View {
                 Text(selected?.title ?? "Without a task").lineLimit(2).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down").controlSymbol().foregroundStyle(Design.muted(scheme))
-            }.font(Design.actionLabel).padding(.horizontal, 14)
+            }.font(actionFont).padding(.horizontal, 14)
                 .frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
                 .background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
                 .contentShape(Rectangle())
@@ -668,7 +671,7 @@ struct FocusDuration: View {
                     #if os(iOS)
                         .keyboardType(.numberPad)
                     #endif
-                Text("minutes").font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme))
             }.frame(maxWidth: 166)
             adjust(5)
         }
@@ -687,14 +690,15 @@ struct FocusDuration: View {
         ScrollSheet(vertical: inset) {
             HStack {
                 if !typeSize.isAccessibilitySize {
-                    Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                    Text(Design.focusDuration).font(titleFont).accessibilityAddTraits(.isHeader)
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
             }
         } footer: {
             Button(action: start) {
-                Label(Design.startFocus, systemImage: "play.fill").font(Design.sectionHeading)
+                Label(Design.startFocus, systemImage: "play.fill")
+                    .font(typeSize.formFont(Design.sectionHeading, size: Design.sectionTitle))
                     #if os(macOS)
                     .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(Design.canvas(scheme))
                     .background(Design.focusSignal(scheme), in: Capsule())
@@ -704,10 +708,15 @@ struct FocusDuration: View {
                     #endif
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
+                #if os(macOS) && FOCUS_SMOKE_TEST
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    ClockRenderProbe.durationStart = $0
+                }
+                #endif
         } content: {
                 VStack(spacing: gap) {
                     if typeSize.isAccessibilitySize {
-                        Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+                        Text(Design.focusDuration).font(titleFont).accessibilityAddTraits(.isHeader)
                     }
                     taskMenu
                     ChoiceSegments(label: "Timer", options: [false, true], selection: $countUp) {
@@ -733,9 +742,14 @@ struct FocusDuration: View {
                         Text("Track elapsed time until you stop. No automatic breaks.").foregroundStyle(Design.muted(scheme))
                     } else if let minutes {
                         Text(store.plan.focusPreview(minutes, skipBreaks: skip))
-                            .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                            .font(detailFont).foregroundStyle(Design.muted(scheme))
                             #if os(macOS)
                             .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.center)
+                            #if FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                ClockRenderProbe.durationPreview = $0
+                            }
+                            #endif
                             #endif
                     } else {
                         Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
@@ -746,8 +760,16 @@ struct FocusDuration: View {
             .disabled(starting).interactiveDismissDisabled(starting)
             .onAppear { countUp = store.preferredMinutes == 0; select(nil) }
             #if os(macOS)
-                .toggleStyle(MacFormSwitch()).font(Design.actionLabel)
+                .toggleStyle(MacFormSwitch()).font(actionFont)
                 .frame(width: 440, height: 500)
+                #if FOCUS_SMOKE_TEST
+                .onChange(of: typeSize) { _, size in
+                    if size.isAccessibilitySize {
+                        typing = false
+                        duration = "1440"
+                    }
+                }
+                #endif
             #else
                 .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(480), .large]).presentationDragIndicator(.visible)
             #endif
@@ -830,6 +852,7 @@ struct Preferences: View {
                             } action: { atTop = $0 }
                             .padding(.horizontal, 20).padding(.bottom, 20)
                             .frame(maxWidth: Design.desktopWidth)
+                            .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
                     }
                 }
             #endif

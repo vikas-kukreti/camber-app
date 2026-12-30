@@ -27,21 +27,19 @@ extension Session {
 
 #if os(macOS)
 extension Session {
-    func desktopPhase(hideTime: Bool) -> String {
-        if resting && pause != nil { return "Break paused" }
-        if preparing && pause == nil && hideTime { return "Starting soon" }
+    static let breakPaused = "Break paused"
+    static let startingSoon = "Starting soon"
+
+    // Only a live clock can complete “Focus in …”. On a row the following
+    // duration is the task estimate, even while the clock is visible below.
+    var desktopRowPhase: String {
+        if resting && pause != nil { return Self.breakPaused }
+        if preparing && pause == nil { return Self.startingSoon }
         return phase
     }
-}
 
-private enum HideTimerDigits: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    var hideTimerDigits: Bool {
-        get { self[HideTimerDigits.self] }
-        set { self[HideTimerDigits.self] = newValue }
+    func desktopPhase(hideTime: Bool) -> String {
+        preparing && pause == nil && !hideTime ? phase : desktopRowPhase
     }
 }
 

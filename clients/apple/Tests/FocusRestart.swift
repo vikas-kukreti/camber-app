@@ -13,7 +13,7 @@
         enum Navigation {
             case choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
-            case editor(Item?)
+            case editor(Item?), enlargeDuration
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
         static let scroll = PassthroughSubject<String, Never>()
@@ -22,6 +22,11 @@
         static var suggestionLine: CGFloat = 0
         static var player = CGSize.zero
         static var pauseFrame = CGRect.zero
+        static var scheduleFrame = CGRect.zero
+        static var durationPreview = CGRect.zero
+        static var durationStart = CGRect.zero
+        static var upcomingDetails = ""
+        static var rowPhase = ""
         static var draft = ""
         static var selectedRow: String?
         static var page: Destination?
@@ -49,6 +54,7 @@
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
         let header, footer, greenPeak, sharpestStep, playerRed: Int
+        let footerStep, settingsStep, headingStep: Int
 
         init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, dark: Bool, timer: Bool) {
             // The scroll fixtures use a 735 × 628 pt window at either scale.
@@ -59,6 +65,13 @@
                 let value = channel(x, y, dark ? 1 : 0)
                 return dark ? value : 255 - value
             }
+            func contrast(_ xs: ClosedRange<Int>, _ ys: ClosedRange<Int>) -> Int {
+                var step = 0
+                for y in ys {
+                    for x in xs { step = max(step, abs(distance(x, y) - distance(x - 1, y))) }
+                }
+                return step
+            }
             header = distance(500, 68)
             footer = distance(480, timer ? 547 : 569)
             playerRed = channel(395, 583, 0)
@@ -66,7 +79,12 @@
             // has a steep step at its edge; a solid bar has no peak at all.
             let profile = (636...706).map { distance($0, 103) }
             greenPeak = (profile.max() ?? 0) - (profile.first ?? 0)
-            sharpestStep = zip(profile, profile.dropFirst()).map { abs($0 - $1) }.max() ?? 0
+            sharpestStep = contrast(637...706, 103...103)
+            // Row text under the player and Settings heading must diffuse;
+            // foreground Today text above the filter must remain sharp.
+            footerStep = contrast(216...390, 544...550)
+            settingsStep = contrast(240...540, 78...85)
+            headingStep = contrast(185...248, 56...76)
         }
     }
 
@@ -230,6 +248,7 @@
         plan.session = session("first", start: 5, end: 1805)
         precondition(plan.session?.desktopPhase(hideTime: true) == "Starting soon")
         precondition(plan.session?.desktopPhase(hideTime: false) == Design.focusIn)
+        precondition(plan.session?.desktopRowPhase == "Starting soon")
         precondition(plan.session?.toggleSymbol == "pause.fill" && plan.session?.toggleLabel == "Pause")
         precondition(plan.session?.finishSymbol == "checkmark" && plan.session?.finishLabel == Design.finishTask)
         checkUpcoming(active: plan.session!)
@@ -409,7 +428,10 @@
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
             let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
             let dark = appearance == .darkAqua
-            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || name == "capture-dark"
+            if sheet && (name.contains("scroll") || name == "focus-controls-enlarged-end") {
+                ClockRenderProbe.inspectBackdrops(in: target, name: name)
+            }
+            if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || name == "capture-dark" || name.hasPrefix("settings-scroll-")
                 || name.hasSuffix("-transition") || name == "active-sole-dark" || name == "active-paused" || name == "active-resumed") {
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
                 let sample = withExtendedLifetime(context) {
@@ -463,11 +485,31 @@
             let clip = scroll.contentView
             let old = clip.bounds.origin
             let delta = scroll.documentView?.isFlipped == true ? distance : -distance
-            clip.scroll(to: NSPoint(x: old.x, y: old.y + delta))
+            clip.scroll(to: clip.constrainBoundsRect(clip.bounds.offsetBy(dx: 0, dy: delta)).origin)
             scroll.reflectScrolledClipView(clip)
             print("Native plan offset:", old, "→", clip.bounds.origin)
             return abs(clip.bounds.origin.y - old.y) > 1
         }
+        func checkPinned(_ task: Item) {
+            let today = Date.now.day
+            let sections = AgendaSections(store.plan, destination: .day, day: today, today: today)
+            let rows = sections.visible(completedExpanded: true)
+            precondition(ClockRenderProbe.page == .day && store.plan.session?.task == task.id)
+            precondition(sections.current?.day == task.day && rows.first?.id == task.id)
+            precondition(rows.filter { $0.task.id == task.id }.count == 1)
+        }
+
+        // Ask AppKit where it would route a click on a covered play control.
+        // The scrolled button must never be the target, even in opaque mode.
+        func protectedAt(_ x: CGFloat, _ y: CGFloat) -> Bool {
+            guard let root = window.contentView else { return false }
+            let point = NSPoint(x: x, y: window.frame.height - y)
+            let local = root.superview?.convert(point, from: nil) ?? point
+            guard let hit = root.hitTest(local) else { return false }
+            print("Covered play at \(x),\(y):", type(of: hit))
+            return hit.enclosingScrollView == nil && !(hit is NSScrollView)
+        }
+
         // Exercise the real window and engine after the restart assertions.
         // Keep the extra captures in this shorter process, inside its existing
         // timeout. Use actual app content and composited layers throughout.
@@ -500,11 +542,25 @@
             ClockRenderProbe.navigation.send(.editor(task))
             await capturePlan("editor-dark", .darkAqua, settle: 450, sheet: true)
             await capturePlan("editor-light", .aqua, sheet: true)
+            if scrollBy(105, in: window.attachedSheet) {
+                await capturePlan("editor-scroll-dark", .darkAqua, sheet: true)
+                await capturePlan("editor-scroll-light", .aqua, sheet: true)
+            }
             ClockRenderProbe.navigation.send(.editor(nil))
             await waitFor { window.attachedSheet == nil }
             store.choosingDuration = true
             await capturePlan("focus-controls", .aqua, settle: 460, sheet: true)
             await capturePlan("focus-controls-dark", .darkAqua, sheet: true)
+            let standardPreview = ClockRenderProbe.durationPreview
+            precondition(standardPreview.height > 0 && standardPreview.maxY < ClockRenderProbe.durationStart.minY)
+            ClockRenderProbe.navigation.send(.enlargeDuration)
+            await capturePlan("focus-controls-enlarged", .darkAqua, sheet: true)
+            precondition(scrollBy(1000, in: window.attachedSheet), "Enlarged duration form must scroll")
+            await capturePlan("focus-controls-enlarged-end", .aqua, sheet: true)
+            let largePreview = ClockRenderProbe.durationPreview
+            print("Duration preview:", standardPreview, "→", largePreview)
+            precondition(largePreview.height > 2.5 * standardPreview.height && largePreview.minY > 0)
+            precondition(largePreview.maxY < ClockRenderProbe.durationStart.minY)
             store.choosingDuration = false
             await waitFor { window.attachedSheet == nil }
             // Show the hours field in the compact clock while the saved
@@ -515,13 +571,24 @@
             let current = AgendaSections(store.plan, destination: .day, day: today, today: today)
             precondition(current.current == task && current.visible(completedExpanded: true).count == 1)
             await capturePlan("preparing", .darkAqua)
+            precondition(ClockRenderProbe.rowPhase == Session.startingSoon)
+            let calendarButton = ClockRenderProbe.scheduleFrame
             store.hideTime = true
             await capturePlan("preparing-hidden", .darkAqua)
+            precondition(ClockRenderProbe.rowPhase == Session.startingSoon)
             store.hideTime = false
             await waitFor { store.plan.session?.preparing == false }
             await capturePlan("active-sole-dark", .darkAqua)
             let strip = ClockRenderProbe.player
             let pause = ClockRenderProbe.pauseFrame
+            func checkSchedule() {
+                let frame = ClockRenderProbe.scheduleFrame
+                print("Active calendar:", ClockRenderProbe.rowPhase, frame, "initial:", calendarButton)
+                precondition(ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase)
+                precondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
+                precondition(frame.size == calendarButton.size && abs(frame.midX - calendarButton.midX) <= 1)
+            }
+            checkSchedule()
             print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
             precondition((60...72).contains(strip.height) && strip.width >= 520)
             func checkAnchor() {
@@ -548,14 +615,18 @@
             store.togglePause(session)
             await waitFor { store.plan.session?.pause != nil }
             await capturePlan("pause-transition", .darkAqua, settle: 440)
+            checkSchedule()
             await capturePlan("active-paused", .darkAqua, settle: 1350)
             checkAnchor()
+            checkSchedule()
             store.togglePause(store.plan.session!)
             await waitFor { store.plan.session?.pause == nil }
             await capturePlan("resume-transition", .darkAqua, settle: 440)
+            checkSchedule()
             await capturePlan("active-resumed", .darkAqua, settle: 1350)
             ClockRenderProbe.slowPhase = false
             checkAnchor()
+            checkSchedule()
             let running = samplesByName["active-resumed"]!.playerRed
             let paused = samplesByName["active-paused"]!.playerRed
             for name in ["pause-transition", "resume-transition"] {
@@ -619,10 +690,12 @@
             ClockRenderProbe.scroll.send(rows[4].id)
             await capturePlan("scroll-system-dark", .darkAqua)
             ClockRenderProbe.transparency.send(.transparent)
+            var edgesVerified = true
             for (index, name, appearance) in [(4, "scroll-dark", NSAppearance.Name.darkAqua),
                                               (7, "scroll-dark-next", .darkAqua), (8, "scroll-light", .aqua)] {
                 ClockRenderProbe.scroll.send(rows[index].id)
                 await capturePlan(name, appearance, settle: 260)
+                if !protectedAt(681, 547) { edgesVerified = false }
                 checkAnchor()
             }
             ClockRenderProbe.transparency.send(.opaque)
@@ -666,9 +739,11 @@
             }
             await capturePlan("idle-half-green-light", .aqua, settle: 220)
             await capturePlan("idle-half-green-dark", .darkAqua)
+            if !protectedAt(678, 103) { edgesVerified = false }
             ClockRenderProbe.transparency.send(.opaque)
             await capturePlan("idle-opaque-dark", .darkAqua)
             await capturePlan("idle-opaque-light", .aqua)
+            if !protectedAt(678, 103) { edgesVerified = false }
             ClockRenderProbe.transparency.send(.transparent)
             if !scrollBy(60) { ClockRenderProbe.scroll.send(rows[2].id) }
             await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
@@ -679,20 +754,26 @@
                 let shifted = samplesByName["idle-under-header-\(scheme)"]!
                 let solid = samplesByName["idle-opaque-\(scheme)"]!
                 let timer = samplesByName["scroll-\(scheme)"]!
+                let settingsEdge = samplesByName["settings-scroll-\(scheme)"]!
                 let clearCanvas = max(empty.header, empty.footer, solid.header, solid.footer, solid.greenPeak) <= 2
                 let diffuse = live.greenPeak > 5 && live.sharpestStep < 20 && live.greenPeak > shifted.greenPeak + 3
-                let underlap = min(timer.header, timer.footer, live.footer) > 2
-                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap)")
-                if !(clearCanvas && diffuse && underlap) {
-                    print("::warning::Inspect \(scheme) backdrop composites and filter diagnostics before accepting blur")
-                }
+                let underlap = min(timer.header, timer.footer, live.footer, settingsEdge.header) > 2
+                let legible = live.headingStep > 70 && timer.footerStep < 20 && settingsEdge.settingsStep < 20
+                print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
+                if !(clearCanvas && diffuse && underlap && legible) { edgesVerified = false }
             }
             ClockRenderProbe.transparency.send(.system)
             let inboxTask = store.plan.tasks.first { $0.day.isEmpty }!
             destination.wrappedValue = .inbox
+            await waitFor { ClockRenderProbe.page == .inbox }
             store.start(inboxTask, minutes: 0)
             await waitFor { store.plan.session?.task == inboxTask.id }
             await capturePlan("inbox-running-task", .aqua)
+            destination.wrappedValue = .day
+            await capturePlan("today-from-inbox", .darkAqua)
+            checkPinned(inboxTask)
+            destination.wrappedValue = .inbox
+            await waitFor { ClockRenderProbe.page == .inbox }
             store.act("finish", inboxTask, session: store.plan.session!)
             await waitFor { store.plan.session == nil && store.notice?.undo?.id == inboxTask.id }
             precondition(store.plan.tasks.contains { $0.id == inboxTask.id && $0.done })
@@ -747,6 +828,7 @@
                     precondition(rest.desktopPhase(hideTime: true) == "Break paused" && rest.desktopPhase(hideTime: false) == "Break paused")
                     await capturePlan(name, .darkAqua, settle: 480)
                     checkAnchor()
+                    checkSchedule()
                 }
                 expanded.wrappedValue = true
                 await capturePlan(name + "-expanded", .aqua, settle: 480)
@@ -754,6 +836,7 @@
                 if !paused {
                     await capturePlan(name, .darkAqua, settle: 480)
                     checkAnchor()
+                    checkSchedule()
                 }
             }
             let free = Session(id: "fixture-free", title: "Pomodoro", task: "", start: now - 60_000,
@@ -765,6 +848,8 @@
             store.displayFixtureSession(nil)
             ClockRenderProbe.transparency.send(.system)
             window.appearance = nil
+            // Keep all diagnostic captures if the host cannot render the strips.
+            precondition(edgesVerified, "Live edge blur, clear canvas or covered hits failed")
         }
         if !restarting {
             await capturePlan("empty", .aqua)
@@ -1049,6 +1134,10 @@
             precondition(store.plan.tasks.contains { $0.id == original.id && $0.minutes == original.minutes })
             let next = store.plan.tasks.first { $0.id == saved.id }!
             precondition(next.subtasks == saved.subtasks)
+            if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
+                destination.wrappedValue = .upcoming
+                await waitFor { ClockRenderProbe.page == .upcoming }
+            }
             prompt(next)
             await TimerAccessibility.pressSwitchButton(task: next.title, confirm: true)
             await waitFor { store.plan.session?.task == next.id }
@@ -1056,9 +1145,19 @@
             let focused = store.plan.session!
             precondition(focused.keepOpen && focused.remainingFocus == 30)
             if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-                destination.wrappedValue = .upcoming
                 await capturePlan("upcoming-running-task", .aqua)
+                print("Upcoming preparation:", ClockRenderProbe.upcomingDetails)
+                let details = ClockRenderProbe.upcomingDetails
+                precondition(details.hasPrefix(Session.startingSoon + " · " + Design.durationText(next.minutes)))
+                precondition(focused.desktopPhase(hideTime: false) == Design.focusIn)
+                store.hideTime = true
+                await capturePlan("upcoming-preparing-hidden", .darkAqua)
+                print("Upcoming hidden preparation:", ClockRenderProbe.upcomingDetails)
+                precondition(ClockRenderProbe.upcomingDetails == details)
+                store.hideTime = false
                 destination.wrappedValue = .day
+                await capturePlan("today-from-upcoming", .aqua)
+                checkPinned(next)
             }
             store.act("step", next, session: focused)
             await waitFor { store.plan.tasks.contains { $0.id == next.id && $0.subtasks.allSatisfy(\.done) && !$0.done } }

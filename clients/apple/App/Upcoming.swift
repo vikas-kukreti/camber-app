@@ -48,9 +48,6 @@ struct UpcomingList: View {
     let open: (Date) -> Void
     let edit: (Item) -> Void
     var session: Session?
-    #if os(macOS)
-    @Environment(\.hideTimerDigits) private var hideTimerDigits
-    #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     private var muted: Color { Design.muted(scheme) }
@@ -148,13 +145,18 @@ struct UpcomingList: View {
             .modifier(AgendaRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
                                        selected: selected))
         }.buttonStyle(Press()).accessibilityHint(action).help(action)
+            #if os(macOS) && FOCUS_SMOKE_TEST
+            .onChange(of: details, initial: true) { _, value in
+                if !preview, session?.isActive(task) == true { ClockRenderProbe.upcomingDetails = value }
+            }
+            #endif
     }
 
     private func metadata(_ task: Item, preview: Bool) -> String {
         var parts = [String]()
         #if os(macOS)
             if !preview, let session, session.isActive(task) {
-                parts.append(session.desktopPhase(hideTime: hideTimerDigits))
+                parts.append(session.desktopRowPhase)
             }
         #endif
         if let minute = task.minute {

@@ -242,7 +242,7 @@ struct PlannerApp: App {
             if store.plan.serial == 0 {
                 Text(store.openError.isEmpty ? Design.openingPlan : Design.openFailed)
             } else if let session = store.plan.session {
-                Text("\(session.desktopPhase(hideTime: store.hideTime)) · \(session.displayTitle)")
+                Text("\(session.desktopRowPhase) · \(session.displayTitle)")
                 if session.pause == nil && !store.hideTime {
                     Text(store.plan.phaseDetail(session))
                 }
@@ -707,6 +707,7 @@ struct Agenda: View {
     #if FOCUS_SMOKE_TEST
         @Environment(\.openWindow) private var openWindow
         @State private var enlargedSuggestions = false
+        @State private var enlargedDuration = false
     #endif
     @ObservedObject var store: Store
     @FocusState private var focusedPage: Destination?
@@ -1021,6 +1022,7 @@ struct Agenda: View {
                             enlargedSuggestions = enlarged
                             suggestions = show
                         case .editor(let task): editing = task
+                        case .enlargeDuration: enlargedDuration = true
                         case .draft(let text):
                             drafts.titles[captureDay] = text
                             if text.isEmpty { closeCapture() } else { showCapture() }
@@ -1141,6 +1143,9 @@ struct Agenda: View {
                     #endif
                 }
                     .tint(accent)
+                    #if FOCUS_SMOKE_TEST
+                    .dynamicTypeSize(enlargedDuration ? .accessibility5 : .large)
+                    #endif
             }
             .sheet(isPresented: $suggestions) {
                 DaySuggestions(store: store, added: { task in
@@ -1491,6 +1496,7 @@ struct Agenda: View {
             #if os(macOS)
                 TimerCard(store: store, session: session, viewport: viewport)
                     .frame(maxWidth: .infinity)
+                    .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.frame(in: .scrollView).minY >= -1
                     } action: { timerAtTop = $0 }
@@ -2187,7 +2193,6 @@ struct Agenda: View {
                     } pages: { visible in
                         pane(width: visible.width, height: visible.height, narrow: narrow,
                              gutter: layout.gutter, short: short)
-                            .environment(\.hideTimerDigits, store.hideTime)
                     }
                 }
             }.tint(accent).foregroundStyle(Design.ink(scheme))
@@ -2413,6 +2418,11 @@ struct Agenda: View {
                         .frame(maxWidth: maxWidth + 2 * gutter)
                         .frame(width: width)
                         .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
+                        #if os(macOS)
+                        .background {
+                            MacScrollDocument(active: active, revision: store.plan.serial).frame(width: 1, height: 1)
+                        }
+                        #endif
                         .id("top")
                         #if os(iOS)
                             .background {

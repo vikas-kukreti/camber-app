@@ -178,15 +178,36 @@ extension View {
     }
 }
 
-// Keep the visible capsule compact while making the full action row tappable.
+// macOS can keep custom fonts at their base size even when the layout has
+// switched to the accessibility categories. Keep the native scaling on iOS.
+extension DynamicTypeSize {
+    func formFont(_ font: Font, size: CGFloat) -> Font {
+        #if os(macOS)
+        let scale: CGFloat
+        switch self {
+        case .accessibility1: scale = 1.3
+        case .accessibility2: scale = 1.4
+        case .accessibility3: scale = 1.55
+        case .accessibility4: scale = 1.75
+        case .accessibility5: scale = 2
+        default: return font
+        }
+        return .custom("GoogleSans-Regular", fixedSize: (size * scale).rounded())
+        #else
+        return font
+        #endif
+    }
+}
+
 private struct FormAction: ButtonStyle {
     var primary = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Design.actionLabel)
+            .font(typeSize.formFont(Design.actionLabel, size: 15))
             #if os(macOS)
             .foregroundStyle(primary && enabled ? Design.canvas(scheme) : Design.muted(scheme))
             .padding(.horizontal, primary ? 20 : 0)
@@ -922,9 +943,6 @@ struct TaskRow: View {
     let edit: () -> Void
     let act: (String) -> Void
     var active: Session?
-    #if os(macOS)
-    @Environment(\.hideTimerDigits) private var hideTimerDigits
-    #endif
     @State private var hovered = false
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
     @Environment(\.colorScheme) private var scheme
@@ -1086,12 +1104,28 @@ struct TaskRow: View {
     @ViewBuilder private var actions: some View {
         #if os(macOS)
             if let active {
-                let phase = active.desktopPhase(hideTime: hideTimerDigits)
+                let phase = active.desktopRowPhase
                 HStack(spacing: 12) {
                     scheduling
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            if overdue { ClockRenderProbe.scheduleFrame = frame }
+                        }
+                        #endif
                     Button { act("expand") } label: {
                         HStack(spacing: 6) {
-                            Text(phase).font(Design.detailLabel).contentTransition(.identity)
+                            // Measure the longest visible and hidden-time phases
+                            // so neither the calendar nor the chevron shifts.
+                            ZStack(alignment: .trailing) {
+                                Text(Session.startingSoon).hidden().accessibilityHidden(true)
+                                Text(Session.breakPaused).hidden().accessibilityHidden(true)
+                                Text(phase).contentTransition(.identity)
+                                    #if FOCUS_SMOKE_TEST
+                                    .onChange(of: phase, initial: true) { _, label in
+                                        ClockRenderProbe.rowPhase = label
+                                    }
+                                    #endif
+                            }.font(Design.detailLabel)
                             Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
                         }
                         .foregroundStyle(active.style.signal(scheme))
