@@ -18,8 +18,9 @@ session, use the clock beside the entry bar. Camber follows your device's light 
 appearance. Pip reads at a desk on an empty day and closes the book when
 you finish. The illustration stays still with Reduce Motion enabled.
 
-On Mac, iPhone and Android, use the bottom bar to open **Today**, **Inbox**,
-**Upcoming** or **Progress**. On phones, swipe left or right across the page
+Open **Today**, **Inbox**, **Upcoming** or **Progress** from the left sidebar
+on Mac and Windows or the bottom bar on iPhone and Android. In a narrow desktop
+window, hover over an icon to see its name. On phones, swipe left or right across the page
 to switch tabs. The timer stays in place. Android Back returns directly to
 the day you were viewing. In short phone windows you can find these
 shortcuts in **…**. On Today, **Up next** and **Suggestions** use your
@@ -55,8 +56,8 @@ the dial open. On an empty day, use the start button to focus without a task.
   reminder to find one of today's Anytime tasks. Use **Move to today** on
   overdue work when you want to reschedule it.
 - **Inbox.** Save tasks without a date. Pick a day, open **Inbox**
-  and choose the date on a task to schedule it. Use the back
-  arrow on Android, Escape on Mac or **Back to day** on Windows to return to your plan.
+  and choose the date on a task to schedule it. Use Back on Android or
+  Escape on Mac and Windows to return to the day you chose.
   On Android you can schedule several tasks in a row. After the last open
   task moves, Camber returns to the day you chose.
 - **Notes and subtasks.** Open a task to write notes or add a checklist.

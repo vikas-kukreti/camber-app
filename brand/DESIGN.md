@@ -35,7 +35,7 @@ Use `danger` for the heading, count and original date. Keep titles, notes, repea
 
 Group ordinary tasks on neutral inset surfaces. Align dividers with the titles, leaving the completion controls clear. Use filled triangles in neutral circles for other starts. Keep touch targets at full size even when the circle is smaller. Keep the list stable while the active timer updates.
 
-On Android and Apple devices, keep Today, Inbox, Upcoming and Progress in a bottom bar. Show the current label in the selection capsule and all four labels on desktop. Keep the menu shortcuts available when space is limited. Hide the bar during mobile text entry and keep separate drafts for each destination.
+On Android and iOS, keep Today, Inbox, Upcoming and Progress in a bottom bar. Place the current label beside its icon in the selection capsule. Keep the menu shortcuts available when space is limited. Hide the bar during mobile text entry and keep separate drafts for each destination. On Mac and Windows, use the desktop sidebar described below.
 
 In **Upcoming**, group tasks by day and put timed work first. Make the whole date heading open that day. Show the weekday or **Tomorrow** beside a quieter calendar date, and avoid repeating a single task’s estimate in the heading. If tomorrow is clear, offer **Plan tomorrow** once, including when the list is empty. Keep the active occurrence in the timer and show later repeats in the list.
 
