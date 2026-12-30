@@ -1,0 +1,28 @@
+from pathlib import Path
+src=Path('clients/windows')
+prog=src/'Program.cs'
+t=prog.read_text().replace('ThemeMode = ThemeMode.System','ThemeMode = Environment.GetEnvironmentVariable("C142DARK")=="1"?ThemeMode.Dark:ThemeMode.Light')
+t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
+        WindowStartupLocation=WindowStartupLocation.Manual; Top=Left=20; ShowInTaskbar=false;
+        Application.Current.DispatcherUnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.Exception.ToString());Environment.Exit(2);};
+        Loaded+=async (_,_)=>{
+            Content=shell;
+            Call(new{op="open",path=Path.GetFullPath("plan.json")});
+            Call(new{op="sounds",value=false});Call(new{op="goal",minutes=60});
+            Accept(Call(new{op="read"}));await Task.Delay(250);
+''' + Path('wpf-checks/exercise.cs').read_text()+'''
+            File.AppendAllText("trace.txt","PASS\\n");Environment.Exit(0);
+        };
+    }
+''' + t[t.index('    void NotifyUpdate'):]
+prog.write_text(t)
+p=src/'Components/Theme.cs'
+t=p.read_text()
+p.write_text(t[:t.index('    static bool SystemDark')] + '''    static bool SystemDark()=>Environment.GetEnvironmentVariable("C142DARK")=="1";
+''' + t[t.index('    internal static bool Dark'):].replace('static double ReadScale() =>','internal static double fixtureScale=1; static double ReadScale()=>fixtureScale; static double SystemScale()=>'))
+p=src/'SlideWindow.cs'
+p.write_text(p.read_text().replace('WindowState = WindowState.Maximized,','WindowState = WindowState.Normal, Width = 1000, Height = 720,').replace('if (Animate && SystemParameters.ClientAreaAnimation)','if (FullScreen && Animate && SystemParameters.ClientAreaAnimation)'))
+p=src/'PlanBackdrop.cs'
+t=p.read_text()
+p.write_text((t[:t.index('            enabled = !')]+'''            enabled = !fixtureOpaque;
+'''+t[t.index('            if (scroll == viewport) CaptureFill.Opacity'):]).replace('Action? refreshBackdrop;', 'bool fixtureOpaque; Action? refreshBackdrop;'))

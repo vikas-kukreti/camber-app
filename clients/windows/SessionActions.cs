@@ -4,10 +4,12 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
+using Planner.Components;
+using static Planner.Components.Theme;
+using static Planner.Components.UI;
 
 namespace Planner;
 
@@ -15,24 +17,42 @@ sealed partial class Agenda
 {
     const string EndAndKeepOpen = Design.EndSession + " (keep task open)";
 
-    static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
+    // Bind completion to the session that produced this row, including
+    // when a remote edit or switch arrives before the click is handled.
+    Button TaskCheck(JsonNode task, bool active, bool featured = false)
     {
-        var icon = glyph == Symbol.More ? Glyph(glyph, Ink) : Glyph(glyph, Muted, 18);
-        var button = Btn(icon, null, Brushes.Transparent);
-        button.Padding = new Thickness(2);
-        button.ToolTip = name;
-        AutomationProperties.SetName(button, name);
-        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
-            FontFamily = Body, FontSize = 15, MinWidth = 180 };
-        foreach (var (caption, run) in options)
-        {
-            var item = new MenuItem { Header = caption, MinHeight = Design.DesktopTarget };
-            item.Click += (_, _) => run();
-            menu.Items.Add(item);
-        }
-        button.ContextMenu = menu;
-        button.Click += (_, _) => menu.IsOpen = true;
-        button.Unloaded += (_, _) => menu.IsOpen = false;
+        var shown = active ? session : null;
+        bool between = shown != null && (bool)shown["resting"]!;
+        bool done = (bool)task["done"]!;
+        var verb = between ? "On break: " : active ? "Finish " : done ? "Reopen " : "Complete ";
+        var check = IconButton(done ? Symbol.Checked : Symbol.Ring, verb + task["title"],
+            between ? null : shown != null ? () => FinishTask(shown) : () => Toggle(task),
+            featured ? FeaturedDetail : done ? Muted : TaskDetail);
+        check.IsEnabled = !between;
+        TrackFocus(check, (task["id"]!.ToString(), "toggle"));
+        check.ToolTip = between ? "Finish when focus resumes" : active ? Design.FinishTask : done ? "Reopen task" : "Complete task";
+        ToolTipService.SetShowOnDisabled(check, between);
+        return check;
+    }
+
+    TimerDisclosure ActivePhase(JsonNode shown)
+    {
+        var button = new TimerDisclosure(Phase(shown), shown["title"]!.ToString(), phaseInk, Expand);
+        TrackFocus(button, (shown["task"]!.ToString(), "expand"));
+        return button;
+    }
+
+    Button ScheduleButton(JsonNode task, bool overdue)
+    {
+        var button = SymbolButton(Symbol.Schedule, overdue ? Design.MoveToToday : "Today",
+            overdue ? () => MoveToToday(task) : () => Schedule(task), Brushes.Transparent, Accent, out var caption);
+        OnArrangePlan(() => caption.Visibility = viewport.ActualWidth < Math.Max(Design.PlayerWrapWidth, 200 + TypeSize(250))
+            ? Visibility.Collapsed : Visibility.Visible);
+        TrackFocus(button, (task["id"]!.ToString(), "move"));
+        button.Padding = new Thickness(8, 6, 8, 6);
+        button.Margin = new Thickness(0, 0, 4, 0);
+        button.ToolTip = overdue ? Design.MoveToToday : "Add to Today";
+        AutomationProperties.SetName(button, overdue ? $"{Design.MoveToToday}: {task["title"]}" : $"Schedule {task["title"]} for Today");
         return button;
     }
 
@@ -42,7 +62,7 @@ sealed partial class Agenda
         var triangle = Glyph(Symbol.Play, primary ? FeaturedPlayInk : TaskPlayInk, primary ? 24 : 17);
         var face = new Border { Width = 36, Height = 36,
             CornerRadius = new CornerRadius(24), Background = primary ? FeaturedSignal : TaskPlay, Child = triangle };
-        var play = Btn(face, () => Act("start", task), Brushes.Transparent);
+        var play = Btn(face, () => Act("start", task), Brushes.Transparent, Accent);
         if (primary)
         {
             OnArrangePlan(() =>
@@ -52,21 +72,29 @@ sealed partial class Agenda
                 triangle.LayoutTransform = compactPlan ? new ScaleTransform(.875, .875) : Transform.Identity;
             });
         }
+        else
+        {
+            // Align the centers of featured and regular play circles while
+            // leaving space for the scrollbar at the trailing edge.
+            OnArrangePlan(() => play.Width = compactPlan ? 62 : 76);
+        }
         TrackFocus(play, (task["id"]!.ToString(), "play"));
         play.Padding = new Thickness(primary ? 2 : 1);
         var name = (session == null ? "Start " : "Switch focus to ") + task["title"];
         DescribeStart(play, featuredMinutes ?? StartMinutes(task), name);
         AutomationProperties.SetName(play, name);
-        var choices = new System.Collections.Generic.List<(string, Action)>
+        var choices = new System.Collections.Generic.List<MenuAction>
         {
-            ("Start for 5 min", () => Act("start", task, minutes: 5)),
-            ("Count up", () => Act("start", task, countUp: true))
+            new("Start for 5 min", () => Act("start", task, minutes: 5)),
+            new("Count up", () => Act("start", task, countUp: true))
         };
-        if (session == null) choices.Add(("Choose duration…", () => ChooseDuration(task)));
-        var options = MenuButton(Symbol.Down, $"Focus options for {task["title"]}", choices.ToArray());
-        if (primary) options.Content = Glyph(Symbol.Down, FeaturedDetail, 18);
-        TrackFocus(options, (task["id"]!.ToString(), "options"));
-        return new StackPanel { Orientation = Orientation.Horizontal, Children = { play, options } };
+        if (session == null) choices.Add(new("Choose duration…", () => ChooseDuration(task), Symbol.Clock));
+        AttachMenu(play, choices.ToArray());
+        const string hint = "Right-click or press Shift+F10 for focus options.";
+        play.ToolTip += "\n" + hint;
+        AutomationProperties.SetHelpText(play, AutomationProperties.GetHelpText(play) + " " + hint);
+        AutomationProperties.SetName(play.ContextMenu!, $"Focus options for {task["title"]}");
+        return play;
     }
 
     const string TimerPreferences = @"HKEY_CURRENT_USER\Software\app.focuscore.planner";
@@ -116,9 +144,7 @@ sealed partial class Agenda
             MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Field(body, note ? task!["title"]!.ToString() : "Save for later in Inbox", input);
         if (note) input.MinHeight = 100;
-        var cancel = Btn("Cancel", null, Paper);
-        cancel.IsCancel = true;
-        Docked(actions, cancel, Dock.Left);
+        Docked(actions, CancelButton(quiet: true), Dock.Left);
         bool saving = false;
         dialog.Closing += (_, e) =>
         {
@@ -147,7 +173,7 @@ sealed partial class Agenda
             input.IsReadOnly = false;
             actions.IsEnabled = true;
             if (saved) dialog.DialogResult = true;
-        }, ActionFill, White);
+        }, Accent, Paper);
         save.IsDefault = true;
         actions.Children.Add(save);
         dialog.PreviewKeyDown += (_, e) =>
