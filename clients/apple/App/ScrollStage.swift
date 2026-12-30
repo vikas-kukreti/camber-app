@@ -32,6 +32,20 @@ extension View {
 }
 
 #if os(iOS)
+    // The stage already filters the list. Keep these shapes and their
+    // contents in front of that single pass, including the moving selection.
+    struct FloatingPlanSurface: View {
+        @Environment(\.colorScheme) private var scheme
+        @Environment(\.accessibilityReduceTransparency) private var opaque
+        @Environment(\.colorSchemeContrast) private var contrast
+
+        var body: some View {
+            Capsule().fill(Design.surface(scheme).opacity(opaque || contrast == .increased ? 1 : 0.60))
+                .overlay { Capsule().strokeBorder(Design.ink(scheme).opacity(0.05), lineWidth: 1) }
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
     private enum ProgressClearance: EnvironmentKey {
         static let defaultValue: CGFloat = 0
     }
@@ -84,28 +98,20 @@ extension View {
             }
         }
 
-        @ViewBuilder private func backdrop(_ edge: Edge.Set) -> some View {
-            let canvas = Design.canvas(scheme)
+        @ViewBuilder private var backdrop: some View {
             if opaque || contrast == .increased {
-                canvas
+                Design.canvas(scheme)
             } else {
-                // Thin material adds a gray wash even over a blank canvas.
-                // Offset that bias on the live backdrop alone. Scrolling
-                // content stays blurred and the controls above stay sharp.
+                // SwiftUI's live material shifts the canvas to ~32/255 or
+                // ~245/255 and retains about a third of the source contrast.
+                // Undo that compression around the corresponding endpoint.
+                // Only the two strips are filtered, never the controls.
+                let gain = 3.0
+                let shift = 0.5 - 0.5 / gain
                 Rectangle().fill(.thinMaterial)
-                    .brightness(scheme == .dark ? -0.125 : 0.04)
-                    .overlay { canvas.opacity(0.36) }
-                    .mask {
-                        // Mirror the short fade at the list-facing edges.
-                        VStack(spacing: 0) {
-                            if edge == .top { Color.black }
-                            LinearGradient(colors: [.clear, .black],
-                                           startPoint: edge == .top ? .bottom : .top,
-                                           endPoint: edge == .top ? .top : .bottom)
-                                .frame(height: 12)
-                            if edge == .bottom { Color.black }
-                        }
-                    }
+                    .saturation(0.55)
+                    .brightness(scheme == .dark ? shift - 0.125 : 0.04 - shift)
+                    .contrast(gain)
             }
         }
 
@@ -115,9 +121,9 @@ extension View {
                 .background {
                     // Move only the upper boundary. The bottom still covers
                     // the home indicator, and scroll insets stay page-local.
-                    backdrop(edge)
+                    backdrop
                         .padding(.top, edge == .bottom ? captureSpace * (tabDrag?.frame[.progress] ?? 0) : 0)
-                        .ignoresSafeArea(.container, edges: edge)
+                        .ignoresSafeArea(.container, edges: edge.union(.horizontal))
                 }
         }
     }
