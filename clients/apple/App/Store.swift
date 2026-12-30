@@ -632,7 +632,42 @@ final class Store: ObservableObject {
         return sections
     }
 
+    #if os(iOS)
+        // The keyboard, More menu and both player layouts share one command
+        // gate. A replacement session gets its own slot immediately.
+        private var pendingControls = Set<String>()
+        private var starting = false
+
+        func current(_ session: Session, task: Item? = nil) -> Bool {
+            guard let live = plan.session, live.id == session.id, live.task == session.task,
+                  live.resting == session.resting else { return false }
+            guard let task else { return true }
+            return live.isActive(task) && plan.tasks.contains { $0.id == task.id && $0.version == task.version && !$0.done }
+        }
+
+        func togglePause(_ session: Session) {
+            guard current(session), plan.session?.pause == session.pause else { return }
+            send(session.pause == nil ? "pause" : "resume", ["target": session.id])
+        }
+    #endif
+
     func send(_ op: String, _ fields: [String: Any] = [:], success: (() -> Void)? = nil) {
+        #if os(iOS)
+            if let target = fields["target"] as? String,
+               ["pause", "resume", "stop", "step", "finish", "done", "moveToday", "undoRepeat"].contains(op) {
+                let row = op == "done" || op == "moveToday" || op == "undoRepeat"
+                let key = (row ? "row:" : "timer:") + target
+                guard (row || plan.session?.id == target), pendingControls.insert(key).inserted else { return }
+                send(op, fields, success: {
+                    self.pendingControls.remove(key)
+                    success?()
+                }, failure: { message in
+                    self.pendingControls.remove(key)
+                    self.error = message
+                })
+                return
+            }
+        #endif
         send(op, fields, success: success, failure: { self.error = $0 })
     }
 
@@ -688,10 +723,28 @@ final class Store: ObservableObject {
         }
         if let previous { fields["previous"] = previous }
         let op = previous != nil ? "switch" : task == nil ? "free" : "start"
-        send(op, fields, success: success, failure: failure)
+        #if os(iOS)
+            guard !starting, previous == plan.session?.id else {
+                failure("The active timer changed. Check the current session and try again.")
+                return
+            }
+            starting = true
+            send(op, fields, success: {
+                self.starting = false
+                success()
+            }, failure: { message in
+                self.starting = false
+                failure(message)
+            })
+        #else
+            send(op, fields, success: success, failure: failure)
+        #endif
     }
 
     func start(_ task: Item?, minutes: Int? = nil, replacing previous: String? = nil, success: @escaping () -> Void = {}) {
+        #if os(iOS)
+            guard !starting, previous == plan.session?.id else { return }
+        #endif
         startConfigured(task, minutes: minutes ?? startLength(task), skipBreaks: false, replacing: previous,
                         success: success, failure: { self.error = $0 })
     }
@@ -704,6 +757,9 @@ final class Store: ObservableObject {
     }
 
     func act(_ op: String, _ t: Item, session: Session? = nil) {
+        #if os(iOS)
+            if let session, !current(session, task: t) { return }
+        #endif
         send(op, ["target": session?.id ?? t.id, "version": t.version]) {
             guard op == "done" || op == "finish" else { return }
             self.notice = nil

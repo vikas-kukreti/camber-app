@@ -58,6 +58,7 @@ internal class Slide(
     fun drag(value: Float, fromRight: Boolean) {
         if (closing) return
         animation?.cancel()
+        animation = null
         place(if (vertical || !fromRight) value else -value)
     }
 
@@ -86,17 +87,22 @@ internal class Slide(
 
     private fun animate(target: Float, end: () -> Unit) {
         animation?.cancel()
+        animation = null
         val speed = releaseVelocity
         releaseVelocity = 0f
         if ((view.height == 0 && anchor == null) || position == target || !ValueAnimator.areAnimatorsEnabled()) {
             place(target)
             return end()
         }
-        animation = ValueAnimator.ofFloat(position, target).apply {
+        val glide = ValueAnimator.ofFloat(position, target).apply {
             val distance = abs(position - target)
             duration = if (timerMotion) ((175 + 165 * distance) / (1 + .1f * abs(speed).coerceAtMost(5f))).toLong()
                 else (Design.arrivalMs * distance).toLong().coerceAtLeast(90)
-            interpolator = if (timerMotion) android.view.animation.PathInterpolator(.19f, .76f, .27f, 1f)
+            interpolator = if (timerMotion) {
+                // Match release direction without carrying momentum through an endpoint.
+                val slope = (speed * duration / 1000f / (target - position)).coerceIn(0f, 3f)
+                android.view.animation.PathInterpolator(.22f, if (speed == 0f) .52f else slope * .22f, .32f, 1f)
+            }
                 else DecelerateInterpolator()
             addUpdateListener {
                 place(it.animatedValue as Float)
@@ -105,8 +111,9 @@ internal class Slide(
                     end()
                 }
             }
-            start()
         }
+        animation = glide
+        glide.start()
     }
 
     fun reset() {
@@ -129,6 +136,7 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
     private var tracking = false
     private var slide: Slide? = null
     private var start = 0f
+    private var caught = false
     private var velocity: VelocityTracker? = null
     private val fling = resources.displayMetrics.density * 540
 
@@ -136,6 +144,7 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
         velocity?.recycle()
         velocity = null
         tracking = false
+        caught = false
         slide = null
     }
 
@@ -151,6 +160,7 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
                 catchSlide?.invoke()?.let {
                     tracking = false
                     slide = it
+                    caught = true
                     start = it.interrupt()
                     velocity = VelocityTracker.obtain()
                     return true
@@ -196,7 +206,7 @@ internal open class PullFrame(context: Context) : FrameLayout(context) {
                     velocity?.computeCurrentVelocity(1000)
                     val speed = velocity?.yVelocity ?: 0f
                     motion.releaseVelocity = speed / travel
-                    speed > -fling && (progress > .23f || distance > slop && speed > fling)
+                    speed > -fling && (progress > (if (caught) .5f else .23f) || distance > slop && speed > fling)
                 } else distance > minOf(height / 5f, slop * 12f)
                 cancelPull()
                 released(event.actionMasked == MotionEvent.ACTION_UP && commit)

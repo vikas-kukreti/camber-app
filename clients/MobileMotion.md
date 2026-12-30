@@ -21,4 +21,10 @@ The gesture settles after 23% travel or a deliberate flick. On Android, `TimerHa
 
 Polish calendar expansion, dock selection, keyboard and capture changes, pause/resume, row moves, hidden time and predictive Back. Interpolate changes with spatial meaning. Keep digits stable between ticks. Handle cancellation, re-entry, large text, RTL, reduced motion, keyboard focus and screen readers. Expose one active destination and one set of timer actions at a time.
 
+- On Android, `TabPager` owns the visible pair of pages. Reverse from their displayed positions. When a third destination is selected, change the pair at the shared page. `WeekStrip` owns horizontal paging on dates and measures the week reveal separately from the month expansion. Back closes the month first, then the week.
+- On iPhone, keep `CalendarPan` attached while the grid appears and disappears. `CalendarTravel` converts a pull into the measured week and month heights. An upward swipe in a short window must still reach the last week.
+- The keyboard covers the dock before displacing capture. Keep the editor mounted as its actions change, including a remote timer start. Preserve a draft per destination.
+- Move visible rows by task identity within each page. Keep projected repeats distinct. On a pause or sync update, preserve scroll and control focus when the session is unchanged. On replacement, discard the old gesture and reject stale actions.
+- Remove time readings immediately when hidden. Reposition the remaining content without keeping an image of the previous screen. A cancelled or interrupted gesture must leave no duplicate controls or hidden tap targets.
+
 See [the verification checklist](MobileChecks.md) before release. References: [Android edge-to-edge](https://developer.android.com/develop/ui/views/layout/edge-to-edge), [SwiftUI scroll margins](https://developer.apple.com/videos/play/wwdc2023/10159/?time=121), and Mornye’s [interactive player](https://github.com/mornyeapp/Mornye/blob/main/lib/routes/player_morph.dart) for gesture continuity.

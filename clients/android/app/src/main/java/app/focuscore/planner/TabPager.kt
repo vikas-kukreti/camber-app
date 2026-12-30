@@ -12,8 +12,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import kotlin.math.abs
 
-/** Page zero is always the selected tab. Its neighbour shares the viewport
- * during a transition, without receiving focus or accessibility events. */
+/** Child zero is always the selected tab. Only it can receive focus or accessibility events. */
 @SuppressLint("ViewConstructor")
 internal class TabPager(
     host: Agenda,
@@ -23,24 +22,30 @@ internal class TabPager(
     private val select: (PlanTab) -> Unit,
 ) : FrameLayout(host) {
     /**
-     * The same 0..1 fraction that places the pages and dock. The endpoints stay
-     * in their original order through commit (toward 1) or cancellation (toward
-     * 0), even for a direct jump across tabs. Idle, including initial display,
-     * reset and reduced motion, is always (active, active, 1f) after selection.
-     * Install before the first show; there is no callback before a tab exists.
+     * The displayed pair and its 0..1 fraction, including direct jumps. Commit
+     * continues toward 1, cancellation toward 0. An interruption can reverse
+     * the pair or change it at a shared endpoint. Idle, including initial
+     * display, reset and reduced motion, is (active, active, 1f) after selection.
      */
     var transition: (from: PlanTab, to: PlanTab, progress: Float) -> Unit = { _, _, _ -> }
 
     private val slop = ViewConfiguration.get(host).scaledTouchSlop
     private val fling = host.dp(500)
+    private val pages = mutableMapOf<PlanTab, ViewGroup>()
     private var active: PlanTab? = null
-    private var target: PlanTab? = null
-    private var progress = 0f
+    private var from = PlanTab.Day
+    private var to = PlanTab.Day
+    private var progress = 1f
+    private var back: Route? = null
     private var animation: ValueAnimator? = null
     private val direction get() = if (layoutDirection == LAYOUT_DIRECTION_RTL) -1 else 1
     private var x = 0f
     private var y = 0f
     private var dragging = false
+    private var caught = false
+    private var anchor = PlanTab.Day
+    private var neighbour: PlanTab? = null
+    private var offset = 0f
     private var velocity: VelocityTracker? = null
 
     private fun ViewGroup.previewOnly(enabled: Boolean) {
@@ -56,123 +61,139 @@ internal class TabPager(
         animation = null
     }
 
-    private fun clearPreview() {
-        stopAnimation()
-        (getChildAt(1) as? ViewGroup)?.let {
-            removeView(it)
-            it.translationX = 0f
-            it.previewOnly(false)
-        }
-        target = null
-        getChildAt(0)?.translationX = 0f
+    private fun page(tab: PlanTab): ViewGroup = pages.getOrPut(tab) {
+        val view = preview(tab)
+        view.previewOnly(true)
+        addView(view, LayoutParams(-1, -1))
+        view
     }
 
     private fun resetTouch() {
         velocity?.recycle()
         velocity = null
         dragging = false
+        caught = false
     }
 
     fun reset() {
         resetTouch()
-        clearPreview()
-        idle()
-    }
-
-    private fun idle() {
+        stopAnimation()
+        back = null
         val tab = active ?: return
+        val entries = pages.entries.iterator()
+        while (entries.hasNext()) {
+            val (key, view) = entries.next()
+            if (key == tab) continue
+            removeView(view)
+            view.translationX = 0f
+            view.previewOnly(false)
+            entries.remove()
+        }
+        getChildAt(0).translationX = 0f
+        from = tab
+        to = tab
+        progress = 1f
         dock.transition(tab, tab, 1f)
         transition(tab, tab, 1f)
     }
 
-    /** Taps and completed swipes use the same motion, starting at the current offset. */
     fun show(tab: PlanTab, page: ViewGroup, animate: Boolean) {
         val previous = active
         if (tab == previous) {
-            if (target == null && animation == null) idle()
+            if (childCount == 1) transition(tab, tab, 1f)
             return
         }
         resetTouch()
-        val old = getChildAt(0) as? ViewGroup
-        if (previous == null || old == null || !animate || !isLaidOut || width == 0 ||
-            !ValueAnimator.areAnimatorsEnabled()) {
-            clearPreview()
-            if (old != null) removeView(old)
-            active = tab
-            addView(page, LayoutParams(-1, -1))
-            idle()
-            return
-        }
-
-        // Promote the attached preview in place. A tap back to the outgoing
-        // page during a settle reverses the same motion without a position jump.
-        val start = if (page === getChildAt(1)) {
-            stopAnimation()
-            page.previewOnly(false)
-            bringChildToFront(old)
-            if (target == tab) progress else 1f - progress
-        } else {
-            clearPreview()
-            addView(page, 0, LayoutParams(-1, -1))
-            0f
-        }
-        old.previewOnly(true)
-        target = null
+        stopAnimation()
+        if (previous != null) pages.getValue(previous).previewOnly(true)
         active = tab
-        settle(previous, tab, start, 1f)
+        if (pages.put(tab, page) == null) {
+            addView(page, 0, LayoutParams(-1, -1))
+        } else {
+            // Promote the preview without detaching either scroll view.
+            repeat(indexOfChild(page)) { bringChildToFront(getChildAt(0)) }
+            page.previewOnly(false)
+        }
+        if (previous == null || !animate || !isLaidOut || width == 0) reset() else settle()
     }
 
+    /** Predictive Back supplies absolute progress, including when it reverses. */
     fun dragTo(tab: PlanTab, fraction: Float) {
-        val current = active ?: return
-        if (current == tab) return
-        if (width == 0 || !ValueAnimator.areAnimatorsEnabled()) {
-            if (childCount > 1) {
-                clearPreview()
-                idle()
-            }
-            return
+        if (active == null || active == tab || width == 0 || !ValueAnimator.areAnimatorsEnabled()) return
+        if (back?.destination != tab) {
+            stopAnimation()
+            resetTouch()
+            back = Route(tab)
         }
-        if (target != tab || animation != null) {
-            clearPreview()
-            target = tab
-            addView(preview(tab).apply { previewOnly(true) }, LayoutParams(-1, -1))
-        }
-        place(current, tab, fraction.coerceIn(0f, 1f))
+        back?.move(fraction.coerceIn(0f, 1f))
     }
 
     fun cancelDrag() {
-        val tab = target ?: return
-        settle(checkNotNull(active), tab, progress, 0f)
+        if (childCount > 1) settle()
     }
 
     private fun place(from: PlanTab, to: PlanTab, fraction: Float) {
+        this.from = from
+        this.to = to
         progress = fraction
         val distance = if (to < from) -direction * width else direction * width
-        val outgoing = if (active == from) 0 else 1
-        val offset = -distance * fraction
-        getChildAt(outgoing).translationX = offset
-        getChildAt(1 - outgoing).translationX = offset + distance
+        val outgoing = page(from)
+        val incoming = page(to)
+        // A third tap can select a page while two others are still visible.
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child !== outgoing && child !== incoming) child.translationX = width.toFloat()
+        }
+        outgoing.translationX = -distance * fraction
+        incoming.translationX = outgoing.translationX + distance
         dock.transition(from, to, fraction)
         transition(from, to, fraction)
     }
 
-    private fun settle(from: PlanTab, to: PlanTab, start: Float, end: Float) {
+    // Change pairs only when their shared page fills the viewport. A jump to
+    // Day still travels directly there, without creating intermediate tabs.
+    private inner class Route(val destination: PlanTab) {
+        private val a = from
+        private val b = to
+        private val start = progress
+        private val via = when {
+            destination == a || destination == b -> destination
+            destination < minOf(a, b) -> minOf(a, b)
+            destination > maxOf(a, b) -> maxOf(a, b)
+            start < .5f -> a
+            else -> b
+        }
+        private val first = if (a == b) 0f else if (via == a) start else 1f - start
+        val length = if (via == destination) first else first + 1f
+
+        fun move(value: Float) {
+            val travel = value * length
+            if (via == destination || travel < first) {
+                place(a, b, if (via == a) start - travel else start + travel)
+            } else {
+                place(via, destination, (travel - first).coerceIn(0f, 1f))
+            }
+        }
+    }
+
+    private fun settle() {
         stopAnimation()
-        if (start == end || !ValueAnimator.areAnimatorsEnabled()) return reset()
-        val glide = ValueAnimator.ofFloat(start, end).apply {
-            duration = (280 * abs(end - start)).toLong().coerceIn(100, 280)
+        back = null
+        val route = Route(checkNotNull(active))
+        if (route.length == 0f || !ValueAnimator.areAnimatorsEnabled()) return reset()
+        val glide = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (280 * route.length).toLong().coerceIn(100, 360)
             interpolator = PathInterpolator(.2f, 0f, 0f, 1f)
-            addUpdateListener { place(from, to, it.animatedValue as Float) }
+            addUpdateListener { route.move(it.animatedFraction) }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animator: Animator) {
                     this@TabPager.animation = null
-                    clearPreview()
-                    idle()
+                    reset()
                 }
             })
         }
         animation = glide
-        place(from, to, start)
+        route.move(0f)
         glide.start()
     }
 
@@ -180,57 +201,86 @@ internal class TabPager(
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
-            if (animation != null) reset()
             resetTouch()
             x = event.x
             y = event.y
-            if (active != null && width > 0 && dock.isShown && canDrag(x, y)) velocity = VelocityTracker.obtain()
-            val handled = super.dispatchTouchEvent(event)
-            velocity?.addMovement(event)
-            return handled || velocity != null
+            if (active != null && width > 0 && dock.isShown && canDrag(x, y)) {
+                velocity = VelocityTracker.obtain()
+                velocity?.addMovement(event)
+                caught = childCount > 1
+                if (caught) {
+                    stopAnimation()
+                    back = null
+                }
+                anchor = when (active) {
+                    from -> from
+                    to -> to
+                    else -> if (progress < .5f) from else to
+                }
+                neighbour = if (anchor == from) to else from
+                offset = -page(anchor).translationX * direction
+            }
+            // A preview must never receive a tap intended to stop its motion.
+            return childCount > 1 || super.dispatchTouchEvent(event) || velocity != null
         }
-        val tracker = velocity ?: return super.dispatchTouchEvent(event)
+        val tracker = velocity ?: return childCount > 1 || super.dispatchTouchEvent(event)
         tracker.addMovement(event)
         val dx = event.x - x
         val dy = event.y - y
+        val end = action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP ||
+            action == MotionEvent.ACTION_POINTER_DOWN
         if (!dragging && action == MotionEvent.ACTION_MOVE && maxOf(abs(dx), abs(dy)) > slop) {
             if (abs(dx) < abs(dy) * 1.35f) {
+                if (caught) {
+                    resetTouch()
+                    settle()
+                    return true
+                }
                 resetTouch()
                 return super.dispatchTouchEvent(event)
             }
             dragging = true
-            val cancel = MotionEvent.obtain(event)
-            cancel.action = MotionEvent.ACTION_CANCEL
-            super.dispatchTouchEvent(cancel)
-            cancel.recycle()
+            if (!caught) {
+                val cancel = MotionEvent.obtain(event)
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
         }
-        val end = action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP ||
-            action == MotionEvent.ACTION_POINTER_DOWN
         if (!dragging) {
-            if (end) resetTouch()
-            return super.dispatchTouchEvent(event)
+            val consume = caught
+            if (end) {
+                resetTouch()
+                if (consume) settle()
+            }
+            return consume || super.dispatchTouchEvent(event)
         }
-        // Cancellation coordinates may be unrelated to the last visible drag.
         if (end && action != MotionEvent.ACTION_UP) {
             resetTouch()
             cancelDrag()
             return true
         }
-        val step = if (dx * direction < 0) 1 else -1
-        val next = PlanTab.entries.getOrNull(checkNotNull(active).ordinal + step)
-        val passed = (abs(dx) - slop).coerceAtLeast(0f)
-        if (next != null) dragTo(next, (passed / width.coerceAtLeast(1)).coerceAtMost(1f))
-        else if (target != null) {
-            clearPreview()
-            idle()
+        val travel = (abs(dx) - slop).coerceAtLeast(0f)
+        val delta = if (dx * direction < 0) travel else -travel
+        val position = offset + delta
+        val step = if (position > 0) 1 else -1
+        val next = neighbour?.takeIf { it.compareTo(anchor) * step > 0 }
+            ?: PlanTab.entries.getOrNull(anchor.ordinal + step)
+        val passed = abs(position)
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            if (next != null) place(anchor, next, (passed / width.coerceAtLeast(1)).coerceAtMost(1f))
+            else if (from != to) place(anchor, if (anchor == from) to else from, 0f)
         }
         if (action == MotionEvent.ACTION_UP) {
             tracker.computeCurrentVelocity(1000)
             val speed = tracker.xVelocity * -step * direction
-            val commit = speed > -fling &&
+            // A resumed swipe toward the selected tab must not commit the
+            // outgoing one just because much of it was still on screen.
+            val commit = position * delta > 0 && speed > -fling &&
                 (passed > width * .28f || (passed > slop && speed > fling))
+            val destination = if (commit && next != null) next else anchor
             resetTouch()
-            if (commit && next != null) select(next) else cancelDrag()
+            if (destination != active) select(destination) else cancelDrag()
         }
         return true
     }

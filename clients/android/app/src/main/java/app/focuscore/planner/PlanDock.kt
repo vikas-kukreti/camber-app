@@ -169,8 +169,9 @@ internal class PlanDock(
         val radius = (height - paddingTop - paddingBottom) / 2f
         // Contract in transit, then expand to fit the incoming caption.
         val width = pillWidth(a) * (1f - progress) + pillWidth(b) * progress
+        // Ease the width at both ends so two consecutive legs meet smoothly.
         val contraction = if (from == to) 0f else 4f * progress * (1f - progress)
-        val half = width * .5f + (radius - width * .5f) * contraction
+        val half = width * .5f + (radius - width * .5f) * contraction * contraction
         canvas.drawRoundRect(center - half, paddingTop.toFloat(), center + half, (height - paddingBottom).toFloat(),
             radius, radius, pill)
     }

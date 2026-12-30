@@ -310,6 +310,17 @@ class AgendaTest {
         dock.getChildAt(3).performClick()
         assertTrue(pager.getChildAt(0).translationX > 0)
         check(PlanTab.Progress)
+        // Interrupt a return animation at an exact offset, independent of frame timing.
+        pager.dragTo(PlanTab.Upcoming, .42f)
+        pager.cancelDrag()
+        val progressPage = pager.getChildAt(0)
+        val interruptedX = progressPage.translationX
+        assertEquals(pager.width * .42f, interruptedX, .01f)
+        dock.getChildAt(2).performClick()
+        assertEquals(interruptedX, progressPage.translationX, .01f)
+        dock.getChildAt(3).performClick()
+        assertEquals(interruptedX, progressPage.translationX, .01f)
+        check(PlanTab.Progress)
         pager.dragTo(PlanTab.Day, .38f)
         assertTrue(pager.getChildAt(0).translationX > 0)
         pager.cancelDrag()
@@ -793,8 +804,18 @@ class AgendaTest {
                     assertTrue(labels, hidden !in labels)
             }
             checkWindow("Resume")
+            val safe = android.view.WindowInsets.Builder()
+                .setInsets(android.view.WindowInsets.Type.systemBars(), android.graphics.Insets.of(0, 96, 0, 48))
+                .build()
+            val content = host.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            content.dispatchApplyWindowInsets(safe)
             assertEquals(.5f, root.tree().filterIsInstance<SessionClock>().single().progress, 0f)
             session.remove("pause")
+            app.lockListener!!(state)
+            val resumed = root.tree().filterIsInstance<android.widget.ScrollView>().single()
+            assertEquals(96, resumed.paddingTop)
+            assertEquals(48, resumed.paddingBottom)
+            assertFalse(resumed.clipToPadding)
             session.put("id", "test-rest").put("resting", true)
             app.lockListener!!(state)
             checkWindow("Pause")
@@ -1093,6 +1114,39 @@ class AgendaTest {
         until { controller.get().currentPage is SettingsPage }
         assertTrue(option(Design.syncDevices).isShown)
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun weekCollapseFollowsBackAndCanBeReversed() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val root = controller.get().window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { root.tree().any { it.contentDescription?.endsWith("Show calendar") == true } }
+        root.tree().first { it.contentDescription?.endsWith("Show calendar") == true }.performClick()
+        main.idleFor(Duration.ofMillis(400))
+        val strip = root.tree().filterIsInstance<WeekStrip>().single()
+        val height = strip.height
+        val search = root.tree().single { it.contentDescription == Design.searchTasks }
+        val location = IntArray(2).also { search.getLocationOnScreen(it) }
+        val motion = BackMotion({ null }, { null }, openCalendar = { strip }, commit = {})
+        try {
+            ShadowUiAutomation.setAnimationScaleCompat(1f)
+            fun drag(p: Float) = android.window.BackEvent(1f, 66f, p, android.window.BackEvent.EDGE_LEFT)
+            motion.onBackStarted(drag(0f))
+            motion.onBackProgressed(drag(.5f))
+            main.idleFor(Duration.ofMillis(32))
+            assertEquals(height / 2f, strip.height.toFloat(), 1f)
+            assertEquals(.5f, strip.alpha, .01f)
+            assertTrue(location.contentEquals(IntArray(2).also { search.getLocationOnScreen(it) }))
+            motion.onBackCancelled()
+            main.idleFor(Duration.ofMillis(400))
+            assertEquals(height, strip.height)
+            assertEquals(1f, strip.alpha, .01f)
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test

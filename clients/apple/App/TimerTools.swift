@@ -12,28 +12,56 @@ enum TimerSheet: Identifiable {
     }
 }
 
+#if os(iOS)
+struct TimerAdd {
+    let label: String
+    let show: () -> Void
+}
+#endif
+
 struct TimerTools: View {
     @ObservedObject var store: Store
     let session: Session
     var edit: (() -> Void)?
     #if os(iOS)
         var fullscreen = false
+        var add: TimerAdd?
+        @Environment(\.liveTimerFace) private var live
+        @Environment(PlayerMotion.self) private var motion
     #endif
+
+    private func perform(_ task: Item? = nil, action: () -> Void) {
+        #if os(iOS)
+            guard live, motion.acceptsControls, store.current(session, task: task) else { return }
+        #endif
+        action()
+    }
+
     var body: some View {
         Menu {
-            Button("Capture to Inbox", systemImage: "tray.and.arrow.down") { store.timerSheet = .capture }
+            #if os(iOS)
+                if let add, !fullscreen {
+                    Button(add.label, systemImage: "plus") { perform(action: add.show) }
+                        .keyboardShortcut(live ? KeyboardShortcut("n") : nil)
+                }
+            #endif
+            Button("Capture to Inbox", systemImage: "tray.and.arrow.down") {
+                perform { store.timerSheet = .capture }
+            }
                 #if os(iOS)
-                    .keyboardShortcut(fullscreen ? KeyboardShortcut("n") : nil)
+                    .keyboardShortcut(fullscreen && live ? KeyboardShortcut("n") : nil)
                 #endif
             Button(store.hideTime ? "Show time" : "Hide time", systemImage: store.hideTime ? "eye" : "eye.slash") {
-                store.hideTime.toggle()
+                perform { store.hideTime.toggle() }
             }
             if !session.task.isEmpty, !session.resting,
                let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
                 Divider()
-                if let edit { Button(Design.editTask, systemImage: "pencil", action: edit) }
-                Button("Leave-off note…", systemImage: "note.text") { store.timerSheet = .note(task, session) }
-                Button(session.stopLabel, systemImage: "stop") { store.stop(session) }
+                if let edit { Button(Design.editTask, systemImage: "pencil") { perform(task, action: edit) } }
+                Button("Leave-off note…", systemImage: "note.text") {
+                    perform(task) { store.timerSheet = .note(task, session) }
+                }
+                Button(session.stopLabel, systemImage: "stop") { perform { store.stop(session) } }
             }
         } label: {
             Image(systemName: "ellipsis").font(.title3)

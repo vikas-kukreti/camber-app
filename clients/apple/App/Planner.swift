@@ -572,6 +572,10 @@ private struct QuickCapture<Trailing: View>: View {
     @ViewBuilder let trailing: () -> Trailing
     @Environment(\.colorScheme) private var scheme
     private var label: String { destination.isEmpty ? Design.addToInbox : Design.addTask }
+    #if os(iOS)
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.verticalSizeClass) private var heightClass
+    #endif
     private var title: String { drafts.titles[destination] ?? "" }
     private var blank: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     #if os(macOS)
@@ -604,10 +608,16 @@ private struct QuickCapture<Trailing: View>: View {
         let task = Store.parseCapture(title, day: destination)
         VStack(alignment: .leading, spacing: 0) {
             #if os(iOS)
-                if !blank && focused.wrappedValue { preview(task).padding(.horizontal, 14) }
+                if !blank && focused.wrappedValue && heightClass != .compact {
+                    preview(task).padding(.horizontal, 14)
+                        .transition(reduced ? .identity : .offset(y: 8).combined(with: .opacity))
+                }
             #endif
             entry(task)
         }
+        #if os(iOS)
+            .animation(reduced ? nil : Design.arrivalMotion, value: blank)
+        #endif
     }
 
     private func preview(_ task: Item) -> some View {
@@ -716,6 +726,7 @@ struct Agenda: View {
         @State private var previewPlan = false
     #else
         @State private var player = PlayerMotion()
+        @State private var openingSession: String?
     #endif
     @State private var choicePrompt: String?
     @State private var timerAtTop = true
@@ -842,8 +853,8 @@ struct Agenda: View {
         }
         #if os(iOS)
             store.start(task, minutes: minutes, replacing: previous) {
-                guard phase == .active, store.plan.session?.isActive(task) == true else { return }
-                expanded = true
+                guard store.plan.session?.isActive(task) == true else { return }
+                requestPlayer()
             }
         #else
             store.start(task, minutes: minutes, replacing: previous)
@@ -1026,7 +1037,11 @@ struct Agenda: View {
             }
             .sheet(isPresented: $store.choosingDuration) {
                 FocusDuration(store: store) {
+                    #if os(iOS)
+                    requestPlayer()
+                    #else
                     if phase == .active { expanded = true }
+                    #endif
                 }
                     .dynamicTypeSize(Design.textSizes).tint(accent)
             }
@@ -1079,6 +1094,9 @@ struct Agenda: View {
                 nextTask(prompt)
             } else if keepPlan {
                 planContent
+                    #if os(iOS)
+                    .disabled(player.moving).accessibilityHidden(player.moving)
+                    #endif
                     .disabled(expanded).allowsHitTesting(!expanded).accessibilityHidden(expanded)
                     .transition(reduceMotion ? .identity : .opacity)
             }
@@ -1100,14 +1118,24 @@ struct Agenda: View {
                     .zIndex(1)
             }
             #else
+            // Retire only the canvas on session end. Never retain the old
+            // session's controls, timeline or accessibility elements.
+            ZStack {
+                if expanded && !player.moving && store.plan.session != nil {
+                    Design.canvas(scheme).ignoresSafeArea()
+                        .transition(.asymmetric(insertion: .identity, removal: .move(edge: .bottom)))
+                }
+            }.animation(motion, value: store.plan.session == nil)
+                .accessibilityHidden(true).allowsHitTesting(false)
             if let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
                     .id(session.id)
+                    .transition(.identity)
                     .environment(\.liveTimerFace, expanded && !player.moving)
                     .opacity(expanded && (!player.moving || reduceMotion) ? 1 : 0)
                     .disabled(!expanded || player.moving)
                     .allowsHitTesting(expanded && !player.moving)
-                    .accessibilityHidden(!expanded)
+                    .accessibilityHidden(!expanded || player.moving)
                     .accessibilityAction(.escape) { expanded = false }
             }
             if player.moving {
@@ -1123,12 +1151,14 @@ struct Agenda: View {
         #else
             .overlayPreferenceValue(PlayerBounds.self) { anchors in
                 if player.moving, !reduceMotion, let session = store.plan.session, store.plan.breakPrompt == nil {
-                    PlayerOverlay(store: store, session: session, motion: player, anchors: anchors)
+                    PlayerOverlay(store: store, session: session, task: timerTask(session), motion: player, anchors: anchors)
                 }
             }
             .modifier(PlayerGesture(motion: player, session: store.plan.session?.id, open: $expanded,
-                                    atTop: timerAtTop, enabled: store.plan.breakPrompt == nil && !capturePresented
+                                    atTop: timerAtTop, enabled: store.plan.breakPrompt == nil && !capturePresented && !capturing
                                         && !settings && !searching && editing == nil && store.timerSheet == nil))
+            .environment(player)
+            .onChange(of: openingSession) { _, _ in openMeasuredPlayer() }
         #endif
         .animation(motion, value: store.plan.breakPrompt)
         .animation(motion, value: store.notice?.id)
@@ -1158,12 +1188,23 @@ struct Agenda: View {
                 timerAtTop = true
             #endif
             if id != nil { suggestedAnytime = nil; highlighted = nil }
-            if previous == nil || id == nil { closeCapture() }
+            #if os(macOS)
+                if previous == nil || id == nil { closeCapture() }
+            #else
+                if openingSession != id { openingSession = nil }
+                if pendingSwitch?.previous.id != id { pendingSwitch = nil }
+                if id == nil { capturePresented = false }
+                else if capturing { capturePresented = true }
+            #endif
             if id == nil { expanded = false }
             else if previous != nil, let session = store.plan.session, session.resting,
                     session.pause == nil, phase == .active, !settings, !searching, !suggestions,
                     !capturePresented, editing == nil {
+                #if os(iOS)
+                requestPlayer()
+                #else
                 expanded = true
+                #endif
             }
         }
         #if os(macOS)
@@ -1266,12 +1307,35 @@ struct Agenda: View {
         }
     }
 
+    #if os(iOS)
+        private func timerTask(_ session: Session) -> Item? {
+            guard !session.resting, !session.task.isEmpty else { return nil }
+            return store.plan.tasks.first { session.isActive($0) }
+        }
+
+        private func requestPlayer() {
+            guard phase == .active, !expanded, !capturing, !capturePresented, !settings,
+                  editing == nil, !searching, store.timerSheet == nil else { return }
+            openingSession = store.plan.session?.id
+        }
+
+        private func openMeasuredPlayer() {
+            guard let id = openingSession, player.compactID == id, !player.compact.isEmpty else { return }
+            openingSession = nil
+            guard store.plan.session?.id == id, phase == .active, !capturing, !capturePresented,
+                  !settings, editing == nil, !searching, store.timerSheet == nil else { return }
+            player.settle(open: true, reduced: reduceMotion)
+            expanded = true
+        }
+    #endif
+
     private func timerHeader(_ session: Session) -> some View {
         HStack(spacing: 0) {
                 #if os(macOS)
                     BackToPlan { expanded = false }.keyboardShortcut(.cancelAction)
                 #else
                     Button {
+                        guard player.acceptsControls, expanded, store.current(session) else { return }
                         player.settle(open: false, reduced: reduceMotion)
                         expanded = false
                     } label: {
@@ -1288,7 +1352,12 @@ struct Agenda: View {
                             .frame(minHeight: Design.controlTarget)
                     }.accessibilityLabel("Capture to Inbox").help("Capture to Inbox (⌘N)")
                 #endif
-                Button { store.hideTime.toggle() } label: {
+                Button {
+                    #if os(iOS)
+                        guard player.acceptsControls, expanded, store.current(session) else { return }
+                    #endif
+                    store.hideTime.toggle()
+                } label: {
                     Image(systemName: store.hideTime ? "eye" : "eye.slash").controlSymbol()
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel(store.hideTime ? "Show time" : "Hide time")
@@ -1314,7 +1383,7 @@ struct Agenda: View {
                         proxy.frame(in: .scrollView).minY >= -1
                     } action: { timerAtTop = $0 }
             #else
-                MobilePlayer(store: store, session: session, viewport: viewport)
+                MobilePlayer(store: store, session: session, task: timerTask(session), viewport: viewport)
                     .frame(maxWidth: .infinity)
                     .onChange(of: viewport, initial: true) { _, size in player.viewport = size }
                     .background(ScrollTop(atTop: $timerAtTop))
@@ -1426,8 +1495,23 @@ struct Agenda: View {
         #endif
     }
 
+    private var addInTimerMenu: Bool {
+        #if os(iOS)
+            guard phone, let session = store.plan.session else { return false }
+            return !session.resting && !session.task.isEmpty
+        #else
+            return false
+        #endif
+    }
+
     private func planActions(solo: Bool) -> some View {
-        let showingTimer = store.plan.session != nil && !capturePresented
+        #if os(iOS)
+            let showingTimer = store.plan.session != nil && !capturePresented && !capturing
+            let swap: AnyTransition = reduceMotion ? .identity : .offset(y: 12).combined(with: .opacity)
+        #else
+            let showingTimer = store.plan.session != nil && !capturePresented
+            let swap = AnyTransition.opacity
+        #endif
         return VStack(spacing: 8) {
             if let session = store.plan.session, showingTimer {
                 HStack(spacing: 6) {
@@ -1435,18 +1519,23 @@ struct Agenda: View {
                         #if os(macOS)
                         .modifier(LiftTimer(lift: lift, expanded: $expanded, current: { session.id == store.plan.session?.id }))
                         #else
-                        .id(session.id)
                         .playerPart(.surface, full: false)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { player.compact = $0 }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            guard store.plan.session?.id == session.id else { return }
+                            player.compactID = session.id
+                            player.compact = frame
+                            openMeasuredPlayer()
+                        }
                         .environment(\.liveTimerFace, !expanded && !player.moving)
                         .opacity(player.moving && !reduceMotion ? 0 : 1)
                         .disabled(player.moving)
+                        .id(session.id)
                         #endif
-                    if !showsDock { addShortcut }
-                }.transition(.opacity)
+                    if !showsDock && !addInTimerMenu { addShortcut }
+                }.transition(swap)
                 if solo { Spacer(minLength: 0) }
             } else {
-                captureActions.transition(.opacity)
+                captureActions.transition(swap)
             }
             if showsDock {
                 HStack(spacing: 8) {
@@ -1460,10 +1549,17 @@ struct Agenda: View {
                         if item == .day { choose(.now) }
                         else { destination = item }
                     }
-                    if showingTimer { addShortcut }
+                    if showingTimer && !addInTimerMenu { addShortcut }
                 }
+                #if os(iOS)
+                    .modifier(PlayerDockFade(motion: player))
+                    .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+                #endif
             }
         }.animation(motion, value: showingTimer)
+            #if os(iOS)
+                .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: showsDock)
+            #endif
     }
 
     private var addShortcut: some View {
@@ -1520,7 +1616,13 @@ struct Agenda: View {
 
     private func startPomodoro() {
         store.start(nil) {
-            if store.plan.session?.task == "" && phase == .active { expanded = true }
+            if store.plan.session?.task == "" && phase == .active {
+                #if os(iOS)
+                requestPlayer()
+                #else
+                expanded = true
+                #endif
+            }
         }
     }
 
@@ -1577,11 +1679,19 @@ struct Agenda: View {
         shiftDay((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
     }
 
+    private func toggleCalendar() {
+        #if os(iOS)
+            calendarPull.toggleVisibility(reduced: reduceMotion)
+        #else
+            calendarPull.toggleVisibility()
+        #endif
+    }
+
     private var dateButton: some View {
         let hint = calendarPull.visible ? "Hide calendar" : Design.showWeek
         return Button {
             closeCapture()
-            calendarPull.toggleVisibility()
+            toggleCalendar()
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
@@ -1589,8 +1699,13 @@ struct Agenda: View {
                         .font(.system(.largeTitle, design: .rounded, weight: .semibold)).tracking(-0.7)
                         .lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
                     Image(systemName: "chevron.down").font(.subheadline.weight(.medium))
-                        .foregroundStyle(muted).rotationEffect(.degrees(calendarPull.visible ? 180 : 0))
-                        .animation(motion, value: calendarPull.visible).accessibilityHidden(true)
+                        .foregroundStyle(muted)
+                        #if os(iOS)
+                            .modifier(CalendarChevron(pull: calendarPull))
+                        #else
+                            .rotationEffect(.degrees(calendarPull.visible ? 180 : 0))
+                            .animation(motion, value: calendarPull.visible).accessibilityHidden(true)
+                        #endif
                 }
                 if today {
                     ViewThatFits(in: .horizontal) {
@@ -1609,18 +1724,7 @@ struct Agenda: View {
             .accessibilityAction(named: Text("Previous day")) { shiftDay(-1) }
             .accessibilityAction(named: Text("Next day")) { shiftDay(1) }
             #if os(iOS)
-                // The date is outside the scroll view. Its own gesture never
-                // competes with a tab swipe or the week/month recognizer.
-                .highPriorityGesture(DragGesture(minimumDistance: 16, coordinateSpace: .global)
-                    .onEnded { drag in
-                        let delta = drag.translation
-                        if abs(delta.width) > max(26, abs(delta.height)) {
-                            swipeDate(delta.width)
-                        } else if abs(delta.height) > abs(delta.width) {
-                            calendarPull.finish(delta.height, reduced: reduceMotion)
-                        }
-                    }
-                )
+                .modifier(DateDrag(pull: calendarPull, swipe: swipeDate))
                 .keyboardShortcut(calendarPull.visible ? nil : KeyboardShortcut("m", modifiers: [.command, .shift]))
             #else
                 .highPriorityGesture(DragGesture(minimumDistance: 20).onEnded { drag in
@@ -1800,11 +1904,14 @@ struct Agenda: View {
                     #if os(iOS)
                         .keyboardShortcut("m", modifiers: [.command, .shift])
                     #endif
-                Button { calendarPull.toggleVisibility() } label: {
+                Button(action: toggleCalendar) {
                     Image(systemName: "xmark").controlSymbol().foregroundStyle(muted)
                         .frame(width: Design.controlTarget, height: Design.controlTarget)
                 }.accessibilityLabel("Hide calendar").help("Hide calendar")
             }.buttonStyle(Press())
+                #if os(iOS)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { calendarPull.heading = $0 }
+                #endif
             WeekStrip(date: selected, tasks: store.plan.tasks, repeats: repeats, pull: calendarPull, choose: choose)
                 #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ClockRenderProbe.calendarHeight = $0 }
@@ -1868,6 +1975,29 @@ struct Agenda: View {
     }
 
     #if os(iOS)
+        private func mobileCalendar(_ busy: Set<String>) -> some View {
+            // Keep the scroll recognizer installed while a pull mounts or
+            // unmounts the grid. Only the clip and week window track motion.
+            VStack(spacing: 0) {
+                if calendarPull.mounted {
+                    calendar(busy).modifier(CalendarWindow(pull: calendarPull))
+                }
+            }.frame(maxWidth: .infinity)
+                .background {
+                    CalendarPan(pull: capturing ? nil : calendarPull, reduced: reduceMotion) { dx in
+                        let step = (dx < 0) != (direction == .rightToLeft) ? 1 : -1
+                        if let next = WeekStrip.shifted(selected, step: step, expanded: calendarPull.expanded) {
+                            choose(next)
+                        }
+                    }
+                }
+                .onChange(of: capturing || expanded || settings || phase != .active || destination != .day) { _, inactive in
+                    if inactive { calendarPull.cancel(reduced: true) }
+                }
+                .onChange(of: reduceMotion) { _, reduced in if reduced { calendarPull.cancel(reduced: true) } }
+                .onDisappear { calendarPull.cancel(reduced: true) }
+        }
+
         private func mobilePage(_ page: Destination, size: CGSize) -> some View {
             let (sections, busy, log) = pageData(page)
             return agendaContent(page, sections, busy: busy, log: log,
@@ -1939,8 +2069,11 @@ struct Agenda: View {
                                width: CGFloat?, height: CGFloat, narrow: Bool = false) -> some View {
         let key = day
         #if os(macOS)
+            let spacing: CGFloat = 18
             let pin = height > 310 && !typeSize.isAccessibilitySize
             let header = heading(page, narrow: narrow, log: log).padding(.top, 22)
+        #else
+            let spacing: CGFloat = 0
         #endif
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
@@ -1950,20 +2083,22 @@ struct Agenda: View {
                     }
                 #endif
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: spacing) {
                         #if os(macOS)
                             if !pin { header }
+                            if page == .day && calendarPull.visible {
+                                calendar(busy)
+                                    .transition(reduceMotion ? .identity : .offset(y: -8).combined(with: .opacity))
+                            }
+                        #else
+                            if page == .day { mobileCalendar(busy) }
                         #endif
-                        if page == .day && calendarPull.visible {
-                            calendar(busy)
-                                .transition(reduceMotion ? .identity : .offset(y: -8).combined(with: .opacity))
-                        }
                         if page == .progress {
                             WeekProgress(store: store, open: choose)
                         } else {
                             taskList(page, sections, log: log, height: height, compact: narrow || height < 350)
                                 #if os(iOS)
-                                .keyframeAnimator(initialValue: CGFloat.zero, trigger: key) { content, offset in
+                                .keyframeAnimator(initialValue: CGFloat.zero, trigger: page == .day ? key : "") { content, offset in
                                     content.offset(x: reduceMotion ? 0 : offset)
                                 } keyframes: { _ in
                                     MoveKeyframe(dayShift)
@@ -1981,12 +2116,12 @@ struct Agenda: View {
                         .frame(maxWidth: Design.desktopWidth + 2 * Design.desktopGutter)
                         .frame(width: width)
                         .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
-                        .id("top").animation(motion, value: calendarPull.visible)
-                        #if os(iOS)
+                        .id("top")
+                        #if os(macOS)
+                            .animation(motion, value: calendarPull.visible)
+                        #else
                             .background {
-                                if page == .day && !calendarPull.visible {
-                                    CalendarPan(pull: calendarPull, reduced: reduceMotion)
-                                } else if phone && page != .day {
+                                if phone && page != .day {
                                     CalendarPan(reduced: reduceMotion)
                                 }
                             }
@@ -2002,8 +2137,8 @@ struct Agenda: View {
                 #if os(iOS)
                     .focused($focusedPage, equals: page)
                     .scrollDismissesKeyboard(.interactively)
-                    .onChange(of: calendarPull.visible) { _, visible in
-                        if visible && page == .day { proxy.scrollTo("top", anchor: .top) }
+                    .onChange(of: calendarPull.mounted) { _, mounted in
+                        if mounted && page == .day { proxy.scrollTo("top", anchor: .top) }
                     }
                 #else
                     .focused($navigating)
@@ -2053,11 +2188,13 @@ struct Agenda: View {
         let active = store.plan.tasks.first { session.isActive($0) }
         let edit = { if let active { editTask(active) } }
         #if os(iOS)
-            let card = MobilePlayer(store: store, session: session, expand: {
+            let add = addInTimerMenu
+                ? TimerAdd(label: captureDay.isEmpty ? Design.addToInbox : Design.addTask, show: showCapture) : nil
+            let card = MobilePlayer(store: store, session: session, task: session.resting ? nil : active, expand: {
                 guard store.plan.session?.id == session.id, !player.moving else { return }
                 player.settle(open: true, reduced: reduceMotion)
                 expanded = true
-            }, edit: edit)
+            }, edit: edit, add: add)
         #else
             let card = TimerCard(store: store, session: session, solo: solo, expand: { expanded = true }, edit: edit)
         #endif
@@ -2082,7 +2219,12 @@ struct Agenda: View {
             return .handled
         }
         if key.key == .space && highlighted == nil, let session = store.plan.session {
+            #if os(iOS)
+            guard player.acceptsControls, !expanded else { return .ignored }
+            store.togglePause(session)
+            #else
             store.send(session.pause == nil ? "pause" : "resume", ["target": session.id])
+            #endif
             return .handled
         }
         guard !choices.isEmpty else { return .ignored }
@@ -2155,6 +2297,10 @@ struct Agenda: View {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(motion, value: folded.wrappedValue).animation(motion, value: earlierExpanded)
+            #if os(iOS)
+                .modifier(AgendaMoves(sections: sections, earlier: earlierExpanded, completed: !folded.wrappedValue,
+                                      enabled: destination == self.destination && !expanded && !reduceMotion))
+            #endif
     }
 
     private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, earlier: Bool = false, previews: Set<String> = [],
@@ -2187,6 +2333,9 @@ struct Agenda: View {
                         }
                     }
                 )
+                #if os(iOS)
+                .modifier(RowMove(id: preview ? "preview:\(day):\(task.id)" : task.id))
+                #endif
                 .overlay {
                     if (navigating && highlighted == task.agendaRowID) || (found?.id == task.id && !preview) {
                         RoundedRectangle(cornerRadius: Design.cardRadius).strokeBorder(.tint, lineWidth: 2)

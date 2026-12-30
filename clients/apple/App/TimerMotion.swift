@@ -35,6 +35,7 @@ final class PlayerMotion: NSObject {
     private(set) var fraction: CGFloat = 0
     private(set) var moving = false
     @ObservationIgnored var compact = CGRect.zero
+    @ObservationIgnored var compactID: String?
     @ObservationIgnored var canvas = CGRect.zero
     @ObservationIgnored var viewport = CGSize.zero
     @ObservationIgnored private var link: CADisplayLink?
@@ -44,12 +45,20 @@ final class PlayerMotion: NSObject {
     @ObservationIgnored private var end: CGFloat = 0
     @ObservationIgnored private var travel = TimerTravel(from: 0, distance: 1)
     @ObservationIgnored private(set) var tracking: String?
+    @ObservationIgnored private var releasePending = false
+    var acceptsControls: Bool { !moving && !releasePending }
 
     private var path: TimerTravel {
         TimerTravel(from: fraction, distance: max(1, compact.minY - canvas.minY))
     }
 
     func reset(open: Bool) {
+        if moving {
+            // Gesture completion and a button's touch-up may share a run-loop
+            // turn, even when Reduce Motion skips the entire settle.
+            releasePending = true
+            DispatchQueue.main.async { [weak self] in self?.releasePending = false }
+        }
         link?.invalidate()
         link = nil
         tracking = nil
@@ -161,7 +170,7 @@ struct PlayerGesture: ViewModifier {
             }
             .onChange(of: session) { _, id in
                 motion.reset(open: id != nil && open)
-                if id == nil { motion.compact = .zero; motion.viewport = .zero }
+                if id == nil { motion.compactID = nil; motion.compact = .zero; motion.viewport = .zero }
             }
             .onChange(of: enabled) { _, active in if !active { motion.reset(open: open) } }
             .onChange(of: phase) { _, state in if state != .active { motion.reset(open: open) } }
@@ -203,9 +212,21 @@ extension EnvironmentValues {
     }
 }
 
+// Keep the dock's layout in place so its disappearance cannot move the
+// compact endpoint. Only this modifier observes the fraction on each frame.
+struct PlayerDockFade: ViewModifier {
+    let motion: PlayerMotion
+
+    func body(content: Content) -> some View {
+        content.opacity(motion.moving ? Double(max(0, 1 - motion.fraction * 3)) : 1)
+            .allowsHitTesting(!motion.moving)
+    }
+}
+
 struct PlayerOverlay: View {
     let store: Store
     let session: Session
+    let task: Item?
     let motion: PlayerMotion
     let anchors: PlayerBounds.Value
     @Environment(\.layoutDirection) private var direction
@@ -213,7 +234,7 @@ struct PlayerOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let flight = PlayerFlight(geometry: geometry, anchors: anchors, fraction: motion.fraction, reading: direction)
-            MobilePlayer(store: store, session: session, viewport: motion.viewport, flight: flight)
+            MobilePlayer(store: store, session: session, task: task, viewport: motion.viewport, flight: flight)
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .environment(\.layoutDirection, .leftToRight)
         }

@@ -1,6 +1,35 @@
 #if os(iOS)
 import SwiftUI
 
+// Reserve the scaled width of the final label alongside a single symbol.
+private struct ActionLabelReveal: Layout {
+    let fraction: CGFloat
+    let finalWidth: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = finalWidth ?? proposal.width
+        let size = subviews[0].sizeThatFits(.init(width: width, height: nil))
+        return CGSize(width: min(proposal.width ?? .infinity, size.width * fraction), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+                          proposal: .init(width: finalWidth ?? bounds.width, height: nil))
+    }
+}
+
+private extension View {
+    // Only the surrounding stacks interpolate. A removed time readout must
+    // leave the render and accessibility trees on the same update.
+    func privateReading() -> some View {
+        transition(.identity).transaction {
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
+    }
+}
+
+@MainActor
 struct PlayerFlight {
     let geometry: GeometryProxy
     let anchors: PlayerBounds.Value
@@ -26,12 +55,17 @@ struct PlayerFlight {
 struct MobilePlayer: View {
     @ObservedObject var store: Store
     let session: Session
+    let task: Item?
     var viewport: CGSize?
     var flight: PlayerFlight?
     var expand: (() -> Void)?
     var edit: (() -> Void)?
+    var add: TimerAdd?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.liveTimerFace) private var live
+    @Environment(PlayerMotion.self) private var motion
     @ScaledMetric(relativeTo: .subheadline) private var smallTitle = Design.metadata
     @ScaledMetric(relativeTo: .title) private var largeTitle = Design.timerTitle
     private var signal: Color { session.style.signal(scheme) }
@@ -39,10 +73,8 @@ struct MobilePlayer: View {
     private var muted: Color { Design.muted(scheme) }
     private var running: Bool { session.pause == nil }
     private var timed: Bool { !store.hideTime && !session.countUp && !session.preparing }
-    private var task: Item? {
-        guard !session.resting, !session.task.isEmpty else { return nil }
-        return store.plan.tasks.first { session.isActive($0) }
-    }
+    private var animate: Bool { live && !reduced && flight == nil }
+    private var interactive: Bool { live && flight == nil && motion.acceptsControls && store.current(session) }
     private var phase: String {
         if session.resting && !running { return "Break paused" }
         if session.preparing && running && store.hideTime { return "Starting soon" }
@@ -59,6 +91,7 @@ struct MobilePlayer: View {
 
     private var phaseLabel: some View {
         Text(phase).font(Design.actionLabel.weight(.medium)).foregroundStyle(signal)
+            .contentTransition(animate ? .interpolate : .identity)
     }
 
     private func blend(_ color: Color, fraction: CGFloat) -> Color {
@@ -110,15 +143,21 @@ struct MobilePlayer: View {
     @ViewBuilder private var context: some View {
         VStack(spacing: 4) {
             if session.resting {
-                if let next = store.breakPreview {
-                    Text("\(Design.nextUp) · \(next)").font(Design.sectionHeading).foregroundStyle(muted)
+                if let next = session.breakCaption(hideTime: true, next: store.breakPreview) {
+                    Text(next).font(Design.sectionHeading).foregroundStyle(muted)
                 }
             } else if let task {
                 if let step = task.subtasks.first(where: { !$0.done }) {
-                    NextStep(title: step.title) { store.act("step", task, session: session) }
+                    NextStep(title: step.title) {
+                        guard interactive else { return }
+                        store.act("step", task, session: session)
+                    }
                 }
                 if !task.resumeNote.isEmpty {
-                    Button { store.timerSheet = .note(task, session) } label: {
+                    Button {
+                        guard interactive, store.current(session, task: task) else { return }
+                        store.timerSheet = .note(task, session)
+                    } label: {
                         Label(task.resumeNote, systemImage: "note.text").lineLimit(3)
                             .font(.subheadline).foregroundStyle(muted).frame(minHeight: Design.controlTarget)
                     }.accessibilityHint("Edit leave-off note")
@@ -131,15 +170,18 @@ struct MobilePlayer: View {
         let symbol = primary ? (running ? "pause.fill" : "play.fill")
             : session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark.circle"
         let label = primary ? (running ? "Pause" : "Resume") : finishLabel
-        let reveal = min(1, max(0, (progress - 0.36) / 0.64))
+        let reveal = min(1, max(0, (progress - 0.4) / 0.4))
         let icon = Image(systemName: symbol).font(.system(size: primary ? 16 : 17, weight: .medium))
-        return ZStack {
-            icon.opacity(Double(1 - reveal))
+            .contentTransition(animate ? .symbolEffect(.replace) : .identity)
+        let width = flight?.frame(primary ? .pause : .finish, full: true).map { max(1, $0.width - 47) }
+        return HStack(spacing: 7 * reveal) {
+            icon.fixedSize()
             if reveal > 0 {
-                HStack(spacing: 7) {
-                    icon
+                ActionLabelReveal(fraction: reveal, finalWidth: width) {
                     Text(label).font(Design.actionLabel).multilineTextAlignment(.center)
-                }.opacity(Double(reveal))
+                        .scaleEffect(reveal)
+                        .contentTransition(animate ? .interpolate : .identity)
+                }.opacity(Double(max(0, (reveal - 0.3) / 0.7)))
             }
         }
         .foregroundStyle(primary ? Design.canvas(scheme) : ink)
@@ -159,8 +201,8 @@ struct MobilePlayer: View {
         let displayed = task
         let label = primary ? (running ? "Pause" : "Resume") : finishLabel
         return Button {
-            guard store.plan.session?.id == session.id else { return }
-            if primary { store.send(running ? "pause" : "resume", ["target": session.id]) }
+            guard interactive else { return }
+            if primary { store.togglePause(session) }
             else if session.resting || session.task.isEmpty { store.stop(session) }
             else if let displayed { store.act("finish", displayed, session: session) }
         } label: {
@@ -174,7 +216,7 @@ struct MobilePlayer: View {
 
     private var compact: some View {
         HStack(spacing: 4) {
-            Button { expand?() } label: {
+            Button { if interactive { expand?() } } label: {
                 HStack(spacing: 2) {
                     Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal)
                         .frame(width: 24, height: Design.mobileTarget).accessibilityHidden(true)
@@ -187,7 +229,7 @@ struct MobilePlayer: View {
                         if !store.hideTime {
                             SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                                 digits(remaining, progress: 0).playerPart(.digits, full: false)
-                            }
+                            }.privateReading()
                         }
                         if !running, let task, !task.resumeNote.isEmpty {
                             note(task).playerPart(.note, full: false)
@@ -199,14 +241,14 @@ struct MobilePlayer: View {
                 .accessibilityValue(store.hideTime ? "" : phase)
             action(primary: true, full: false)
             action(primary: false, full: false)
-            TimerTools(store: store, session: session, edit: edit)
+            TimerTools(store: store, session: session, edit: edit, add: add)
                 .foregroundStyle(signal).playerPart(.more, full: false)
         }.padding(.horizontal, 4).padding(.vertical, 7)
             .overlay(alignment: .bottom) {
                 if timed {
                     SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
                         progressBar(remaining).frame(height: 2).playerPart(.progress, full: false)
-                    }.padding(.horizontal, 18).padding(.bottom, 3).allowsHitTesting(false)
+                    }.privateReading().padding(.horizontal, 18).padding(.bottom, 3).allowsHitTesting(false)
                 }
             }
     }
@@ -224,8 +266,8 @@ struct MobilePlayer: View {
                                 .playerPart(.progress, full: true).padding(.horizontal, 18)
                         }
                     }
-                }
-                caption.playerPart(.caption, full: true)
+                }.privateReading()
+                caption.playerPart(.caption, full: true).privateReading()
             }
             context.playerPart(.context, full: true)
         }.padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 8 : 18)
@@ -302,7 +344,8 @@ struct MobilePlayer: View {
                     place(caption, in: rect, flight).opacity(reveal)
                 }
                 if let rect = flight.frame(.context, full: true) {
-                    place(context, in: rect, flight).opacity(reveal)
+                    place(context, in: rect.offsetBy(dx: 0, dy: 12 * CGFloat(1 - reveal)), flight)
+                        .opacity(reveal).disabled(true)
                 }
                 if let rect = flight.frame(.note, full: false), let task {
                     place(note(task), in: rect, flight).opacity(Double(max(0, 1 - p * 4)))
@@ -316,10 +359,8 @@ struct MobilePlayer: View {
         }
     }
 
-    var body: some View {
-        if let flight {
-            moving(flight)
-        } else if let viewport {
+    @ViewBuilder private var restingLayout: some View {
+        if let viewport {
             Group {
                 if wide {
                     HStack(spacing: 0) { information; actions.frame(maxWidth: 280) }
@@ -335,6 +376,17 @@ struct MobilePlayer: View {
                 .foregroundStyle(ink)
         } else {
             compact
+        }
+    }
+
+    var body: some View {
+        if let flight {
+            moving(flight)
+        } else {
+            restingLayout
+                .animation(animate ? .smooth(duration: 0.24) : nil, value: store.hideTime)
+                .animation(animate ? Design.phaseMotion : nil, value: phase)
+                .animation(animate ? Design.arrivalMotion : nil, value: task?.version)
         }
     }
 }

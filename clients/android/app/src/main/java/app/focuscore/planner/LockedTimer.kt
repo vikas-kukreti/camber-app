@@ -17,6 +17,10 @@ class LockedTimer : Surfaces() {
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
     private val panel by lazy { column().apply { setBackgroundColor(paper) } }
+    private val safe = android.graphics.Rect()
+    private fun insetTimer() {
+        panel.getChildAt(0)?.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+    }
     private val observe: (JSONObject) -> Unit = { render(it) }
     private val cue: (String) -> Unit = { kind ->
         if (hasWindowFocus() && power.isInteractive) panel.phaseHaptic(kind)
@@ -33,6 +37,12 @@ class LockedTimer : Surfaces() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT < 27) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
+        // Android may not dispatch another inset event after pause or resume
+        // replaces the scroll view. Keep the latest values on the stable root.
+        panel.plannerInsets { left, top, right, bottom ->
+            safe.set(left, top, right, bottom)
+            insetTimer()
+        }
         setContentView(panel)
         styleBars(true)
         registerReceiver(changes, IntentFilter(Intent.ACTION_USER_PRESENT).apply {
@@ -87,8 +97,8 @@ class LockedTimer : Surfaces() {
             })
         }.apply {
             clipToPadding = false
-            plannerInsets(::setPadding)
         }, android.widget.LinearLayout.LayoutParams(-1, -1))
+        insetTimer()
         if (toggleFocused) panel.findViewWithTag<View>(TimerAction.Toggle)?.requestFocus()
     }
 }

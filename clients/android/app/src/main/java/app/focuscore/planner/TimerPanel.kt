@@ -23,7 +23,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
     private val b = Rect()
     private val tint = android.animation.ArgbEvaluator()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val parts = arrayOf("session-caption", "session-clock", "session-rail",
+    private val parts = arrayOf<Any>("session-caption", "session-clock", "session-rail",
         TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)
     private val details = mutableListOf<View>()
 
@@ -83,14 +83,26 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         paint.color = if (primary) host.ink else host.secondary
         drawRoundRect(cx - x, cy - radius, cx + x, cy + radius, radius, radius, paint)
         val labelled = startLabel?.visibility == VISIBLE
-        val show = if (labelled) 1f else ((width - host.dp(20)) / (target.width - host.dp(20)).coerceAtLeast(1))
-            .let { ((it - .54f) / .42f).coerceIn(0f, 1f) }
-        val ix = if (icon.visibility == VISIBLE) icon.left + icon.width * .5f - target.width * .5f else 0f
-        val symbol = if (icon.visibility == VISIBLE) icon else startIcon
-        val opacity = if (icon.visibility == VISIBLE) 1f else 1f - show
-        part(symbol, cx - symbol.width * .5f + ix * show, cy - symbol.height * .5f, 1f, 1f, opacity)
+        val reveal = if (labelled) 1f else ((p - .4f) / .4f).coerceIn(0f, 1f)
+        val scale = minOf(reveal, width / target.width)
+        if (icon.visibility == VISIBLE) {
+            // Center the icon and just the revealed width of the label as one group.
+            val offset = (icon.left + icon.width * .5f - target.width * .5f) * scale
+            part(icon, cx - icon.width * .5f + offset, cy - icon.height * .5f, 1f, 1f, 1f)
+        } else if (!labelled && startIcon is ImageView && p < .52f) {
+            // On narrow phones the final buttons are text-only. Draw the
+            // compact glyph without painting the old button background again.
+            val glyph = startIcon.drawable
+            val opacity = ((.52f - p) / .16f).coerceIn(0f, 1f)
+            val save = save()
+            translate(cx - glyph.bounds.exactCenterX(), cy - glyph.bounds.exactCenterY())
+            saveLayerAlpha(null, (opacity * 255).toInt())
+            glyph.draw(this)
+            restoreToCount(save)
+        }
+        val show = if (labelled) 1f else ((reveal - .3f) / .7f).coerceIn(0f, 1f)
+        if (show == 0f) return
         val lx = label.left + label.width * .5f - target.width * .5f
-        val scale = .65f + .35f * show
         part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, show)
     }
 
@@ -105,7 +117,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         for (key in parts) {
             val target = findViewWithTag<View>(key) ?: continue
             val source = player.findViewWithTag<View>(key) ?: continue
-            if (source.height == 0 || target.height == 0) continue
+            if (source.height == 0 || target.height == 0 || source.width == 0 || target.width == 0) continue
             bounds(player, source, a)
             bounds(this, target, b)
             val text = source is TextView && target is TextView
@@ -130,16 +142,15 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 canvas.part(view, cx - (offsetX - ink.left) * sx, cy - (offsetY - ink.top) * sy, sx, sy, alpha)
             }
             val scale = when {
-                rail -> t + (1f - t) * source.width / target.width
-                controls -> t + (1f - t) * source.width / target.width
+                rail || controls -> t + (1f - t) * source.width / target.width
                 else -> size / factor
             }
             val rewrap = key == "session-caption" && source is TextView && target is TextView &&
                 (source.lineCount > 1 || target.lineCount > 1 || source.layout?.getEllipsisCount(0) != 0)
             // A two-line truncation and the complete title have incompatible line
             // breaks. Fade through the handoff rather than painting one over the other.
-            if (rewrap) draw(source, player, a, size, size, 1 - range(.05f, .10f))
-            draw(target, this, b, scale, if (rail) 1f else scale, if (rewrap) range(.15f, .10f) else 1f)
+            if (rewrap && p < .15f) draw(source, player, a, size, size, 1 - .6f * range(.05f, .10f))
+            else draw(target, this, b, scale, if (rail) 1f else scale, if (rewrap) .4f + .6f * range(.15f, .10f) else 1f)
         }
         if (p > .58f) {
             details.clear()

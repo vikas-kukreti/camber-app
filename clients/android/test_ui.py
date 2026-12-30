@@ -810,7 +810,8 @@ def locked_timer():
         assert re.search(r"mWakefulness=(Asleep|Dozing)", power)
         (out / "asleep.txt").write_text(shell("dumpsys", "activity", "activities"))
         shell("input", "keyevent", "WAKEUP")
-        find("Hide timer")
+        initial_hide = find("Hide timer")
+        assert initial_hide[1] > 20, initial_hide
         find("Unlock")
         find("Pause")
         tree = device.dump_hierarchy(root_in_active=True)
@@ -818,6 +819,7 @@ def locked_timer():
         assert "Pause" in card
         assert all(s not in tree and s not in card for s in
                    ("Private task", "Private step", "Back to plan", "Finish task", "End session", "Skip break"))
+        return initial_hide
 
     def unlock():
         shell("locksettings", "clear", "--old", pin)
@@ -840,12 +842,13 @@ def locked_timer():
         raise AssertionError("Agenda did not regain input focus after unlock")
 
     try:
-        lock()
+        hide = lock()
         tap("Pause")
         find("Resume")
         capture("locked-focus")
         tap("Resume")
         find("Pause")
+        assert find("Hide timer") == hide, "Lock screen controls moved after Resume"
         tap("Hide timer")
         assert device(packageName=package).wait_gone(timeout=8)
         time.sleep(1)

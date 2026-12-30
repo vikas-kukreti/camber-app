@@ -131,6 +131,15 @@ internal class CaptureBar(
         val day = destination ?: return
         val text = field.text.toString().trim()
         val empty = text.isEmpty()
+        if (root.isShown && root.isLaidOut && (send.visibility == View.VISIBLE) == empty &&
+            android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            // Keep the editor and its cursor attached when the action changes.
+            android.transition.TransitionManager.beginDelayedTransition(root, android.transition.TransitionSet().apply {
+                addTransition(android.transition.ChangeBounds().addTarget(entry).addTarget(field))
+                addTransition(android.transition.Fade().addTarget(send).addTarget(timer))
+                duration = Design.arrivalMs.toLong()
+            })
+        }
         timer.visibility = if (day.isEmpty() || !empty || running) View.GONE else View.VISIBLE
         send.visibility = if (empty) View.GONE else View.VISIBLE
         plus.contentDescription = when {

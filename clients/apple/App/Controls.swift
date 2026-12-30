@@ -150,6 +150,7 @@ private struct FormAction: ButtonStyle {
     }
 }
 
+#if os(macOS)
 @Observable
 final class CalendarPull {
     private(set) var visible = false
@@ -185,6 +186,7 @@ final class CalendarPull {
         finish(expanded ? -travel : travel, reduced: reduced)
     }
 }
+#endif
 
 #if os(iOS)
     private enum TabPanKey: EnvironmentKey {
@@ -213,10 +215,12 @@ final class CalendarPull {
             var tabPan: ((UIPanGestureRecognizer) -> Void)?
             private var horizontal = false
             private var pagingTabs = false
+            private var tracking = false
             private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(handleCalendarPan(_:)))
 
             override func didMoveToWindow() {
                 super.didMoveToWindow()
+                if tracking { pull?.cancel(reduced: true); tracking = false }
                 pan.view?.removeGestureRecognizer(pan)
                 guard window != nil else { return }
                 var parent = superview
@@ -232,36 +236,46 @@ final class CalendarPull {
                 guard let scroll = pan.view as? UIScrollView else { return false }
                 let velocity = pan.velocity(in: scroll)
                 horizontal = abs(velocity.x) > abs(velocity.y)
+                let point = pan.location(in: self)
+                let delta = pan.translation(in: self)
+                let onCalendar = pull?.visible == true && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
                 if horizontal {
-                    let point = pan.location(in: self)
-                    let delta = pan.translation(in: self)
-                    // With the calendar hidden the anchor spans all content for
-                    // vertical pulls, but no horizontal gesture is a date swipe.
-                    let onCalendar = page != nil && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
                     pagingTabs = !onCalendar
                     return onCalendar || (tabPan != nil && abs(velocity.x) > 1.35 * abs(velocity.y))
                 }
                 guard let pull, scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
                 // Let short windows scroll to the final week rather than
                 // intercepting every upward swipe as a request to collapse.
-                if pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
+                if velocity.y < 0 && pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
                     return false
                 }
-                return pull.expanded ? velocity.y < 0 : velocity.y > 0
+                if pull.moving { return true }
+                return velocity.y > 0 ? !pull.expanded : pull.expanded || onCalendar
             }
 
             @objc private func handleCalendarPan(_ gesture: UIPanGestureRecognizer) {
                 let translation = gesture.translation(in: window)
                 if horizontal {
                     if pagingTabs { tabPan?(gesture); return }
-                    if gesture.state == .ended && abs(translation.x) > 26 { page?(translation.x) }
+                    if gesture.state == .ended, let pull, pull.visible,
+                       CalendarTravel.commitsDay(translation.x, velocity: gesture.velocity(in: window).x) {
+                        page?(translation.x)
+                    }
                     return
                 }
                 let dy = translation.y
                 switch gesture.state {
-                case .began, .changed: pull?.drag(dy, reduced: reduced)
-                case .ended: pull?.finish(dy, reduced: reduced)
-                case .cancelled, .failed: pull?.finish(0, reduced: reduced)
+                case .began:
+                    tracking = pull?.begin() == true
+                    if tracking { pull?.drag(dy, reduced: reduced) }
+                case .changed:
+                    if tracking { pull?.drag(dy, reduced: reduced) }
+                case .ended:
+                    if tracking { pull?.finish(dy, velocity: gesture.velocity(in: window).y, reduced: reduced) }
+                    tracking = false
+                case .cancelled, .failed:
+                    if tracking { pull?.cancel(reduced: reduced) }
+                    tracking = false
                 default: break
                 }
             }
@@ -303,12 +317,18 @@ struct WeekStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var direction
     private let calendar = Calendar.current
+    static func shifted(_ date: Date, step: Int, expanded: Bool) -> Date? {
+        let calendar = Calendar.current
+        let unit: Calendar.Component = expanded ? .month : .weekOfYear
+        guard let next = calendar.date(byAdding: unit, value: step, to: date) else { return nil }
+        if !expanded, let week = calendar.dateInterval(of: .weekOfYear, for: next) {
+            return week.contains(.now) ? .now : week.start
+        }
+        return next
+    }
+
     private func shift(_ step: Int) {
-        let unit: Calendar.Component = pull.expanded ? .month : .weekOfYear
-        guard let next = calendar.date(byAdding: unit, value: step, to: date) else { return }
-        if !pull.expanded, let week = calendar.dateInterval(of: .weekOfYear, for: next) {
-            choose(week.contains(.now) ? .now : week.start)
-        } else { choose(next) }
+        if let next = Self.shifted(date, step: step, expanded: pull.expanded) { choose(next) }
     }
 
     private func cell(_ value: Date, busy: Bool, visible: Bool) -> some View {
@@ -395,11 +415,7 @@ struct WeekStrip: View {
                 }.buttonStyle(Press()).accessibilityLabel(next).help(next)
             #endif
         }.contentShape(Rectangle())
-            #if os(iOS)
-                .background(CalendarPan(pull: pull, reduced: reduced) { dx in
-                    shift((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
-                })
-            #else
+            #if os(macOS)
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 12, coordinateSpace: .global)
                     .onChanged { drag in

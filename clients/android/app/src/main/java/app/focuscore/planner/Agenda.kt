@@ -288,7 +288,7 @@ class Agenda : Surfaces() {
             }
             isClickable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            catchSlide = { focusSlide.takeIf { showingTimer && it.closing } }
+            catchSlide = { focusSlide.takeIf { showingTimer && startBounds == null && it.inFlight } }
             pull = {
                 if (!immersive || focusScroll?.canScrollVertically(-1) == true) null
                 else {
@@ -319,6 +319,7 @@ class Agenda : Surfaces() {
         }) { visible ->
             val shared = visible < 1f && startBounds == null && anchored()
             if (shared) plan.player.animate().cancel()
+            if (shared) plan.player.translationY = 0f
             plan.player.alpha = if (shared) 0f else 1f
             plan.dock.alpha = if (shared) (1f - 3f * visible).coerceAtLeast(0f) else 1f
             focusPanel.place(if (shared) visible else 1f)
@@ -686,11 +687,7 @@ class Agenda : Surfaces() {
 
     private fun planner(plan: Plan) =
         PlanFrame(this, plan.pager, plan.bar, plan.undo, plan.actions, plan.player, plan.dock).apply {
-            plannerInsets({ plan.capture.field.hasFocus() }) { left, top, right, bottom ->
-                setPadding(left, top, right, bottom)
-                // Recover the dock when system Back closes the keyboard but leaves input focus.
-                plan.dock.visibility = if (compactHeight || bottom > dp(100)) View.GONE else View.VISIBLE
-            }
+            plannerInsets({ plan.capture.field.hasFocus() }, ::applyInsets)
         }
 
     private fun canSwipeTab(x: Float, y: Float): Boolean {
@@ -889,10 +886,26 @@ class Agenda : Surfaces() {
     }
 
     private fun showCalendar(open: Boolean) {
-        calendarOpen = open
-        if (!open) monthOpen = false
         plan.scroll.scrollTo(0, 0)
-        draw()
+        val day = plan.pane(PlanTab.Day).scroll
+        val strip = day.strip
+        if (!open && strip != null) {
+            strip.settleFold(false) {
+                if (day.strip === strip) {
+                    calendarOpen = false
+                    monthOpen = false
+                    draw()
+                }
+            }
+        } else {
+            calendarOpen = open
+            if (!open) monthOpen = false
+            draw()
+            if (open) day.strip?.apply {
+                fold(0f)
+                settleFold(true)
+            }
+        }
     }
 
     fun startPomodoro(minutes: Int = Design.defaultMinutes) = startTimer(command("free").put("minutes", minutes), "")
@@ -1104,6 +1117,13 @@ class Agenda : Surfaces() {
                 plan.root.visibility = View.VISIBLE
             }
         }
+        val priorClock = focusPanel.findViewWithTag<View>("session-clock")
+        val timeChanged = !switching && !changed && showingTimer && focusScroll != null &&
+            (priorClock != null) == focusPrefs.getBoolean(hideFocusDigits, false)
+        val recenter = if (timeChanged && ValueAnimator.areAnimatorsEnabled()) PhoneMotion(focusPanel).apply {
+            remember("session-caption", focusPanel.findViewWithTag("session-caption"))
+        } else null
+        val oldScroll = if (!switching && !changed) focusScroll?.scrollY ?: 0 else 0
         focusPanel.removeAllViews()
         focusScroll = null
         if (immersive) {
@@ -1136,6 +1156,16 @@ class Agenda : Surfaces() {
             focusScroll = content
             insetFocusContent()
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+            if (oldScroll > 0) content.post { if (content === focusScroll) content.scrollTo(0, oldScroll) }
+            if (recenter != null) {
+                recenter.moveAfterLayout { content.findViewWithTag(it) }
+                content.findViewWithTag<View>("session-clock")?.revealControl(dp(6))
+                content.findViewWithTag<View>("session-rail")?.revealControl()
+            }
+            if (!switching && !changed && (phaseChanged || timeChanged)) {
+                content.findViewWithTag<View>("session-phase")?.revealControl(dp(4))
+                if (phaseChanged) content.findViewWithTag<View>(TimerAction.Toggle)?.emphasizePhase()
+            }
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
             if (switching) {
                 if (lifting) slide.drag(1f, false)
@@ -1200,8 +1230,10 @@ class Agenda : Surfaces() {
             surface.scroll.scrollTo(0, 0)
         }
         val hasCapture = destination == PlanTab.Day || destination == PlanTab.Inbox
+        val returnToCapture = surface.actions.visibility == View.GONE && changed && !switching && s == null
         surface.actions.visibility = if (hasCapture && (s == null || surface.capture.field.hasFocus()))
             View.VISIBLE else View.GONE
+        if (returnToCapture && surface.actions.visibility == View.VISIBLE) surface.actions.revealControl(dp(10))
         val addLabel = addLabel(destination)
         // A tab switch on the same published snapshot only changes where Add
         // goes. Leave the clock, ring and keyboard targets attached.
@@ -1223,7 +1255,11 @@ class Agenda : Surfaces() {
             } else {
                 surface.player.addView(timer(state, s, clock, addLabel, phaseChanged && !entering, { edit() }) { expandTimer() })
             }
-            if (changed && !switching) surface.player.arrive()
+            if (changed && !switching) surface.player.revealControl(dp(10))
+            if (phaseChanged && !entering && active != null) {
+                surface.player.findViewWithTag<View>("session-phase")?.revealControl(dp(3))
+                surface.player.findViewWithTag<View>(TimerAction.Toggle)?.emphasizePhase()
+            }
         } else if (s != null) {
             surface.clock?.onGoal = null
             surface.clock?.onTick = null
@@ -1498,6 +1534,10 @@ class Agenda : Surfaces() {
         val layout = ListLayout(day, selected, today, collapsed, earlierOpen, active, next, allDone, done, finishedMinutes, previews,
             tasks.map { it.getString("id") to it.getString("version") })
         val rebuild = layout != surface.layout
+        val moves = if (rebuild && animate && previous?.day == day && list.isShown &&
+            ValueAnimator.areAnimatorsEnabled()) PhoneMotion(list).apply {
+            for (row in rowCache.values) remember(row.task.getString("id"), row.view)
+        } else null
         if (rebuild) {
             // Keep Pip in place when the user folds or unfolds the rows.
             if (finishedMinutes != null && previous?.day == day && previous.finishedMinutes == finishedMinutes) {
@@ -1594,7 +1634,7 @@ class Agenda : Surfaces() {
                     gap = if (dense) 2 else if (completed || earlier) 8 else 22,
                 )
             if ((completed || earlier) && foldedGroup) continue
-            val group = surface.sections.getOrPut(heading) { column() }
+            val group = surface.sections.getOrPut(heading) { column().apply { clipChildren = false } }
             for ((index, task) in items.withIndex()) {
                 val id = task.getString("id")
                 val preview = id in previews
@@ -1644,6 +1684,10 @@ class Agenda : Surfaces() {
             }, gap = 8)
         })
         rowCache.keys.retainAll(keys)
+        if (moves != null) {
+            val rows = rowCache.values.associate { it.task.getString("id") to it.view }
+            moves.moveAfterLayout(rows::get)
+        }
     }
 
     private val denseRows get() = resources.configuration.run { screenWidthDp < 350 || fontScale > 1.15f }

@@ -26,7 +26,8 @@ internal class BackMotion(
         folding = openCalendar()
         folding?.let {
             it.interrupt()
-            start = it.progress
+            it.stopFold()
+            start = if (it.expanded) it.progress else it.alpha
             return
         }
         val pane = slide ?: return
@@ -39,7 +40,7 @@ internal class BackMotion(
         val progress = backEvent.progress.coerceIn(0f, 1f)
         folding?.let {
             if (it.expanded) it.reveal(start * (1 - progress))
-            else it.alpha = 1 - progress
+            else it.fold(start * (1 - progress))
             return
         }
         tabs()?.let {
@@ -55,8 +56,9 @@ internal class BackMotion(
     override fun onBackCancelled() {
         folding?.let {
             folding = null
-            it.alpha = 1f
-            if (it === openCalendar()) it.settle(it.expanded)
+            if (it === openCalendar()) {
+                if (it.expanded) it.settle(true) else it.settleFold(true)
+            }
             return
         }
         tabs()?.cancelDrag()
@@ -66,13 +68,12 @@ internal class BackMotion(
     override fun onBackInvoked() {
         if (slide?.closing == true) return
         // The destination owns the rest of the motion, starting at the current offset.
-        folding?.alpha = 1f
         folding = null
         commit()
     }
 
     fun reset() {
-        folding?.alpha = 1f
+        folding?.fold(1f)
         folding = null
         slide?.reset()
         clearPreview()

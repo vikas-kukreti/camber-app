@@ -17,6 +17,51 @@ enum Destination: String, CaseIterable {
 }
 
 #if os(iOS)
+    private struct RowNamespace: EnvironmentKey {
+        static let defaultValue: Namespace.ID? = nil
+    }
+
+    private extension EnvironmentValues {
+        var rowNamespace: Namespace.ID? {
+            get { self[RowNamespace.self] }
+            set { self[RowNamespace.self] = newValue }
+        }
+    }
+
+    // A namespace per page keeps a real task separate from its representations
+    // on the other mounted tabs. Only realized lazy rows participate.
+    struct AgendaMoves: ViewModifier {
+        let sections: AgendaSections
+        let earlier: Bool
+        let completed: Bool
+        let enabled: Bool
+        @Namespace private var namespace
+
+        private var groups: [[String]] {
+            guard enabled else { return [] }
+            if !sections.upcoming.isEmpty {
+                return sections.upcoming.map { [$0.id] + $0.rows.map(\.id) }
+            }
+            return [sections.open.map(\.id), earlier ? sections.earlier.map(\.id) : [],
+                    completed ? sections.completed.map(\.id) : []]
+        }
+
+        func body(content: Content) -> some View {
+            content.environment(\.rowNamespace, namespace)
+                .animation(enabled ? .smooth(duration: 0.26) : nil, value: groups)
+        }
+    }
+
+    struct RowMove: ViewModifier {
+        let id: String
+        @Environment(\.rowNamespace) private var namespace
+        func body(content: Content) -> some View {
+            if let namespace {
+                content.matchedGeometryEffect(id: id, in: namespace, properties: .position)
+            } else { content }
+        }
+    }
+
     private struct DockBounds: PreferenceKey {
         static let defaultValue: [Destination: Anchor<CGRect>] = [:]
         static func reduce(value: inout [Destination: Anchor<CGRect>], nextValue: () -> [Destination: Anchor<CGRect>]) {

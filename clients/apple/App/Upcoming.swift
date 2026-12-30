@@ -32,7 +32,11 @@ struct UpcomingList: View {
                         header(date, count: day.rows.count, minutes: day.minutes)
                             .padding(.top, day.id == days.first?.id ? 0 : 12)
                         ForEach(day.rows) { row in
-                            taskRow(row, day: day, date: date).id(row.id)
+                            taskRow(row, day: day, date: date)
+                                #if os(iOS)
+                                .modifier(RowMove(id: row.id))
+                                #endif
+                                .id(row.id)
                         }
                     }
                 }
