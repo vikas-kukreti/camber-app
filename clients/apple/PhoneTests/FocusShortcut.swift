@@ -46,7 +46,7 @@ final class FocusShortcutTests: XCTestCase {
                         file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let matches = enabledButtons(app, label)
         if let target = settledTarget(matches, timeout: timeout, fits: fits) { return target }
-        capture(app, "missing-\(label)")
+        captureFailure(app, "missing-\(label)")
         XCTFail("No settled, enabled, hittable button named \(label)", file: file, line: line)
         return matches.firstMatch
     }
@@ -175,6 +175,26 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    private func captureFailure(_ app: XCUIApplication, _ name: String) {
+        capture(app, name)
+        // The tree alone can't distinguish a covered planner from a blocked
+        // dock. Probe the header, page, player and tabs without sending taps.
+        let labels = ["Search open tasks", "Previous week", "Back to plan", "Resume", "End session",
+                      "Timer options", "Open Today", "Open Inbox", "Open Upcoming", "Open Progress"]
+        let matches = app.buttons.matching(NSPredicate(format: "label IN %@ OR label BEGINSWITH 'Paused'",
+                                                       labels as NSArray))
+        let rows = matches.allElementsBoundByIndex.compactMap { target -> String? in
+            guard target.exists else { return nil }
+            return "\(target.label) \(target.frame) enabled=\(target.isEnabled) " +
+                "selected=\(target.isSelected) hittable=\(target.isHittable)"
+        }
+        let hits = XCTAttachment(string: rows.joined(separator: "\n"))
+        hits.name = "\(name)-hit-targets"
+        hits.lifetime = .keepAlways
+        add(hits)
+    }
+
+    @MainActor
     func testPreferredTimer() {
         checkShortcut(enlarged: false, countUp: false)
     }
@@ -251,7 +271,7 @@ final class FocusShortcutTests: XCTestCase {
     func testEnlargedCountUpSummaryClearance() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments += ["-enlarged", "-countUp"]
+        app.launchArguments += ["-enlarged", "-countUp", "-holdTimeSaved"]
         app.launch()
         let prefix = "320pt-enlarged-count-up-summary"
         button(app, "Start focus, Count up without a task", timeout: 10).tap()
@@ -261,13 +281,21 @@ final class FocusShortcutTests: XCTestCase {
         let end = button(app, "End session")
         let action = app.buttons["Count up"]
         end.tap()
+        let saved = app.staticTexts["Time saved"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertTrue(waitUntil { action.exists })
+        let initialNotice = saved.frame
         let initialBottom = action.frame.maxY
         capture(app, "\(prefix)-01-saved")
         scrollContent(app)
 
-        // Time saved lasts six seconds. Read every bound from one native
-        // snapshot so notice expiry cannot turn an overlap into a pass.
+        // Wait for deceleration to finish, then measure all elements in one
+        // snapshot. The same notice must still occupy its original position.
+        guard settledTarget(enabledButtons(app, "Count up"), fits: { $0.maxY < initialBottom }) != nil else {
+            capture(app, "\(prefix)-blocked-action")
+            XCTFail("Count up did not scroll into reach with Time saved present")
+            return
+        }
         let snapshot = try app.snapshot()
         capture(app, "\(prefix)-02-scrolled")
         func flatten(_ node: XCUIElementSnapshot) -> [XCUIElementSnapshot] {
@@ -284,6 +312,8 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertEqual(viewport.height, 568, accuracy: 1)
         let top = try unique(.button, "Search open tasks").maxY
         let notice = try unique(.staticText, "Time saved")
+        XCTAssertEqual(notice.minY, initialNotice.minY, accuracy: 1)
+        XCTAssertEqual(notice.maxY, initialNotice.maxY, accuracy: 1)
         let entry = try XCTUnwrap(nodes.first { $0.identifier == "capture.entry" }).frame
         let summaries = nodes.filter { $0.elementType == .staticText && $0.label.hasSuffix(" focused today") }
         XCTAssertEqual(summaries.count, 1)
@@ -333,7 +363,7 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(clock).count, 0)
         capture(app, "320pt-enlarged-preparation-hidden")
         button(app, "Back to plan").tap()
-        _ = button(app, "Open Today")
+        XCTAssertTrue(button(app, "Open Today").isSelected)
         XCTAssertFalse(app.buttons["Back to plan"].exists)
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == 'Paused before focus'")).count, 1)
         XCTAssertEqual(app.descendants(matching: .any).matching(clock).count, 0)
@@ -474,6 +504,30 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    private func checkCompactNavigation(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
+        let paused = readout.firstMatch.label
+        for (destination, previous) in [("Today", "Upcoming"), ("Upcoming", "Today")] {
+            let name = "\(prefix)-09-compact-\(destination)"
+            let label = "Open \(destination)"
+            button(app, label).tap()
+            let selected = enabledButtons(app, label).matching(NSPredicate(format: "isSelected == YES"))
+            let prior = app.buttons["Open \(previous)"]
+            guard settledTarget(selected) != nil,
+                  prior.exists, !prior.isSelected,
+                  waitUntil({ app.buttons["Previous week"].exists == (destination == "Upcoming") }),
+                  !app.buttons["Back to plan"].exists,
+                  readout.count == 1, readout.firstMatch.label == paused else {
+                captureFailure(app, "\(name)-failed")
+                XCTFail("Expected \(destination) with the same paused compact timer")
+                return
+            }
+            if destination == "Upcoming" { _ = button(app, "Previous week") }
+            _ = button(app, "Resume")
+            capture(app, name)
+        }
+    }
+
+    @MainActor
     private func checkMenu(_ choice: String, minutes: Int, name: String, enlarged: Bool = false, custom: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -555,7 +609,9 @@ final class FocusShortcutTests: XCTestCase {
         if minutes == 5 {
             let readout = app.buttons.matching(NSPredicate(format: "label ENDSWITH ' remaining'"))
             XCTAssertEqual(readout.count, 1)
+            checkCompactNavigation(app, prefix: prefix, readout: readout)
             guard let compact = settledTarget(readout) else {
+                captureFailure(app, "\(prefix)-09-blocked-readout")
                 XCTFail("Compact readout is not hittable")
                 return
             }

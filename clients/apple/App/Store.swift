@@ -703,6 +703,11 @@ final class Store: ObservableObject {
             return
         }
         notice = value
+        #if os(iOS) && targetEnvironment(simulator) && FOCUS_SHORTCUT_TEST
+        // Keep the real banner in place across the clearance test's two
+        // accessibility snapshots, even on a slow simulator.
+        if value.message == "Time saved", ProcessInfo.processInfo.arguments.contains("-holdTimeSaved") { return }
+        #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             if self?.notice?.id == value.id { self?.notice = nil }
         }

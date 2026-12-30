@@ -550,9 +550,10 @@ private struct PlayerLayer: ViewModifier {
     let active: Bool
 
     func body(content: Content) -> some View {
-        content.disabled(!active).allowsHitTesting(active)
+        content.disabled(!active)
             .accessibilityElement(children: active ? .contain : .ignore)
             .accessibilityHidden(!active)
+            .allowsHitTesting(active)
     }
 }
 
@@ -1401,17 +1402,21 @@ struct Agenda: View {
                 }
             }.animation(motion, value: store.plan.session == nil)
                 .accessibilityHidden(true).allowsHitTesting(false)
-            if let session = store.plan.session, store.plan.breakPrompt == nil {
+            // A transparent ScrollStage still leaves a screen-sized native
+            // container above the dock. Keep both endpoints through the last
+            // moving frame, then remove the entire expanded layer on landing.
+            if expanded || player.moving, let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
                     .id(session.id)
                     .transition(.identity)
                     .environment(\.liveTimerFace, expanded && !player.moving)
                     .opacity(expanded && (!player.moving || reduceMotion) ? 1 : 0)
-                    .accessibilityAction(.escape) { expanded = false }
+                    .accessibilityAction(.escape) { collapsePlayer(session) }
                     .modifier(PlayerLayer(active: expanded && !player.moving))
             }
             if player.moving {
                 Color.clear.contentShape(Rectangle()).accessibilityHidden(true)
+                    .transition(.identity)
             }
             #endif
         }
@@ -1607,6 +1612,13 @@ struct Agenda: View {
             player.settle(open: true, reduced: reduceMotion)
             expanded = true
         }
+
+        private func collapsePlayer(_ session: Session) {
+            guard player.acceptsControls, expanded, store.current(session) else { return }
+            // Keep the expanded anchors mounted when VoiceOver initiates Back, too.
+            player.settle(open: false, reduced: reduceMotion)
+            expanded = false
+        }
     #endif
 
     private func timerHeader(_ session: Session) -> some View {
@@ -1615,9 +1627,7 @@ struct Agenda: View {
                     BackToPlan { expanded = false }.keyboardShortcut(.cancelAction)
                 #else
                     IconButton(label: Design.backToPlan, symbol: "chevron.down") {
-                        guard player.acceptsControls, expanded, store.current(session) else { return }
-                        player.settle(open: false, reduced: reduceMotion)
-                        expanded = false
+                        collapsePlayer(session)
                     }.keyboardShortcut(.cancelAction)
                         .playerPart(.chevron, full: true)
                 #endif
@@ -1701,24 +1711,14 @@ struct Agenda: View {
                     return .handled
                 }
             #else
-                ScrollStage {
-                    if expanded || player.moving {
-                        timerHeader(session)
-                    } else {
-                        Color.clear.frame(height: Design.mobileTarget)
-                    }
+                ScrollStage(minimumHeaderHeight: Design.mobileTarget) {
+                    timerHeader(session)
                 } footer: {
                     if let notice = store.notice, !notice.completed {
                         feedback(notice).padding(.bottom, 8)
                     }
                 } pages: { visible in
-                    // Premeasure the actual safe viewport even when collapsed.
-                    // Both sets of anchors are mounted on the first drag frame.
-                    if expanded || player.moving {
-                        timerScroll(session, viewport: visible)
-                    } else {
-                        Color.clear.onChange(of: visible, initial: true) { _, size in player.viewport = size }
-                    }
+                    timerScroll(session, viewport: visible)
                 }
             #endif
         }.background { Design.canvas(scheme).ignoresSafeArea() }
@@ -2424,6 +2424,15 @@ struct Agenda: View {
                         tabPages(size: visible)
                     } else {
                         pane(width: nil, height: visible.height, narrow: visible.width < 375)
+                    }
+                }
+                // Seed the first lift from the same safe bounds as the full
+                // stage, without putting an invisible view above the plan.
+                // During travel the timer's measured viewport takes over.
+                .onChange(of: store.plan.session != nil && !expanded && !player.moving ? available.size : nil,
+                          initial: true) { _, size in
+                    if let size {
+                        player.viewport = CGSize(width: size.width, height: max(0, size.height - Design.mobileTarget))
                     }
                 }
             }.tint(accent).foregroundStyle(Design.ink(scheme))
