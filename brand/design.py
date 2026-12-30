@@ -43,9 +43,11 @@ def validate(colors, palette, focus):
                 check(palette[role][mode], palette[background][mode])
             check(accent, palette[background][mode])
         check(accent, palette["selection"][mode])
-        for end in ("featuredField", "featuredEnd"):
-            for role in ("featuredInk", "featuredDetail", "featuredSignal"):
-                check(palette[role][mode], palette[end][mode])
+        featured = palette["featuredField"][mode]
+        if featured != colors["primary"] or contrast(featured, palette["taskField"][1]) > 1.01:
+            raise ValueError("Up next and the icon must match the lightness of dark task rows")
+        for role in ("featuredInk", "featuredDetail", "featuredSignal"):
+            check(palette[role][mode], featured)
         check(palette["taskPlayInk"][mode], palette["taskPlay"][mode])
         check(palette["ink"][mode], palette["selection"][mode])
         check(palette["muted"][mode], palette["selection"][mode])

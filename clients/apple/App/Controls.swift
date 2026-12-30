@@ -1093,11 +1093,9 @@ struct TaskRow: View {
 
     @ViewBuilder private func surface<Content: View>(_ content: Content) -> some View {
         if featured {
-            let gradient = LinearGradient(colors: [Design.featuredField(scheme), Design.featuredEnd(scheme)],
-                                          startPoint: .leading, endPoint: .trailing)
             content.frame(minHeight: small ? 88 : 110)
                 .background {
-                    RoundedRectangle(cornerRadius: Design.bannerRadius).fill(gradient)
+                    RoundedRectangle(cornerRadius: Design.bannerRadius).fill(Design.featuredField(scheme))
                         .overlay {
                             RoundedRectangle(cornerRadius: Design.bannerRadius)
                                 .fill(Design.featuredSignal(scheme).opacity(hovered ? 0.07 : 0))

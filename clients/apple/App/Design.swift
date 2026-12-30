@@ -45,19 +45,16 @@ enum Design {
         scheme == .dark ? Color(red: 15/255, green: 35/255, blue: 25/255) : Color(red: 235/255, green: 246/255, blue: 238/255)
     }
     static func featuredField(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 3/255, green: 35/255, blue: 19/255) : Color(red: 3/255, green: 35/255, blue: 19/255)
-    }
-    static func featuredEnd(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 12/255, green: 52/255, blue: 31/255) : Color(red: 12/255, green: 52/255, blue: 31/255)
+        scheme == .dark ? Color(red: 3/255, green: 24/255, blue: 12/255) : Color(red: 3/255, green: 24/255, blue: 12/255)
     }
     static func featuredInk(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 244/255, green: 251/255, blue: 246/255) : Color(red: 244/255, green: 251/255, blue: 246/255)
+        scheme == .dark ? Color(red: 221/255, green: 229/255, blue: 223/255) : Color(red: 221/255, green: 229/255, blue: 223/255)
     }
     static func featuredDetail(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 179/255, green: 205/255, blue: 189/255) : Color(red: 179/255, green: 205/255, blue: 189/255)
+        scheme == .dark ? Color(red: 153/255, green: 163/255, blue: 157/255) : Color(red: 153/255, green: 163/255, blue: 157/255)
     }
     static func featuredSignal(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 151/255, green: 230/255, blue: 179/255) : Color(red: 151/255, green: 230/255, blue: 179/255)
+        scheme == .dark ? Color(red: 131/255, green: 213/255, blue: 166/255) : Color(red: 131/255, green: 213/255, blue: 166/255)
     }
     static func focusSignal(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 131/255, green: 213/255, blue: 166/255) : Color(red: 17/255, green: 92/255, blue: 59/255)
