@@ -163,7 +163,10 @@ private struct FocusActions: View {
                     }
                     Button { store.stop(session) } label: {
                         VStack(spacing: 2) {
-                            Text(Design.endSession)
+                            HStack(spacing: 7) {
+                                TransportIcon(symbol: "stop", primary: false)
+                                Text(Design.endSession)
+                            }
                             Text("Keep task open").font(typeSize.formFont(.caption, size: 12))
                         }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                     }.accessibilityLabel(session.stopLabel).help(session.stopLabel)
