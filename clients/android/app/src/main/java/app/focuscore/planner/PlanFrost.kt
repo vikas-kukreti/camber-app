@@ -42,6 +42,7 @@ internal abstract class BarFrame(
     private val scroller: View,
     private val fill: Int,
     protected val fade: Int = host.dp(8),
+    private val tintBlurredFooter: Boolean = true,
 ) : FrameLayout(host) {
     protected abstract val headerBottom: Int
     internal abstract val footerTop: Int
@@ -82,7 +83,6 @@ internal abstract class BarFrame(
         val backdrop = frost?.takeIf {
             canvas.isHardwareAccelerated && child.width > 0 && footerTop > headerBottom + 2 * fade
         }
-        val visibleBottom = backdropBottom
         val result: Boolean
         if (Build.VERSION.SDK_INT >= 31 && backdrop != null) {
             val recording = backdrop.begin(width, height)
@@ -91,26 +91,33 @@ internal abstract class BarFrame(
             } finally {
                 backdrop.end()
             }
-            backdrop.draw(canvas, child.left, child.right, headerBottom, footerTop, visibleBottom)
+            backdrop.draw(canvas, child.left, child.right, headerBottom, footerTop, backdropBottom)
         } else {
             result = super.drawChild(canvas, child, drawingTime)
         }
-        // The same treatment reaches both physical edges, including the
-        // gesture area. Software and increased contrast use opaque canvas.
-        wash.alpha = if (backdrop == null) 255 else 198
+        drawBarOverlays(canvas, blurred = backdrop != null)
+        return result
+    }
+
+    internal fun drawBarOverlays(canvas: Canvas, blurred: Boolean) {
+        val visibleBottom = backdropBottom
+        wash.alpha = if (blurred) 198 else 255
         canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), wash)
         above.alpha = wash.alpha
         above.setBounds(0, headerBottom, width, headerBottom + fade)
         above.draw(canvas)
-        below.alpha = wash.alpha
-        below.setBounds(0, footerTop - fade, width, footerTop)
-        below.draw(canvas)
-        canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), visibleBottom.toFloat(), wash)
+        // The plan's live blur continues untinted through the gesture inset.
+        // Without blur, opaque canvas keeps the controls legible.
+        if (!blurred || tintBlurredFooter) {
+            below.alpha = wash.alpha
+            below.setBounds(0, footerTop - fade, width, footerTop)
+            below.draw(canvas)
+            canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), visibleBottom.toFloat(), wash)
+        }
         if (visibleBottom < height) {
             wash.alpha = 255
             canvas.drawRect(0f, visibleBottom.toFloat(), width.toFloat(), height.toFloat(), wash)
         }
-        return result
     }
 }
 

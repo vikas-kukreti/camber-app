@@ -21,7 +21,7 @@ internal class PlanFrame(
     private val actions: ViewGroup,
     player: TimerHandle,
     private val dock: PlanDock,
-) : BarFrame(host, pager, host.paper) {
+) : BarFrame(host, pager, host.paper, tintBlurredFooter = false) {
     private val gutter = host.dp(Design.mobileGutter)
     private val lower = listOf(dock, player, actions, undo)
     override var headerBottom = 0
@@ -101,7 +101,7 @@ internal class PlanFrame(
     }
 
     // Slide the measured row behind the stationary dock. Only its exposed
-    // height contributes to the blur, tint, touch shield and notice position.
+    // height contributes to the blur, touch shield and notice position.
     private fun placeCapture() {
         val exposed = if (captureAvailable) (actions.measuredHeight * captureFraction).roundToInt() else 0
         // Keep both drawing and hit bounds above the dock. Children retain
