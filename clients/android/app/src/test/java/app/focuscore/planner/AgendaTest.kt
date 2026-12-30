@@ -729,6 +729,34 @@ class AgendaTest {
         }
     }
 
+    private fun checkDurationTabs(page: PlannerPage) {
+        val stack = page.parent as ViewGroup
+        val controls = page.tree().toList()
+        fun text(name: String) = controls.single { it is TextView && it.text.toString() == name }
+        fun action(name: String) = controls.single { it.contentDescription == name }
+        val expected = buildList<View> {
+            add(text("Cancel"))
+            add(controls.single { it.contentDescription?.toString()?.startsWith("Focus on: ") == true })
+            add(text("Countdown"))
+            add(text("Count up"))
+            add(action("Subtract 5 minutes"))
+            add(action("Focus minutes"))
+            add(action("Add 5 minutes"))
+            for (minutes in Design.focusPresets) add(text("$minutes min"))
+            add(text("Skip breaks this session"))
+            add(checkNotNull(page.fieldAction))
+        }.filter { it.isShown && it.isEnabled }
+        val finder = android.view.FocusFinder.getInstance()
+        for (direction in listOf(View.FOCUS_FORWARD, View.FOCUS_BACKWARD)) {
+            assertEquals(expected, stack.getFocusables(direction))
+            val route = if (direction == View.FOCUS_FORWARD) expected else expected.reversed()
+            for ((index, control) in route.withIndex()) {
+                assertEquals("direction $direction from $control", route[(index + 1) % route.size],
+                    finder.findNextFocus(stack, control, direction))
+            }
+        }
+    }
+
     @Test
     @Config(qualifiers = "w320dp-h780dp-mdpi")
     fun enlargedFocusFormRevealsErrorsAndScrollsPastSkipBreaksWithTheKeyboard() {
@@ -774,19 +802,7 @@ class AgendaTest {
                 assertFalse(opener.isImportantForAccessibility)
                 assertTrue(input.isImportantForAccessibility)
                 val sheet = page.tree().toSet()
-                for (direction in listOf(View.FOCUS_FORWARD, View.FOCUS_BACKWARD)) {
-                    val focusable = stack.getFocusables(direction)
-                    assertTrue(input in focusable && focusable.all { it in sheet && it !== page })
-                    val finder = android.view.FocusFinder.getInstance()
-                    val stops = mutableSetOf<View>()
-                    var current: View = input
-                    while (stops.add(current)) {
-                        current = checkNotNull(finder.findNextFocus(stack, current, direction))
-                        assertTrue("Unexpected sheet stop: $current", current in focusable && current !== page)
-                    }
-                    assertEquals(input, current)
-                    assertTrue(skip in stops)
-                }
+                checkDurationTabs(page)
                 val accessible = arrayListOf<View>()
                 stack.addChildrenForAccessibility(accessible)
                 assertTrue(accessible.isNotEmpty() && accessible.all { it in sheet })
@@ -824,6 +840,68 @@ class AgendaTest {
         } finally {
             controller.pause().stop().destroy()
             RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    fun durationTabsReturnToTaskChoiceAfterNestedCancelAndSelection() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            until { host.app.view != null && root.tree().any { it.isShown && it.contentDescription == Design.focusDuration } }
+            val opener = root.tree().first { it.isShown && it.contentDescription == Design.focusDuration }
+            assertTrue(opener.requestFocusFromTouch())
+            val live = checkNotNull(host.app.view)
+            val task = JSONObject().put("id", "trip").put("title", "Plan summer trip").put("done", false)
+                .put("day", LocalDate.now().toString()).put("minutes", 25).put("repeat", "none")
+            try {
+                host.app.view = JSONObject(live.toString()).put("tasks", JSONArray().put(task)).put("rest", 5)
+                opener.performClick()
+            } finally {
+                host.app.view = live
+            }
+            val page = checkNotNull(host.currentPage)
+            fun mode(name: String) {
+                page.tree().single { it is TextView && it.text.toString() == name }.performClick()
+                main.idleFor(Duration.ofMillis(400))
+                checkDurationTabs(page)
+            }
+            mode("Count up")
+            mode("Countdown")
+            val input = page.tree().filterIsInstance<EditText>().single()
+            input.setText("1")
+            checkDurationTabs(page)
+            val choice = page.tree().single { it.contentDescription == "Focus on: Without a task" }
+            assertTrue(choice.requestFocusFromTouch())
+            for (select in listOf(false, true)) {
+                choice.performClick()
+                main.idleFor(Duration.ofMillis(400))
+                val dialog = ShadowAlertDialog.getLatestAlertDialog()
+                val window = checkNotNull(dialog.window).decorView as ViewGroup
+                val cancel = dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)
+                val list = checkNotNull(dialog.listView)
+                assertTrue(dialog.isShowing && list.requestFocusFromTouch())
+                for (direction in listOf(View.FOCUS_FORWARD, View.FOCUS_BACKWARD)) {
+                    val finder = android.view.FocusFinder.getInstance()
+                    assertEquals(cancel, finder.findNextFocus(window, list, direction))
+                    assertEquals(list, finder.findNextFocus(window, cancel, direction))
+                }
+                if (select) shadowOf(dialog).clickOnItem(1) else cancel.performClick()
+                main.idle()
+                assertFalse(dialog.isShowing)
+                assertEquals(choice, root.findFocus())
+                assertEquals(if (select) "Focus on: Plan summer trip" else "Focus on: Without a task",
+                    choice.contentDescription)
+                if (!select) assertEquals("1", input.text.toString())
+                checkDurationTabs(page)
+            }
+            page.cancel()
+            until { host.currentPage == null }
+            assertEquals(opener, root.findFocus())
+        } finally {
+            controller.pause().stop().destroy()
         }
     }
 

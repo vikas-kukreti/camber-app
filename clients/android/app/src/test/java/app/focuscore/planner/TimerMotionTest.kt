@@ -255,51 +255,81 @@ class TimerMotionTest {
             val clock = player.findViewWithTag<SessionClock>("session-clock")
             val rail = player.findViewWithTag<TimerRail>("session-rail")
             val row = phase.parent as ViewGroup
-            for (label in listOf(phase, clock)) {
-                assertEquals(1, label.lineCount)
-                assertTrue("${label.text} at $opening: y=${label.y}, h=${label.height}, row=${row.height}",
-                    label.y >= 0 && label.y + label.height <= row.height)
-            }
-            assertTrue(row.bottom < rail.y && rail.alpha == 1f)
-            panel.place(opening)
-            fun ink(key: String): Rect {
-                val parts = listOf(player, panel).map { it.findViewWithTag<View>(key) }
-                val alphas = parts.map { it.alpha }
-                // Compare adjacent draws of the same frame. Restoring a TextView's
-                // alpha can change antialiasing on its next software draw, so a
-                // shared reference can count clock pixels as part of the rail.
-                draw(pixels)
-                try {
-                    parts.forEach { it.alpha = 0f }
-                    draw(base)
-                } finally {
-                    parts.forEachIndexed { i, view -> view.alpha = alphas[i] }
-                }
-                return changedPixels(pixels, base, width)
-            }
-            val track = ink("session-rail")
-            val label = ink("session-phase")
-            val reading = ink("session-clock")
-            assertTrue("phase $label at $opening", label.height() >= host.dp(8))
-            assertTrue("digits $reading at $opening", reading.height() >= host.dp(9))
-            assertTrue("track $track at $opening", track.width() >= host.dp(230))
-            // At this width the controls sit below the rail throughout the drag.
-            // Allow one pixel per edge for the moving round rect's fractional bounds.
             fun bounds(root: ViewGroup, view: View) = Rect(0, 0, view.width, view.height).also {
                 root.offsetDescendantRectToMyCoords(view, it)
+                it.offset(view.translationX.toInt(), view.translationY.toInt())
             }
+            val phaseSlot = bounds(player, phase)
+            val clockSlot = bounds(player, clock)
             val start = bounds(player, rail)
             val end = bounds(panel, panel.findViewWithTag("session-rail"))
+            val slots = "opening=$opening compact '${phase.text}' $phaseSlot '${clock.text}' $clockSlot rail $start"
+            for (label in listOf(phase, clock)) {
+                assertEquals(slots, 1, label.lineCount)
+                assertTrue("$slots row height=${row.height}",
+                    label.y >= 0 && label.y + label.height <= row.height)
+            }
+            assertTrue(slots, phaseSlot.right + host.dp(8) <= clockSlot.left)
+            assertTrue(slots, row.bottom < rail.y && rail.alpha == 1f)
+            panel.place(opening)
+            // Keep the live alpha, clipping and composition of all three parts.
+            // Hiding and restoring adjacent TextViews between probes can include
+            // a sibling's redraw in the measured ink. Instead give each part
+            // one independent color channel in the same pair of native draws.
+            val phases = listOf(phase, panel.findViewWithTag<TextView>("session-phase"))
+            val clocks = listOf(clock, panel.findViewWithTag<SessionClock>("session-clock"))
+            val rails = listOf(rail, panel.findViewWithTag<TimerRail>("session-rail"))
+            val colors = (phases + clocks).associateWith { it.textColors }
+            val tints = rails.associateWith { it.tint }
+            try {
+                colors.keys.forEach { it.setTextColor(Color.BLACK) }
+                rails.forEach { it.tint = Color.BLACK }
+                draw(base)
+                phases.forEach { it.setTextColor(Color.RED) }
+                clocks.forEach { it.setTextColor(Color.GREEN) }
+                rails.forEach { it.tint = Color.BLUE }
+                draw(pixels)
+            } finally {
+                colors.forEach { (view, color) -> view.setTextColor(color) }
+                tints.forEach { (view, color) -> view.tint = color }
+            }
+            val label = Rect()
+            val reading = Rect()
+            val track = Rect()
+            for (i in pixels.indices) {
+                if (pixels[i] == base[i]) continue
+                // A change in glyph coverage can affect all three channels at
+                // an antialiased edge. Attribute only the dominant color gain.
+                val r = Color.red(pixels[i]) - Color.red(base[i])
+                val g = Color.green(pixels[i]) - Color.green(base[i])
+                val b = Color.blue(pixels[i]) - Color.blue(base[i])
+                val part = when {
+                    r > maxOf(0, g, b) -> label
+                    g > maxOf(0, r, b) -> reading
+                    b > maxOf(0, r, g) -> track
+                    else -> continue
+                }
+                val x = i % width
+                val y = i / width
+                part.union(x, y, x + 1, y + 1)
+            }
+            val ink = "$slots; painted '${phase.text}' $label '${clock.text}' $reading rail $track"
+            assertTrue(ink, label.height() >= host.dp(8))
+            assertTrue(ink, reading.height() >= host.dp(9))
+            assertTrue(ink, track.width() >= host.dp(230))
+            // At this width the controls sit below the rail throughout the drag.
+            // Allow one pixel per edge for the moving round rect's fractional bounds.
             fun edge(from: Int, to: Int, actual: Int) {
-                assertEquals("track $track at $opening from $start to $end",
+                assertEquals("$ink; expanded rail $end",
                     from + opening * (to - from), actual.toFloat(), 1f)
             }
             edge(start.left, end.left, track.left)
             edge(start.top, end.top, track.top)
             edge(start.right, end.right, track.right)
             edge(start.bottom, end.bottom, track.bottom)
-            assertFalse("phase and digits overlap at $opening", Rect.intersects(label, reading))
-            assertTrue("digits $reading hit progress $track at $opening", reading.bottom < track.top)
+            assertFalse("phase and digits overlap: $ink", Rect.intersects(label, reading))
+            if (opening == 0f) assertTrue("compact gap: $ink", label.right + host.dp(4) <= reading.left)
+            assertTrue("text hits progress: $ink", maxOf(label.bottom, reading.bottom) < track.top)
         }
         try {
             ShadowUiAutomation.setAnimationScaleCompat(1f)
@@ -307,6 +337,7 @@ class TimerMotionTest {
             update(true)
             val initialHeight = player.height
             assertEquals(0f, player.findViewWithTag<SessionClock>("session-clock").progress, 0f)
+            frame(0f)
             frame(1f)
             frame(.8f)
             update(false)
