@@ -46,10 +46,7 @@ sealed partial class Agenda
         var title = task["title"]!.ToString();
         bool done = (bool)task["done"]!;
         var line = new DockPanel();
-        var check = Btn(TaskMark(done), active ? FinishAction(session!) : () => Toggle(task), Brushes.Transparent);
-        check.Padding = new Thickness(1);
-        AutomationProperties.SetName(check, (active ? "Finish " : done ? "Reopen " : "Complete ") + title);
-        Docked(line, check, Dock.Left);
+        Docked(line, TaskCheck(task, active), Dock.Left);
         var label = Text(title, Design.TaskTitle, done ? Muted : Ink);
         label.MaxHeight = 92;
         label.TextTrimming = TextTrimming.CharacterEllipsis;

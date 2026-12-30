@@ -80,7 +80,7 @@ sealed partial class Agenda
         sidebar.Child = items;
         Button Row(string label, string path, Action action, Page? target = null, string? hint = null)
         {
-            var icon = Glyph(path, Muted, 21);
+            var icon = Glyph(path, Muted, Design.MobileIcon);
             var name = Text(label, Design.Metadata, Muted);
             name.Margin = new Thickness(10, 0, 0, 0);
             var count = Text("", 13, Muted);

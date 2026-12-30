@@ -19,7 +19,7 @@ sealed partial class Agenda
         bool enabled = false;
         Action Slice(int row)
         {
-            const double radius = 32;
+            const double radius = 36;
             var brush = new VisualBrush { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute };
             var sample = new Border
             {
@@ -58,6 +58,7 @@ sealed partial class Agenda
                 Microsoft.Win32.Registry.GetValue(
                     @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                     "EnableTransparency", 1) is not 0;
+            CaptureFill.Opacity = CaptureEdge.Opacity = enabled ? .6 : 1;
             update();
         };
         pane.Loaded += (_, _) => refreshBackdrop();
