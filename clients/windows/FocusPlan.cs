@@ -20,6 +20,16 @@ static class FocusPlan
     public static long Elapsed(JsonNode s, long now) =>
         Math.Max(0, ((long?)s["pause"] ?? now) - (long)s["start"]!);
 
+    public static string DayTotals(IReadOnlyCollection<JsonNode> planned, int overdue)
+    {
+        if (planned.Count == 0 && overdue > 0) return $"{overdue} overdue";
+        var summary = overdue > 0 ? $"{planned.Count} scheduled for today" : $"{planned.Count} open";
+        var minutes = planned.Sum(t => (long)t["minutes"]!);
+        if (minutes > 0) summary += $" · {minutes} min estimated";
+        if (overdue > 0) summary += $" · {overdue} overdue";
+        return summary;
+    }
+
     public static string Preview(JsonNode plan, int minutes, bool skipBreaks = false)
     {
         if (minutes == 0) return "Count up until you stop. No automatic breaks.";

@@ -1,7 +1,10 @@
 #!/usr/bin/env dotnet
 #:include ../PlanNavigation.cs
+#:include ../Design.cs
+#:include ../FocusPlan.cs
 
 using Planner;
+using System.Text.Json.Nodes;
 
 static void Check(bool ok, string scenario)
 {
@@ -56,3 +59,13 @@ var end = new DateTime(2027, 1, 31);
 var month = new PlanLocation(Page.Upcoming, end, end, true);
 Check(month.Browse(1, today).Browse(-1, today).CalendarDate(today) == end,
     "Returning from February restores the selected week");
+
+var untimed = new JsonObject { ["minutes"] = 0L };
+var estimated = new JsonObject { ["minutes"] = 25L };
+Check(FocusPlan.DayTotals([untimed], 2) == "1 scheduled for today · 2 overdue",
+    "Mixed day distinguishes overdue work without adding default estimates");
+Check(FocusPlan.DayTotals([], 2) == "2 overdue", "Overdue work alone never reads as zero open");
+Check(FocusPlan.DayTotals([estimated, untimed], 1) == "2 scheduled for today · 25 min estimated · 1 overdue",
+    "Explicit estimates describe only the selected day's tasks");
+Check(FocusPlan.DayTotals([estimated], 0) == "1 open · 25 min estimated",
+    "A selected Upcoming day keeps its own totals");

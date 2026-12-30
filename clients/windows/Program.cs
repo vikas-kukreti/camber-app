@@ -1027,8 +1027,8 @@ sealed partial class Agenda : Window
             FocusPlan.PromoteSuggestion(planned, day, null,
                 focusSuggestion == null ? SuggestedTask : () => focusSuggestion["task"]?.ToString());
         var firstAction = session == null && page == Page.Today ? planned.FirstOrDefault() : null;
-        var minutes = planned.Sum(t => (long)t["minutes"]!);
-        DayHeader($"{planned.Count} open" + (minutes > 0 ? $" · {minutes} min estimated" : ""), log);
+        // Only Today includes open tasks outside the selected day's plan.
+        DayHeader(FocusPlan.DayTotals(planned, open.Count - planned.Count), log);
         string focused = ShowGoal ? "" : FocusDuration((long)log["total"]!);
         var welcome = list.Count == 0;
         var celebrate = list.Count > 0 && open.Count == 0 && folded;
