@@ -43,6 +43,60 @@ class PlanDockTest {
     }
 
     @Test
+    @Config(application = android.app.Application::class, qualifiers = "w390dp-h844dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun directJumpsFadeTheWholeCaptionInsideTheCapsule() {
+        val scale = RuntimeEnvironment.getFontScale()
+        try {
+            for ((width, font) in listOf(390 to 1f, 320 to 2f)) {
+                RuntimeEnvironment.setFontScale(font)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                    val dock = PlanDock(host) {}.apply {
+                        layoutDirection = direction
+                        measure(View.MeasureSpec.makeMeasureSpec(host.dp(width - 36), View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(host.dp(58), View.MeasureSpec.EXACTLY))
+                        layout(0, 0, measuredWidth, measuredHeight)
+                    }
+                    val tabs = PlanTab.entries.map { dock.getChildAt(it.ordinal) as ViewGroup }
+                    for (from in listOf(PlanTab.Day, PlanTab.Progress)) {
+                        val to = if (from == PlanTab.Day) PlanTab.Progress else PlanTab.Day
+                        dock.transition(from, from, 1f)
+                        val targets = tabs.map { it.left to it.right }
+                        for (step in 0..100) {
+                            val t = step / 100f
+                            dock.transition(from, to, t)
+                            val frame = dock.pill()
+                            assertEquals(targets, tabs.map { it.left to it.right })
+                            for ((i, tab) in tabs.withIndex()) {
+                                val icon = tab.getChildAt(0)
+                                val word = tab.getChildAt(1) as TextView
+                                val left = tab.left + minOf(icon.x, word.x)
+                                val right = tab.left + maxOf(icon.x + icon.width, word.x + word.width)
+                                val room = minOf(left - frame.left, frame.right - right)
+                                val inset = ((frame.width() - icon.width - word.width) / 2)
+                                    .coerceIn(host.dp(4).toFloat(), host.dp(10).toFloat())
+                                val owner = if (step < 50) from else to
+                                val expected = if (i == owner.ordinal) (room / inset).coerceIn(0f, 1f) else 0f
+                                val message = "$width/$direction $from → $to at $step%: ${word.text}"
+                                assertEquals(message, expected, word.alpha, .001f)
+                                if (expected > 0f) {
+                                    assertEquals(View.VISIBLE, word.visibility)
+                                    assertEquals(0, word.layout.getEllipsisCount(0))
+                                }
+                                if (i == owner.ordinal && (step == 0 || step == 100))
+                                    assertEquals(message, 1f, word.alpha, 0f)
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(scale)
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h640dp-night-mdpi")
     fun oneCapsuleFollowsEveryPairWithFullSizeIconsAndWholeWords() {
         val scale = RuntimeEnvironment.getFontScale()
@@ -81,6 +135,10 @@ class PlanDockTest {
                             assertTrue(icon.x >= 0f && icon.x + icon.width <= tab.width)
                             val word = tab.getChildAt(1) as TextView
                             assertEquals(0, word.layout.getEllipsisCount(0))
+                            if (word.alpha > 0f) {
+                                assertTrue(tab.left + minOf(icon.x, word.x) >= frame.left - .01f)
+                                assertTrue(tab.left + maxOf(icon.x + icon.width, word.x + word.width) <= frame.right + .01f)
+                            }
                             listOf(icon, word).filter { it.visibility == View.VISIBLE }.map {
                                 val x = tab.left + it.x
                                 x to x + it.width
@@ -88,8 +146,10 @@ class PlanDockTest {
                         }.sortedBy { it.first }
                         assertTrue(bounds.size <= 5 && bounds.first().first >= 0 && bounds.last().second <= dock.width)
                         assertTrue(bounds.zipWithNext().all { (a, b) -> a.second <= b.first + .01f })
+                        val opacities = tabs.map { it.getChildAt(1).alpha }
                         dock.transition(to, from, 1f - t)
                         assertEquals(frame.centerX(), dock.pill().centerX(), .01f)
+                        tabs.forEachIndexed { i, tab -> assertEquals(opacities[i], tab.getChildAt(1).alpha, .001f) }
                     }
                 }
             }

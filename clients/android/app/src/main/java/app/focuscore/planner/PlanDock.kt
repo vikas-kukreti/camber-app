@@ -28,6 +28,10 @@ internal class PlanDock(
     private val tint = ArgbEvaluator()
     private val gap = host.dp(5)
     private val target = host.dp(Design.mobileTarget)
+    private val compactInset = host.dp(4)
+    private val regularInset = host.dp(10)
+    private var capsuleCenter = 0f
+    private var capsuleHalf = 0f
     private var selected: PlanTab? = null
     private var settling = false
     private var from = PlanTab.Day
@@ -44,7 +48,8 @@ internal class PlanDock(
                 accessibilityDelegate = buttonRole
                 isFocusable = true
                 buttonFocus(accent)
-                pad(if (resources.configuration.fontScale > 1.3f) 4 else 10, 0)
+                val inset = if (resources.configuration.fontScale > 1.3f) compactInset else regularInset
+                setPadding(inset, 0, inset, 0)
                 square(ImageView(host).apply {
                     importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                     setImageDrawable(host.icon(destination.icon, host.muted))
@@ -162,10 +167,13 @@ internal class PlanDock(
         return if (finish >= start) .4f else ((start - word) / (start - finish)).coerceIn(0f, .4f)
     }
 
+    private fun slotEnd(i: Int, travel: Float) =
+        blend(boundary(i + 1, from), boundary(i + 1, to), travel)
+
     private fun layoutTabs(travel: Float) {
         var edge = physical(0f).roundToInt()
         for (i in tabs.indices) {
-            val next = physical(blend(boundary(i + 1, from), boundary(i + 1, to), travel)).roundToInt()
+            val next = physical(slotEnd(i, travel)).roundToInt()
             tabs[i].layout(minOf(edge, next), paddingTop, maxOf(edge, next), paddingTop + target)
             edge = next
         }
@@ -173,6 +181,10 @@ internal class PlanDock(
 
     private fun place(layout: Boolean = false) {
         if (width == 0) return
+        // A direct jump moves the capsule farther than either icon. Use the
+        // same logical edges for the caption fade and the painted selection.
+        capsuleCenter = blend(center(from.ordinal, from), center(to.ordinal, to))
+        capsuleHalf = blend(tabs[from.ordinal].measuredWidth * .5f, tabs[to.ordinal].measuredWidth * .5f)
         // Interpolate the whole row together so no icon reverses or jumps
         // when a large caption hands its space to the next one.
         val leave = captionTravel(from, to)
@@ -198,22 +210,32 @@ internal class PlanDock(
             icon.x = physical(x) - tab.left - icon.width * .5f
             label.x = physical(x + (icon.width + label.width) * .5f) - tab.left - label.width * .5f
             icon.drawable?.setTint(tint.evaluate(emphasis, host.muted, host.accent) as Int)
-            val opacity = (emphasis * 2.5f - 1.5f).coerceIn(0f, 1f)
-            label.alpha = opacity
-            label.visibility = if (opacity == 0f) INVISIBLE else VISIBLE
+            val handoff = emphasis * 2.5f - 1.5f
+            if (handoff <= 0f) {
+                label.visibility = INVISIBLE
+                label.alpha = 0f
+                continue
+            }
+            label.visibility = VISIBLE
+            // Include the gap in the full word width. The visual slot follows
+            // the icons even when the hit targets stay fixed under a finger.
+            val start = x - icon.width * .5f
+            val end = start + icon.width + label.width
+            val clearance = minOf(start - (capsuleCenter - capsuleHalf),
+                capsuleCenter + capsuleHalf - end, slotEnd(i, travel) - end)
+            val inset = (capsuleHalf - (icon.width + label.width) * .5f)
+                .coerceIn(compactInset.toFloat(), regularInset.toFloat())
+            label.alpha = minOf(handoff, (clearance / inset).coerceAtLeast(0f))
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val a = tabs[from.ordinal]
-        val b = tabs[to.ordinal]
         val radius = (height - paddingTop - paddingBottom) / 2f
         // The pager already eased this fraction. One uninterrupted capsule
         // follows it even when the page pair spans the whole dock.
-        val x = physical(blend(center(from.ordinal, from), center(to.ordinal, to)))
-        val half = blend(a.measuredWidth.toFloat(), b.measuredWidth.toFloat()) * .5f
-        canvas.drawRoundRect(x - half, paddingTop.toFloat(), x + half,
+        val x = physical(capsuleCenter)
+        canvas.drawRoundRect(x - capsuleHalf, paddingTop.toFloat(), x + capsuleHalf,
             (height - paddingBottom).toFloat(), radius, radius, pill)
     }
 }
