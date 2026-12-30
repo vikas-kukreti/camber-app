@@ -105,9 +105,10 @@ struct PlannerApp: App {
         #else
             WindowGroup {
                 #if FOCUS_SHORTCUT_TEST
+                let enlarged = ProcessInfo.processInfo.arguments.contains("-enlarged")
                 MobileAgenda(store: store)
-                    .frame(width: 320)
-                    .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-enlarged") ? .accessibility3 : .large)
+                    .frame(width: 320, height: enlarged ? 568 : nil)
+                    .dynamicTypeSize(enlarged ? .accessibility3 : .large)
                 #else
                 MobileAgenda(store: store)
                     .task { await PreviewUpdates.check() }
@@ -549,9 +550,10 @@ private struct PlayerLayer: ViewModifier {
     let active: Bool
 
     func body(content: Content) -> some View {
-        content.disabled(!active).allowsHitTesting(active)
+        content.disabled(!active)
             .accessibilityElement(children: active ? .contain : .ignore)
             .accessibilityHidden(!active)
+            .allowsHitTesting(active)
     }
 }
 
@@ -751,6 +753,10 @@ private struct QuickCapture<Trailing: View>: View {
                     entry(task)
                     trailing().opacity(fades.timer)
                 }
+                // Keep tab visibility and row-level accessibility modifiers on
+                // the row, even when the native field and menu have their own
+                // containers and the clock is the only plain SwiftUI button.
+                .accessibilityElement(children: .contain)
             #else
                 if !blank {
                     preview(task).padding(.horizontal, Design.groupInset)
@@ -1177,6 +1183,7 @@ struct Agenda: View {
                     .dynamicTypeSize(planTypeSize)
                     .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
                     .onChange(of: highlighted) { _, row in ClockRenderProbe.selectedRow = row }
+                    .onChange(of: capturing, initial: true) { _, focused in ClockRenderProbe.captureFocused = focused }
                     .onChange(of: drafts.titles[captureDay]) { _, text in ClockRenderProbe.draft = text ?? "" }
                     .onReceive(ClockRenderProbe.navigation) { action in
                         print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
@@ -1406,17 +1413,21 @@ struct Agenda: View {
                 }
             }.animation(motion, value: store.plan.session == nil)
                 .accessibilityHidden(true).allowsHitTesting(false)
-            if let session = store.plan.session, store.plan.breakPrompt == nil {
+            // A transparent ScrollStage still leaves a screen-sized native
+            // container above the dock. Keep both endpoints through the last
+            // moving frame, then remove the entire expanded layer on landing.
+            if expanded || player.moving, let session = store.plan.session, store.plan.breakPrompt == nil {
                 expandedTimer(session)
                     .id(session.id)
                     .transition(.identity)
                     .environment(\.liveTimerFace, expanded && !player.moving)
                     .opacity(expanded && (!player.moving || reduceMotion) ? 1 : 0)
-                    .accessibilityAction(.escape) { expanded = false }
+                    .accessibilityAction(.escape) { collapsePlayer(session) }
                     .modifier(PlayerLayer(active: expanded && !player.moving))
             }
             if player.moving {
                 Color.clear.contentShape(Rectangle()).accessibilityHidden(true)
+                    .transition(.identity)
             }
             #endif
         }
@@ -1770,6 +1781,13 @@ struct Agenda: View {
             player.settle(open: true, reduced: reduceMotion)
             expanded = true
         }
+
+        private func collapsePlayer(_ session: Session) {
+            guard player.acceptsControls, expanded, store.current(session) else { return }
+            // Keep the expanded anchors mounted when VoiceOver initiates Back, too.
+            player.settle(open: false, reduced: reduceMotion)
+            expanded = false
+        }
     #endif
 
     private func timerHeader(_ session: Session) -> some View {
@@ -1778,9 +1796,7 @@ struct Agenda: View {
                     BackToPlan { expanded = false }.keyboardShortcut(.cancelAction)
                 #else
                     IconButton(label: Design.backToPlan, symbol: "chevron.down") {
-                        guard player.acceptsControls, expanded, store.current(session) else { return }
-                        player.settle(open: false, reduced: reduceMotion)
-                        expanded = false
+                        collapsePlayer(session)
                     }.keyboardShortcut(.cancelAction)
                         .playerPart(.chevron, full: true)
                 #endif
@@ -1866,24 +1882,14 @@ struct Agenda: View {
                     return .handled
                 }
             #else
-                ScrollStage {
-                    if expanded || player.moving {
-                        timerHeader(session)
-                    } else {
-                        Color.clear.frame(height: Design.mobileTarget)
-                    }
+                ScrollStage(minimumHeaderHeight: Design.mobileTarget) {
+                    timerHeader(session)
                 } footer: {
                     if let notice = store.notice, !notice.completed {
                         feedback(notice).padding(.bottom, 8)
                     }
                 } pages: { visible in
-                    // Premeasure the actual safe viewport even when collapsed.
-                    // Both sets of anchors are mounted on the first drag frame.
-                    if expanded || player.moving {
-                        timerScroll(session, viewport: visible)
-                    } else {
-                        Color.clear.onChange(of: visible, initial: true) { _, size in player.viewport = size }
-                    }
+                    timerScroll(session, viewport: visible)
                 }
             #endif
         }.background { Design.canvas(scheme).ignoresSafeArea() }
@@ -2133,6 +2139,10 @@ struct Agenda: View {
                         #endif
                     durationButton(floating: true)
                 }.fixedSize().floatingCapsule()
+                #if os(iOS)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("focus.shortcuts")
+                #endif
             }
         }.id(key).frame(minWidth: 146)
             .onAppear {
@@ -2141,7 +2151,9 @@ struct Agenda: View {
                     addFocused = true
                 }
             }
+            #if os(macOS)
             .accessibilityAction(.escape) { closeCapture() }
+            #endif
     }
 
     private let actionSize = Design.controlTarget
@@ -2583,6 +2595,15 @@ struct Agenda: View {
                         tabPages(size: visible)
                     } else {
                         pane(width: nil, height: visible.height, narrow: visible.width < 375)
+                    }
+                }
+                // Seed the first lift from the same safe bounds as the full
+                // stage, without putting an invisible view above the plan.
+                // During travel the timer's measured viewport takes over.
+                .onChange(of: store.plan.session != nil && !expanded && !player.moving ? available.size : nil,
+                          initial: true) { _, size in
+                    if let size {
+                        player.viewport = CGSize(width: size.width, height: max(0, size.height - Design.mobileTarget))
                     }
                 }
             }.tint(accent).foregroundStyle(Design.ink(scheme))
@@ -3031,10 +3052,24 @@ struct Agenda: View {
         rows(.day, tasks, compact: compact, previews: previews, times: times, log: log)
     }
 
+    @ViewBuilder private func rowStack<Content: View>(singleLead: Bool, @ViewBuilder content: () -> Content) -> some View {
+        #if os(macOS)
+            // Keep the single featured or active row mounted for live blur
+            // when its entire group is behind the header.
+            if singleLead {
+                VStack(spacing: Design.rowGap, content: content)
+            } else {
+                LazyVStack(spacing: Design.rowGap, content: content)
+            }
+        #else
+            LazyVStack(spacing: Design.rowGap, content: content)
+        #endif
+    }
+
     private func rows(_ destination: Destination, _ tasks: [Item], compact: Bool, featured: Bool = false,
                       overdue: Bool = false, previews: Set<String> = [],
                       times: [String: DayLog.Entry], log: DayLog, active: Session? = nil) -> some View {
-        LazyVStack(spacing: Design.rowGap) {
+        rowStack(singleLead: featured || active != nil) {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 let minutes = featured ? store.startLength(task) : nil
