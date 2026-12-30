@@ -1864,7 +1864,7 @@ class Agenda : Surfaces() {
                 gap = 4,
             )
             if (overdue) {
-                square(iconButton(R.drawable.calendar, "${Design.moveToToday}: $title", Color.TRANSPARENT, accent) {
+                square(iconButton(R.drawable.schedule, "${Design.moveToToday}: $title", Color.TRANSPARENT, accent) {
                     app.scheduleToday(t) { restore ->
                         if (app.listener === observe) notice(Design.movedToToday, "Undo") {
                             app.send(restore)
@@ -1880,7 +1880,7 @@ class Agenda : Surfaces() {
                     contentDescription = "Schedule $title for $target"
                     tooltipText = contentDescription
                     if (resources.configuration.run { screenWidthDp >= 350 && fontScale <= 1.3f })
-                        leading(R.drawable.calendar, accent, 5)
+                        leading(R.drawable.schedule, accent, 5)
                     pad(5, 6)
                 }, gap = 6)
             } else if (preview)

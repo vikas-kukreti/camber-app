@@ -82,6 +82,7 @@ Platforms: **all** = Android, iPhone, Mac and Windows; **phone** = Android and i
 | Timer | Expanded focus | all | Center the dial, task and controls. On Mac keep the window frame, Space and menu bar timer through expansion, Escape and Back to plan |
 | Timer | Paused focus | all | Amber badge and Resume; freeze digits and arc |
 | Timer | Back to plan and expand | all | Rise from the bottom strip. Cancel a short downward drag, then pull down to return to the same running or paused session. Scrolling a long timer takes priority. |
+| Timer | Action consistency | all | Compare Pause and Resume in the bottom player, mid-drag and fullscreen. Check glyph weight, size, contrast and placement, including Android’s lock screen. Finish task, End session and Skip break must stay distinct. On Windows compare the text buttons. |
 | Timer | Compact running | all | Task, phase, remaining time and reachable actions |
 | Timer | Compact paused | all | Same frozen time; only active task shows pause |
 | Timer | Resume | all | No skipped seconds, stale overlay or replay of the whole list |

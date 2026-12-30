@@ -26,7 +26,7 @@ internal class CaptureBar(
     private var addLabel = Design.addTask
     private var showTimer = false
     private var saving = false
-    val field = host.field("Add a task").apply {
+    val field = host.field(Design.addTask).apply {
         background = null
         minimumHeight = host.dp(Design.mobileTarget)
         setPaddingRelative(0, 0, host.dp(6), 0)
@@ -120,8 +120,7 @@ internal class CaptureBar(
         running = active
         showTimer = dayTab && !active
         addLabel = label
-        val placeholder = if (label == Design.addTask) "Add a task" else label
-        if (field.hint != placeholder) field.hint = placeholder
+        if (field.hint != label) field.hint = label
         if (day != destination) {
             destination = day
             field.setText(drafts.getString(day).orEmpty())
@@ -227,7 +226,7 @@ internal fun Agenda.restoreJot(saved: Bundle) {
 
 private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null) {
     val thought = task == null
-    val input = field(if (thought) "What's on your mind?" else "Next step").apply {
+    val input = field(if (thought) "What's on your mind?" else Design.resumeNote).apply {
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         typeface = regular
         restoreInput(draft, initial)
@@ -238,7 +237,7 @@ private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null
         add(label(if (thought) "Saved to Inbox without interrupting your focus." else task!!.getString("title"),
             Design.metadata, muted), gap = 8)
     }
-    val page = formPage(if (thought) "Capture a thought" else "Where did you leave off?", body,
+    val page = formPage(if (thought) "Capture a thought" else resumeNoteLabel(initial.isNotBlank()), body,
         focus = input, modal = true, dismissed = { jotDraft = null },
         confirmDiscard = { input.text.toString() != initial }) { page ->
         val value = input.text.toString().trim()

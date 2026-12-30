@@ -18,6 +18,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Space
+import android.widget.TextView
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -188,37 +189,28 @@ internal fun Agenda.compactPlayer(
         if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
             maxLines = if (note.isNotBlank()) 2 else 1
             ellipsize = TextUtils.TruncateAt.END
-            if (note.isNotBlank()) contentDescription = "Resume note: $note"
+            if (note.isNotBlank()) {
+                leading(R.drawable.note, muted)
+                contentDescription = "${Design.resumeNote}: $note"
+            }
         }, gap = 2)
         if (!clock.hideDigits && !session.countUp && !session.optBoolean("preparing"))
             addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(4) })
     }
-    val toggleLabel = label(if (paused) "Resume" else "Pause", 15, paper).apply {
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    // Keep the same face as the expanded timer, including during a drag.
+    val toggle = pauseButton(session).apply {
+        background = InsetDrawable(controlFace(ink), dp(3))
+        tooltipText = contentDescription
     }
-    val toggleIcon = ImageView(this@compactPlayer).apply {
-        setImageDrawable(icon(if (paused) R.drawable.play_solid else R.drawable.pause_solid, paper))
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
+    val toggleIcon = toggle.getChildAt(0)
+    val toggleLabel = toggle.getChildAt(1) as TextView
     val actions = row().apply {
-        add(row().apply {
-            tag = TimerAction.Toggle
-            minimumHeight = dp(target)
-            gravity = Gravity.CENTER
-            background = InsetDrawable(shape(ink, 24), dp(3))
-            isFocusable = true
-            accessibilityDelegate = buttonRole
-            contentDescription = toggleLabel.text
-            tooltipText = contentDescription
-            buttonFocus(paper)
-            focusPress()
-            setOnClickListener { toggleSession(session) }
-            square(toggleIcon, Design.mobileIcon)
-            add(toggleLabel, gap = 5)
-        }, 1f)
-        square(iconButton(session.finishIcon(), finishLabel, Color.TRANSPARENT, if (task != null) tint else ink, finish).apply {
+        add(toggle, 1f)
+        square(iconButton(session.finishIcon(), finishLabel, Color.TRANSPARENT, ink, finish).apply {
             tag = TimerAction.Finish
-            background = InsetDrawable(shape(tint, 22).apply { alpha = if (dark) 42 else 24 }, dp(5))
+            background = InsetDrawable(controlFace(secondary), dp(3))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            pad((target - Design.mobileIcon) / 2)
             focusPress()
         }, target)
         square(trailing.apply { focusPress() }, target)
@@ -228,7 +220,7 @@ internal fun Agenda.compactPlayer(
     add(object : LinearLayout(this@compactPlayer) {
         // Reserve the same space for both states so pausing never moves a control.
         private val controlsWidth = dp(target) * actions.childCount
-        private val labelWidth = toggleLabel.paint.measureText("Resume").toInt() + dp(24)
+        private val labelWidth = toggleLabel.paint.measureText(Design.resumeTimer).toInt() + dp(24)
         private val pillWidth = labelWidth + dp(Design.mobileIcon + 5)
         private val summaryWidth = dp(16) + (caption.textSize * if (session.countUp) 9f else 7.5f).toInt()
         // Give the task title and note room before adding text to the pause button.
@@ -263,6 +255,7 @@ internal fun Agenda.compactPlayer(
             val space = strip - otherButtons
             toggleLabel.visibility = if (space >= labelWidth) VISIBLE else GONE
             toggleIcon.visibility = if (space in labelWidth until pillWidth) GONE else VISIBLE
+            (toggleLabel.layoutParams as LayoutParams).marginStart = if (toggleIcon.visibility == VISIBLE) dp(5) else 0
             summary.layoutParams.width = if (stacked) available else available - strip
             actions.layoutParams.width = strip
             (actions.layoutParams as LayoutParams).topMargin = if (stacked) dp(4) else 0

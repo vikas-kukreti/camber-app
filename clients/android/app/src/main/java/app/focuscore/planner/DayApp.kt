@@ -486,7 +486,7 @@ class Live : Service() {
             n.addAction(Notification.Action.Builder(null, label, intent(op, timer.id)).build())
         }
         n.setDeleteIntent(intent("dismiss", timer.id))
-        if (timer.pausedMs == null) action("Pause", "pause") else action("Resume", "resume")
+        if (timer.pausedMs == null) action(Design.pauseTimer, "pause") else action(Design.resumeTimer, "resume")
         if (!privateMode && timer.resting) action(Design.skipBreak, "stop")
         else if (!privateMode) {
             if (session.getString("task").isNotEmpty()) action(Design.finishTask, "finish")

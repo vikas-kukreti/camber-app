@@ -257,7 +257,7 @@ sealed partial class Agenda : Window
         tray.ContextMenuStrip.Items.Add(phase);
         JsonNode? menuSession = null;
         bool StillCurrent() => menuSession != null && menuSession["id"]!.ToString() == session?["id"]?.ToString();
-        var toggle = tray.ContextMenuStrip.Items.Add("Pause", null, (_, _) =>
+        var toggle = tray.ContextMenuStrip.Items.Add(Design.PauseTimer, null, (_, _) =>
         {
             if (StillCurrent() && menuSession is { } s) Control(s["pause"] == null ? "pause" : "resume", s);
         });
@@ -273,7 +273,7 @@ sealed partial class Agenda : Window
         {
             menuSession = s;
             phase.Text = hideTime ? Phase(s) : $"{Phase(s)} · {label}";
-            toggle.Text = s["pause"] == null ? "Pause" : "Resume";
+            toggle.Text = s["pause"] == null ? Design.PauseTimer : Design.ResumeTimer;
         }
         tray.ContextMenuStrip.Opening += (_, _) =>
         {
@@ -697,7 +697,7 @@ sealed partial class Agenda : Window
         var signal = SessionSignal(s);
         var title = s["title"]!.ToString();
         var current = SessionTask(s);
-        var toggle = Btn(running ? "Pause" : "Resume", () => Control(running ? "pause" : "resume", s),
+        var toggle = Btn(running ? Design.PauseTimer : Design.ResumeTimer, () => Control(running ? "pause" : "resume", s),
             signal, SessionField(s));
         toggle.FontWeight = FontWeights.SemiBold;
         void Stop() => Control("stop", s);
@@ -765,7 +765,7 @@ sealed partial class Agenda : Window
             actions.Add(("Capture a distraction", () => SessionEntry()));
             if (current != null)
             {
-                actions.Add(("Where to resume", () => SessionEntry(current)));
+                actions.Add((ResumeNoteAction(current), () => SessionEntry(current)));
                 actions.Add((Design.EditTask, () => Editor(current)));
                 if (current["day"]!.ToString() == "")
                     actions.Add(("Schedule for today", () => { SelectDay(DateTime.Today); Schedule(current, "Today"); }));
@@ -773,7 +773,7 @@ sealed partial class Agenda : Window
                     actions.Add((Design.MoveToToday, () => MoveToToday(current)));
             }
             actions.Add((TimeAction, ToggleTime));
-            var more = MenuButton(Symbol.More, "Session options", actions.ToArray());
+            var more = MenuButton(Symbol.More, "Timer options", actions.ToArray());
             if (current != null) System.Windows.Automation.AutomationProperties.SetHelpText(more, EndAndKeepOpen);
             Track(more, "more");
             var stripActions = new StackPanel { Orientation = Orientation.Horizontal, Children = { toggle, finish, more } };
@@ -798,7 +798,7 @@ sealed partial class Agenda : Window
                 label.TextTrimming = TextTrimming.CharacterEllipsis;
                 var resume = Btn(label, () => SessionEntry(current), Brushes.Transparent);
                 resume.HorizontalContentAlignment = HorizontalAlignment.Left;
-                System.Windows.Automation.AutomationProperties.SetName(resume, "Where to resume");
+                System.Windows.Automation.AutomationProperties.SetName(resume, Design.EditResumeNote);
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
@@ -916,7 +916,7 @@ sealed partial class Agenda : Window
         if (current != null)
         {
             var stop = Btn(EndAndKeepOpen, Stop, Paper, Muted);
-            var note = Btn("Where to resume", () => SessionEntry(current), Paper, Accent);
+            var note = Btn(ResumeNoteAction(current), () => SessionEntry(current), Paper, Accent);
             Track(stop, "stop");
             Track(note, "note");
             stack.Children.Add(new StackPanel { Orientation = Orientation.Horizontal,
@@ -1395,7 +1395,7 @@ sealed partial class Agenda : Window
             TextWrapping = TextWrapping.Wrap, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         if (t != null && resumeNote.Text.Length > 0)
         {
-            Field(body, "Where to resume", resumeNote);
+            Field(body, Design.ResumeNote, resumeNote);
             resumeNote.TextChanged += ClearValidation;
         }
         var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? draftDay,

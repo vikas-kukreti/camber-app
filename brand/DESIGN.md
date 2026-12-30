@@ -25,6 +25,10 @@ Follow system appearance across Android, iOS, macOS, Windows and the website. Us
 
 Keep controls compact within full-sized targets (48 on phones and 44 on desktop). Use subtly translucent neutral fills and fine `edge` borders on secondary controls. Leave navigation icons unboxed. Use consistent insets for fields, dialogs, settings and overlays, with a distinct focus outline for keyboard navigation.
 
+Use one symbol for each action. Play and Resume use a filled triangle; Pause uses two rounded bars. Keep the same glyph, size, weight and foreground through compact, dragging, fullscreen and locked presentations. Let the capsule widen to reveal the label. Finish task uses a check, End session a square and Skip break a triangle with an end bar. Windows keeps its text buttons at both sizes. Use the plain calendar for dates and navigation and calendar-plus for scheduling a task.
+
+Align the leading edge of featured and ordinary task titles. In the Android editor keep each field’s leading icon 8 dp from its label, including in RTL. Use the same outlined and selected presets for estimates, focus duration and break length. Call the short note about continuing work a **Resume note**, separate from permanent task notes.
+
 On Mac and Windows, center the agenda in the pane beside the sidebar. Use the responsive gutters and width limit under **Desktop navigation** below. On phones use 18-unit gutters. Keep the date on the left and Search and More on the right. Give quick capture the remaining width beside the timer shortcut.
 
 While idle, feature one **Up next** task. On Today, use the same local-time recommendation as Suggestions. On other days use the first actionable task. Skip earlier work and repeat previews. Use a pale blue to ice-blue gradient (deep navy in dark mode) and a play dial. Fill one tick per minute up to an hour, leaving the dial open for count-up. Show the actual duration that play will start. Keep saved estimates distinct when they differ from the timer. Retain a compact row in short windows.

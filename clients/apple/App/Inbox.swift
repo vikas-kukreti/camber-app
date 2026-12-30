@@ -22,7 +22,7 @@ struct DaySuggestions: View {
             Text(suggestion.reason).foregroundStyle(Design.muted(scheme))
             buttons {
                 Button { dismiss(); focus(task, suggestion.minutes) } label: {
-                    Label("Start \(suggestion.minutes) min", systemImage: "play")
+                    Label("Start \(suggestion.minutes) min", systemImage: "play.fill")
                         .padding(.horizontal, 16).frame(minHeight: Design.controlTarget)
                         .foregroundStyle(.white).background(actionFill, in: Capsule())
                 }
@@ -75,7 +75,8 @@ struct DaySuggestions: View {
                             if start { dismiss(); focus(task, nil) }
                             else { add(task) }
                         } label: {
-                            Image(systemName: start ? "play" : "plus").font(.title3).controlSymbol()
+                            Image(systemName: start ? "play.fill" : "plus")
+                                .font(start ? .system(size: 16) : .title3.weight(.light))
                                 .frame(width: 38, height: 38).foregroundStyle(Design.focusSignal(scheme))
                                 .background(Design.focusField(scheme), in: Circle())
                                 .frame(width: Design.controlTarget, height: Design.controlTarget)

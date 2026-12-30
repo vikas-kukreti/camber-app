@@ -1,5 +1,51 @@
 import SwiftUI
 
+extension Item {
+    var resumeNoteAction: String { resumeNote.isEmpty ? Design.addResumeNote : Design.editResumeNote }
+}
+
+extension Session {
+    var toggleLabel: String { pause == nil ? Design.pauseTimer : Design.resumeTimer }
+    var toggleSymbol: String { pause == nil ? "pause.fill" : "play.fill" }
+    var finishLabel: String { resting ? Design.skipBreak : task.isEmpty ? Design.endSession : Design.finishTask }
+    var finishSymbol: String { resting ? "forward.end" : task.isEmpty ? "stop" : "checkmark" }
+
+    func actionIcon(primary: Bool) -> some View {
+        Image(systemName: primary ? toggleSymbol : finishSymbol)
+            .font(.system(size: primary ? 16 : 17, weight: .regular))
+            .frame(width: 18).accessibilityHidden(true)
+    }
+}
+
+#if os(macOS)
+// Both window sizes use the same symbol, type and capsule. Reserve the longer
+// toggle label so pausing cannot shift the other buttons or the task title.
+struct TimerActionLabel: View {
+    let session: Session
+    let primary: Bool
+    var expanded = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 6) {
+            session.actionIcon(primary: primary)
+            if primary {
+                Text(Design.resumeTimer).hidden().overlay { Text(session.toggleLabel) }
+            } else {
+                Text(session.finishLabel)
+            }
+        }
+        .font(Design.actionLabel)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: expanded ? .infinity : nil, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
+        .foregroundStyle(primary ? Design.canvas(scheme) : Design.ink(scheme))
+        .background(primary ? Design.ink(scheme) : Design.selection(scheme), in: Capsule())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(primary ? session.toggleLabel : session.finishLabel)
+    }
+}
+#endif
+
 enum TimerSheet: Identifiable {
     case capture
     case note(Item, Session)
@@ -58,7 +104,7 @@ struct TimerTools: View {
                let task = store.plan.tasks.first(where: { $0.id == session.task && !$0.done }) {
                 Divider()
                 if let edit { Button(Design.editTask, systemImage: "pencil") { perform(task, action: edit) } }
-                Button("Leave-off note…", systemImage: "note.text") {
+                Button(task.resumeNoteAction, systemImage: "note.text") {
                     perform(task) { store.timerSheet = .note(task, session) }
                 }
                 Button(session.stopLabel, systemImage: "stop") { perform { store.stop(session) } }
@@ -102,7 +148,7 @@ struct LeaveOffNote: View {
 
     var body: some View {
         let header = HStack {
-            Text("Where did you leave off?").font(Design.summaryHeading)
+            Text(task.resumeNoteAction).font(Design.summaryHeading)
             Spacer()
             Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
         }
@@ -114,7 +160,7 @@ struct LeaveOffNote: View {
         }
         let field = TextEditor(text: $note).scrollContentBackground(.hidden).font(.body)
             .padding(8).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-            .focused($typing).accessibilityLabel("Leave-off note")
+            .focused($typing).accessibilityLabel(Design.resumeNote)
         let title = Text(task.title).font(Design.actionLabel).lineLimit(2).foregroundStyle(Design.muted(scheme))
         Group {
             #if os(iOS)

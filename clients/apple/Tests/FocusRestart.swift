@@ -147,6 +147,8 @@
             return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
         }
         plan.session = session("first", start: 5, end: 1805)
+        precondition(plan.session?.toggleSymbol == "pause.fill" && plan.session?.toggleLabel == "Pause")
+        precondition(plan.session?.finishSymbol == "checkmark" && plan.session?.finishLabel == Design.finishTask)
         checkUpcoming(active: plan.session!)
         precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
         let active = Item(id: "open", day: today)
@@ -162,6 +164,7 @@
         precondition(times == [1810, 2115, 3020, 3320])
         precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
         plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
+        precondition(plan.session?.finishSymbol == "forward.end" && plan.session?.finishLabel == Design.skipBreak)
         precondition(plan.session?.isActive(active) == false)
         plan.session?.remainingFocus = 15
         precondition(plan.session?.isActive(active) == true)
@@ -177,6 +180,7 @@
         let continuation = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(2110))
         precondition(continuation.map(\.identifier) == chain.dropFirst().map(\.identifier))
         plan.session = session("first", start: 5, end: 1805, paused: true)
+        precondition(plan.session?.toggleSymbol == "play.fill" && plan.session?.toggleLabel == "Resume")
         precondition(AnytimeReminders.timerRequests(plan, now: now).isEmpty)
 
         plan.session = session("first", start: 5, end: 1805)

@@ -81,9 +81,6 @@ struct MobilePlayer: View {
         if session.resting && !session.preparing { return "Resting" }
         return session.phase
     }
-    private var finishLabel: String {
-        session.resting ? Design.skipBreak : session.task.isEmpty ? Design.endSession : Design.finishTask
-    }
     private var wide: Bool {
         guard let viewport else { return false }
         return viewport.height < 400 && viewport.width >= 540 && !typeSize.isAccessibilitySize
@@ -135,9 +132,9 @@ struct MobilePlayer: View {
     }
 
     private func note(_ task: Item) -> some View {
-        Label(task.resumeNote, systemImage: "arrow.turn.down.right")
+        Label(task.resumeNote, systemImage: "note.text")
             .font(.subheadline).lineLimit(1).foregroundStyle(muted)
-            .accessibilityLabel("Leave-off note: \(task.resumeNote)")
+            .accessibilityLabel("\(Design.resumeNote): \(task.resumeNote)")
     }
 
     @ViewBuilder private var context: some View {
@@ -160,18 +157,16 @@ struct MobilePlayer: View {
                     } label: {
                         Label(task.resumeNote, systemImage: "note.text").lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                             .font(.subheadline).foregroundStyle(muted).frame(minHeight: Design.controlTarget)
-                    }.accessibilityHint("Edit leave-off note")
+                    }.accessibilityHint(Design.editResumeNote)
                 }
             }
         }.multilineTextAlignment(.center).buttonStyle(Press())
     }
 
     private func actionFace(primary: Bool, progress: CGFloat) -> some View {
-        let symbol = primary ? (running ? "pause.fill" : "play.fill")
-            : session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark.circle"
-        let label = primary ? (running ? "Pause" : "Resume") : finishLabel
+        let label = primary ? session.toggleLabel : session.finishLabel
         let reveal = min(1, max(0, (progress - 0.4) / 0.4))
-        let icon = Image(systemName: symbol).font(.system(size: primary ? 16 : 17, weight: .medium))
+        let icon = session.actionIcon(primary: primary)
             .contentTransition(animate ? .symbolEffect(.replace) : .identity)
         let width = flight?.frame(primary ? .pause : .finish, full: true).map { max(1, $0.width - 47) }
         return HStack(spacing: 7 * reveal) {
@@ -188,10 +183,10 @@ struct MobilePlayer: View {
         .padding(.horizontal, 10 * progress)
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)
         .background {
-            RoundedRectangle(cornerRadius: Design.fieldRadius + 12 * progress)
+            Capsule()
                 .fill(primary ? ink : Design.selection(scheme))
                 .padding(.vertical, 4 * (1 - progress))
-                .padding(.horizontal, (primary ? 1 : 4) * (1 - progress))
+                .padding(.horizontal, 4 * (1 - progress))
         }
         .contentShape(Rectangle())
     }
@@ -199,7 +194,7 @@ struct MobilePlayer: View {
     private func action(primary: Bool, full: Bool) -> some View {
         // Capture the rendered version: never retarget a press after a sync.
         let displayed = task
-        let label = primary ? (running ? "Pause" : "Resume") : finishLabel
+        let label = primary ? session.toggleLabel : session.finishLabel
         return Button {
             guard interactive else { return }
             if primary { store.togglePause(session) }

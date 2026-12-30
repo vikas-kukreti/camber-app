@@ -79,8 +79,11 @@ private fun JSONObject.finishLabel() =
         else -> Design.finishTask
     }
 
-internal fun JSONObject.finishIcon() =
-    if (getBoolean("resting") || getString("task").isEmpty()) R.drawable.stop else R.drawable.check
+internal fun JSONObject.finishIcon() = when {
+    getBoolean("resting") -> R.drawable.skip
+    getString("task").isEmpty() -> R.drawable.stop
+    else -> R.drawable.check
+}
 
 internal fun Agenda.stopSession(s: JSONObject) {
     app.send(command("stop").put("target", s.getString("id"))) {
@@ -163,7 +166,7 @@ internal fun JSONObject.nextStepTitle(): String? {
 internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Visibility, Capture, Note, Options, Edit }
 
 internal const val endKeepingTask = "End session, keep task open"
-internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) "Edit resume note" else "Add resume note"
+internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) Design.editResumeNote else Design.addResumeNote
 
 internal fun View.emphasizePhase() {
     if (!ValueAnimator.areAnimatorsEnabled()) return
@@ -178,10 +181,10 @@ internal fun Surfaces.toggleSession(s: JSONObject) {
     app.send(command(op).put("target", s.getString("id")))
 }
 
-internal fun Surfaces.pauseButton(s: JSONObject): View {
+internal fun Surfaces.pauseButton(s: JSONObject): LinearLayout {
     val running = s.isNull("pause")
-    val title = if (running) "Pause" else "Resume"
-    return barButton(title, if (running) R.drawable.pause else R.drawable.play, ink, paper) {
+    val title = if (running) Design.pauseTimer else Design.resumeTimer
+    return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid, ink, paper) {
         toggleSession(s)
     }.apply { tag = TimerAction.Toggle; focusPress() }
 }
@@ -200,7 +203,7 @@ internal fun Agenda.controls(state: JSONObject, s: JSONObject): LinearLayout {
         private val target = dp(Design.mobileTarget)
         // Reserve the longer toggle label in both states. Reflow before either button wraps.
         private val labelWidth = (end.getChildAt(1) as TextView).paint.run {
-            kotlin.math.ceil(maxOf(measureText("Resume"), measureText(s.finishLabel()))).toInt() + dp(14)
+            kotlin.math.ceil(maxOf(measureText(Design.resumeTimer), measureText(s.finishLabel()))).toInt() + dp(14)
         }
 
         init {
@@ -360,9 +363,9 @@ fun Agenda.nextTask(
             )
             square(
                 ImageView(this@nextTask).apply {
-                    setImageDrawable(icon(R.drawable.play, if (suggested) Color.WHITE else accent))
+                    setImageDrawable(icon(R.drawable.play_solid, if (suggested) Color.WHITE else accent))
                 },
-                24,
+                Design.mobileIcon,
                 10,
             )
         }

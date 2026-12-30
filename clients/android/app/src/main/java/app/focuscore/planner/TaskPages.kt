@@ -77,10 +77,17 @@ private fun Agenda.pick(title: String, options: List<String>, current: Int, sele
 private fun Agenda.option(symbol: Int, action: () -> Unit) =
     button("", paper, ink, action).apply {
         controlSurface(paper, Design.fieldRadius, outlined = true)
-        leading(symbol, muted)
-        textSize = 14f
+        leading(symbol, accent)
+        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        textSize = Design.metadata.toFloat()
         pad(10, 8)
     }
+
+private fun Agenda.selectPreset(button: TextView, selected: Boolean) {
+    button.isSelected = selected
+    button.controlSurface(if (selected) accent else paper, outlined = !selected)
+    button.setTextColor(if (selected) paper else ink)
+}
 
 private fun EditText.submitWithKeyboard(page: PlannerPage) {
     imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN
@@ -295,24 +302,18 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         add(PageScroll(this@quickDuration).apply { addView(body) })
     }
     picker.install(content, focus = input.takeIf { !countUp && saved?.getBoolean("focused") == true }, footer = start)
-    fun TextView.selectChoice(selected: Boolean) {
+    fun TextView.selectMode(selected: Boolean) {
         isSelected = selected
-        val segment = parent === modes
-        val fill = when {
-            segment -> if (selected) paper else Color.TRANSPARENT
-            selected -> accent
-            else -> paper
-        }
-        controlSurface(fill, outlined = false)
-        setTextColor(if (segment && selected) accent else if (selected) paper else muted)
+        controlSurface(if (selected) paper else Color.TRANSPARENT, outlined = false)
+        setTextColor(if (selected) accent else muted)
     }
     fun refresh() {
         val minutes = input.text.toString().toIntOrNull() ?: 0
         val valid = countUp || minutes in 1..1440
         timed.visibility = if (countUp) View.GONE else View.VISIBLE
         skip.visibility = if (!countUp && state.optInt("rest") > 0) View.VISIBLE else View.GONE
-        (modes.getChildAt(0) as TextView).selectChoice(!countUp)
-        (modes.getChildAt(1) as TextView).selectChoice(countUp)
+        (modes.getChildAt(0) as TextView).selectMode(!countUp)
+        (modes.getChildAt(1) as TextView).selectMode(countUp)
         start.isEnabled = valid
         start.alpha = if (valid) 1f else .5f
         less.isEnabled = minutes != 1
@@ -321,7 +322,7 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         more.alpha = if (more.isEnabled) 1f else .4f
         task.text = chosen?.getString("title") ?: "Without a task"
         task.contentDescription = "Focus on: ${task.text}"
-        buttons.forEachIndexed { index, button -> button.selectChoice(choices[index] == minutes) }
+        buttons.forEachIndexed { index, button -> selectPreset(button, choices[index] == minutes) }
         val rest = if (skip.isChecked) 0 else state.getInt("rest")
         preview.text = when {
             countUp -> "No time limit or automatic breaks. End the session to save your focus time."
@@ -529,7 +530,7 @@ fun Agenda.taskEditor(
                 else -> "${length}m"
             }
             line.add(
-                button(value, if (active) actionFill else paper, if (active) Color.WHITE else ink) {
+                button(value, paper, ink) {
                         if (length >= 0) {
                             duration = length
                             refresh()
@@ -539,8 +540,7 @@ fun Agenda.taskEditor(
                         }
                     }
                     .apply {
-                        isSelected = active
-                        if (!active) controlSurface(paper, outlined = true)
+                        selectPreset(this, active)
                         textSize = 14f
                         minWidth = 0
                         pad(0, 6)
@@ -565,14 +565,12 @@ fun Agenda.taskEditor(
                 .apply {
                     text = options[repeat]
                     contentDescription = "Repeat: ${options[repeat]}"
-                    gravity = Gravity.CENTER_VERTICAL
                     setCompoundDrawablesRelativeWithIntrinsicBounds(
                         icon(R.drawable.repeat, accent),
                         null,
                         icon(R.drawable.chevron, muted),
                         null,
                     )
-                    pad(14, 8)
                 },
             1f,
         )
@@ -619,7 +617,7 @@ fun Agenda.taskEditor(
     val content = TaskContent(this, task, contentDraft)
     val originalNote = task?.optString("resumeNote").orEmpty()
     val resumeState = saved?.getBundle("resumeNote")
-    val resume = if (originalNote.isBlank()) null else field("Resume note").apply {
+    val resume = if (originalNote.isBlank()) null else field(Design.resumeNote).apply {
         setSingleLine(false)
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -636,7 +634,7 @@ fun Agenda.taskEditor(
             add(summary, gap = Design.controlGap)
             if (resume != null) {
                 add(row().apply {
-                    add(label("Resume note", Design.sectionTitle), 1f)
+                    add(label(Design.resumeNote, Design.sectionTitle), 1f)
                     square(iconButton(R.drawable.clear, "Clear resume note", Color.TRANSPARENT, muted) {
                         resume.text.clear()
                     }, Design.mobileTarget)
@@ -1015,6 +1013,7 @@ private class BreakOptions(private val host: Agenda) {
                 }
             }.apply {
                 pad(3, 8)
+                selectPreset(this, false)
                 focusPress()
                 choices.add(this, 1f, if (minutes == 0) 0 else 6)
             }
@@ -1025,9 +1024,7 @@ private class BreakOptions(private val host: Agenda) {
         buttons.forEach { (value, choice) ->
             val chosen = minutes == value
             if (choice.isSelected != chosen) {
-                choice.isSelected = chosen
-                choice.controlSurface(if (chosen) accent else paper)
-                choice.setTextColor(if (chosen) paper else ink)
+                selectPreset(choice, chosen)
             }
         }
     }

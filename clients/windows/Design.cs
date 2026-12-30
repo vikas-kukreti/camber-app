@@ -80,6 +80,11 @@ static class Design
     public const string FocusIn = "Focus in";
     public const string BreakIn = "Break in";
     public const string Focusing = "Focusing";
+    public const string PauseTimer = "Pause";
+    public const string ResumeTimer = "Resume";
+    public const string ResumeNote = "Resume note";
+    public const string AddResumeNote = "Add resume note";
+    public const string EditResumeNote = "Edit resume note";
     public const string Paused = "Paused";
     public const string OnBreak = "Break";
     public const string NextStep = "Next step";

@@ -113,7 +113,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             val details = "$context · ${taskDetails(task, day.isNotEmpty() && !focus)}"
             (body.getChildAt(1) as TextView).text = details
             (row.getChildAt(1) as android.widget.ImageView).setImageDrawable(
-                icon(if (focus) R.drawable.play else R.drawable.add, accent))
+                icon(if (focus) R.drawable.play_solid else R.drawable.schedule, accent))
             row.contentDescription = "$action: $title, $details"
             row.tag = task
             row

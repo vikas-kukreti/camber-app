@@ -2,7 +2,6 @@ package app.focuscore.planner
 
 import android.annotation.SuppressLint
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.view.View
@@ -22,7 +21,8 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
     private val a = Rect()
     private val b = Rect()
     private val tint = android.animation.ArgbEvaluator()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val toggleFace = host.controlFace(host.ink)
+    private val finishFace = host.controlFace(host.secondary)
     private val parts = arrayOf<Any>("session-caption", "session-clock", "session-rail",
         TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)
     private val details = mutableListOf<View>()
@@ -76,33 +76,46 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         val startLabel = (source as? ViewGroup)?.getChildAt(1)
         val width = source.width + p * (target.width - source.width)
         val height = source.height + p * (target.height - source.height)
-        val primary = target.tag == TimerAction.Toggle
-        val inset = host.dp(if (primary) 3 else 5) * (1f - p)
-        val radius = (height * .5f - inset - host.dp(3) * p).coerceAtMost(host.dp(24).toFloat())
-        val x = width / 2f - inset
-        paint.color = if (primary) host.ink else host.secondary
-        drawRoundRect(cx - x, cy - radius, cx + x, cy + radius, radius, radius, paint)
+        val face = if (target.tag == TimerAction.Toggle) toggleFace else finishFace
+        val inset = host.dp(3)
+        val x = width * .5f - inset * (1f - p)
+        val y = height * .5f - inset
+        val faceSave = save()
+        translate(cx - x, cy - y)
+        face.setBounds(0, 0, (2 * x + .5f).toInt(), (2 * y + .5f).toInt())
+        face.draw(this)
+        restoreToCount(faceSave)
         val labelled = startLabel?.visibility == VISIBLE
         val reveal = if (labelled) 1f else ((p - .4f) / .4f).coerceIn(0f, 1f)
-        val scale = minOf(reveal, width / target.width)
+        val scale = if (labelled) 1f else minOf(reveal, width / target.width)
+        val sourceHasIcon = startIcon.visibility == VISIBLE
         if (icon.visibility == VISIBLE) {
             // Center the icon and just the revealed width of the label as one group.
-            val offset = (icon.left + icon.width * .5f - target.width * .5f) * scale
-            part(icon, cx - icon.width * .5f + offset, cy - icon.height * .5f, 1f, 1f, 1f)
-        } else if (!labelled && startIcon is ImageView && p < .52f) {
+            val offset = icon.left + icon.width * .5f - target.width * .5f
+            val initial = if (labelled && sourceHasIcon) startIcon.left + startIcon.width * .5f - source.width * .5f else 0f
+            val shift = if (labelled) initial + (offset - initial) * p else offset * scale
+            part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f, if (sourceHasIcon) 1f else p)
+        } else if (sourceHasIcon && startIcon is ImageView && p < .52f) {
             // On narrow phones the final buttons are text-only. Draw the
             // compact glyph without painting the old button background again.
             val glyph = startIcon.drawable
             val opacity = ((.52f - p) / .16f).coerceIn(0f, 1f)
             val save = save()
-            translate(cx - glyph.bounds.exactCenterX(), cy - glyph.bounds.exactCenterY())
+            val offset = if (labelled) startIcon.left + startIcon.width * .5f - source.width * .5f else 0f
+            translate(cx + offset - startIcon.width * .5f, cy - startIcon.height * .5f)
             saveLayerAlpha(null, (opacity * 255).toInt())
+            translate(startIcon.paddingLeft.toFloat(), startIcon.paddingTop.toFloat())
+            concat(startIcon.imageMatrix)
             glyph.draw(this)
             restoreToCount(save)
         }
         val show = if (labelled) 1f else ((reveal - .3f) / .7f).coerceIn(0f, 1f)
         if (show == 0f) return
-        val lx = label.left + label.width * .5f - target.width * .5f
+        val endX = label.left + label.width * .5f - target.width * .5f
+        val lx = if (labelled && startLabel != null) {
+            val startX = startLabel.left + startLabel.width * .5f - source.width * .5f
+            startX + (endX - startX) * p
+        } else endX * scale
         part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, show)
     }
 

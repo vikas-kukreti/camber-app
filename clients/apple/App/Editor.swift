@@ -416,10 +416,10 @@ struct Editor: View {
                 }
             if item.notesTooLong { Text(Item.shortenNotes).foregroundStyle(Design.danger(scheme)) }
             if !item.id.isEmpty || !item.resumeNote.isEmpty {
-                TextField("Leave-off note", text: $item.resumeNote, axis: .vertical)
+                TextField(Design.resumeNote, text: $item.resumeNote, axis: .vertical)
                     .focused($input, equals: .resumeNote).lineLimit(1...4)
                 if item.resumeNote.utf8.count > Item.notesLimit {
-                    Text("Shorten the leave-off note to 16 KB or less.").foregroundStyle(Design.danger(scheme))
+                    Text("Shorten the resume note to 16 KB or less.").foregroundStyle(Design.danger(scheme))
                 }
             }
             ForEach($item.subtasks) { row in
@@ -636,7 +636,7 @@ struct FocusDuration: View {
             }
         } footer: {
             Button(action: start) {
-                Label(Design.startFocus, systemImage: "play").font(Design.sectionHeading)
+                Label(Design.startFocus, systemImage: "play.fill").font(Design.sectionHeading)
                     .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(.white)
                     .background(actionFill, in: Capsule())
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)

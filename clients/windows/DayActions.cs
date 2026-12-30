@@ -161,8 +161,9 @@ sealed partial class Agenda
             SetDraft(drafts.GetValueOrDefault(target, ""));
         }
         var name = inboxOpen ? Design.AddToInbox : page == Page.Upcoming ? Design.AddToTomorrow :
-            captureDate == DateTime.Today ? "Add a task" : $"Add to {captureDate:MMM d}";
-        placeholder!.Text = name + (session == null ? "  ·  Ctrl+K" : "  ·  Keep focusing");
+            captureDate == DateTime.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
+                ? $"Add to {captureDate:MMM d}" : $"Add to {captureDate:MMM d, yyyy}";
+        placeholder!.Text = session == null ? name + "  ·  Ctrl+K" : name;
         AutomationProperties.SetName(captureTitle, name);
         captureTitle.ToolTip = "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
         AutomationProperties.SetHelpText(captureTitle, captureTitle.ToolTip.ToString());
@@ -270,7 +271,7 @@ sealed partial class Agenda
                 info.Children.Add(Text(label, Design.TaskTitle));
                 var detail = Text(TaskDetails(task, task["day"]!.ToString() != today), Design.Metadata, Muted);
                 info.Children.Add(detail);
-                var action = Btn(Glyph(start ? Symbol.Play : Symbol.Add, Accent), null, Surface, Accent);
+                var action = Btn(Glyph(start ? Symbol.Play : Symbol.Schedule, Accent), null, Surface, Accent);
                 action.Padding = new Thickness(6);
                 var overdue = !start && task["day"]!.ToString() != "";
                 action.ToolTip = start ? Design.StartFocus : overdue ? Design.MoveToToday : "Add to Today";

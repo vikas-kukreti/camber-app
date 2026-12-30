@@ -1058,6 +1058,65 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun timerSymbolsKeepTheirInkAndSizeWhenExpanded() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val now = System.currentTimeMillis()
+        val task = JSONObject().put("id", "a").put("title", "Review")
+        val state = JSONObject().put("offset", 0).put("tasks", JSONArray().put(task))
+        val session = JSONObject().put("title", "Focus").put("start", now).put("end", now + 60_000)
+        fun pixels(button: View): android.graphics.Bitmap {
+            val image = if (button is ImageView) button else (button as ViewGroup).getChildAt(0) as ImageView
+            assertEquals(View.VISIBLE, image.visibility)
+            val size = Design.mobileIcon
+            val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            canvas.translate((size - image.width) / 2f, (size - image.height) / 2f)
+            image.background = null
+            image.draw(canvas)
+            assertTrue((0 until size).any { bitmap.getPixel(it, size / 2) != 0 })
+            return bitmap
+        }
+        fun layout(view: View) {
+            view.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            view.layout(0, 0, 390, view.measuredHeight)
+        }
+        val finishes = mutableListOf<android.graphics.Bitmap>()
+        for (mode in listOf("task", "free", "break")) {
+            session.put("resting", mode == "break").put("task", if (mode == "task") "a" else "")
+            for (paused in listOf(false, true)) {
+                if (paused) session.put("pause", now) else session.remove("pause")
+                val small = host.compactPlayer(session, SessionClock(host, state, session, compact = true),
+                    {}, View(host), task.takeIf { mode == "task" }, finishLabel = "Finish", finish = {})
+                val large = host.controls(state, session)
+                layout(small)
+                layout(large)
+                for (action in listOf(TimerAction.Toggle, TimerAction.Finish)) {
+                    val compact = small.findViewWithTag<View>(action)
+                    val full = large.findViewWithTag<View>(action)
+                    assertTrue(compact.height >= Design.mobileTarget && full.height >= Design.mobileTarget)
+                    val glyph = pixels(full)
+                    assertTrue("$action in $mode, paused=$paused", glyph.sameAs(pixels(compact)))
+                    if (action == TimerAction.Finish && !paused) {
+                        assertTrue(finishes.none { it.sameAs(glyph) })
+                        finishes.add(glyph)
+                    } else if (action == TimerAction.Toggle) {
+                        assertEquals(if (paused) "Resume" else "Pause", compact.contentDescription)
+                        assertEquals(compact.contentDescription, full.contentDescription)
+                        val locked = host.pauseButton(session)
+                        layout(locked)
+                        assertTrue(glyph.sameAs(pixels(locked)))
+                    }
+                }
+            }
+        }
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     @Config(qualifiers = "w640dp-h320dp-land-mdpi")
     fun landscapeKeyboardLeavesRoomForTheTaskNameAndSave() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()

@@ -54,7 +54,7 @@ struct Item: Codable, Identifiable, Equatable {
     var contentError: String? {
         if notesTooLong { return Self.shortenNotes }
         if resumeNote.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count > Self.notesLimit {
-            return "Shorten the leave-off note to 16 KB or less."
+            return "Shorten the resume note to 16 KB or less."
         }
         if subtasks.count > Self.subtaskLimit { return Self.subtaskCountHint }
         if subtasks.contains(where: \.nameTooLong) { return Self.shortenSubtask }

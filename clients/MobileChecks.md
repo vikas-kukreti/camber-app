@@ -17,7 +17,8 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 ## P1
 
 - Hold the card at several intermediate positions, change direction, cancel, flick and tap. Keep the same clock running and ensure no unintended button fires. Check the reverse path, predictive Back, and screen-reader expand and collapse.
-- Exercise a task, free timer, stopwatch, break, hidden time, an hour boundary, a long title, next step and leave-off note. Finish completes the task; ending focus alone leaves it open.
+- Exercise a task, free timer, stopwatch, break, hidden time, an hour boundary, a long title, next step and resume note. Finish completes the task; ending focus alone leaves it open.
+- Compare Pause and Resume while expanding and reversing the timer. Check both themes and large text. The icon must retain its shape and weight as the caption appears. Verify that the calendar, clock and repeat labels sit beside their icons, and that duration presets retain their selected style across sheets.
 - Pause or replace a session remotely during motion. Check that input and visual state now belong to the current session. Verify privacy on lock and no extra session or completion after reconnect.
 
 ## P2

@@ -18,7 +18,6 @@ sealed partial class Agenda
     static Button MenuButton(string glyph, string name, params (string Caption, Action Run)[] options)
     {
         var icon = Glyph(glyph, Muted, 18);
-        if (glyph == Symbol.More) icon.StrokeThickness = 3;
         var button = Btn(icon, null, Brushes.Transparent);
         button.Padding = new Thickness(2);
         button.ToolTip = name;
@@ -41,7 +40,6 @@ sealed partial class Agenda
     {
         bool primary = featuredMinutes.HasValue;
         var triangle = Glyph(Symbol.Play, primary ? Paper : session == null ? Ink : Muted, primary ? 22 : 17);
-        triangle.Fill = triangle.Stroke;
         int size = primary ? 50 : 36;
         FrameworkElement face = new Border { Width = size, Height = size,
             CornerRadius = new CornerRadius(size / 2), Background = primary ? Accent : Secondary, Child = triangle };
@@ -101,13 +99,16 @@ sealed partial class Agenda
         TimerVisibility();
     }
 
+    static string ResumeNoteAction(JsonNode task) => string.IsNullOrWhiteSpace(task["resumeNote"]?.ToString())
+        ? Design.AddResumeNote : Design.EditResumeNote;
+
     // Keep a paused task's place separate from its permanent notes. A captured
     // distraction goes straight to the Inbox without interrupting the timer.
     void SessionEntry(JsonNode? task = null)
     {
         if (editingSession) return;
         var note = task != null;
-        var title = note ? "Where to resume" : "Capture a distraction";
+        var title = task != null ? ResumeNoteAction(task) : "Capture a distraction";
         var body = new StackPanel();
         var actions = new DockPanel();
         var dialog = Sheet(title, body, (Window?)overlay ?? this, actions);

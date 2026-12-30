@@ -251,16 +251,16 @@ struct PlannerApp: App {
                 }
                 // Keep each native command's title, symbol and action together.
                 if session.pause == nil {
-                    Button("Pause", systemImage: "pause") { store.send("pause", ["target": session.id]) }
+                    Button(Design.pauseTimer, systemImage: session.toggleSymbol) { store.send("pause", ["target": session.id]) }
                 } else {
-                    Button("Resume", systemImage: "play") { store.send("resume", ["target": session.id]) }
+                    Button(Design.resumeTimer, systemImage: session.toggleSymbol) { store.send("resume", ["target": session.id]) }
                 }
                 if !session.resting, let task = store.plan.tasks.first(where: { $0.id == session.task }) {
-                    Button(Design.finishTask, systemImage: "checkmark.circle") {
+                    Button(Design.finishTask, systemImage: session.finishSymbol) {
                         store.act("finish", task, session: session)
                     }
                 }
-                Button(session.stopLabel, systemImage: "stop") {
+                Button(session.stopLabel, systemImage: session.resting ? session.finishSymbol : "stop") {
                     store.stop(session)
                 }
             } else {
@@ -270,7 +270,7 @@ struct PlannerApp: App {
                 ForEach(tasks.prefix(5)) { task in
                     let label = task.id == store.plan.continueTask ? "Continue this task · \(task.title)" : task.title
                     let minutes = store.startLength(task)
-                    Button(label + " · " + (minutes > 0 ? Design.durationText(minutes) : "Count up"), systemImage: "play.circle") {
+                    Button(label + " · " + (minutes > 0 ? Design.durationText(minutes) : "Count up"), systemImage: "play.fill") {
                         store.start(task)
                     }
                 }
@@ -435,7 +435,7 @@ private struct NextTaskChoice: View {
                     }
                 }
                 Spacer()
-                Image(systemName: "play").controlSymbol().foregroundStyle(suggested ? Color.white : accent)
+                Image(systemName: "play.fill").font(.system(size: 16)).foregroundStyle(suggested ? Color.white : accent)
             }.multilineTextAlignment(.leading).padding(16)
                 .foregroundStyle(suggested ? Color.white : Design.ink(scheme))
                 .background(suggested ? actionFill : Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius))
@@ -1640,7 +1640,7 @@ struct Agenda: View {
 
     private var durationButton: some View {
         Menu {
-            Button("Start \(store.timerLabel)", systemImage: "play", action: startPomodoro)
+            Button("Start \(store.timerLabel)", systemImage: "play.fill", action: startPomodoro)
                 #if os(iOS)
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 #endif

@@ -399,10 +399,10 @@ struct WeekProgress: View {
             }
             Spacer()
             Button { selectedDay = nil; weeksBack += 1 } label: {
-                Image(systemName: "chevron.backward").frame(width: Design.controlTarget, height: Design.controlTarget)
+                Image(systemName: "chevron.backward").controlSymbol().frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel("Previous week").help("Previous week")
             Button { selectedDay = nil; weeksBack -= 1 } label: {
-                Image(systemName: "chevron.forward").frame(width: Design.controlTarget, height: Design.controlTarget)
+                Image(systemName: "chevron.forward").controlSymbol().frame(width: Design.controlTarget, height: Design.controlTarget)
             }.accessibilityLabel("Next week").help("Next week").disabled(weeksBack == 0).opacity(weeksBack == 0 ? 0.3 : 1)
         }.buttonStyle(Press())
     }
@@ -421,7 +421,7 @@ struct WeekProgress: View {
                     .foregroundStyle(today || selected ? accent : muted)
                 Text(day.date.formatted(.dateTime.day())).font(detail)
                     .foregroundStyle(selected ? Design.canvas(scheme) : today ? accent : Design.ink(scheme))
-                    .frame(minWidth: 26, minHeight: 26)
+                    .padding(.horizontal, 4).frame(minWidth: 26, minHeight: 26)
                     .background { if selected { Capsule().fill(accent) } }
             }.lineLimit(1).minimumScaleFactor(0.55)
                 .frame(maxWidth: .infinity, alignment: .bottom).contentShape(Rectangle())

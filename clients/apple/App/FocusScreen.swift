@@ -20,7 +20,7 @@ struct FocusScreen: View {
     let session: Session
     let viewport: CGSize
     let step: NextStep?
-    let detail, finishLabel: String
+    let detail: String
     let finish: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -80,7 +80,7 @@ struct FocusScreen: View {
                 if let task, !task.resumeNote.isEmpty {
                     Button { store.timerSheet = .note(task, session) } label: {
                         Label(task.resumeNote, systemImage: "note.text").lineLimit(2).font(.subheadline)
-                    }.foregroundStyle(Design.muted(scheme)).help("Edit leave-off note")
+                    }.foregroundStyle(Design.muted(scheme)).help(Design.editResumeNote)
                 }
                 step
             }
@@ -101,21 +101,17 @@ struct FocusScreen: View {
                 Button {
                     store.send(running ? "pause" : "resume", ["target": session.id])
                 } label: {
-                    Label(running ? "Pause" : "Resume", systemImage: running ? "pause" : "play")
-                        .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
-                        .foregroundStyle(Design.canvas(scheme)).background(Design.ink(scheme), in: Capsule())
+                    TimerActionLabel(session: session, primary: true, expanded: true)
                 }
                 Button(action: finish) {
-                    Label(finishLabel, systemImage: session.resting ? "forward.end" : session.task.isEmpty ? "stop" : "checkmark")
-                        .padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: Design.mobileTarget)
-                        .background(Design.selection(scheme), in: Capsule())
-                }.help(session.resting || session.task.isEmpty ? finishLabel : "Complete the task and end focus")
+                    TimerActionLabel(session: session, primary: false, expanded: true)
+                }.help(session.resting || session.task.isEmpty ? session.finishLabel : "Complete the task and end focus")
             }
             if !session.resting && !session.task.isEmpty {
                 layout {
                     if let task {
                         Button { store.timerSheet = .note(task, session) } label: {
-                            Text(task.resumeNote.isEmpty ? "Add note" : "Edit note")
+                            Label(task.resumeNoteAction, systemImage: "note.text")
                                 .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
                         }
                     }

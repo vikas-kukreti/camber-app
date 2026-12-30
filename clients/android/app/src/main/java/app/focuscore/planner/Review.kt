@@ -168,8 +168,8 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
 
 private fun worked(ms: Long): String = when {
     ms == 0L -> "0 min"
-    ms < 60_000L -> "< 1 min"
-    else -> plannedDuration((ms / 60_000L).toInt())
+    ms < 60_000L -> "<1 min"
+    else -> durationText((ms / 60_000L).toInt())
 }
 
 /** Completions belong to occurrences; focus time belongs to the underlying task. */
@@ -294,7 +294,7 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
                 add(initial, gap = 8)
                 number.minHeight = dp(32)
                 number.minWidth = dp(32)
-                number.pad(0, 3)
+                number.pad(4, 3)
                 addView(number, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
             }
         }

@@ -80,7 +80,7 @@ sealed partial class Agenda
         if (!done)
         {
             string target = selected == DateTime.Today ? "Today" : selected.ToString("MMM d");
-            var schedule = Btn(IconLabel(Symbol.Add, target, Accent), () => Schedule(task, target), Brushes.Transparent);
+            var schedule = Btn(IconLabel(Symbol.Schedule, target, Accent), () => Schedule(task, target), Brushes.Transparent);
             schedule.Padding = new Thickness(10, 4, 10, 4);
             schedule.ToolTip = "Add to " + target;
             AutomationProperties.SetName(schedule, $"Schedule {title} for {target}");
