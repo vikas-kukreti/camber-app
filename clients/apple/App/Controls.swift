@@ -1203,6 +1203,9 @@ struct TaskRow: View {
 
     var body: some View {
         surface(content)
+            #if os(macOS)
+            .macScrollFragment(rowID: task.id)
+            #endif
             .contextMenu {
                 Button(preview ? Design.viewTask : Design.editTask, systemImage: "pencil", action: edit)
                 if overdue { Button(Design.moveToToday, systemImage: "calendar.badge.plus") { act("moveToday") } }
