@@ -1,5 +1,7 @@
 # Native UI review map
 
+For phone layout changes, follow [Mobile layout and motion](MobileMotion.md) and the [phone regression checklist](MobileChecks.md).
+
 Use this map when changing a screen, modal, or session transition. Each row describes a review case, not a claim that all variants have been recorded. A screenshot verifies appearance; actions, timing, focus restoration and remote changes need separate checks.
 
 ## Shared checks

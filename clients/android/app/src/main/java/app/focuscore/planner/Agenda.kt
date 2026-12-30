@@ -94,7 +94,6 @@ class Agenda : Surfaces() {
         val date: LocalDate,
         val today: LocalDate,
         val inboxCount: Int,
-        val warning: String,
         val busy: Set<String>,
         val calendar: Boolean,
     )
@@ -126,11 +125,6 @@ class Agenda : Surfaces() {
     private inner class Pane(val destination: PlanTab) {
         val clock: SessionClock? get() = if (destination == tab) plan.clock else null
         val toolbar = column()
-        val syncWarning = button("", Color.TRANSPARENT, Design.pauseSignal(dark), ::reviewSync).apply {
-            visibility = View.GONE
-            textSize = Design.metadata.toFloat()
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
         val headingArea = column()
         val goalRing = GoalRing(this@Agenda)
         val goal = FrameLayout(this@Agenda).apply {
@@ -147,13 +141,10 @@ class Agenda : Surfaces() {
         val contents = column()
         val day by lazy { Day() }
         val upcoming by lazy { UpcomingList(this@Agenda, ::openUpcoming) }
-        val view = column().apply {
-            add(toolbar)
+        init {
             scroll.isVerticalScrollBarEnabled = false
             scroll.isFillViewport = true
             scroll.addView(contents.apply {
-                setPadding(0, 0, 0, dp(Design.mobileGutter))
-                add(syncWarning)
                 add(headingArea)
                 if (Updates.enabled(this@Agenda)) add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                 val body = when (destination) {
@@ -163,7 +154,6 @@ class Agenda : Surfaces() {
                 }
                 add(body.apply { pad(Design.mobileGutter, 0) }, 1f)
             })
-            addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
 
         // A new list can be taller than its predecessor. ScrollView clamps to
@@ -185,6 +175,21 @@ class Agenda : Surfaces() {
         val player = TimerHandle(this@Agenda) { expandTimer() }
         var playerSession: JSONObject? = null
         val dock = PlanDock(this@Agenda, ::showTab)
+        val headings = TabHeadings(this@Agenda)
+        val warning = button("", Color.TRANSPARENT, Design.pauseSignal(dark), ::reviewSync).apply {
+            visibility = View.GONE
+            textSize = Design.metadata.toFloat()
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        val bar = column().apply {
+            val toolMargin = Design.mobileGutter - (Design.mobileTarget - 18) / 2
+            setPaddingRelative(0, dp(headerInset), 0, 0)
+            add(row().apply {
+                add(headings, 1f)
+                headerActions()
+            }, endGap = toolMargin)
+            add(warning)
+        }
         var clock: SessionClock? = null
         val capture = CaptureBar(this@Agenda) { edit(initialName = it) }
         val actions = capture.root
@@ -198,7 +203,11 @@ class Agenda : Surfaces() {
         var pendingScroll: Int?
             get() = current.pendingScroll
             set(value) { current.pendingScroll = value }
-        val pager = TabPager(this@Agenda, dock, ::canSwipeTab, ::previewTab, ::showTab)
+        val pager = TabPager(this@Agenda, dock, ::canSwipeTab, ::previewTab, ::showTab).apply {
+            transition = { from, to, progress ->
+                headings.show(pane(from).toolbar, pane(to).toolbar, progress, from < to, current.toolbar)
+            }
+        }
         val root = planner(this)
 
         init {
@@ -252,18 +261,29 @@ class Agenda : Surfaces() {
     private val focusPanel by lazy { column() }
     private var showingTimer = false
     private var focusScroll: ScrollView? = null
+    private var focusTop = 0
+    private var focusBottom = 0
+    private fun insetFocusContent() {
+        focusScroll?.apply {
+            clipToPadding = false
+            setPadding(paddingLeft, if (showingTimer) focusTop else 0, paddingRight, focusBottom)
+        }
+    }
     private var startBounds: android.graphics.Rect? = null
     private val focusLayer by lazy {
         PullFrame(this).apply {
             addView(focusPanel)
             plannerInsets { left, top, right, bottom ->
+                focusTop = top
+                focusBottom = bottom
                 if (showingTimer) {
                     setPadding(0, 0, 0, 0)
-                    focusPanel.setPadding(left, top, right, bottom)
+                    focusPanel.setPadding(left, 0, right, 0)
                 } else {
                     setPadding(left, top, right, 0)
-                    focusPanel.setPadding(0, 0, 0, bottom)
+                    focusPanel.setPadding(0, 0, 0, 0)
                 }
+                insetFocusContent()
             }
             isClickable = true
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -648,22 +668,12 @@ class Agenda : Surfaces() {
     }
 
     private fun planner(plan: Plan) =
-        column().apply {
-            setBackgroundColor(paper)
-            // Wait for an explicit tap before focusing the quick entry field.
-            isFocusableInTouchMode = true
+        PlanFrame(this, plan.pager, plan.bar, plan.undo, plan.actions, plan.player, plan.dock).apply {
             plannerInsets({ plan.capture.field.hasFocus() }) { left, top, right, bottom ->
                 setPadding(left, top, right, bottom)
                 // Recover the dock when system Back closes the keyboard but leaves input focus.
                 plan.dock.visibility = if (compactHeight || bottom > dp(100)) View.GONE else View.VISIBLE
             }
-            addView(plan.pager, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(
-                plan.undo,
-                LinearLayout.LayoutParams(-1, -2).apply {
-                    setMargins(dp(Design.mobileGutter), dp(4), dp(Design.mobileGutter), dp(if (compactHeight) 2 else 8))
-                },
-            )
         }
 
     private fun canSwipeTab(x: Float, y: Float): Boolean {
@@ -679,7 +689,7 @@ class Agenda : Surfaces() {
     private fun previewTab(destination: PlanTab): ViewGroup {
         val pane = plan.pane(destination)
         renderPane(pane, checkNotNull(app.view), selected, false)
-        return pane.view
+        return pane.scroll
     }
 
     private fun showTab(destination: PlanTab) {
@@ -900,29 +910,27 @@ class Agenda : Surfaces() {
             if (day.isEmpty()) count++ else if (dayTab) busy.add(day)
         }
         // Only the active page can move the shared tab indicator.
-        if (destination == tab) plan.dock.bind(destination, count, value)
-        val header = Header(destination, value, today, count, state.syncWarning(), busy, calendarOpen)
+        if (destination == tab) {
+            plan.dock.bind(destination, count, value)
+            val warning = state.syncWarning()
+            if (plan.warning.text != warning) {
+                plan.warning.visibility = if (warning.isEmpty()) View.GONE else View.VISIBLE
+                plan.warning.text = warning
+            }
+        }
+        val header = Header(destination, value, today, count, busy, calendarOpen)
         if (surface.header == header) return
         val previous = surface.header
         surface.header = header
-        if (header.warning != previous?.warning) with(surface.syncWarning) {
-            visibility = if (header.warning.isEmpty()) View.GONE else View.VISIBLE
-            text = header.warning
-        }
-        if (previous?.copy(warning = header.warning) == header) return
         if (!dayTab && previous?.tab == destination &&
             (destination != PlanTab.Inbox || previous.inboxCount == count)) return
         val headingArea = surface.headingArea
         val restoreDayFocus = surface.scroll.strip?.hasFocus() == true
         val toolbar = surface.toolbar
         toolbar.removeAllViews()
-        toolbar.setPaddingRelative(if (dayTab || !compactHeight) dp(Design.mobileGutter) else 0, dp(headerInset), 0, 0)
+        toolbar.setPaddingRelative(if (dayTab || !compactHeight) dp(Design.mobileGutter) else 0, 0, 0, 0)
         headingArea.removeAllViews()
         headingArea.setPaddingRelative(dp(Design.mobileGutter), 0, 0, 0)
-        // Align the visible 18dp menu/search glyph with the date's outer
-        // margin while keeping the entire 48dp button inside the screen.
-        val toolInset = (Design.mobileTarget - 18) / 2
-        val toolMargin = Design.mobileGutter - toolInset
         if (!dayTab) {
             surface.scroll.strip = null
             toolbar.add(row().apply {
@@ -937,8 +945,7 @@ class Agenda : Surfaces() {
                         }, 1f, 10)
                     }
                 }, 1f)
-                headerActions()
-            }, endGap = toolMargin)
+            })
             return
         }
         val otherYear = value.year != today.year
@@ -998,9 +1005,7 @@ class Agenda : Surfaces() {
                 }
                 if (calendarOpen) addView(mode, LinearLayout.LayoutParams(dp(58), dp(Design.mobileTarget)))
                 else if (value == today) square(surface.goal, Design.mobileTarget)
-                headerActions()
             },
-            endGap = toolMargin,
         )
         surface.scroll.strip = null
         if (!calendarOpen) return
@@ -1101,6 +1106,7 @@ class Agenda : Surfaces() {
                 }
             else focusScreen(state, checkNotNull(s), title, phaseChanged && !switching && !changed, ::back)
             focusScroll = content
+            insetFocusContent()
             focusPanel.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
             if (action != null) focusPanel.findViewWithTag<View>(action)?.requestFocus()
             if (switching) {
@@ -1152,7 +1158,7 @@ class Agenda : Surfaces() {
         phaseChanged: Boolean = false,
     ) {
         val pane = surface.pane(destination)
-        val switchedTab = pane.view !== surface.pager.getChildAt(0)
+        val switchedTab = pane.scroll !== surface.pager.getChildAt(0)
         val moved = switchedTab || destination == PlanTab.Day && pane.header?.date != value
         if (moved || changed) surface.undo.visibility = View.GONE
         if (!switchedTab && moved) {
@@ -1193,14 +1199,7 @@ class Agenda : Surfaces() {
             }
         }
         renderPane(pane, state, value, !moved && !switching && !changed)
-        surface.pager.show(destination, pane.view, !immersive && !switching && currentPage == null)
-        if (surface.actions.parent == null) {
-            surface.root.add(surface.actions)
-            surface.root.add(surface.player)
-            surface.root.addView(surface.dock, LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(10))
-            })
-        }
+        surface.pager.show(destination, pane.scroll, !immersive && !switching && currentPage == null)
     }
 
     private fun renderPane(surface: Pane, state: JSONObject, value: LocalDate, animate: Boolean) {

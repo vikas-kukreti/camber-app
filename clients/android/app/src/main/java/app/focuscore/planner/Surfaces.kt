@@ -104,18 +104,20 @@ abstract class Surfaces : Activity() {
 
     @Suppress("DEPRECATION")
     internal fun styleBars(edgeToEdge: Boolean) {
-        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !edgeToEdge
+        val secondaryPage = this is Agenda && currentPage != null
+        val extend = edgeToEdge || secondaryPage
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = !extend
         if (Build.VERSION.SDK_INT < 35) {
             window.statusBarColor = Color.TRANSPARENT
             if (Build.VERSION.SDK_INT >= 29) window.isStatusBarContrastEnforced = false
             window.navigationBarColor = when {
-                !edgeToEdge -> paper
-                Build.VERSION.SDK_INT >= 30 -> Color.TRANSPARENT
+                !extend -> paper
+                Build.VERSION.SDK_INT >= 30 || secondaryPage -> Color.TRANSPARENT
                 else -> paper
             }
             if (Build.VERSION.SDK_INT >= 28) {
                 window.attributes = window.attributes.apply {
-                    layoutInDisplayCutoutMode = if (edgeToEdge) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    layoutInDisplayCutoutMode = if (extend) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                         else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
                 }
             }
@@ -129,7 +131,9 @@ abstract class Surfaces : Activity() {
             val status = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             val nav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             val decor = window.decorView
-            val layout = decor.systemUiVisibility or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            val behindNavigation = View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            val layout = (decor.systemUiVisibility and behindNavigation.inv()) or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or (if (secondaryPage) behindNavigation else 0)
             decor.systemUiVisibility = (layout and (status or nav).inv()) or
                 (if (dark) 0 else status or nav)
         }
@@ -373,6 +377,16 @@ abstract class Surfaces : Activity() {
         }
     )
 
+    // Floating system dialogs own their window insets and button layout. Fade overflowing
+    // choices and messages into that surface without adding the activity's safe area again.
+    private fun ViewGroup.dialogEdges() {
+        val gap = dp(10)
+        clipToPadding = false
+        setPadding(paddingLeft, maxOf(gap, paddingTop), paddingRight, maxOf(gap, paddingBottom))
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(gap)
+    }
+
     fun AlertDialog.Builder.present(destructive: Boolean = false) {
         val dialog = create()
         prompts.add(dialog)
@@ -387,11 +401,13 @@ abstract class Surfaces : Activity() {
         dialog.listView?.apply {
             isSoundEffectsEnabled = false
             selector = shape(secondary, 12)
+            dialogEdges()
         }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {
             typeface = regular
             setTextColor(muted)
             textSize = 15f
+            (parent as? ScrollView)?.dialogEdges()
         }
         fun style(which: Int, color: Int) {
             dialog.getButton(which)?.apply {
@@ -507,12 +523,11 @@ internal fun Agenda.formPage(
         // Leave submission errors visible with the keyboard open.
         if (error != null) add(error.apply { pad(Design.mobileGutter, 0) }, gap = 6)
         addView(
-            ScrollView(this@formPage).apply {
-                isVerticalScrollBarEnabled = false
+            PageScroll(this@formPage).apply {
                 pad(Design.mobileGutter, 0)
                 addView(body)
             },
-            LinearLayout.LayoutParams(-1, if (modal) -2 else 0, 1f).apply {
+            LinearLayout.LayoutParams(-1, -2).apply {
                 topMargin = dp(if (compactHeight) 4 else 14)
             },
         )

@@ -16,6 +16,15 @@ enum Destination: String, CaseIterable {
     }
 }
 
+#if os(iOS)
+    private struct DockBounds: PreferenceKey {
+        static let defaultValue: [Destination: Anchor<CGRect>] = [:]
+        static func reduce(value: inout [Destination: Anchor<CGRect>], nextValue: () -> [Destination: Anchor<CGRect>]) {
+            value.merge(nextValue()) { _, new in new }
+        }
+    }
+#endif
+
 struct PlanDock: View {
     let destination: Destination
     let today: Bool
@@ -24,14 +33,38 @@ struct PlanDock: View {
     let open: (Destination) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Namespace private var selection
 
     #if os(macOS)
+        @Namespace private var selection
         private let height: CGFloat = 32
         private let radius: CGFloat = 9
     #else
+        @Environment(TabDrag.self) private var drag
+        @Environment(\.layoutDirection) private var direction
         private let height = Design.mobileTarget
-        private let radius = Design.mobileTarget / 2
+        private var position: CGFloat {
+            if reduced { return CGFloat(Destination.allCases.firstIndex(of: destination)!) }
+            return drag.selection(from: destination, rtl: direction == .rightToLeft)
+        }
+
+        // The selected label makes the slots unequal. Follow their actual
+        // centers and widths without moving the buttons under the user's hand.
+        private func indicator(_ bounds: DockBounds.Value) -> some View {
+            let pages = Destination.allCases
+            let lower = Int(position)
+            let upper = min(lower + 1, pages.count - 1)
+            let fraction = position - CGFloat(lower)
+            return GeometryReader { geometry in
+                if let start = bounds[pages[lower]], let end = bounds[pages[upper]] {
+                    let a = geometry[start]
+                    let b = geometry[end]
+                    Capsule().fill(Design.focusSignal(scheme).opacity(0.13))
+                        .frame(width: a.width + (b.width - a.width) * fraction, height: a.height)
+                        .position(x: a.midX + (b.midX - a.midX) * fraction, y: a.midY)
+                }
+            }.environment(\.layoutDirection, .leftToRight)
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
     #endif
 
     private func label(_ item: Destination, active: Bool) -> some View {
@@ -65,23 +98,31 @@ struct PlanDock: View {
                 let active = destination == item
                 #if os(iOS)
                     let restoresDay = UIDevice.current.userInterfaceIdiom == .phone && item == .day && !today
+                    let tinted = Destination.allCases[Int(position.rounded())] == item
                 #else
                     let restoresDay = false
+                    let tinted = active
                 #endif
                 let name = item == .inbox && inboxCount > 0 ? "Inbox, \(inboxCount) open" :
                     restoresDay ? "Day" : item.rawValue
                 Button { open(item) } label: {
                     label(item, active: active)
-                        .foregroundStyle(active ? Design.focusSignal(scheme) : Design.muted(scheme))
+                        .foregroundStyle(tinted ? Design.focusSignal(scheme) : Design.muted(scheme))
                         .frame(minWidth: Design.controlTarget, maxWidth: active && !desktop ? 126 : .infinity,
                                minHeight: height)
+                        #if os(macOS)
                         .background {
                             if active {
                                 RoundedRectangle(cornerRadius: radius).fill(Design.focusSignal(scheme).opacity(0.13))
                                     .matchedGeometryEffect(id: "selected", in: selection)
                             }
-                        }.contentShape(Rectangle())
+                        }
+                        #endif
+                        .contentShape(Rectangle())
                 }.buttonStyle(Press(scale: 0.95))
+                    #if os(iOS)
+                    .anchorPreference(key: DockBounds.self, value: .bounds) { [item: $0] }
+                    #endif
                     .layoutPriority(active && !desktop ? 1 : 0)
                     .accessibilityLabel("Open \(name)").help(name)
                     .accessibilityHint(active && restoresDay ? "Return to Today" : "")
@@ -91,6 +132,7 @@ struct PlanDock: View {
         #if os(macOS)
             .frame(maxWidth: 448)
         #else
+            .backgroundPreferenceValue(DockBounds.self) { indicator($0) }
             .padding(4).background(Design.surface(scheme), in: Capsule())
         #endif
         .animation(reduced ? nil : .smooth(duration: 0.26), value: destination)

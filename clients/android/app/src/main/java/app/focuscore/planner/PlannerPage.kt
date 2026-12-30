@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.*
 import android.view.inputmethod.InputMethodManager
+import android.widget.AbsListView
 import android.widget.EditText
 
 internal enum class Presentation { Page, Sheet, ExpandedSheet }
@@ -23,7 +24,7 @@ internal open class PlannerPage(
     var retainInputs: (() -> Bundle)? = null
     val isShowing get() = parent != null
     private val currentFocus get() = findFocus()
-    private lateinit var panel: View
+    private lateinit var panel: PagePanel
     internal val closing get() = slide.closing
     private var keyboardVisible = false
     private var pendingBlur: Runnable? = null
@@ -73,34 +74,56 @@ internal open class PlannerPage(
     private var touchedField: EditText? = null
     private var tappedOutside = false
     private val safe = Rect()
-    private var bottomInset = 0
-    private var panelPadding = 0
+    private var keyboardBottom = 0
 
-    fun install(content: ViewGroup, focus: EditText? = null, scroll: View = content) {
+    // A page column ends in its scroll view. Existing menu sheets use the same convention.
+    fun install(
+        content: ViewGroup,
+        focus: EditText? = null,
+        scroll: View = content.getChildAt(content.childCount - 1),
+        footer: View? = null,
+    ) {
         isFocusableInTouchMode = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        panel = content
-        panelPadding = content.paddingBottom
+        panel = PagePanel(host, content, scroll as ViewGroup, footer, if (modal) host.card else host.paper)
         initialField = focus
         if (modal) {
-            slide = sheetMotion(host, content)
+            slide = sheetMotion(host, panel)
             val expanded = presentation == Presentation.ExpandedSheet
             if (expanded) {
-                pull = { slide.takeUnless { closing || scroll.canScrollVertically(-1) } }
+                pull = {
+                    // ListView's scrollbar estimate includes rows underneath the search header.
+                    val scrolled = if (scroll is AbsListView) scroll.canScrollList(-1)
+                        else scroll.canScrollVertically(-1)
+                    slide.takeUnless { closing || scrolled }
+                }
                 released = { close -> if (close) cancel() else slide.restore() }
             }
-            addView(content, LayoutParams(-1, if (expanded) -1 else -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+            addView(panel, LayoutParams(-1, if (expanded) -1 else -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         } else {
             setBackgroundColor(host.paper)
             slide = Slide(this) { visible -> previewParent(visible < 1f) }
-            addView(content, LayoutParams(-1, -1))
+            addView(panel, LayoutParams(-1, -1))
         }
         if (Build.VERSION.SDK_INT >= 30) followKeyboard()
-        else setOnApplyWindowInsetsListener { _, insets ->
-            @Suppress("DEPRECATION")
+        else followLegacyInsets()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun followLegacyInsets() {
+        setOnApplyWindowInsetsListener { _, insets ->
+            // Older decor views may already have resized for the IME. Count only the
+            // remaining insets delivered to this page.
+            val inset = insets.systemWindowInsetBottom
+            val bottom = if (inset > host.dp(100)) insets.stableInsetBottom else inset
+            val keyboard = if (inset > bottom && host.currentPage === this) inset else 0
+            val left = insets.systemWindowInsetLeft
             val top = insets.systemWindowInsetTop
-            if (safe.top != top) {
-                safe.top = top
+            val right = insets.systemWindowInsetRight
+            if (keyboardBottom != keyboard || safe.left != left || safe.top != top ||
+                safe.right != right || safe.bottom != bottom) {
+                keyboardBottom = keyboard
+                safe.set(left, top, right, bottom)
                 requestLayout()
             }
             insets
@@ -115,9 +138,9 @@ internal open class PlannerPage(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val compactSheet = presentation == Presentation.Sheet
         val gutter = host.pageGutter(MeasureSpec.getSize(widthMeasureSpec), safe.left, safe.right, compactSheet)
-        val top = safe.top + if (compactSheet) host.dp(if (host.compactHeight) 6 else 20) else 0
-        setPadding(gutter + safe.left, top, gutter + safe.right, safe.bottom - bottomInset)
-        if (modal) panel.setPadding(panel.paddingLeft, panel.paddingTop, panel.paddingRight, panelPadding + bottomInset)
+        val top = if (compactSheet) safe.top + host.dp(if (host.compactHeight) 6 else 20) else 0
+        setPadding(gutter + safe.left, top, gutter + safe.right, keyboardBottom)
+        panel.insets(if (compactSheet) 0 else safe.top, (safe.bottom - keyboardBottom).coerceAtLeast(0))
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -261,12 +284,12 @@ internal open class PlannerPage(
         val bars = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
         var running: WindowInsetsAnimation? = null
         fun apply(insets: WindowInsets) {
-            val edges = insets.getInsets(if (host.currentPage === this) bars or ime else bars)
-            // Continue the bottom sheet behind system navigation, stopping at the keyboard.
-            val nav = if (modal && (host.currentPage !== this || insets.getInsets(ime).bottom == 0)) edges.bottom else 0
-            if (nav != bottomInset || safe.left != edges.left || safe.top != edges.top ||
+            val edges = insets.getInsets(bars)
+            // Let content pass under navigation. Only the foreground panel stops at the IME.
+            val keyboard = if (host.currentPage === this) insets.getInsets(ime).bottom else 0
+            if (keyboard != keyboardBottom || safe.left != edges.left || safe.top != edges.top ||
                 safe.right != edges.right || safe.bottom != edges.bottom) {
-                bottomInset = nav
+                keyboardBottom = keyboard
                 safe.set(edges.left, edges.top, edges.right, edges.bottom)
                 requestLayout()
             }

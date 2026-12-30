@@ -117,7 +117,7 @@ extension View {
         // Measure whole lines so a long name can scroll without moving the controls.
         func timerTitleLines(_ lines: Int, for session: Session) -> some View {
             lineLimit(lines).fixedSize(horizontal: false, vertical: true).hidden().overlay {
-                ScrollView { self }.scrollBounceBehavior(.basedOnSize).id(session.id)
+                ScrollView { self }.contentMargins(.vertical, 0).scrollBounceBehavior(.basedOnSize).id(session.id)
             }
         }
     #endif
@@ -235,7 +235,9 @@ final class CalendarPull {
                 if horizontal {
                     let point = pan.location(in: self)
                     let delta = pan.translation(in: self)
-                    let onCalendar = pull != nil && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
+                    // With the calendar hidden the anchor spans all content for
+                    // vertical pulls, but no horizontal gesture is a date swipe.
+                    let onCalendar = page != nil && bounds.contains(CGPoint(x: point.x - delta.x, y: point.y - delta.y))
                     pagingTabs = !onCalendar
                     return onCalendar || (tabPan != nil && abs(velocity.x) > 1.35 * abs(velocity.y))
                 }

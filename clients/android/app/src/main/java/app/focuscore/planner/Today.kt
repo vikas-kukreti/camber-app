@@ -99,29 +99,30 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
 
     init {
         with(host) {
+            // Let a long recommendation and its actions scroll with the other suggestions.
+            rows.addHeaderView(pick, null, false)
+            rows.setHeaderDividersEnabled(false)
+            rows.setItemsCanFocus(true)
             rows.adapter = adapter
             rows.divider = android.graphics.drawable.ColorDrawable(stroke)
             rows.dividerHeight = dp(1)
             rows.selector = shape(secondary, 12)
             rows.isSoundEffectsEnabled = false
-            rows.emptyView = empty
             rows.setOnItemClickListener { _, view, _, _ -> choose(view.tag as JSONObject) }
             val content = column().apply {
                 pad(Design.mobileGutter, 12)
                 add(sheetHeader("Suggestions", sheetAction("Done", ::dismiss)))
-                add(pick)
-                add(empty.apply { pad(0, 20) })
-                addView(rows, LinearLayout.LayoutParams(-1, -2, 1f))
-                add(feedback.apply {
-                    visibility = View.GONE
-                    gravity = android.view.Gravity.CENTER
-                    minimumHeight = dp(Design.mobileTarget)
-                    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-                    accessibilityDelegate = buttonRole
-                    buttonFocus(accent)
-                })
+                add(rows, gap = 10)
             }
-            install(content, scroll = rows)
+            feedback.apply {
+                visibility = View.GONE
+                gravity = android.view.Gravity.CENTER
+                minimumHeight = dp(Design.mobileTarget)
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                accessibilityDelegate = buttonRole
+                buttonFocus(accent)
+            }
+            install(content, scroll = rows, footer = feedback)
             onClosed = {
                 selected?.let {
                     if (minutes > 0) focusWith(it, focusRequest(it, false, minutes, skipBreaks = minutes == 5))
@@ -150,7 +151,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             pick.add(label(task.getString("title"), Design.summaryTitle).apply {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
-            }, gap = 12)
+            }, gap = 2)
             pick.add(label(recommendation.getString("reason"), Design.metadata, muted), gap = 4)
             task.optString("resumeNote").takeIf { it.isNotBlank() }?.let { note ->
                 pick.add(label(note, Design.metadata, ink).apply {
@@ -167,7 +168,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
         }
         val planned = if (active == null) open.filter { it.getString("day") == today && it !== task }.take(3) else emptyList()
         choices = open.filter { it.getString("day") < today }.sortedBy { it.getString("day").isEmpty() } + planned
-        empty.text = if (task == null) "No suggestions right now." else ""
+        if (task == null && choices.isEmpty()) with(host) { pick.add(empty.apply { pad(0, 20) }) }
         if (task != null && choices.isNotEmpty()) with(host) {
             pick.add(label("Other tasks", Design.metadata, muted), gap = 20)
         }

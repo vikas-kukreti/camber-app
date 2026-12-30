@@ -16,7 +16,7 @@ import org.json.JSONObject
 class LockedTimer : Surfaces() {
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private val power by lazy { getSystemService(PowerManager::class.java) }
-    private val panel by lazy { column().apply { setBackgroundColor(paper); plannerInsets(::setPadding) } }
+    private val panel by lazy { column().apply { setBackgroundColor(paper) } }
     private val observe: (JSONObject) -> Unit = { render(it) }
     private val cue: (String) -> Unit = { kind ->
         if (hasWindowFocus() && power.isInteractive) panel.phaseHaptic(kind)
@@ -85,6 +85,9 @@ class LockedTimer : Surfaces() {
                     override fun onDismissSucceeded() { finish() }
                 })
             })
+        }.apply {
+            clipToPadding = false
+            plannerInsets(::setPadding)
         }, android.widget.LinearLayout.LayoutParams(-1, -1))
         if (toggleFocused) panel.findViewWithTag<View>(TimerAction.Toggle)?.requestFocus()
     }

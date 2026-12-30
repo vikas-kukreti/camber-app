@@ -1,0 +1,22 @@
+# Mobile layout and motion
+
+Follow these priorities in order when revisiting phone interactions. Keep the native Android Views and SwiftUI implementations. The shared engine owns sessions and sync; drawing or reversing a gesture must never submit a session command.
+
+## P0 — Content and navigation
+
+1. Give scrollable content the whole available surface, including the space behind the status bar, header, floating actions, compact player, dock and navigation area. Measure the obstruction on each edge. Put the clearance on the scrolling content so its first and last controls can rest fully in view. Include breathing room (roughly 12–16 at the top and 16–20 at the bottom). A sheet uses its own bounds.
+2. Keep controls clear of cutouts, home gestures and the keyboard. Use the larger of keyboard and bottom system insets, counting each overlay once. Preserve the draft and scroll position while the dock yields to text entry. Use a short canvas-colored fade under fixed controls. Prevent taps through covered areas.
+3. Apply this to all four tabs, Settings and its details, search, editors, choices and focus. Settings has its own Back and title and no planner dock. Respect system pickers and menus.
+4. Keep one phone header outside the pager. Search and More keep their coordinates. Interpolate title, date, count and contextual actions with a short directional offset and fading. The day calendar stays with its list and owns date swipes. The dock selection follows the same reversible transition. Android Back previews the selected Day directly.
+
+## P1 — One timer from compact to fullscreen
+
+Measure the compact surface and the expanded layout. Drive the surface, title, live tabular digits, controls and progress from one opening fraction. During drag, track the finger directly. On release, settle from that exact position using distance and velocity. Pull down at the top, use Back, or tap the chevron to reverse. Preserve tap-to-expand and prevent a drag from triggering a button. Cancel stale gestures on session replacement.
+
+Keep the canvas quiet. Use a small colored phase label, task title, dominant clock, thin timed progress and one useful caption. Give the current step or resume note its own space. Make Pause/Resume primary, Finish task secondary, and put less common actions in More. End session keeps the task open. Retain separate free timer and break actions. When hidden, center task context and omit time, progress and time-derived captions throughout the transition.
+
+## P2 — Continuity and interruptions
+
+Polish calendar expansion, dock selection, keyboard and capture changes, pause/resume, row moves, hidden time and predictive Back. Interpolate changes with spatial meaning. Keep digits stable between ticks. Handle cancellation, re-entry, large text, RTL, reduced motion, keyboard focus and screen readers. Expose one active destination and one set of timer actions at a time.
+
+See [the verification checklist](MobileChecks.md) before release. References: [Android edge-to-edge](https://developer.android.com/develop/ui/views/layout/edge-to-edge), [SwiftUI scroll margins](https://developer.apple.com/videos/play/wwdc2023/10159/?time=121), and Mornye’s [interactive player](https://github.com/mornyeapp/Mornye/blob/main/lib/routes/player_morph.dart) for gesture continuity.

@@ -265,6 +265,20 @@ struct Editor: View {
             .accessibilityHint(Design.taskOptions).help(Design.taskOptions)
     }
     var body: some View {
+        #if os(iOS)
+            ScrollStage {
+                actions.disabled(saving).padding(.horizontal, Design.mobileGutter).padding(.vertical, 5)
+            } footer: { EmptyView() } pages: { _ in
+                taskForm
+            }
+            .presentationDetents(expanded || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+            .interactiveDismissDisabled(dirty || saving)
+        #else
+            taskForm
+        #endif
+    }
+
+    private var taskForm: some View {
         Form {
             Section {
                 #if os(iOS)
@@ -302,7 +316,6 @@ struct Editor: View {
             .scrollContentBackground(.hidden).background(Design.canvas(scheme))
             .onAppear { if item.id.isEmpty { input = .title } }
             .disabled(saving)
-            .interactiveDismissDisabled(dirty || saving)
             .alert(Design.taskChanged, isPresented: $confirmCopy) {
                 Button(Design.saveCopy) { submit(copy: true) }
                 Button(Design.keepEditing, role: .cancel) {}
@@ -313,13 +326,13 @@ struct Editor: View {
             .animation(reduced ? nil : Design.arrivalMotion, value: item.minute == nil)
             .animation(reduced ? nil : Design.arrivalMotion, value: item.day.isEmpty)
             #if os(macOS)
+                .interactiveDismissDisabled(dirty || saving)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     actions.buttonStyle(.bordered).disabled(saving)
                         .padding(.horizontal, 20).padding(.vertical, 12).background(Design.surface(scheme))
                 }
                 .frame(width: 460, height: expanded ? 460 : 290)
             #else
-                .presentationDetents(expanded || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
@@ -328,10 +341,6 @@ struct Editor: View {
                             Button("Done") { input = nil }
                         }
                     }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    actions.disabled(saving).padding(.horizontal, Design.mobileGutter).padding(.vertical, 5)
-                        .background(Design.surface(scheme))
                 }
             #endif
     }
@@ -354,6 +363,9 @@ struct Editor: View {
             TextEditor(text: $item.notes)
                 .focused($input, equals: .notes)
                 .font(.body).scrollContentBackground(.hidden)
+                #if os(iOS)
+                    .contentMargins(.vertical, 0)
+                #endif
                 .frame(height: notesHeight)
                 .accessibilityLabel("Notes")
                 .overlay(alignment: .topLeading) {
@@ -575,13 +587,20 @@ struct FocusDuration: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        ScrollSheet {
             HStack {
                 Text(Design.focusDuration).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
             }
-            ScrollView {
+        } footer: {
+            Button(action: start) {
+                Label(Design.startFocus, systemImage: "play").font(Design.sectionHeading)
+                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(.white)
+                    .background(actionFill, in: Capsule())
+            }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
+                .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
+        } content: {
                 VStack(spacing: 14) {
                     taskMenu
                     Picker("Timer", selection: $countUp) {
@@ -614,14 +633,7 @@ struct FocusDuration: View {
                     }
                     if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
                 }.padding(.vertical, 6).padding(.horizontal, 4)
-            }.scrollBounceBehavior(.basedOnSize)
-            Button(action: start) {
-                Label(Design.startFocus, systemImage: "play").font(Design.sectionHeading)
-                    .frame(maxWidth: .infinity, minHeight: Design.mobileTarget).foregroundStyle(.white)
-                    .background(actionFill, in: Capsule())
-            }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
-                .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
-        }.padding(20).foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
+        }.foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
             .disabled(starting).interactiveDismissDisabled(starting)
             .onAppear { countUp = store.preferredMinutes == 0; select(nil) }
             #if os(macOS)
@@ -676,24 +688,34 @@ struct Preferences: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            BackToPlan(action: back)
-                .padding(.horizontal)
-                #if os(iOS)
-                    .keyboardShortcut(.cancelAction)
-                    .padding(.top, 16)
-                #endif
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
-                    .padding(.horizontal, 20).padding(.top, 12)
-                settingsForm
-                    .onChange(of: store.anytimeOpened) { _, request in
-                        if request != nil && !editingSync && !saving { dismiss() }
-                    }
-                    .onChange(of: url) { _, _ in syncError = "" }
-                    .onChange(of: token) { _, _ in syncError = "" }
-            }.frame(maxWidth: Design.desktopWidth).frame(maxWidth: .infinity)
+        let title = Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 20).padding(.top, 12)
+        let close = BackToPlan(action: back).padding(.horizontal)
+        Group {
+            #if os(iOS)
+                ScrollStage {
+                    VStack(alignment: .leading, spacing: 0) {
+                        close.keyboardShortcut(.cancelAction)
+                        if input == nil { title }
+                    }.frame(maxWidth: Design.desktopWidth, alignment: .leading)
+                } footer: { EmptyView() } pages: { _ in
+                    settingsForm.frame(maxWidth: Design.desktopWidth)
+                }
+            #else
+                VStack(alignment: .leading, spacing: 0) {
+                    close
+                    VStack(alignment: .leading, spacing: 0) {
+                        title
+                        settingsForm
+                    }.frame(maxWidth: Design.desktopWidth).frame(maxWidth: .infinity)
+                }
+            #endif
         }
+        .onChange(of: store.anytimeOpened) { _, request in
+            if request != nil && !editingSync && !saving { dismiss() }
+        }
+        .onChange(of: url) { _, _ in syncError = "" }
+        .onChange(of: token) { _, _ in syncError = "" }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { Design.canvas(scheme).ignoresSafeArea() }
         .foregroundStyle(Design.ink(scheme))
@@ -730,9 +752,13 @@ struct Preferences: View {
                     Text("5 min").tag(5)
                     Text("10 min").tag(10)
                 }.pickerStyle(.segmented).labelsHidden()
+                    #if os(iOS)
+                    .background { if !syncFirst { ScrollTop(atTop: $atTop) } }
+                    #else
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.frame(in: .scrollView).minY >= -1
                     } action: { atTop = $0 }
+                    #endif
                 Toggle("Break every 30 min", isOn: Binding(
                     get: { store.plan.rest > 0 && store.plan.intervals },
                     set: { store.send("intervals", ["value": $0]) }))
@@ -828,6 +854,9 @@ struct Preferences: View {
     private var syncSection: some View {
         Section {
             LabeledContent(Design.syncDevices, value: syncStatus)
+                #if os(iOS)
+                    .background { if syncFirst { ScrollTop(atTop: $atTop) } }
+                #endif
             Text(store.plan.issue.isEmpty ? store.plan.syncDetail : store.plan.issue).font(.callout)
                 .foregroundStyle(store.plan.syncNeedsAttention ? Design.pauseSignal(scheme) : Design.muted(scheme))
             #if os(iOS)

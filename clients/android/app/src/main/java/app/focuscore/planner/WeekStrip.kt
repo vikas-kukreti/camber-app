@@ -230,6 +230,18 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
     private var horizontal = false
     private var dragging = false
 
+    // A keyboard focus change or search reveal must clear both overlays.
+    override fun computeScrollDeltaToGetChildRectOnScreen(rect: Rect): Int {
+        val content = getChildAt(0) ?: return 0
+        val top = scrollY + content.paddingTop
+        val bottom = scrollY + height - content.paddingBottom
+        return when {
+            rect.top < top -> rect.top - top
+            rect.bottom > bottom -> minOf(rect.top - top, rect.bottom - bottom)
+            else -> 0
+        }.coerceIn(-scrollY, (content.height - height).coerceAtLeast(0) - scrollY)
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
@@ -255,7 +267,7 @@ internal class CalendarScroll(host: Agenda) : ScrollView(host) {
                 dy > 0 -> calendar.progress < 1f
                 // If the month doesn't fit, let the list scroll to its last row.
                 // The selected date and Back still collapse the month.
-                else -> calendar.progress > 0f && bounds.bottom <= height
+                else -> calendar.progress > 0f && bounds.bottom <= height - getChildAt(0).paddingBottom
             }
             if (!canStart) {
                 candidate = null

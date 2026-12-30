@@ -90,33 +90,31 @@ struct DaySuggestions: View {
         let inbox = open.filter { $0.day.isEmpty }
         let planned = store.plan.session == nil ? open.filter { $0.day == today } : []
         let suggestion = planned.isEmpty ? nil : store.suggestFocus()
-        VStack(alignment: .leading, spacing: 8) {
+        ScrollSheet {
             HStack {
                 Label("Suggestions", systemImage: "lightbulb").font(Design.summaryHeading)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Done") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
             }
-            if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
-            if overdue.isEmpty && inbox.isEmpty && planned.isEmpty {
-                Text("No suggestions for Today.").foregroundStyle(Design.muted(scheme))
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        if let suggestion, let task = planned.first(where: { $0.id == suggestion.task }) {
-                            recommendation(task, suggestion)
-                        }
-                        group("Today", planned.filter { $0.id != suggestion?.task }, start: true)
-                        if !overdue.isEmpty || !inbox.isEmpty {
-                            Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
-                        }
-                        group("Earlier", overdue)
-                        group(Design.inbox, inbox)
+        } footer: { EmptyView() } content: {
+            LazyVStack(alignment: .leading, spacing: 8) {
+                if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                if overdue.isEmpty && inbox.isEmpty && planned.isEmpty {
+                    Text("No suggestions for Today.").foregroundStyle(Design.muted(scheme))
+                } else {
+                    if let suggestion, let task = planned.first(where: { $0.id == suggestion.task }) {
+                        recommendation(task, suggestion)
                     }
+                    group("Today", planned.filter { $0.id != suggestion?.task }, start: true)
+                    if !overdue.isEmpty || !inbox.isEmpty {
+                        Text("Use + to add a task to Today.").font(.subheadline).foregroundStyle(Design.muted(scheme))
+                    }
+                    group("Earlier", overdue)
+                    group(Design.inbox, inbox)
                 }
             }
-        }.padding(20).foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
+        }.foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
             .disabled(saving).interactiveDismissDisabled(saving)
             #if os(macOS)
                 .frame(width: 480, height: 430)
@@ -157,6 +155,46 @@ struct TaskSearch: View {
             .font(.subheadline).foregroundStyle(Design.muted(scheme))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { proxy in
+            ScrollSheet(horizontal: Design.mobileGutter, vertical: compact ? 8 : Design.mobileGutter,
+                        spacing: compact ? 6 : 12) {
+                searchHeader(results: results, summary: summary)
+            } footer: { EmptyView() } content: {
+                LazyVStack(spacing: 0) {
+                    // Leave space for the first match above a landscape keyboard
+                    // or at accessibility sizes. Keep the count in scroll reach.
+                    if compact && results.isEmpty { summary }
+                    ForEach(results) { task in
+                        Button { open(task) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(task.title).font(Design.taskHeading)
+                                    Text(task.dateLabel + (task.details.isEmpty ? "" : "  ·  " + task.details))
+                                        .font(.subheadline).foregroundStyle(Design.muted(scheme))
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
+                            }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
+                        }.buttonStyle(Press()).accessibilityHint("Show in plan")
+                            .background(selection == task.id ? Design.selection(scheme) : .clear,
+                                        in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+                            .id(task.id)
+                        Divider()
+                    }
+                    if compact && !results.isEmpty { summary.padding(.top, 6) }
+                }
+            }.onChange(of: selection) { _, id in
+                if let id { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+        .foregroundStyle(Design.ink(scheme))
+        .background(Design.canvas(scheme)).onAppear { focused = true }
+        #if os(macOS)
+            .frame(width: 490, height: 440)
+        #endif
+    }
+
+    private func searchHeader(results: [Item], summary: some View) -> some View {
         VStack(alignment: .leading, spacing: compact ? 6 : 12) {
             if !compact {
                 HStack {
@@ -208,43 +246,6 @@ struct TaskSearch: View {
                 if compact && !largeText { cancel.fixedSize() }
             }
             if !compact { summary }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        // Leave space for the first match above a landscape keyboard
-                        // or at accessibility sizes. Keep the count in scroll reach.
-                        if compact && results.isEmpty { summary }
-                        ForEach(results) { task in
-                            Button { open(task) } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(task.title).font(Design.taskHeading)
-                                        Text(task.dateLabel + (task.details.isEmpty ? "" : "  ·  " + task.details))
-                                            .font(.subheadline).foregroundStyle(Design.muted(scheme))
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.forward").controlSymbol().accessibilityHidden(true)
-                                }.multilineTextAlignment(.leading).padding(12).contentShape(Rectangle())
-                            }.buttonStyle(Press()).accessibilityHint("Show in plan")
-                                .background(selection == task.id ? Design.selection(scheme) : .clear,
-                                            in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-                                .id(task.id)
-                            Divider()
-                        }
-                        if compact && !results.isEmpty { summary.padding(.top, 6) }
-                    }
-                }.onChange(of: selection) { _, id in
-                    if let id { proxy.scrollTo(id, anchor: .center) }
-                }
-                #if os(iOS)
-                    .scrollDismissesKeyboard(.interactively)
-                #endif
-            }
-        }.padding(.horizontal, Design.mobileGutter).padding(.vertical, compact ? 8 : Design.mobileGutter)
-            .foregroundStyle(Design.ink(scheme))
-            .background(Design.canvas(scheme)).onAppear { focused = true }
-            #if os(macOS)
-                .frame(width: 490, height: 440)
-            #endif
+        }
     }
 }

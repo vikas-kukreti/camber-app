@@ -67,24 +67,44 @@ struct LeaveOffNote: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Where did you leave off?").font(Design.summaryHeading)
-                Spacer()
-                Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
-            }
-            Text(task.title).font(Design.actionLabel).lineLimit(2).foregroundStyle(Design.muted(scheme))
-            TextEditor(text: $note).scrollContentBackground(.hidden).font(.body)
-                .padding(8).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
-                .focused($typing).accessibilityLabel("Leave-off note")
-            if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
-            HStack {
-                if active { Button("Save & end session") { save(end: true) }.formAction() }
-                Spacer()
-                Button("Save") { save(end: false) }.formAction(primary: true)
-                    .keyboardShortcut(.return, modifiers: .command)
-            }
-        }.padding(20).background(Design.canvas(scheme)).onAppear { typing = true }
+        let header = HStack {
+            Text("Where did you leave off?").font(Design.summaryHeading)
+            Spacer()
+            Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+        }
+        let actions = HStack {
+            if active { Button("Save & end session") { save(end: true) }.formAction() }
+            Spacer()
+            Button("Save") { save(end: false) }.formAction(primary: true)
+                .keyboardShortcut(.return, modifiers: .command)
+        }
+        let field = TextEditor(text: $note).scrollContentBackground(.hidden).font(.body)
+            .padding(8).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
+            .focused($typing).accessibilityLabel("Leave-off note")
+        let title = Text(task.title).font(Design.actionLabel).lineLimit(2).foregroundStyle(Design.muted(scheme))
+        Group {
+            #if os(iOS)
+                ScrollSheet(spacing: 12) {
+                    header
+                } footer: {
+                    actions
+                } content: {
+                    VStack(alignment: .leading, spacing: 12) {
+                        title
+                        field.frame(minHeight: 136).contentMargins(.vertical, 0)
+                        if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                    }
+                }
+            #else
+                VStack(alignment: .leading, spacing: 12) {
+                    header
+                    title
+                    field
+                    if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                    actions
+                }.padding(20)
+            #endif
+        }.background(Design.canvas(scheme)).onAppear { typing = true }
             .interactiveDismissDisabled(saving || note != task.resumeNote).disabled(saving)
             #if os(macOS)
                 .frame(width: 440, height: 300)
@@ -121,12 +141,12 @@ struct InboxCapture: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Capture to Inbox", systemImage: "tray.and.arrow.down").font(Design.sectionHeading)
-                Spacer()
-                Button("Cancel", action: close).formAction().keyboardShortcut(.cancelAction)
-            }
+        let header = HStack {
+            Label("Capture to Inbox", systemImage: "tray.and.arrow.down").font(Design.sectionHeading)
+            Spacer()
+            Button("Cancel", action: close).formAction().keyboardShortcut(.cancelAction)
+        }
+        let fields = VStack(alignment: .leading, spacing: 10) {
             HStack {
                 TextField("What’s on your mind?", text: $text).font(Design.taskHeading)
                     .textFieldStyle(.plain).focused($typing).submitLabel(.done).onSubmit(save)
@@ -136,7 +156,21 @@ struct InboxCapture: View {
                 }.buttonStyle(Press()).disabled(blank).opacity(blank ? 0.45 : 1).accessibilityLabel(Design.addToInbox)
             }.padding(.leading, 14).background(Design.surface(scheme), in: RoundedRectangle(cornerRadius: Design.fieldRadius))
             if !error.isEmpty { Text(error).font(.callout).foregroundStyle(Design.danger(scheme)) }
-        }.padding(18).onAppear { typing = true }.disabled(saving)
+        }
+        Group {
+            #if os(iOS)
+                ScrollSheet(horizontal: 18, vertical: 18, spacing: 10) {
+                    header
+                } footer: { EmptyView() } content: {
+                    fields
+                }
+            #else
+                VStack(alignment: .leading, spacing: 10) {
+                    header
+                    fields
+                }.padding(18)
+            #endif
+        }.onAppear { typing = true }.disabled(saving)
             .interactiveDismissDisabled(saving || !blank)
             #if os(macOS)
                 .frame(width: 440)

@@ -277,13 +277,9 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
     val content = column().apply {
         pad(Design.mobileGutter, if (compactHeight) 4 else 12)
         add(sheetHeader(Design.focusDuration, sheetAction("Cancel", picker::dismiss)))
-        addView(ScrollView(this@quickDuration).apply {
-            isVerticalScrollBarEnabled = false
-            addView(body)
-        }, LinearLayout.LayoutParams(-1, -2, 1f))
-        add(start, gap = 6)
+        add(PageScroll(this@quickDuration).apply { addView(body) })
     }
-    picker.install(content, focus = input.takeIf { !countUp && saved?.getBoolean("focused") == true })
+    picker.install(content, focus = input.takeIf { !countUp && saved?.getBoolean("focused") == true }, footer = start)
     fun TextView.selectChoice(selected: Boolean) {
         isSelected = selected
         val segment = parent === modes
@@ -1206,8 +1202,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
         return column().apply {
             pad(0, headerInset)
             add(pageHeader("Settings", back = ::dismiss))
-            add(ScrollView(this@settingsContent).apply {
-                isVerticalScrollBarEnabled = false
+            add(PageScroll(this@settingsContent).apply {
                 addView(
                     column().apply {
                         pad(Design.mobileGutter, 0)
@@ -1279,7 +1274,7 @@ internal class SettingsPage(private val agenda: Agenda, state: JSONObject) : Pla
                         }
                     }
                 )
-            }, 1f, 14)
+            }, gap = 14)
         }
     }
 }

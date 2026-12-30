@@ -262,7 +262,7 @@ def tab_back():
     # should preview the agenda even here, bypassing both of them.
     tap("Open Progress")
     check_tab("Progress")
-    cancel_back("Progress", 0, "back-progress", stationary=("Open Today", "Open Progress"))
+    cancel_back("This week", 0, "back-progress", stationary=("Search open tasks", "More options"))
     check_tab("Progress")
     find("This week")
     # The preview is deliberately hidden from accessibility. Look for Today's
@@ -982,19 +982,16 @@ def check_sheet(name, title, action, night=False):
     with Image.open(out / f"{name}.png") as image:
         image = image.convert("RGB")
         surface = (29, 29, 30) if night else (246, 246, 247)
-        # Locate the sheet between the system icons and the first control.
+        # Expanded search now extends under the status bar. Keep controls below it.
         x = image.width // 3
         if timer:
             assert button[1] > 20
             check_bars(image, night)
             assert image.getpixel((x, heading[1] - 2)) == ((0, 0, 0) if night else (255, 255, 255))
             return
-        top = next(y for y in range(button[1]) if image.getpixel((x, y)) == surface)
-        assert top > 20, (name, top)
-        shade = image.getpixel((x, 4))
-        assert shade in ([(0, 0, 0)] if night else [(168, 168, 168), (169, 169, 169)]), (name, shade)
+        assert button[1] > 20 and heading[1] > 20
+        assert image.getpixel((x, 4)) == surface, (name, image.getpixel((x, 4)))
         for edge in (1, image.width - 2):
-            assert image.getpixel((edge, top + 2)) == shade, (name, "status bar seam")
             assert image.getpixel((edge, button[3])) == surface, (name, "sheet edge")
 
 

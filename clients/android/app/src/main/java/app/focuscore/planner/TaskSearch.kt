@@ -114,9 +114,7 @@ internal class TaskSearch(
                 addView(create, LinearLayout.LayoutParams(-2, -2).apply {
                     topMargin = dp(if (compact) 2 else 12)
                 })
-                addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-                    topMargin = dp(if (compact) 2 else 6)
-                })
+                add(results)
             }
             install(content, focus = field.takeIf { saved?.getBoolean("focused") != false }, scroll = results)
         }

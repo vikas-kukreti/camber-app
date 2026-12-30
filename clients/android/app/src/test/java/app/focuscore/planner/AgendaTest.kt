@@ -108,6 +108,14 @@ class AgendaTest {
             assertEquals(40, page.paddingTop)
             assertEquals(24, page.paddingBottom)
             assertEquals(activity.paper, (page.background as android.graphics.drawable.ColorDrawable).color)
+            page.measure(View.MeasureSpec.makeMeasureSpec(390, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
+            page.layout(0, 0, 390, 780)
+            val scroll = page.tree().filterIsInstance<CalendarScroll>().first()
+            assertEquals(0, scroll.top)
+            assertEquals(page.height, scroll.height)
+            assertTrue(scroll.getChildAt(0).paddingTop > page.paddingTop)
+            assertTrue(scroll.getChildAt(0).paddingBottom >= page.height - bar.top)
             assertTrue(page.getChildAt(0).background == null && bar.background == null)
             for (width in listOf(320, 412, 680)) {
                 bar.measure(View.MeasureSpec.makeMeasureSpec(activity.dp(width), View.MeasureSpec.EXACTLY),
@@ -234,6 +242,9 @@ class AgendaTest {
         val input = root.tree().filterIsInstance<EditText>().single()
         input.setText("Keep this draft")
         val today = pager.getChildAt(0)
+        val titles = root.tree().filterIsInstance<TabHeadings>().single()
+        val search = root.tree().single { it.contentDescription == Design.searchTasks }
+        val fixed = IntArray(2).also { search.getLocationOnScreen(it) }
         fun check(tab: PlanTab) {
             main.idleFor(Duration.ofMillis(450))
             assertTrue("Selected $tab", dock.getChildAt(tab.ordinal).isSelected)
@@ -241,6 +252,8 @@ class AgendaTest {
             assertEquals(0f, pager.getChildAt(0).translationX, .01f)
             assertTrue(root.tree().none { it.contentDescription == "Back" })
             assertTrue(root.tree().filterIsInstance<PlanDock>().single() === dock)
+            assertEquals(1, titles.childCount)
+            assertTrue(root.tree().single { it.contentDescription == Design.searchTasks } === search)
             assertTrue(activity.currentPage == null)
         }
         fun swipe(distance: Int, dy: Int = 0, cancel: Boolean = false) {
@@ -266,6 +279,9 @@ class AgendaTest {
                     assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, preview.importantForAccessibility)
                     assertEquals(0f, dock.translationX, .01f)
                     assertEquals(0f, (dock.parent as View).translationX, .01f)
+                    assertEquals(2, titles.childCount)
+                    assertTrue(titles.getChildAt(0).alpha in .01f.. .99f)
+                    assertTrue(fixed.contentEquals(IntArray(2).also { search.getLocationOnScreen(it) }))
                 }
             }
         }
@@ -604,10 +620,10 @@ class AgendaTest {
         assertFalse((control("Start Arrange files") as ImageButton).background is StartDial)
         view().menu("Suggestions")
         val suggestions = controller.get().currentPage!!
-        assertTrue(suggestions.tree().filterIsInstance<TextView>().any { it.text == "Study trees" })
-        assertTrue(suggestions.tree().filterIsInstance<TextView>().any { it.text == "Continue where you left off" })
         val list = suggestions.tree().filterIsInstance<android.widget.ListView>().single()
         until { list.childCount > 0 && list.height > 0 }
+        assertTrue(suggestions.tree().filterIsInstance<TextView>().any { it.text == "Study trees" })
+        assertTrue(suggestions.tree().filterIsInstance<TextView>().any { it.text == "Continue where you left off" })
         assertTrue(list.tree().any { it.contentDescription?.startsWith("Add to today: Send mail tomorrow") == true })
         suggestions.dismiss()
         until { controller.get().currentPage == null }
@@ -785,9 +801,13 @@ class AgendaTest {
             search.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
             search.layout(0, 0, 360, 780)
-            assertEquals(40, panel.top)
+            assertEquals(0, panel.top)
             assertEquals(780 - ime, panel.bottom)
-            assertTrue(panel.paddingBottom >= if (ime == 0) 24 else 0)
+            val results = panel.tree().filterIsInstance<android.widget.ListView>().single()
+            assertEquals(panel.height, results.height)
+            assertFalse(results.clipToPadding)
+            assertTrue(results.paddingTop > 40 + header.height)
+            assertTrue(results.paddingBottom >= if (ime == 0) 24 else 0)
         }
         // The title is not a button. A short pull here must still move the sheet and spring back.
         fun touch(action: Int, y: Float) {
@@ -1251,7 +1271,8 @@ class AgendaTest {
         timer.dispatchApplyWindowInsets(WindowInsets.Builder()
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 40, 0, 0))
             .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24)).build())
-        val panel = timer.getChildAt(0)
+        val panel = timer.getChildAt(0).tree().filterIsInstance<android.widget.ScrollView>().single()
+        assertFalse(panel.clipToPadding)
         assertEquals(0, timer.paddingTop + timer.paddingBottom)
         assertEquals(40, panel.paddingTop)
         assertEquals(24, panel.paddingBottom)
