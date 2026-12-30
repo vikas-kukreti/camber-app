@@ -194,26 +194,48 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
         putBoolean("countUp", countUp)
     } }
     picker.onClosed = { request?.let { startTimer(it, it.optString("target")) } }
-    val modes = (if (enlarged) column() else row()).apply {
+    val modes = row().apply {
         background = shape(secondary, 26)
         pad(4, 0)
     }
     val timed = column().apply {
-        add(durationStepper(less, input, more), gap = 14)
+        add(durationStepper(less, input, more), gap = if (enlarged) 8 else 14)
         add(validation, gap = 6)
-        add(presets.view, gap = 14)
+        add(presets.view, gap = if (enlarged) 8 else 14)
     }
     val body = column().apply {
         add(task)
-        add(modes, gap = if (tasks.isEmpty()) 0 else 10)
+        add(modes, gap = if (tasks.isEmpty()) 0 else if (enlarged) 6 else 10)
         add(timed)
-        add(preview.apply { pad(0, 10) })
+        add(preview.apply { pad(0, if (enlarged) 4 else 10) })
         add(skip)
     }
+    val scroll = object : PageScroll(this@quickDuration) {
+        private var errorShown = false
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            val invalid = validation.visibility == View.VISIBLE
+            // Only follow keyboard and validation changes. A manual scroll to
+            // Skip breaks must stay put even while the input retains focus.
+            if (input.hasFocus() && (changed || invalid != errorShown)) {
+                val field = android.graphics.Rect(0, 0, input.width, input.height)
+                offsetDescendantRectToMyCoords(input, field)
+                if (invalid) {
+                    val error = android.graphics.Rect(0, 0, validation.width, validation.height)
+                    offsetDescendantRectToMyCoords(validation, error)
+                    field.union(error)
+                }
+                scrollBy(0, computeScrollDeltaToGetChildRectOnScreen(field))
+            }
+            errorShown = invalid
+        }
+    }
+    scroll.addView(body)
     val content = column().apply {
         pad(Design.mobileGutter, if (compactHeight) 4 else 12)
         add(sheetHeader(Design.focusDuration, sheetAction("Cancel", picker::dismiss)))
-        add(PageScroll(this@quickDuration).apply { addView(body) })
+        add(scroll)
     }
     picker.install(content, focus = input.takeIf { !countUp && saved?.getBoolean("focused") == true }, footer = start)
     fun TextView.selectMode(selected: Boolean) {
@@ -246,7 +268,16 @@ internal fun Agenda.quickDuration(saved: Bundle? = null, taskId: String? = saved
             if (up && input.hasFocus()) picker.endEditing()
             countUp = up
             refresh()
-        }, 1f, if (up) 6 else 0)
+        }.apply {
+            if (enlarged) {
+                // Share the row in proportion to the two words, preserving
+                // both full-height targets and room for Skip breaks below.
+                pad(2, 4)
+                maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(10, Design.actionLabelSize, 1,
+                    android.util.TypedValue.COMPLEX_UNIT_SP)
+            }
+        }, if (!enlarged) 1f else if (up) .43f else .57f, if (up) 6 else 0)
     }
     input.onEdit { refresh() }
     skip.setOnCheckedChangeListener { _, _ -> refresh() }

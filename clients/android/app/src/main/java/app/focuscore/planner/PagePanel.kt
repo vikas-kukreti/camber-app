@@ -12,7 +12,7 @@ import android.widget.ScrollView
 
 /** ScrollView normally reveals focused fields against the physical edges of the window. */
 @SuppressLint("ViewConstructor")
-internal class PageScroll(host: Agenda) : ScrollView(host) {
+internal open class PageScroll(host: Agenda) : ScrollView(host) {
     init {
         isVerticalScrollBarEnabled = false
     }
@@ -51,7 +51,10 @@ internal class PagePanel(
         host.dp(if (host.compactHeight) 4 else 10))
     private val bottomGap = host.dp(if (host.compactHeight) 4 else 12)
     private val bottomSpace = header.paddingBottom
-    private val fieldHeight = host.dp(52)
+    // A large-type duration field also needs its units and two lines of
+    // validation above the IME. Move Start into the form if they cannot fit.
+    private val fieldHeight = if (host.resources.configuration.fontScale > 1.3f)
+        host.dp(72) + 4 * host.sp(Design.metadata) else host.dp(52)
     override val headerBottom get() = head.measuredHeight
     override val footerTop get() = height - foot.measuredHeight
 

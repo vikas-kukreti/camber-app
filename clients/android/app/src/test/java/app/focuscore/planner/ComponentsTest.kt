@@ -7,6 +7,7 @@ import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.TextView
+import java.time.LocalDate
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +28,77 @@ class ComponentsTest {
         measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun featuredAndWeekCaptionsWrapAtTheSeparatorAndRejoin() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val upNext = PairedCaption(host, host.accent).apply {
+                paint.isFakeBoldText = true
+                bind(Design.nextUp, " · ", "25m")
+            }
+            val range = PairedCaption(host, host.muted).apply {
+                bind("Dec 27, 2026", " – ", "Jan 2, 2027", "\n– ")
+            }
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                upNext.layoutDirection = direction
+                range.layoutDirection = direction
+                upNext.place(host.dp(140))
+                assertEquals("Up next\n25m", upNext.text.toString())
+                assertEquals(2, upNext.lineCount)
+                range.place(host.dp(240))
+                assertEquals("Dec 27, 2026\n– Jan 2, 2027", range.text.toString())
+                assertEquals(2, range.lineCount)
+                upNext.place(host.dp(360))
+                range.place(host.dp(600))
+                assertEquals("Up next · 25m", upNext.text.toString())
+                assertEquals("Dec 27, 2026 – Jan 2, 2027", range.text.toString())
+                assertEquals(1, range.lineCount)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enlargedCalendarReservesSpaceForTwoDigitsAndTheBusyDot() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val date = LocalDate.of(2026, 12, 30)
+            var chosen: LocalDate? = null
+            val strip = WeekStrip(host, date, setOf(date.toString()), false, {}, null, {}) { chosen = it }
+            val grid = (strip.getChildAt(1) as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+            val week = grid.getChildAt(0) as android.view.ViewGroup
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                strip.layoutDirection = direction
+                strip.place(host.dp(320 - 2 * Design.mobileGutter))
+                val cells = (0..6).map { week.getChildAt(it) as TextView }
+                val busy = cells.single { it.text.toString() == "30" }
+                assertEquals("Has open tasks", busy.stateDescription)
+                assertTrue(busy.textSize > host.dp(Design.dayNumber))
+                assertTrue(busy.paddingBottom >= host.dp(Design.dayDot + 2))
+                assertTrue(cells.all { it.height >= host.dp(48) && it.lineCount == 1 &&
+                    it.paint.measureText(it.text.toString()) <= it.width - host.dp(12) })
+                assertEquals(7, cells.map { it.left }.distinct().size)
+                busy.performClick()
+                assertEquals(date, chosen)
+                val list = strip.getChildAt(2)
+                assertTrue(list.visibility == View.VISIBLE && list.height >= host.dp(48))
+                strip.place(host.dp(7 * Design.mobileTarget))
+                assertEquals(View.GONE, list.visibility)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
     }
 
     @Test

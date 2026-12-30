@@ -405,6 +405,11 @@ class AgendaTest {
         fun bars() = root().tree().filter { it.isShown && it.tag is LocalDate && it.isClickable }
         until { root().tree().any { it.contentDescription == "Open Progress" } }
         button("Open Progress").selectTab()
+        for (name in listOf("Previous week", "Next week")) {
+            val target = button(name)
+            assertTrue("$name must retain a full target next to the date range",
+                target.isShown && target.width >= 48 && target.height >= 48)
+        }
         button("Previous week").performClick()
         val bar = bars().last()
         val target = bar.tag
@@ -603,42 +608,64 @@ class AgendaTest {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
         val root = host.window.decorView
-        fun action(label: String) = root.tree().firstOrNull { it.isShown && it.contentDescription == label }
-        fun task() = host.app.view!!.tasks().single { it.getString("title") == "Inbox sketch" }
+        fun action(label: String) = root.tree().firstOrNull { it.isShown && it.contentDescription?.toString() == label }
+        fun requireAction(label: String) = action(label) ?: throw AssertionError(
+            "Missing '$label'; visible actions: ${root.tree().filter { it.isShown }.mapNotNull { it.contentDescription }.toList()}")
+        fun View.requireLabel(expected: String): TextView {
+            // TextView can expose styled CharSequences. Check the displayed characters
+            // within the relevant header or task, independently of the buffer type.
+            val labels = tree().filterIsInstance<TextView>().filter { it.isShown }.toList()
+            return labels.singleOrNull { it.text.toString() == expected } ?: throw AssertionError(
+                "Expected one '$expected' in ${javaClass.simpleName}; visible labels: ${labels.map { it.text.toString() }}")
+        }
         try {
             until { host.app.view != null && action(Design.addTask) != null }
             host.app.send(command("save").put("task", JSONObject().put("title", "Inbox sketch")
                 .put("day", "").put("minutes", 45).put("repeat", "none")))
             until { action("Open Inbox, 1 open") != null }
-            root.menu("Inbox")
-            val complete = action("Complete Inbox sketch")!!
-            val schedule = action("Schedule Inbox sketch for Today")!!
-            val play = action("Start Inbox sketch")!!
+            val id = host.app.view!!.tasks().singleOrNull { it.getString("title") == "Inbox sketch" }?.getString("id")
+                ?: throw AssertionError("Expected one saved Inbox sketch after the Inbox count reached one")
+            fun task() = host.app.view!!.tasks().singleOrNull { it.getString("id") == id }
+                ?: throw AssertionError("Inbox sketch disappeared or was duplicated (id=$id)")
+            requireAction("Open Inbox, 1 open").performClick()
+            // Allow the outgoing Today heading to detach on the frame after the glide.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(Design.tabMs.toLong() + 100))
             val toolbar = root.tree().filterIsInstance<TabHeadings>().single()
-            val heading = toolbar.tree().filterIsInstance<TextView>().single { it.text == "Inbox" }
-            val count = toolbar.tree().filterIsInstance<TextView>().single { it.text == "1 open" }
-            val body = root.tree().filterIsInstance<TextView>().single { it.text == "Inbox sketch" }.parent as View
+            assertEquals("Only the selected Inbox toolbar should remain", 1, toolbar.childCount)
+            val heading = toolbar.requireLabel(Design.inbox)
+            val count = toolbar.requireLabel("1 open")
+            val row = root.findViewWithTag<View>(id) ?: throw AssertionError("Missing Inbox task row $id")
+            val body = row.requireLabel("Inbox sketch").parent as View
+            val complete = requireAction("Complete Inbox sketch")
+            val schedule = requireAction("Schedule Inbox sketch for Today")
+            val play = requireAction("Start Inbox sketch")
             val frame = root.tree().filterIsInstance<PlanFrame>().single()
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 frame.layoutDirection = direction
                 frame.measure(View.MeasureSpec.makeMeasureSpec(host.dp(320), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(host.dp(640), View.MeasureSpec.EXACTLY))
                 frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
-                assertEquals(heading.top + heading.baseline, count.top + count.baseline)
-                assertTrue(count.width > 0 && count.bottom <= toolbar.height)
-                assertTrue(body.width >= host.dp(144))
+                val layout = if (direction == View.LAYOUT_DIRECTION_RTL) "RTL" else "LTR"
+                assertEquals("$layout Inbox count baseline", heading.top + heading.baseline, count.top + count.baseline)
+                assertTrue("$layout count ${count.width}px wide, bottom ${count.bottom} in ${toolbar.height}px toolbar",
+                    count.width > 0 && count.bottom <= toolbar.height)
+                assertTrue("$layout edit target width ${body.width}px", body.width >= host.dp(144))
                 val targets = listOf(complete, body, schedule, play).map { target ->
-                    assertTrue(target.isFocusable && target.isClickable)
-                    assertTrue(target.width >= host.dp(48) && target.height >= host.dp(48))
+                    val name = "$layout ${target.contentDescription ?: "Edit Inbox sketch"}"
+                    assertTrue("$name must be focusable and clickable", target.isFocusable && target.isClickable)
+                    assertTrue("$name is ${target.width}×${target.height}px",
+                        target.width >= host.dp(48) && target.height >= host.dp(48))
                     android.graphics.Rect(0, 0, target.width, target.height).also {
                         frame.offsetDescendantRectToMyCoords(target, it)
                     }
                 }
                 for ((index, rect) in targets.withIndex()) {
-                    assertTrue(rect.left >= 0 && rect.right <= frame.width)
-                    assertTrue(targets.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
+                    assertTrue("$layout $rect outside ${frame.width}px frame", rect.left >= 0 && rect.right <= frame.width)
+                    assertTrue("$layout overlapping targets: $targets",
+                        targets.drop(index + 1).none { android.graphics.Rect.intersects(rect, it) })
                 }
-                assertEquals(direction == View.LAYOUT_DIRECTION_RTL, targets.first().left > targets.last().left)
+                assertEquals("$layout task action order: $targets", direction == View.LAYOUT_DIRECTION_RTL,
+                    targets.first().left > targets.last().left)
             }
             play.performLongClick()
             val picker = host.currentPage!!
@@ -648,18 +675,73 @@ class AgendaTest {
             assertTrue(host.app.view!!.isNull("session"))
             play.performClick()
             until { action(Design.backToPlan) != null }
-            assertEquals(task().getString("id"), host.app.view!!.getJSONObject("session").getString("task"))
+            assertEquals(id, host.app.view!!.getJSONObject("session").getString("task"))
             assertEquals("", task().getString("day"))
-            action(Design.backToPlan)!!.navigateBack()
-            assertTrue(action("Open Inbox, 1 open")!!.isSelected)
+            requireAction(Design.backToPlan).navigateBack()
+            assertTrue("Collapsing focus should return to Inbox", requireAction("Open Inbox, 1 open").isSelected)
             assertTrue(action(Design.expandTimer) != null && action(Design.pomodoro) == null)
-            assertTrue(root.tree().none { it.isShown && it is TextView && it.text == Design.emptyInbox })
-            action("Timer options")!!.performClick()
-            action(endKeepingTask)!!.performClick()
+            assertTrue(root.tree().none { it.isShown && it is TextView && it.text.toString() == Design.emptyInbox })
+            requireAction("Timer options").performClick()
+            requireAction(endKeepingTask).performClick()
             until { action("Start Inbox sketch") != null }
             assertEquals("", task().getString("day"))
             assertEquals(45, task().getInt("minutes"))
             assertTrue(action("Schedule Inbox sketch for Today") != null && action(Design.pomodoro) != null)
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h780dp-mdpi")
+    fun enlargedFocusFormRevealsErrorsAndScrollsPastSkipBreaksWithTheKeyboard() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        try {
+            until { host.app.view != null && host.window.decorView.tree().any { it.contentDescription == Design.focusDuration } }
+            host.quickDuration()
+            val page = checkNotNull(host.currentPage)
+            val input = page.tree().filterIsInstance<EditText>().single()
+            val error = page.tree().filterIsInstance<TextView>().single { it.text.toString() == Design.durationRange }
+            val skip = page.tree().filterIsInstance<android.widget.CheckBox>().single()
+            val start = checkNotNull(page.fieldAction)
+            val scroll = page.tree().filterIsInstance<PageScroll>().single()
+            fun place(ime: Int) {
+                page.dispatchApplyWindowInsets(WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 38, 0, 0))
+                    .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 24))
+                    .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, ime))
+                    .setVisible(WindowInsets.Type.ime(), ime > 0).build())
+                page.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY))
+                page.layout(0, 0, 320, 780)
+            }
+            fun bounds(view: View) = android.graphics.Rect().also {
+                view.getDrawingRect(it)
+                page.offsetDescendantRectToMyCoords(view, it)
+            }
+            place(0)
+            assertTrue(input.requestFocusFromTouch())
+            for (ime in listOf(300, 380, 0)) {
+                input.setText("1441")
+                place(ime)
+                val visibleTop = bounds(scroll).top + scroll.paddingTop
+                val visibleBottom = bounds(scroll).bottom - scroll.paddingBottom
+                assertTrue("IME $ime: ${bounds(input)}, ${bounds(error)} outside $visibleTop..$visibleBottom",
+                    bounds(input).top >= visibleTop && bounds(error).bottom <= visibleBottom)
+                assertTrue(error.isShown && !start.isEnabled && input.createAccessibilityNodeInfo().isContentInvalid)
+                input.setText("1440")
+                place(ime)
+                assertTrue(start.isEnabled && !error.isShown && !input.createAccessibilityNodeInfo().isContentInvalid)
+                scroll.scrollTo(0, scroll.getChildAt(0).height)
+                assertTrue("IME $ime: checkbox ${bounds(skip)} and action ${bounds(start)}",
+                    skip.isShown && skip.height >= 48 && bounds(skip).top >= visibleTop &&
+                        bounds(skip).bottom + 12 <= bounds(start).top && bounds(start).bottom <= 780 - ime)
+                assertEquals("1440", input.text.toString())
+            }
         } finally {
             controller.pause().stop().destroy()
             RuntimeEnvironment.setFontScale(original)
@@ -731,6 +813,49 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h780dp-mdpi")
+    fun narrowUpcomingOffersTheSameDatesAsFullSizeActions() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        try {
+            until { root.tree().any { it.contentDescription == "Open Upcoming" } }
+            root.menu("Upcoming")
+            fun calendar() = root.tree().filterIsInstance<WeekStrip>().single()
+            fun list(expected: Int): ActionSheet {
+                val strip = calendar()
+                val button = strip.tree().filterIsInstance<TextView>().single { it.text.toString() == "Choose date" }
+                assertTrue(button.isShown && button.isFocusable && button.width >= 48 && button.height >= 48)
+                button.performClick()
+                val sheet = host.currentPage as ActionSheet
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+                val rows = sheet.items.tree().filter { it.tag is LocalDate }.toList()
+                assertEquals(expected, rows.size)
+                val format = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
+                val days = strip.tree().filterIsInstance<TextView>().filter { it.contentDescription != null }
+                    .map { LocalDate.parse(it.contentDescription, format) }.toList()
+                assertEquals(days, rows.map { it.tag })
+                assertTrue(rows.all { it.isClickable && it.isFocusable && it.height >= 48 && it.width >= 48 })
+                return sheet
+            }
+            val week = list(7)
+            val choice = week.items.getChildAt(3)
+            val date = choice.tag as LocalDate
+            choice.performClick()
+            until { host.currentPage == null && host.app.selectedDate == date }
+            calendar().settle(true)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+            val month = list(42)
+            assertTrue(month.items.findViewWithTag<View>(date).isSelected)
+            month.dismiss()
+            until { host.currentPage == null }
+            assertEquals(date, host.app.selectedDate)
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun returningFromFebruaryRestoresTheSelectedWeek() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val end = LocalDate.of(2027, 1, 31)
@@ -749,7 +874,7 @@ class AgendaTest {
         val activity = controller.get()
         val date = LocalDate.now().plusYears(2).withMonth(1).withDayOfMonth(15)
         val strip = WeekStrip(activity, date, emptySet(), true, {}, date, {}) {}
-        val labels = strip.tree().filterIsInstance<TextView>().toList()
+        val labels = strip.tree().filterIsInstance<TextView>().filter { it.visibility == View.VISIBLE }.toList()
         val muted = Design.calendarMuted(activity.dark)
         assertEquals(49, labels.size)
         assertTrue(labels.take(7).all { it.currentTextColor == muted })

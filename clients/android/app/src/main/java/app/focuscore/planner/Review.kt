@@ -209,7 +209,7 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
     private val period = host.label("", Design.sectionTitle).apply {
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
-    private val range = host.label("", Design.metadata, host.muted).apply {
+    private val range = PairedCaption(host, host.muted).apply {
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     private val summary = host.label("", Design.summaryTitle).apply { fontFeatureSettings = "tnum" }
@@ -305,14 +305,17 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
     private val breakdown = host.column()
     val body = with(host) {
         column().apply {
+            val fullWidthRange = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 400 }
             add(row().apply {
-                add(column().apply {
+                if (fullWidthRange) add(period, 1f)
+                else add(column().apply {
                     add(period)
                     add(range, gap = 3)
                 }, 1f)
                 square(previous, Design.mobileTarget)
                 square(next, Design.mobileTarget)
             }, gap = if (compactHeight) 0 else 8)
+            if (fullWidthRange) add(range, gap = 3)
             add(column().apply {
                 background = shape(card, Design.cardRadius)
                 pad(0, 14)
@@ -347,7 +350,7 @@ internal class WeekProgress(private val host: Agenda, private val clock: () -> S
         })
         val showYear = first.year != last.year || first.year != today.year && first == current.minusWeeks(1)
         val fmt = DateTimeFormatter.ofPattern(if (showYear) "MMM d, uuuu" else "MMM d")
-        range.display("${first.format(fmt)} – ${last.format(fmt)}")
+        range.bind(first.format(fmt), " – ", last.format(fmt), "\n– ")
         if (start == null && next.isFocused) previous.requestFocus()
         next.actionEnabled(start != null, .3f)
         for (i in days.indices) days[i].bind(dates[i], today)
