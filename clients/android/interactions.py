@@ -70,6 +70,32 @@ try:
     shell("wm","size","810x1800")
     time.sleep(2)
     locked_timer()
+    shell("pm","clear",package)
+    shell("pm","grant",package,"android.permission.POST_NOTIFICATIONS")
+    shell("wm","size","640x1560")
+    shell("wm","density","320")
+    shell("settings","put","system","font_scale","2.0")
+    shell("settings","put","global","animator_duration_scale","0")
+    shell("settings","put","global","camber_fixture_rtl","1")
+    shell("am","start","-W","-n",package+"/app.focuscore.planner.Agenda")
+    find("Open Today")
+    for index,dest in enumerate(("Today","Progress","Inbox","Upcoming","Today")):
+        if index:
+            tap("Open "+dest)
+        assert u.device(description="Open "+dest,selected=True,packageName=package).exists(timeout=6),dest
+        tabs = [find("Open "+label) for label in ("Today","Inbox","Upcoming","Progress")]
+        assert all(a[0]>=b[2] for a,b in zip(tabs,tabs[1:])),tabs
+        snap("rtl-reduced-"+dest.lower())
+    tap("Start a 25-minute Pomodoro")
+    find("Pause")
+    tap("Pause")
+    find("Resume")
+    snap("rtl-reduced-paused")
+    enter_immersive()
+    snap("rtl-immersive")
+    shell("input","keyevent","ESCAPE")
+    find("Resume")
+    snap("rtl-escaped")
 except Exception:
     snap("failure")
     (out/"crashes.txt").write_text(shell("logcat","-b","crash","-d"))

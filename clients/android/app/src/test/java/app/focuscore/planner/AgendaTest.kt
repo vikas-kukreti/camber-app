@@ -28,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -618,22 +619,36 @@ class AgendaTest {
             return labels.singleOrNull { it.text.toString() == expected } ?: throw AssertionError(
                 "Expected one '$expected' in ${javaClass.simpleName}; visible labels: ${labels.map { it.text.toString() }}")
         }
+        var fixture: JSONObject? = null
         try {
             until { host.app.view != null && action(Design.addTask) != null }
-            host.app.send(command("save").put("task", JSONObject().put("title", "Inbox sketch")
-                .put("day", "").put("minutes", 45).put("repeat", "none")))
-            until { action("Open Inbox, 1 open") != null }
-            val id = host.app.view!!.tasks().singleOrNull { it.getString("title") == "Inbox sketch" }?.getString("id")
-                ?: throw AssertionError("Expected one saved Inbox sketch after the Inbox count reached one")
+            // The native store outlives this activity. Another test may already
+            // have one Inbox item before our asynchronous save even starts.
+            val before = host.app.view!!.tasks()
+            val ids = before.mapTo(mutableSetOf()) { it.getString("id") }
+            val countText = "${before.count { it.getString("day").isEmpty() && !it.getBoolean("done") } + 1} open"
+            val inboxTab = "Open Inbox, $countText"
+            var saved: JSONObject? = null
+            host.app.sendResult(command("save").put("task", JSONObject().put("title", "Inbox sketch")
+                .put("day", "").put("minutes", 45).put("repeat", "none")),
+                failure = { throw AssertionError("Saving Inbox sketch failed: $it") }) { saved = it }
+            until { saved != null }
+            val added = checkNotNull(saved).tasks().filter { it.getString("id") !in ids }
+            val created = added.singleOrNull() ?: throw AssertionError(
+                "Expected one new task after saving Inbox sketch; previous IDs=$ids, added=$added")
+            fixture = created
+            assertEquals("Inbox sketch", created.getString("title"))
+            assertEquals("", created.getString("day"))
+            val id = created.getString("id")
             fun task() = host.app.view!!.tasks().singleOrNull { it.getString("id") == id }
                 ?: throw AssertionError("Inbox sketch disappeared or was duplicated (id=$id)")
-            requireAction("Open Inbox, 1 open").performClick()
+            requireAction(inboxTab).performClick()
             // Allow the outgoing Today heading to detach on the frame after the glide.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(Design.tabMs.toLong() + 100))
             val toolbar = root.tree().filterIsInstance<TabHeadings>().single()
             assertEquals("Only the selected Inbox toolbar should remain", 1, toolbar.childCount)
             val heading = toolbar.requireLabel(Design.inbox)
-            val count = toolbar.requireLabel("1 open")
+            val count = toolbar.requireLabel(countText)
             val row = root.findViewWithTag<View>(id) ?: throw AssertionError("Missing Inbox task row $id")
             val body = row.requireLabel("Inbox sketch").parent as View
             val complete = requireAction("Complete Inbox sketch")
@@ -642,6 +657,7 @@ class AgendaTest {
             val frame = root.tree().filterIsInstance<PlanFrame>().single()
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 frame.layoutDirection = direction
+                row.requestLayout()
                 frame.measure(View.MeasureSpec.makeMeasureSpec(host.dp(320), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(host.dp(640), View.MeasureSpec.EXACTLY))
                 frame.layout(0, 0, frame.measuredWidth, frame.measuredHeight)
@@ -678,9 +694,21 @@ class AgendaTest {
             assertEquals(id, host.app.view!!.getJSONObject("session").getString("task"))
             assertEquals("", task().getString("day"))
             requireAction(Design.backToPlan).navigateBack()
-            assertTrue("Collapsing focus should return to Inbox", requireAction("Open Inbox, 1 open").isSelected)
+            assertTrue("Collapsing focus should return to Inbox", requireAction(inboxTab).isSelected)
             assertTrue(action(Design.expandTimer) != null && action(Design.pomodoro) == null)
-            assertTrue(root.tree().none { it.isShown && it is TextView && it.text.toString() == Design.emptyInbox })
+            // Exercise the sole-active-task empty state even with other fixtures
+            // in the shared store. Limit just this render, leaving the store intact.
+            val live = host.app.view!!
+            try {
+                val single = JSONObject(live.toString()).put("tasks", JSONArray().put(task()))
+                host.app.view = single
+                host.app.listener!!.invoke(single)
+                assertTrue(requireAction("Open Inbox, 1 open").isSelected)
+                assertTrue(root.tree().none { it.isShown && it is TextView && it.text.toString() == Design.emptyInbox })
+            } finally {
+                host.app.view = live
+                host.app.listener!!.invoke(live)
+            }
             requireAction("Timer options").performClick()
             requireAction(endKeepingTask).performClick()
             until { action("Start Inbox sketch") != null }
@@ -688,8 +716,15 @@ class AgendaTest {
             assertEquals(45, task().getInt("minutes"))
             assertTrue(action("Schedule Inbox sketch for Today") != null && action(Design.pomodoro) != null)
         } finally {
-            controller.pause().stop().destroy()
-            RuntimeEnvironment.setFontScale(original)
+            try {
+                fixture?.let { item ->
+                    host.taskAction("delete", item, failure = { throw AssertionError("Removing Inbox sketch failed: $it") })
+                    until { host.app.view!!.tasks().none { it.getString("id") == item.getString("id") } }
+                }
+            } finally {
+                controller.pause().stop().destroy()
+                RuntimeEnvironment.setFontScale(original)
+            }
         }
     }
 
@@ -1334,6 +1369,26 @@ class AgendaTest {
             clock().onVisibilityAggregated(true)
             main.idleFor(Duration.ofMillis(1200))
             assertEquals("24:59", clock().text.toString())
+            val ticking = clock()
+            assertEquals("24 minutes, 59 seconds remaining", ticking.createAccessibilityNodeInfo().contentDescription)
+            assertEquals(View.ACCESSIBILITY_LIVE_REGION_NONE, ticking.accessibilityLiveRegion)
+            assertNull(ticking.contentDescription)
+            // Hiding time must not wait for another tick or engine snapshot.
+            val prefs = controller.get().focusPrefs
+            try {
+                prefs.edit().putBoolean(hideFocusDigits, true).apply()
+                assertFalse(ticking.isAttachedToWindow)
+                assertTrue(visible().none { it is SessionClock })
+                val stale = ticking.createAccessibilityNodeInfo()
+                assertNull(stale.text)
+                assertNull(stale.contentDescription)
+                assertEquals(listOf(Design.exitImmersive, Design.focusing),
+                    overlay().tree().mapNotNull { it.createAccessibilityNodeInfo().contentDescription?.toString() }.toList())
+            } finally {
+                prefs.edit().putBoolean(hideFocusDigits, false).apply()
+            }
+            assertTrue(clock().createAccessibilityNodeInfo().contentDescription.toString().endsWith(" remaining"))
+            assertTrue(overlay() === first)
             val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
             assertTrue(controller.get().onKeyUp(escape.keyCode, escape))
             assertFalse(first.isAttachedToWindow)
@@ -1388,6 +1443,7 @@ class AgendaTest {
             publish(intervalBreak)
             assertTrue(overlay() === running)
             assertEquals(listOf("Break", "04:50"), visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertEquals("Paused · Break", visible().filterIsInstance<TextView>().first().contentDescription)
             main.idleFor(Duration.ofSeconds(28))
             assertEquals(0f, group.translationX, 0f)
             assertEquals(0f, group.translationY, 0f)
@@ -1398,6 +1454,7 @@ class AgendaTest {
             assertTrue(overlay() === running)
             assertEquals(listOf("Private project", "24:50"),
                 visible().filterIsInstance<TextView>().map { it.text.toString() }.toList())
+            assertEquals("Paused · Private project", visible().filterIsInstance<TextView>().first().contentDescription)
             assertTrue(group.translationX < 0f && group.translationY < 0f)
             controller.recreate()
             main.idleFor(Duration.ofMillis(500))

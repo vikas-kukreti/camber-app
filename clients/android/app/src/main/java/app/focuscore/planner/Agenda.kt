@@ -34,6 +34,13 @@ internal fun JSONObject.syncWarning(): String = when (optString("status")) {
 }
 
 class Agenda : Surfaces() {
+    override fun attachBaseContext(base: android.content.Context) {
+        if (android.provider.Settings.Global.getInt(base.contentResolver,"camber_fixture_rtl",0)==1) {
+            val config = android.content.res.Configuration(base.resources.configuration)
+            config.setLayoutDirection(java.util.Locale.forLanguageTag("ar"))
+            super.attachBaseContext(base.createConfigurationContext(config))
+        } else super.attachBaseContext(base)
+    }
     private var startingTask: String? = null
     private val observe: (JSONObject) -> Unit = { state ->
         // Either the observer or the command can publish first. Let the start

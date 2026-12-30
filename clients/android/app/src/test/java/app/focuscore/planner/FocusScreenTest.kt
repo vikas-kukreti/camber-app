@@ -60,6 +60,52 @@ class FocusScreenTest {
         controller.pause().stop().destroy()
     }
 
+    @Test fun immersivePhaseAndDurationAreAvailableSeparatelyWithoutExtraLabels() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val now = System.currentTimeMillis()
+        val state = JSONObject().put("offset", 0)
+        val session = JSONObject().put("id", "s").put("task", "a").put("title", "Plan summer trip")
+            .put("resting", false).put("start", now).put("pause", now).put("end", now + 1_500_000)
+        val screen = ImmersiveTimer(host, ImmersiveSession("s")) {}
+        fun checkLabels(title: String, description: String, reading: String? = null, duration: String? = null) {
+            screen.bind(state, session)
+            val labels = screen.nodes().filterIsInstance<TextView>().toList()
+            val visible = listOfNotNull(title, reading)
+            assertEquals(visible, labels.map { it.text.toString() })
+            assertEquals(visible, labels.map { it.createAccessibilityNodeInfo().text.toString() })
+            assertEquals(listOfNotNull(Design.exitImmersive, description, duration),
+                screen.nodes().mapNotNull { it.createAccessibilityNodeInfo().contentDescription?.toString() }.toList())
+            assertTrue(screen.nodes().all { it.accessibilityLiveRegion == View.ACCESSIBILITY_LIVE_REGION_NONE })
+            assertTrue(screen.nodes().single { it.isClickable } === screen)
+            assertNull(labels.filterIsInstance<SessionClock>().singleOrNull()?.contentDescription)
+        }
+        try {
+            checkLabels("Plan summer trip", "Paused · Plan summer trip", "25:00", "25 minutes remaining")
+            session.put("title", "Break")
+            checkLabels("Break", "Paused · Task: Break", "25:00", "25 minutes remaining")
+            session.put("resting", true).put("title", "Private task").put("end", now + 61_000)
+            checkLabels("Break", "Paused · Break", "01:01", "1 minute, 1 second remaining")
+            session.put("resting", false).put("countUp", true).put("pause", now + 3_602_000)
+            checkLabels("Private task", "Paused · Private task", "1:00:02", "1 hour, 2 seconds elapsed")
+            session.put("pause", now)
+            checkLabels("Private task", "Paused · Private task", "00:00", "0 seconds elapsed")
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            checkLabels("Private task", "Paused · Private task")
+            session.remove("pause")
+            checkLabels("Private task", "Counting up · Private task")
+            session.put("countUp", false).put("title", "Break")
+            checkLabels("Break", "Focusing · Task: Break")
+            session.put("resting", true).put("preparing", true)
+            checkLabels("Break", "Preparing for break")
+            session.put("preparing", false)
+            checkLabels("Break", "Break")
+        } finally {
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun hiddenTimeSurvivesPauseAndPrivateActionsStayOffTheLockedLayout() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()

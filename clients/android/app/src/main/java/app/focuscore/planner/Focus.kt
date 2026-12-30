@@ -5,6 +5,7 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import java.time.LocalDate
 import java.time.ZoneId
@@ -235,6 +236,7 @@ internal class SessionClock(
     state: JSONObject,
     session: JSONObject,
     compact: Boolean = false,
+    private val describeDuration: Boolean = false,
 ) : TextView(activity) {
     private val countUp = session.countUp
     private val anchor = session.clockAnchor
@@ -244,6 +246,7 @@ internal class SessionClock(
     private val epoch = System.currentTimeMillis() + state.getLong("offset") - SystemClock.elapsedRealtime()
     private val pausedAt = if (session.isNull("pause")) null else session.getLong("pause")
     private val tick = Runnable { refresh() }
+    private var displayedSeconds = 0L
     var progress = 0f
         private set
     var onProgress: ((Float) -> Unit)? = null
@@ -268,9 +271,9 @@ internal class SessionClock(
         val now = pausedAt ?: (epoch + SystemClock.elapsedRealtime())
         val ms = clockMillis(anchor, now, countUp)
         if (!hideDigits) {
-            val seconds = clockSeconds(ms, countUp)
-            text = if (leadIn) "${seconds}s" else DateUtils.formatElapsedTime(seconds)
-            if (countUp) contentDescription = "$text elapsed"
+            displayedSeconds = clockSeconds(ms, countUp)
+            text = if (leadIn) "${displayedSeconds}s" else DateUtils.formatElapsedTime(displayedSeconds)
+            if (countUp && !describeDuration) contentDescription = "$text elapsed"
         }
         progress = when {
             preparing || countUp -> 0f
@@ -281,6 +284,26 @@ internal class SessionClock(
         onGoal?.invoke(now)
         if (schedule && pausedAt == null && (countUp || ms > 0))
             postDelayed(tick, if (countUp) 1000 - ms % 1000 else (ms - 1) % 1000 + 1)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (!describeDuration) return
+        // Describe the displayed tick only when queried. Updating a spoken label
+        // every second would interrupt navigation. Keep the digits in node.text.
+        if (hideDigits || context.focusPrefs.getBoolean(hideFocusDigits, false)) {
+            info.text = null
+            info.contentDescription = null
+            return
+        }
+        val seconds = displayedSeconds
+        val units = buildList<String> {
+            fun unit(value: Long, name: String) = add("$value $name" + if (value == 1L) "" else "s")
+            if (seconds >= 3600) unit(seconds / 3600, "hour")
+            if (seconds / 60 % 60 != 0L) unit(seconds / 60 % 60, "minute")
+            if (seconds == 0L || seconds % 60 != 0L) unit(seconds % 60, "second")
+        }
+        info.contentDescription = units.joinToString(", ") + if (countUp) " elapsed" else " remaining"
     }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
