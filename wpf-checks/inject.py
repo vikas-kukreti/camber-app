@@ -6,7 +6,7 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
         WindowStartupLocation=WindowStartupLocation.Manual; Top=Left=20; ShowInTaskbar=false;
         Application.Current.DispatcherUnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.Exception.ToString());Environment.Exit(2);};
         Loaded+=async (_,_)=>{
-            shell.Width=1100; shell.Height=680; Content=new Canvas{Children={shell}};
+            fixtureOpaque=false;shell.Width=1100; shell.Height=680; Content=new Canvas{Children={shell}};
             Call(new{op="open",path=Path.GetFullPath("plan.json")});
             Call(new{op="sounds",value=false});Call(new{op="goal",minutes=60});
             Accept(Call(new{op="read"}));await Task.Delay(250);

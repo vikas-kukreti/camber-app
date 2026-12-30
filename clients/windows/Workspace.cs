@@ -204,8 +204,9 @@ sealed partial class Agenda
             return text;
         }
         var today = page == Page.Today;
-        var title = Text(today ? "Today" : selected.ToString(selected.Year == DateTime.Today.Year
-            ? "ddd, MMM\u00a0d" : "ddd, MMM\u00a0d, yyyy"), today ? Design.DayTitle : Design.EmptyTitle);
+        var format = selected.Year == DateTime.Today.Year ? "MMM\u00a0d" : "MMM\u00a0d, yyyy";
+        var heading = today ? "Today" : selected.ToString("ddd, " + format);
+        var title = Text(heading, today ? Design.DayTitle : Design.EmptyTitle);
         if (today) title.FontWeight = FontWeights.SemiBold;
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
         var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
@@ -230,11 +231,15 @@ sealed partial class Agenda
             back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent, out var label);
             back.Padding = new Thickness(4);
             back.ToolTip = "All upcoming";
+            var shortDate = selected.ToString(format);
+            AutomationProperties.SetName(title, selected.ToLongDateString());
             void FitBack()
             {
-                var required = WidestLabel(Design.EmptyTitle, title.Text) +
-                    WidestLabel(Design.ActionLabelSize, label.Text) + 2 * Design.DesktopTarget + 44;
-                label.Visibility = viewport.ActualWidth >= required ? Visibility.Visible : Visibility.Collapsed;
+                var available = viewport.ActualWidth - 3 * Design.DesktopTarget;
+                var required = WidestLabel(Design.EmptyTitle, heading);
+                title.Text = available >= required ? heading : shortDate;
+                label.Visibility = available >= required + WidestLabel(Design.ActionLabelSize, label.Text)
+                    ? Visibility.Visible : Visibility.Collapsed;
             }
             OnArrangePlan(FitBack);
             TrackFocus(back, "All upcoming");

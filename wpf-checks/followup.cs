@@ -80,7 +80,7 @@
                 var s=next["session"]!;
                 var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+(long)next["offset"]!;
                 s["preparing"]=prep;s["resting"]=rest;s["pause"]=paused?now:null;
-                s["start"]=prep?now+5000:now-(count?seconds*1000L:1200000L);
+                s["start"]=prep?now+5000:now-(count?seconds*1000L:rest||seconds==86400?0:1200000L);
                 s["end"]=now+seconds*1000L;s["countUp"]=count;
                 s["remainingFocus"]=rest&&!retained?15:0;s["keepOpen"]=true;
                 var task=next["tasks"]!.AsArray().OfType<JsonNode>().Single(t=>t["id"]!.ToString()==s["task"]!.ToString());
@@ -154,6 +154,9 @@
             Log($"reduced: immediate open, hidden clock '{clockDigits.Text}', no progress {miniProgress==null}");
             ToggleTime();fixtureMotion=true;
             await Resize(564,2.25,644);Snap("narrow-focus");
+            PhaseFixture(86400,paused:false,count:true);await Task.Delay(320);Snap("narrow-count-up");
+            Log($"225% starting at 24h count-up {Box(clock)}, {ContentText(clock)}");
+            Check(Box(clock).Right<Box(timerRow).Right&&clock.ActualWidth>=366,"narrow count-up");
             await Resize(730,2.25);
             PhaseFixture(paused:false,notes:true);await Task.Delay(300);Expand();await Task.Delay(400);
             var points=new Dictionary<string,Rect>();var ends=new Dictionary<string,Rect>();
@@ -166,6 +169,7 @@
                 Log($"{id} {Name(primary)} {p} {Name(secondary)} {q} scroll {view.ScrollableHeight}");
                 Snap("expanded-"+id,win);
                 Check(q.Right<=win.ActualWidth&&p.Left>=0&&p.Bottom<=win.ActualHeight&&Box(largeClock!,win).Bottom<p.Top,"expanded bounds "+id);
+                Check(view.ScrollableHeight==0,"expanded sample visible "+id);
                 Check(All(win).OfType<Button>().Where(b=>b.IsVisible).All(b=>Box(b,win).Bottom<=win.ActualHeight+1&&Box(b,win).Right<=win.ActualWidth+1&&b.ActualHeight>=44),"expanded actions "+id);
                 if(view.ScrollableHeight>0){view.ScrollToEnd();await Task.Delay(140);Snap("expanded-"+id+"-end",win);}
             }

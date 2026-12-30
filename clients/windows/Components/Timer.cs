@@ -77,11 +77,11 @@ static partial class UI
     {
         var scroll = new ScrollViewer { Content = summary, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         summary.VerticalAlignment = VerticalAlignment.Bottom;
+        summary.Margin = new Thickness(Design.GroupInset, 0, Design.GroupInset, 0);
         var face = new Border { Child = digits };
         var body = ReadingColumn(scroll, scroll, face, timing, controls, secondary);
         body.Margin = new Thickness(24, 8, 24, 12);
         var clockRow = body.RowDefinitions[1];
-        if (digits != null) clockRow.Height = new GridLength(.55, GridUnitType.Star);
         double pairedWidth = 0;
         void Arrange()
         {
@@ -90,7 +90,13 @@ static partial class UI
             secondary.MinHeight = (separate ? 2 : 1) * Math.Max(Design.DesktopTarget, Math.Ceiling(TypeSize(20)) + 20);
             var tight = body.ActualHeight < TypeSize(350);
             controls.Margin = new Thickness(0, tight ? 12 : 42, 0, 6);
-            if (digits != null) face.Padding = new Thickness(0, tight ? 4 : 12, 0, tight ? 6 : 16);
+            if (digits != null)
+            {
+                // Share the remaining height with the note and next step.
+                // Let enlarged text use two thirds on a short display.
+                clockRow.Height = new GridLength(tight ? .48 : 1, GridUnitType.Star);
+                face.Padding = new Thickness(0, tight ? 4 : 12, 0, tight ? 6 : 16);
+            }
         }
         void Measure()
         {
@@ -98,7 +104,7 @@ static partial class UI
             pairedWidth = WidestLabel(Design.Metadata, Design.AddResumeNote, Design.EditResumeNote) +
                 WidestLabel(Design.Metadata, endLabel) + 2 * chrome + Design.ControlGap;
             body.MaxWidth = Math.Max(620, TypeSize(420));
-            body.MaxHeight = (digits == null ? 180 : 380) + TypeSize(140);
+            body.MaxHeight = (digits == null ? 60 : 296) + TypeSize(180);
             clockRow.MaxHeight = digits == null ? 0 : 176;
             Arrange();
         }
@@ -119,14 +125,16 @@ static partial class UI
         // A compact action has a 21-unit icon, six-unit gap, four-unit
         // padding on each side and three-unit internal hit gutters.
         const int chrome = 21 + 6 + 2 * (4 + 3);
-        double primary = 0, secondary = 0, compactActions = 0, minimum = 0;
+        double primary = 0, secondary = 0, compactActions = 0, minimum = 0, stackedClock = 0;
         void Measure()
         {
             primary = WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer);
             secondary = WidestLabel(Design.ActionLabelSize, Design.FinishTask, Design.SkipBreak, Design.EndSession);
             // Count up can reach two-digit hours; a paused break uses a
             // longer phase but only minutes and seconds.
-            var longClock = WidestLabel(Design.Metadata, "Counting up  ") + WidestLabel(18, "88:88:88");
+            var counting = WidestLabel(Design.Metadata, "Counting up  ");
+            var longClock = counting + WidestLabel(18, "88:88:88");
+            stackedClock = counting + WidestLabel(21, "88:88:88") + Design.MobileIcon + 2 * 8 + 4 + 6 + 12;
             var pausedBreak = WidestLabel(Design.Metadata, "Break paused  ") + WidestLabel(18, "88:88");
             compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
             minimum = Math.Max(longClock, pausedBreak) + compactActions + 40;
@@ -141,10 +149,11 @@ static partial class UI
             toggle.Padding = finish.Padding = new Thickness(padding, 4, padding, 4);
             toggle.MinWidth = Math.Max(compact ? 96 : 106, primary + chrome + 2 * (padding - 4));
             finish.MinWidth = Math.Max(compact ? 120 : 132, secondary + chrome + 2 * (padding - 4));
-            clock.FontSize = TypeSize(compact ? 18 : 21);
-            details.Margin = compact ? new Thickness(3, 0, 4, 0) : new Thickness(6, 0, 6, 0);
-            expand.Padding = new Thickness(compact ? 0 : 4, 0, 0, 0);
-            expand.Margin = new Thickness(compact ? 2 : 8, 5, stacked ? 8 : 0, stacked ? 0 : 5);
+            bool compactClock = compact || stacked && width < stackedClock;
+            clock.FontSize = TypeSize(compactClock ? 18 : 21);
+            details.Margin = compactClock ? new Thickness(3, 0, 4, 0) : new Thickness(6, 0, 6, 0);
+            expand.Padding = new Thickness(compactClock ? 0 : 4, 0, 0, 0);
+            expand.Margin = new Thickness(compactClock ? 2 : 8, 5, stacked ? 8 : 0, stacked ? 0 : 5);
             Grid.SetRow(actions, stacked ? 1 : 0);
             Grid.SetColumn(actions, stacked ? 0 : 1);
             Grid.SetColumnSpan(expand, stacked ? 2 : 1);

@@ -1115,8 +1115,10 @@ sealed partial class Agenda : Window
             var start = DateTime.Today.AddMinutes((int)slot);
             var end = start.AddMinutes(minutes);
             var nextDay = compact ? Design.NextDay.Replace(' ', '\u00a0') : Design.NextDay;
+            // Prefer a line break before the range over one at the en dash.
+            var dash = compact ? "\u2060–\u2060" : "–";
             parts.Add(minutes == 0 ? $"{start:HH:mm}" :
-                $"{start:HH:mm}–{end:HH:mm}" + (end.Date > start.Date ? " " + nextDay : ""));
+                $"{start:HH:mm}{dash}{end:HH:mm}" + (end.Date > start.Date ? " " + nextDay : ""));
         }
         if (minutes > 0 && featuredMinutes != minutes)
         {
