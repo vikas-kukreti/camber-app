@@ -34,6 +34,25 @@ static class FocusPlan
     public static int Minutes(JsonNode task, int fallback = Design.DefaultMinutes) =>
         (int)task["minutes"]! is > 0 and var minutes ? minutes : fallback;
     public static bool CountingUp(JsonNode s) => (bool?)s["countUp"] == true;
+    public static string Topic(JsonNode s)
+    {
+        if ((bool)s["resting"]!) return Design.OnBreak;
+        var title = s["title"]?.ToString().Trim();
+        return s["task"]?.ToString() is { Length: > 0 } && !string.IsNullOrEmpty(title) ? title : "Focus";
+    }
+
+    // The engine appends "-rest" and ":<remaining minutes>" to the starting
+    // event UUID during automatic breaks and subsequent intervals.
+    public static bool SameTimer(JsonNode? previous, JsonNode? current)
+    {
+        static string Root(JsonNode s)
+        {
+            var id = s["id"]!.ToString().Split(':', 2)[0];
+            return id.EndsWith("-rest", StringComparison.Ordinal) ? id[..^5] : id;
+        }
+        return previous != null && current != null && Root(previous) == Root(current);
+    }
+
     public static long Elapsed(JsonNode s, long now) =>
         Math.Max(0, ((long?)s["pause"] ?? now) - (long)s["start"]!);
 
