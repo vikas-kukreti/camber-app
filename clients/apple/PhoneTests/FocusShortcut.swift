@@ -268,6 +268,47 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testEnlargedFirstTaskAndUndo() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments += ["-enlarged", "-holdCompletion"]
+        app.launch()
+        let prefix = "320pt-enlarged-first-task"
+        let today = button(app, "Open Today", timeout: 12)
+        let dock = today.frame
+        func checkToday(_ stage: String) {
+            let tab = button(app, "Open Today")
+            XCTAssertTrue(tab.isSelected)
+            XCTAssertEqual(tab.frame.midX, dock.midX, accuracy: 1)
+            XCTAssertEqual(tab.frame.midY, dock.midY, accuracy: 1)
+            capture(app, "\(prefix)-\(stage)")
+        }
+        let title = "Walk the dog"
+        let action = "Complete \(title)"
+        XCTAssertTrue(app.staticTexts["Your day is open"].exists)
+        checkToday("01-empty")
+        app.textFields["Add task"].tap()
+        XCTAssertTrue(waitUntil { !app.buttons["Open Today"].exists })
+        app.typeText(title)
+        button(app, "Add task").tap()
+        let complete = button(app, action, timeout: 10)
+        XCTAssertFalse(app.staticTexts["Your day is open"].exists)
+        checkToday("02-added")
+        complete.tap()
+        let undo = button(app, "Undo", timeout: 10)
+        XCTAssertGreaterThanOrEqual(undo.frame.height, 47)
+        XCTAssertGreaterThanOrEqual(undo.frame.width, 47)
+        XCTAssertTrue(app.staticTexts["All done"].exists)
+        XCTAssertFalse(app.buttons[action].exists)
+        checkToday("03-completed")
+        undo.tap()
+        _ = button(app, action, timeout: 10)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", action)).count, 1)
+        XCTAssertFalse(app.staticTexts["All done"].exists || app.buttons["Undo"].exists)
+        checkToday("04-undone")
+    }
+
+    @MainActor
     func testEnlargedCountUpSummaryClearance() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

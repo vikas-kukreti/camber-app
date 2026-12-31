@@ -38,8 +38,8 @@ jobs:
             xcrun simctl io "$device" recordVideo --codec=h264 "screens/$name.mp4" &
             rec=$!
             sleep 3
-            xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner "$@"
-            for stage in launch returned finished; do
+            xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner -holdCompletion "$@"
+            for stage in launch returned added finished undone reversed; do
               marker="$dir/Documents/opening-$stage"
               for i in {1..90}; do
                 [[ -s "$marker" ]] && break

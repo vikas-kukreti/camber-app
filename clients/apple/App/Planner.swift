@@ -450,7 +450,8 @@ private struct NextTaskChoice: View {
 
 #if os(iOS)
 private struct CompletionCheck: View {
-    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var systemReduced
+    private var reduced: Bool { systemReduced || ProcessInfo.processInfo.arguments.contains("-reduced") }
     @State private var appeared = false
 
     var body: some View {
@@ -885,7 +886,8 @@ struct Agenda: View {
     #endif
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    private var reduceMotion: Bool { systemReduceMotion || ProcessInfo.processInfo.arguments.contains("-reduced") }
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var upcoming = UpcomingCalendar()
     @State private var overviewPull = CalendarPull()
@@ -1482,10 +1484,30 @@ struct Agenda: View {
             store.save(Item(title: "Walk the dog", day: Date.now.day)) {}
             try? await Task.sleep(for: .seconds(3))
             let task = store.plan.tasks.first(where: { $0.title == "Walk the dog" })!
+            await mark("added")
             store.act("done", task)
             try? await Task.sleep(for: .seconds(4))
             precondition(store.plan.tasks.contains(where: { $0.title == "Walk the dog" && $0.done }))
             await mark("finished")
+            let notice = store.notice!
+            precondition(notice.completed && notice.undo?.id == task.id)
+            store.undoNotice(notice)
+            try? await Task.sleep(for: .seconds(3))
+            precondition(store.notice == nil && store.plan.tasks.contains(where: { $0.id == task.id && !$0.done }))
+            await mark("undone")
+            let open = store.plan.tasks.first(where: { $0.id == task.id && !$0.done })!
+            store.act("done", open)
+            for _ in 0..<400 {
+                if store.notice?.undo?.id == open.id { break }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let latest = store.notice!
+            precondition(latest.completed && latest.undo?.id == open.id && latest.id != notice.id)
+            try? await Task.sleep(for: .milliseconds(105))
+            store.undoNotice(latest)
+            try? await Task.sleep(for: .seconds(2))
+            precondition(store.notice == nil && store.plan.tasks.contains(where: { $0.id == task.id && !$0.done }))
+            await mark("reversed")
         }
         .onChange(of: destination) { _, page in
             closeCapture()
@@ -2849,6 +2871,7 @@ struct Agenda: View {
                 && (!timerHere || destination == .inbox)
         #else
             let empty = sections.open.isEmpty && sections.overdue.isEmpty && !timerHere
+            let moves = destination == self.destination && !expanded && !reduceMotion
         #endif
         return VStack(alignment: .leading, spacing: 4) {
             if destination == .upcoming && detail == nil {
@@ -2908,8 +2931,8 @@ struct Agenda: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(motion, value: folded.wrappedValue)
             #if os(iOS)
-                .modifier(AgendaMoves(sections: sections, completed: !folded.wrappedValue,
-                                      enabled: destination == self.destination && !expanded && !reduceMotion))
+                .modifier(AgendaMoves(sections: sections, completed: !folded.wrappedValue, enabled: moves))
+                .modifier(DayReplacement(illustrated: phone && destination == .day ? empty : nil, enabled: moves))
             #endif
     }
 
