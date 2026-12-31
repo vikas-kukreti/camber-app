@@ -755,15 +755,23 @@ struct FocusDuration: View {
     var body: some View {
         #if os(iOS)
         ScrollViewReader { reader in
-            durationSheet
-                // Validation can arrive before the keyboard finishes resizing
-                // the sheet. Reveal the number and its explanation together.
-                .onChange(of: typing && minutes == nil) { _, invalid in
-                    if invalid { reader.scrollTo("duration.entry") }
-                }
-                .onPreferenceChange(SheetViewportHeight.self) { _ in
-                    if typing && minutes == nil { reader.scrollTo("duration.entry") }
-                }
+            GeometryReader { sheet in
+                durationSheet
+                    .onChange(of: typing && minutes == nil) { _, invalid in
+                        if invalid {
+                            reader.scrollTo("duration.entry")
+                        } else if typing, !countUp, !changed, !typeSize.isAccessibilitySize,
+                                  sheet.size.height >= 8 * Design.mobileTarget {
+                            // Reveal a wrapped preview only when the dial can
+                            // stay in view. Leave very short sheets on the input.
+                            reader.scrollTo("duration.preview")
+                        }
+                    }
+                    .onChange(of: sheet.size.height) { _, _ in
+                        // Validation can precede the keyboard's final size.
+                        if typing && minutes == nil { reader.scrollTo("duration.entry") }
+                    }
+            }
         }
         #else
         durationSheet
@@ -777,8 +785,11 @@ struct FocusDuration: View {
         let inset: CGFloat = 14
         let gap: CGFloat = 10
         #else
-        let inset: CGFloat = 16
-        let gap: CGFloat = 10
+        // Reclaim space between rows on a regular phone with the number
+        // pad up. Preserve every 48-point target and the pinned action gap.
+        let compact = typing && !typeSize.isAccessibilitySize
+        let inset: CGFloat = compact ? 12 : 16
+        let gap: CGFloat = compact ? 6 : 10
         #endif
         return ScrollSheet(vertical: inset) {
             HStack {
@@ -866,6 +877,7 @@ struct FocusDuration: View {
                         #else
                         Text(preview).font(detailFont).foregroundStyle(Design.muted(scheme))
                             .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            .id("duration.preview")
                         #endif
                     } else {
                         #if os(macOS)

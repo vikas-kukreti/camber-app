@@ -955,8 +955,13 @@ struct Agenda: View {
         if capturing || capturePresented { closeCapture(); return }
         #if os(macOS)
         if overview && upcoming.choosingDate { allUpcoming(); return }
+        // The desktop picker retains its month state after dismissal. Only
+        // a selected day's visible calendar can consume Back to show a week.
+        let canCollapseMonth = planningDay
+        #else
+        let canCollapseMonth = destination == .upcoming
         #endif
-        if destination == .upcoming && calendarPull.expanded {
+        if canCollapseMonth && calendarPull.expanded {
             calendarRequest += 1
             calendarPull.toggle(reduced: reduceMotion)
         } else if let prior = returnLocation {
@@ -2501,7 +2506,11 @@ struct Agenda: View {
 
     private func calendar(detail: Date?, active: Bool, visibleHeight: CGFloat = .infinity) -> some View {
         let anchor = upcoming.anchor
+        #if os(macOS)
+        let pull = detail == nil ? overviewPull : detailPull
+        #else
         let pull = calendarPull
+        #endif
         let repeats = store.occurrences(on: anchor.day).busy
         let hint = pull.expanded ? Design.showWeek : Design.showMonth
         let previous = pull.expanded ? "Previous month" : "Previous week"
@@ -3035,7 +3044,10 @@ struct Agenda: View {
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
                 }
                 .onChange(of: calendarRequest) { _, _ in
-                    if active && page == .upcoming && found == nil { proxy.scrollTo("top", anchor: .top) }
+                    #if os(iOS)
+                    guard found == nil else { return }
+                    #endif
+                    if active && page == .upcoming { proxy.scrollTo("top", anchor: .top) }
                 }
                 .onChange(of: found, initial: true) { _, task in
                     guard active, let task else { return }

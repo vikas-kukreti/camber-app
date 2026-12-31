@@ -30,7 +30,7 @@ jobs:
           xcrun simctl ui "$device" content_size accessibility-large
           xcodebuild -quiet -project clients/apple/ShortcutTests.xcodeproj -scheme Phone -configuration Release \
             -destination "platform=iOS Simulator,id=$device" -derivedDataPath clients/apple/build \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult -only-testing:PhoneShortcutTests/ResumeNoteUITests -only-testing:PhoneShortcutTests/FocusShortcutTests/testUpcomingNewYearSpillover -only-testing:PhoneShortcutTests/FocusShortcutTests/testUpcomingGroupOpensOneDay -only-testing:PhoneShortcutTests/FocusShortcutTests/testCustomDurationAndCancellation -only-testing:PhoneShortcutTests/FocusShortcutTests/testFiveMinutesFromEnlargedUpcoming -only-testing:PhoneShortcutTests/FocusShortcutTests/testEnlargedFirstTaskAndUndo test
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult -only-testing:PhoneShortcutTests/ResumeNoteUITests -only-testing:PhoneShortcutTests/FocusShortcutTests/testFiveMinutesFromEnlargedUpcoming -only-testing:PhoneShortcutTests/FocusShortcutTests/testUpcomingNewYearSpillover -only-testing:PhoneShortcutTests/FocusShortcutTests/testUpcomingGroupOpensOneDay -only-testing:PhoneShortcutTests/FocusShortcutTests/testCustomDurationAndCancellation -only-testing:PhoneShortcutTests/FocusShortcutTests/testEnlargedFirstTaskAndUndo test
       - name: Verify and export interactions
         if: always()
         run: |

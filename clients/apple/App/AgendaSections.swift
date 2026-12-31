@@ -219,12 +219,14 @@ struct PlanSidebar: View {
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
             .background {
-                // Match the resting phone dock while letting a little of the
-                // native sidebar color through the canvas on supported desktops.
+                // Mix the dock neutral in sRGB before the display profile is
+                // applied. Only the remaining transparency reveals the sidebar.
+                let surface = Design.sidebarSurfacePercent / 100
+                let material = (1 - surface) * (1 - Design.sidebarCanvasPercent / 100)
                 ZStack {
                     if !opaque { MacSidebarMaterial() }
-                    Design.canvas(scheme).opacity(opaque ? 1 : Double(Design.sidebarCanvasPercent) / 100)
-                    Design.surface(scheme).opacity(Double(Design.sidebarSurfacePercent) / 100)
+                    Design.canvas(scheme).toward(Design.surface(scheme), by: surface)
+                        .opacity(opaque ? 1 : Double(1 - material))
                 }
                 .ignoresSafeArea(.container, edges: .vertical)
                 .allowsHitTesting(false).accessibilityHidden(true)
