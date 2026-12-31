@@ -261,11 +261,6 @@ struct FloatingPlanSurface: View {
             reader.changed = { if atTop != $0 { atTop = $0 } }
         }
     }
-
-    struct SheetViewportHeight: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-    }
 #endif
 
 // Sheets reserve space for their own controls, independently of the plan.
@@ -274,6 +269,7 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
     var vertical: CGFloat = 20
     var spacing: CGFloat = 8
     #if os(iOS)
+    var viewportHeight: Binding<CGFloat>?
     @Environment(\.dynamicTypeSize) private var typeSize
     #endif
     @ViewBuilder let header: () -> Header
@@ -307,7 +303,11 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
-                    .preference(key: SheetViewportHeight.self, value: visible.height)
+                    // Use the stage's measurement directly. A preference
+                    // from the scroll view can be reset by the bar overlays.
+                    .onChange(of: visible.height, initial: true) { _, height in
+                        viewportHeight?.wrappedValue = height
+                    }
                 }
             }
         #else
