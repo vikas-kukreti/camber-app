@@ -3,6 +3,7 @@ package app.focuscore.planner
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.text.Layout
+import android.text.Spanned
 import android.text.TextUtils
 import android.view.Gravity
 import android.widget.ImageView
@@ -41,7 +42,12 @@ internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.meta
 
     private fun showForWidth(slot: Int) {
         val available = slot - compoundPaddingLeft - compoundPaddingRight
-        val value = if (inline != stacked && Layout.getDesiredWidth(firstLine, paint) > available) stacked else inline
+        val width = when {
+            inline == stacked -> 0f
+            firstLine is Spanned -> Layout.getDesiredWidth(firstLine, paint)
+            else -> paint.measureText(firstLine, 0, firstLine.length)
+        }
+        val value = if (width > available) stacked else inline
         if (value != text) text = value
     }
 

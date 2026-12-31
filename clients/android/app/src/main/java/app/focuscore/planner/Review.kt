@@ -84,8 +84,10 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 square(disclosure(accent), Design.mobileIcon, 4)
             }, gap = if (compactHeight || body.childCount == 1) 0 else 6)
             body.add(column().apply {
+                val mixed = list.any { it.getString("day") == date.toString() } ||
+                    list.any { it.getString("repeat") != list.first().getString("repeat") }
                 for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
-                    add(taskRow(date, key, task, first = index == 0, last = index == list.lastIndex),
+                    add(taskRow(date, key, task, mixed, first = index == 0, last = index == list.lastIndex),
                         gap = if (index == 0) 0 else Design.rowGap)
                 }
             })
@@ -93,13 +95,14 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         if (focus != null) body.findViewWithTag<View>(focus)?.requestFocus()
     }
 
-    private fun taskRow(date: LocalDate, key: String, task: JSONObject, first: Boolean, last: Boolean): LinearLayout = with(host) {
+    private fun taskRow(date: LocalDate, key: String, task: JSONObject, mixed: Boolean,
+                        first: Boolean, last: Boolean): LinearLayout = with(host) {
         val id = task.getString("id")
         val title = task.getString("title")
         val time = if (task.isNull("minute")) null else clockText(LocalTime.ofSecondOfDay(task.getInt("minute") * 60L))
         val estimate = task.getInt("minutes").takeIf { it > 0 }?.let(::durationText)
         val preview = date.toString() != task.getString("day")
-        val details = listOfNotNull(time, estimate, task.repeatLabel(false)).joinToString(" · ")
+        val details = listOfNotNull(time, estimate, task.repeatLabel(preview && mixed)).joinToString(" · ")
         val labels = DetailRow(host, Design.mobileTaskTitle, gap = 3).apply {
             detail.setTextColor(Design.taskDetail(dark))
             bind(title, details)

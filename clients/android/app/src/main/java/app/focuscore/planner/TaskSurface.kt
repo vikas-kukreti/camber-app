@@ -21,6 +21,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.ceil
 
 /** Draw inside the row so the divider follows its motion and never consumes layout space. */
 internal class TaskSeparator(host: Surfaces, private val row: ViewGroup, private val title: TextView) : Drawable() {
@@ -86,10 +87,12 @@ internal class TaskHistory(host: Surfaces, private val details: TextView, privat
         addView(work, LayoutParams(-2, -2))
     }
 
+    private fun TextView.lineWidth() = ceil(Layout.getDesiredWidth(text, paint)).toInt()
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Each TextView rounds its own width up, including inline note icons.
         val inline = featured && details.visibility == VISIBLE &&
-            Layout.getDesiredWidth(details.text, details.paint) + dot.paint.measureText(" · ") +
-                Layout.getDesiredWidth(work.text, work.paint) <= MeasureSpec.getSize(widthMeasureSpec)
+            details.lineWidth() + dot.lineWidth() + work.lineWidth() <= MeasureSpec.getSize(widthMeasureSpec)
         orientation = if (inline) HORIZONTAL else VERTICAL
         dot.visibility = if (inline) VISIBLE else GONE
         (work.layoutParams as LayoutParams).topMargin = if (inline || details.visibility == GONE) 0 else gap

@@ -1910,9 +1910,9 @@ class Agenda : Surfaces() {
             val items = groups[heading] ?: continue
             val completed = heading == "Completed"
             val currentGroup = heading == "Anytime" || heading == "Schedule"
-            val commonRepeat = if (items.size > 1 && items.all { it.getString("id") in previews })
+            val commonRepeat = if (items.size > 1 && items.all { it.getString("id") in previews }) {
                 items.first().repeatLabel(false)?.takeIf { rule -> items.all { it.repeatLabel(false) == rule } }
-                else null
+            } else null
             if (rebuild && heading == Design.overdue) {
                 list.add(label("$heading · ${items.size}", Design.sectionTitle, danger).apply {
                     paint.isFakeBoldText = true
