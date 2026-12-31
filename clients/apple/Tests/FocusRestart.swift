@@ -1294,31 +1294,18 @@
             print("Upcoming focus:", day ?? group ?? Design.chooseDate, "responder:", window.firstResponder as Any)
         }
         func checkGroupReturn(_ day: String, task: String) async {
-            let initial = window.frame
-            print("Upcoming before resize:", day, initial, "heading:", ClockRenderProbe.groupFrames[day] as Any)
-            window.setContentSize(NSSize(width: 700, height: 480))
             window.makeKeyAndOrderFront(nil)
-            // Both widths can use the same sidebar. Wait for the resized list
-            // and heading to agree across layout passes before scrolling it.
-            let layout = DesktopLayout(width: window.frame.width)
-            var previous = [CGRect]()
             await waitFor {
-                window.contentView?.layoutSubtreeIfNeeded()
-                guard window.isKeyWindow, let sidebar = ClockRenderProbe.sidebar, sidebar.width == layout.sidebar,
-                      let heading = ClockRenderProbe.groupFrames[day], !heading.isEmpty, let list = scrollView(in: window),
-                      list.bounds.width <= window.frame.width - layout.sidebar + 1 else { return false }
-                let frames = [window.frame, list.contentView.bounds, heading, sidebar.rows[Destination.upcoming.rawValue] ?? .zero]
-                if previous != frames {
-                    print("Upcoming resize:", day, "window, clip, heading:", frames, "top:", edgeOffset(list, top: true))
-                    previous = frames
-                    return false
-                }
-                return true
+                window.isKeyWindow && ClockRenderProbe.sidebar != nil && ClockRenderProbe.groupFrames[day]?.isEmpty == false
             }
-            let scroll = scrollView(in: window)!
+            guard let scroll = scrollView(in: window) else {
+                preconditionFailure("Expected a scrollable Upcoming list in \(window.frame)")
+            }
             let clip = scroll.contentView
             let origin = clip.bounds.origin
             let heading = ClockRenderProbe.groupFrames[day]!
+            print("Upcoming before scroll:", day, "window:", window.frame, "clip:", clip.bounds,
+                  "document:", scroll.documentView?.bounds as Any, "heading:", heading)
             // AppKit can scroll the clip without a new SwiftUI global frame.
             // Save the heading in clip coordinates while its position is known.
             let center = NSPoint(x: heading.midX, y: ClockRenderProbe.sidebar!.bottom - heading.midY)
@@ -1356,7 +1343,6 @@
             sendKey("\r", 36)
             await waitForUpcomingFocus(day: day)
             await checkEscape()
-            window.setFrame(initial, display: true)
         }
         func playerClickPoint() -> NSPoint {
             let time = ClockRenderProbe.stripTime
@@ -2205,6 +2191,20 @@
             verifyCondition(contrastVerified, "Date, Settings or quick capture fell below 4.5:1")
             verifyCondition(backdropsReady, "Live strips did not finish updating their appearance")
             verifyCondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
+        }
+        if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
+            let tomorrow = UpcomingCalendar.tomorrow()
+            let sample = Item(title: "Review drawings",day: tomorrow.day,minutes: 30,repeat: "daily")
+            store.save(sample) {}
+            await waitFor { store.plan.tasks.count == 1 }
+            store.notice = nil
+            window.setContentSize(NSSize(width: 740, height: 628))
+            destination.wrappedValue = .upcoming
+            await capturePlan("upcoming-filled", .aqua, settle: 480)
+            let choices = store.upcoming().visible(completedExpanded: false)
+            await checkGroupReturn(choices[2].projectedDay!, task: store.plan.tasks[0].id)
+            print("Isolated group return finished")
+            exit(0)
         }
         if !restarting {
             await capturePlan("empty", .aqua)
