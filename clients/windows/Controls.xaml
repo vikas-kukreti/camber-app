@@ -40,7 +40,7 @@
             <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,60,0"/>
             <Grid Width="40" Height="24" HorizontalAlignment="Right">
                 <Border x:Name="Track" Background="{TemplateBinding BorderBrush}" CornerRadius="12"/>
-                <Border x:Name="Thumb" Background="{DynamicResource PlannerCanvas}" Margin="3" Width="18"
+                <Border x:Name="Thumb" Background="{Binding Source={x:Static components:Theme.Paper}}" Margin="3" Width="18"
                         CornerRadius="9" HorizontalAlignment="Left"/>
                 <Border x:Name="Focus" CornerRadius="16" Margin="-4" BorderThickness="2"
                         BorderBrush="{TemplateBinding Background}" Opacity="0"/>
@@ -148,7 +148,7 @@
                         </Trigger>
                         <Trigger Property="Tag" Value="Preset">
                             <Setter TargetName="Focus" Property="Margin" Value="-3"/>
-                            <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource ItemFocus}"/>
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{Binding Source={x:Static components:Theme.Accent}}"/>
                         </Trigger>
                         <Trigger Property="HorizontalContentAlignment" Value="Stretch">
                             <Setter TargetName="Feedback" Property="CornerRadius" Value="10"/>
@@ -159,8 +159,8 @@
                             <Setter TargetName="Face" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
                             <Setter TargetName="Feedback" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
                             <Setter TargetName="Focus" Property="CornerRadius" Value="{DynamicResource ItemRadius}"/>
-                            <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource ItemFocus}"/>
-                            <Setter TargetName="Feedback" Property="Background" Value="{DynamicResource ItemHover}"/>
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{Binding Source={x:Static components:Theme.Accent}}"/>
+                            <Setter TargetName="Feedback" Property="Background" Value="{Binding Source={x:Static components:Theme.Muted}}"/>
                             <Setter TargetName="Feedback" Property="Opacity" Value="0"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">

@@ -1434,7 +1434,6 @@ sealed partial class Agenda : Window
         settingsOpener = Keyboard.FocusedElement as Control;
         var body = new StackPanel();
         Sized(body, Design.SectionTitle);
-        body.Resources["PlannerCanvas"] = Paper;
         var url = new TextBox { Text = state["url"]!.ToString() };
         var token = new PasswordBox();
         bool savingSync = false;

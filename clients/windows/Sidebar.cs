@@ -19,7 +19,8 @@ sealed partial class Agenda
     bool inboxOpen => page == Page.Inbox;
     DateTime selected => location.Agenda ?? DateTime.Today;
     DateTime captureDate => location.CaptureDate(DateTime.Today);
-    readonly NavigationPane sidebar = new();
+    readonly NavigationPane sidebar = new() { Background = Brushes.Transparent };
+    readonly Border sidebarCanvas = new() { Background = Theme.Paper, IsHitTestVisible = false };
     Action<int>? updateSidebar;
     NavigationItem settingsItem = null!;
     StackPanel? settingsBody;
@@ -135,7 +136,7 @@ sealed partial class Agenda
             available = true;
         }
         Background = stage.Background = available ? Brushes.Transparent : Theme.Paper;
-        sidebar.Background = available ? Brushes.Transparent : Theme.Surface;
+        sidebarCanvas.Opacity = available ? Design.SidebarCanvasPercent / 100d : 1;
     }
 
     Grid Workspace(StackPanel content)
@@ -146,6 +147,12 @@ sealed partial class Agenda
         // Route the wheel in the gaps to the pane, never to a projected row.
         pane.Background = Brushes.Transparent;
         var shell = ReadingRow(pane, sidebar, pane);
+        // Match the resting phone dock over a canvas that admits a little Mica.
+        // Only the navigation pane determines the Auto column's width.
+        shell.Children.Insert(0, sidebarCanvas);
+        shell.Children.Insert(1, new Border {
+            Background = Theme.Surface, Opacity = Design.SidebarSurfacePercent / 100d, IsHitTestVisible = false
+        });
         ScrollBackdrop(pane, content, topBar, bottomBar);
         topBar.MaxWidth = viewport.MaxWidth = bottomBar.MaxWidth = Design.WorkspaceWidth;
         foreach (var (target, path) in new[] {
