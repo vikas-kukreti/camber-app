@@ -167,6 +167,9 @@ try:
         tap('Check for updates')
         snap('10-downloading')
         installer('11-manual-check')
+        time.sleep(1.5)
+        retry=text('Install update.*').info['bounds']
+        assert retry['bottom'] < device.window_size()[1]-50, retry
     snap('complete')
 finally:
     snap('last')
