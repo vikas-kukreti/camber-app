@@ -165,6 +165,25 @@ class ComponentsTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w320dp-h700dp-night-xhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun regularMetadataWrapsBetweenPhrasesOnlyWhenTheRowIsNarrow() {
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        val summary = "Yesterday · 1 hr · Daily"
+        val spoken = "Overdue · Dec 30, 2026 · 1 hr · Daily"
+        val metadata = TaskMetadata(host).apply { contentDescription = spoken; bind(summary) }
+        // The overdue actions leave 116dp on a 320dp phone and 171dp at 375dp.
+        for (width in listOf(171, 116, 171)) {
+            metadata.place(host.dp(width))
+            val expected = if (width == 116) "Yesterday\n1 hr · Daily" else summary
+            assertEquals(expected, metadata.text.toString())
+            assertEquals(expected.lines().size, metadata.lineCount)
+            assertEquals(spoken, metadata.contentDescription)
+            assertTrue(metadata.layout.height <= metadata.height)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w320dp-h700dp-night-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun enlargedMetadataWrapsAtPhrasesAndPreservesTheSpokenDateAndColor() {
         val original = RuntimeEnvironment.getFontScale()
         try {

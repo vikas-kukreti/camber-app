@@ -67,11 +67,10 @@ internal fun Surfaces.taskRowHeight(details: Boolean) = dp(if (details) 66 else 
 
 internal fun Surfaces.featuredSurface() = shape(Design.featuredField(dark), Design.bannerRadius)
 
-/** At large type, move a whole detail to the next line and drop the joining dot.
+/** When space runs out, move a whole detail to the next line and drop the joining dot.
  * Keep the original spans and spoken description independent of the available width. */
 @android.annotation.SuppressLint("ViewConstructor")
 internal class TaskMetadata(host: Surfaces) : TextView(host) {
-    private val enlarged = resources.configuration.fontScale > 1.15f
     var inline: CharSequence = ""
         private set
     private var measuredFor = -1
@@ -88,12 +87,13 @@ internal class TaskMetadata(host: Surfaces) : TextView(host) {
         inline = value
         measuredFor = -1
         text = value
-        if (enlarged) requestLayout()
+        requestLayout()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val slot = MeasureSpec.getSize(widthMeasureSpec)
-        if (enlarged && slot != measuredFor) {
+        val slot = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) 0
+            else MeasureSpec.getSize(widthMeasureSpec)
+        if (slot != measuredFor) {
             measuredFor = slot
             val display = if (slot > 0 && Layout.getDesiredWidth(inline, paint) > slot) wrap(slot) else inline
             if (!TextUtils.equals(text, display)) text = display
@@ -102,19 +102,19 @@ internal class TaskMetadata(host: Surfaces) : TextView(host) {
     }
 
     private fun wrap(slot: Int): CharSequence {
-        val result = SpannableStringBuilder()
-        var start = 0
-        var dot = inline.indexOf(" · ")
+        // Pack from the end so "1 hr · Daily" stays together below the date.
+        val result = SpannableStringBuilder(inline)
+        var end = inline.length
+        var dot = inline.lastIndexOf(" · ")
         while (dot >= 0) {
-            val next = dot + 3
-            val end = inline.indexOf(" · ", next)
-            if (Layout.getDesiredWidth(inline, start, if (end < 0) inline.length else end, paint) > slot) {
-                result.append(inline, start, dot).append('\n')
-                start = next
+            val previous = inline.lastIndexOf(" · ", dot - 1)
+            val start = if (previous < 0) 0 else previous + 3
+            if (Layout.getDesiredWidth(inline, start, end, paint) > slot) {
+                result.replace(dot, dot + 3, "\n")
+                end = dot
             }
-            dot = end
+            dot = previous
         }
-        result.append(inline, start, inline.length)
         // A compound estimate can itself be wider than a line. Allow a break
         // between hours and minutes while keeping each unit with its number.
         if (Layout.getDesiredWidth(result, paint) > slot) {

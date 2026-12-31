@@ -174,6 +174,7 @@ class Agenda : Surfaces() {
         // A new list can be taller than its predecessor. ScrollView clamps to
         // the old height until the next layout, including after rotation.
         var pendingScroll: Int? = scrollPositions.getInt(destination.name)
+        var pendingReveal: (() -> Unit)? = null
         val position get() = pendingScroll ?: scroll.scrollY
 
         init {
@@ -181,6 +182,11 @@ class Agenda : Surfaces() {
                 pendingScroll?.let {
                     pendingScroll = null
                     scroll.scrollTo(0, it)
+                }
+                // Reveal only after the new rows and both overlay insets have been laid out.
+                pendingReveal?.let {
+                    pendingReveal = null
+                    if (destination == tab) it()
                 }
             }
         }
@@ -1025,7 +1031,7 @@ class Agenda : Surfaces() {
 
     private fun openUpcoming(date: LocalDate, task: String?) {
         showDate(date)
-        if (task != null) plan.current.day.list.findViewWithTag<View>(task)?.let(::highlight)
+        if (task != null) plan.current.day.list.findViewWithTag<View>(task)?.let { highlight(it) }
     }
 
     private fun restoreScroll(y: Int) {
@@ -1098,40 +1104,65 @@ class Agenda : Surfaces() {
         if (expanded) captureThought(initial) else edit(initialName = initial)
     }
 
+    private fun revealTask(task: JSONObject): View? {
+        val source = location()
+        val day = task.getString("day")
+        if (day.isEmpty()) {
+            if (!inbox) showTab(PlanTab.Inbox)
+            plan.pendingScroll = null
+        } else {
+            val date = LocalDate.parse(day)
+            if (date <= LocalDate.now()) {
+                if (tab != PlanTab.Day) showTab(PlanTab.Day)
+            } else showDate(date)
+        }
+        origin = source
+        updateBack()
+        val id = task.getString("id")
+        // The running task lives in the player instead of the agenda.
+        val row = plan.current.day.list.findViewWithTag<ViewGroup>(id)
+            ?: plan.player.findViewWithTag<ViewGroup>(id) ?: return null
+        val body = row.findViewWithTag<View>(TimerAction.Expand) ?: row.getChildAt(1)
+        highlight(row, body)
+        return body
+    }
+
     private fun findTask(saved: Bundle? = null) {
         var destination: View? = null
         val page = TaskSearch(this, saved, addLabel(tab)) { task ->
-            val source = location()
-            val day = task.getString("day")
-            if (day.isEmpty()) {
-                if (!inbox) showTab(PlanTab.Inbox)
-                plan.pendingScroll = null
-            } else select(LocalDate.parse(day))
-            origin = source
-            updateBack()
-            val row = plan.current.scroll.findViewWithTag<View>(task.getString("id")) ?: return@TaskSearch
-            destination = row
-            highlight(row)
+            destination = revealTask(task)
         }
         search = page
         page.onClosed = {
             if (search === page) search = null
             page.newTaskName?.let { edit(initialName = it) }
             // The plan only accepts focus once its page is visible again.
-            destination?.let { row ->
-                if (!row.isInTouchMode) (row as? ViewGroup)?.getChildAt(1)?.requestFocus()
+            destination?.let { body ->
+                if (!body.isInTouchMode) body.requestFocus()
             }
         }
         page.show()
     }
 
-    private fun highlight(row: View) {
-        row.post {
+    private var clearHighlight: (() -> Unit)? = null
+
+    private fun highlight(row: View, body: View? = null) {
+        val pane = plan.current
+        pane.pendingReveal = reveal@{
+            if (!row.isAttachedToWindow || expanded) return@reveal
             row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
+            if (currentPage == null && !row.isInTouchMode) body?.requestFocus()
+            clearHighlight?.invoke()
             val outline = focusOutline(accent, Design.cardRadius)
             row.foreground = outline
-            row.postDelayed({ if (row.foreground === outline) row.foreground = null }, 2500)
+            val clear: () -> Unit = { if (row.foreground === outline) row.foreground = null }
+            clearHighlight = clear
+            row.postDelayed({
+                clear()
+                if (clearHighlight === clear) clearHighlight = null
+            }, 2500)
         }
+        pane.scroll.requestLayout()
     }
 
     private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks) {
@@ -1509,7 +1540,7 @@ class Agenda : Surfaces() {
         if (suggestAnytime) {
             suggestAnytime = false
             morningTask(state)?.let {
-                plan.current.day.list.findViewWithTag<View>(it.getString("id"))?.let(::highlight)
+                plan.current.day.list.findViewWithTag<View>(it.getString("id"))?.let { row -> highlight(row) }
             }
         }
         if (action != null) plan.root.findViewWithTag<View>(action)?.requestFocus()
@@ -2113,7 +2144,7 @@ class Agenda : Surfaces() {
             pad(4, 4)
             val toggle = if (preview) {
                 contentDescription = "View next open task: $title, $details"
-                actionTarget(radius = Design.rowOuter) { select(LocalDate.parse(t.getString("day"))) }
+                actionTarget(radius = Design.rowOuter) { revealTask(t) }
                 symbol(R.drawable.repeat, muted).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }
             } else CompletionButton(this@Agenda, title, done) {
                 if (done) confirmReopen(t) else complete(t)
