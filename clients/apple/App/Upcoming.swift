@@ -4,8 +4,8 @@ import SwiftUI
 // overview tracks tomorrow even if the app stays open across midnight.
 struct UpcomingCalendar: Equatable {
     private(set) var selected: String?
-    private var overviewPage: String?
-    private var detailPage: String?
+    private(set) var choosingDate = false
+    private var page: String?
 
     static func tomorrow(from now: Date = .now) -> Date {
         Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
@@ -13,25 +13,30 @@ struct UpcomingCalendar: Equatable {
 
     var captureDay: String { selected ?? Self.tomorrow().day }
 
-    func anchor(detail: Bool) -> Date {
-        let key = detail ? detailPage ?? selected : overviewPage
-        return key.flatMap { Date.localDay.date(from: $0) } ?? Self.tomorrow()
+    var anchor: Date {
+        (page ?? selected).flatMap { Date.localDay.date(from: $0) } ?? Self.tomorrow()
+    }
+
+    mutating func chooseDate() {
+        guard selected == nil else { return }
+        page = nil
+        choosingDate = true
     }
 
     mutating func browse(_ step: Int, expanded: Bool) {
-        let date = anchor(detail: selected != nil)
+        guard choosingDate || selected != nil else { return }
         let unit: Calendar.Component = expanded ? .month : .weekOfYear
-        guard let next = Calendar.current.date(byAdding: unit, value: step, to: date) else { return }
+        guard let next = Calendar.current.date(byAdding: unit, value: step, to: anchor) else { return }
         // Month arithmetic can clamp the 31st to the 28th. Returning to the
         // original range should collapse onto the same week as before paging.
         let home = selected.flatMap { Date.localDay.date(from: $0) } ?? Self.tomorrow()
-        let page = Calendar.current.isDate(next, equalTo: home, toGranularity: unit) ? nil : next.day
-        if selected == nil { overviewPage = page } else { detailPage = page }
+        page = Calendar.current.isDate(next, equalTo: home, toGranularity: unit) ? nil : next.day
     }
 
     mutating func select(_ date: Date?) {
         selected = date?.day
-        detailPage = nil
+        choosingDate = false
+        page = nil
     }
 }
 
@@ -45,9 +50,13 @@ struct UpcomingList: View {
     let days: [UpcomingDay]
     let height: CGFloat
     let highlighted: String?
+    let visible: Bool
     let open: (Date) -> Void
     let edit: (Item) -> Void
     var session: Session?
+    @State private var opened: String?
+    @FocusState private var keyboardFocus: String?
+    @AccessibilityFocusState private var voiceFocus: String?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     private var muted: Color { Design.muted(scheme) }
@@ -65,9 +74,13 @@ struct UpcomingList: View {
                 ForEach(days) { day in
                     if let date = Date.localDay.date(from: day.id) {
                         header(date, count: day.rows.count, minutes: day.minutes)
+                            .focused($keyboardFocus, equals: day.id)
+                            .accessibilityFocused($voiceFocus, equals: day.id)
                             .padding(.top, day.id == days.first?.id ? 0 : 12)
                         ForEach(day.rows) { row in
                             taskRow(row, day: day, date: date)
+                                .focused($keyboardFocus, equals: row.id)
+                                .accessibilityFocused($voiceFocus, equals: row.id)
                                 #if os(iOS)
                                 .modifier(RowMove(id: row.id))
                                 #endif
@@ -75,6 +88,12 @@ struct UpcomingList: View {
                         }
                     }
                 }
+            }
+            .onChange(of: visible) { _, showing in
+                guard showing, let opened else { return }
+                keyboardFocus = opened
+                voiceFocus = opened
+                self.opened = nil
             }
         }
     }
@@ -93,7 +112,7 @@ struct UpcomingList: View {
         let planned = count > 1 && minutes > 0 ? Design.plannedDuration(minutes) : ""
         let tasks = count == 1 ? "1 task" : "\(count) tasks"
         let estimate = minutes > 0 ? ", \(Design.durationText(minutes)) planned" : ""
-        return Button { open(date) } label: {
+        return Button { opened = date.day; open(date) } label: {
             HStack(spacing: 8) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -110,7 +129,7 @@ struct UpcomingList: View {
                 Image(systemName: "chevron.forward").font(.caption).controlSymbol().foregroundStyle(accent)
             }
             .font(detail).foregroundStyle(muted).multilineTextAlignment(.leading)
-            .frame(minHeight: Design.controlTarget)
+            .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
         }
         .buttonStyle(Press()).accessibilityAddTraits(.isHeader)
         .accessibilityLabel("\(name), \(stamp)")
@@ -125,7 +144,7 @@ struct UpcomingList: View {
         let details = metadata(task, preview: preview)
         let action = preview ? "Open \(date.formatted(date: .long, time: .omitted))" : "Edit task"
         return Button {
-            if preview { open(date) } else { edit(task) }
+            if preview { opened = row.id; open(date) } else { edit(task) }
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title).font(Design.taskHeading).foregroundStyle(Design.ink(scheme))

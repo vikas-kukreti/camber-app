@@ -3,6 +3,7 @@ import SwiftUI
 // Composite once, inside the existing filtered bounds, after the blur and
 // before any controls. The native backdrop retains scrolling and hit testing.
 struct BarCanvas: View {
+    var header = false
     @Environment(\.colorScheme) private var scheme
     #if os(macOS)
     @Environment(\.opaquePlan) private var opaque
@@ -12,7 +13,8 @@ struct BarCanvas: View {
     #endif
 
     var body: some View {
-        let tint = Design.canvas(scheme).opacity(Double(Design.barCanvasPercent) / 100)
+        let percent = header ? Design.headerCanvasPercent : Design.barCanvasPercent
+        let tint = Design.canvas(scheme).opacity(Double(percent) / 100)
             .allowsHitTesting(false).accessibilityHidden(true)
         #if os(macOS)
         #if FOCUS_SMOKE_TEST
