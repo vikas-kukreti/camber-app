@@ -759,6 +759,7 @@ struct Agenda: View {
         @Environment(\.openWindow) private var openWindow
         @State private var enlargedSuggestions = false
         @State private var enlargedDuration = false
+        @State private var enlargedEditor = false
         @State private var previewCount: Int?
     #endif
     @ObservedObject var store: Store
@@ -1167,7 +1168,9 @@ struct Agenda: View {
                         case .suggestions(let show, let enlarged):
                             enlargedSuggestions = enlarged
                             suggestions = show
-                        case .editor(let task): editing = task
+                        case .editor(let task, let enlarged):
+                            enlargedEditor = enlarged
+                            editing = task
                         case .enlargeDuration: enlargedDuration = true
                         case .sidebar(let count, _): previewCount = count
                         case .draft(let text):
@@ -1564,6 +1567,9 @@ struct Agenda: View {
         #if os(macOS)
         .sheet(item: $editing) { task in
             Editor(store: store, item: task, sourceDay: captureDay).tint(accent)
+                #if FOCUS_SMOKE_TEST
+                .dynamicTypeSize(enlargedEditor ? .accessibility5 : .large)
+                #endif
         }
         #else
         .sheet(item: $editing, onDismiss: {

@@ -35,9 +35,16 @@ import SwiftUI
             Group {
                 if opaque {
                     Design.canvas(scheme)
+                } else if header {
+                    // The Mac material maps black and white to roughly 32 and
+                    // 222. Restore those endpoints before the single canvas
+                    // tint, keeping the same live filter even at scroll zero.
+                    Rectangle().fill(.ultraThinMaterial)
+                        .contrast(1.36)
+                        .overlay { BarCanvas(header: true) }
                 } else {
                     Rectangle().fill(.ultraThinMaterial)
-                        .overlay { BarCanvas(header: header) }
+                        .overlay { BarCanvas() }
                 }
             }.allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -287,18 +294,22 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 }
             }
         #else
-            MacScrollStage {
+            // A sheet footer owns the entire action row, including the gaps.
+            // Leave the planner's floating controls on their full-height stage.
+            MacScrollStage(reservesFooter: Footer.self != EmptyView.self) {
                 header().padding(.horizontal, horizontal).padding(.top, vertical).padding(.bottom, spacing)
+                    .sheetFrame("header")
             } footer: {
                 if Footer.self != EmptyView.self {
                     footer().padding(.horizontal, horizontal).padding(.top, spacing).padding(.bottom, vertical)
+                        .sheetFrame("footer")
                 }
             } pages: { _ in
                 ScrollView {
                     content().padding(.horizontal, horizontal)
                         .padding(.bottom, Footer.self == EmptyView.self ? vertical : spacing)
                         .background { MacScrollDocument().frame(width: 1, height: 1) }
-                }.scrollBounceBehavior(.basedOnSize)
+                }.scrollBounceBehavior(.basedOnSize).sheetFrame("viewport")
             }
         #endif
     }
