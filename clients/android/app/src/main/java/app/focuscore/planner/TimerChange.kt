@@ -66,7 +66,6 @@ internal class TimerChange(private val root: ViewGroup) {
         val color = phase.currentTextColor
         val surface = card(content)
         val field = surface?.color?.defaultColor
-        val grip = content.findViewWithTag<View>("session-grip")?.background as? GradientDrawable
         val rail = content.findViewWithTag<TimerRail>("session-rail")
         val clock = content.findViewWithTag<SessionClock>("session-clock")
         val toggle = content.findViewWithTag<SymbolButton>(TimerAction.Toggle)
@@ -96,9 +95,7 @@ internal class TimerChange(private val root: ViewGroup) {
                 val p = it.animatedValue as Float
                 val signal = tint.evaluate(p, old.color, color) as Int
                 if (field != null && old.field != null) surface?.setColor(tint.evaluate(p, old.field, field) as Int)
-                grip?.setColor(signal)
                 phase.setTextColor(signal)
-                if (compact) clock?.setTextColor(signal)
                 rail?.apply {
                     this.tint = signal
                     if ("session-rail" !in old.positions) alpha = p

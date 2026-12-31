@@ -234,10 +234,12 @@ internal class TimerRail(host: Surfaces, private val clock: SessionClock, var ti
     fun drawRail(canvas: Canvas, w: Float, h: Float, color: Int) {
         val radius = h * .5f
         pen.color = color
-        pen.alpha = 48
+        pen.alpha = 84
         canvas.drawRoundRect(0f, 0f, w, h, radius, radius, pen)
-        val elapsed = w * clock.progress
-        if (elapsed <= 0f) return
+        if (clock.progress <= 0f) return
+        // The first seconds of a long interval would otherwise be subpixel.
+        // Show one round cap only once the interval has actually started.
+        val elapsed = (w * clock.progress).coerceAtLeast(h).coerceAtMost(w)
         val x = if (layoutDirection == LAYOUT_DIRECTION_RTL) w - elapsed else 0f
         pen.alpha = 255
         canvas.drawRoundRect(x, 0f, x + elapsed, h, radius, radius, pen)

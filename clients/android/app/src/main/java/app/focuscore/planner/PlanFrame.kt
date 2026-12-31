@@ -9,6 +9,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.widget.FrameLayout
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Fixed controls share the window with the pager. Only the scrolling contents
@@ -39,9 +40,22 @@ internal class PlanFrame(
             updateCapture()
         }
     private var followingKeyboard = false
-    // Only the system inset gets a fade. The IME covers the list directly.
-    override val bottomInset get() = paddingBottom
     override val hasFloatingControls = true
+    private val maxFeather = host.dp(16)
+    override val headerFeather: Int
+        get() {
+            // Grow the fade with the first few dp of scroll. A resting calendar
+            // or a short first row keeps its full contrast. During a tab change
+            // follow the displayed fraction rather than the selected endpoint.
+            if (pager.width == 0) return 0
+            var extent = 0f
+            for (i in 0 until pager.childCount) {
+                val page = pager.getChildAt(i)
+                val visible = (1f - abs(page.translationX) / pager.width).coerceAtLeast(0f)
+                extent += visible * page.scrollY.coerceIn(0, maxFeather)
+            }
+            return extent.roundToInt()
+        }
     private var keyboardBottom = 0
         set(value) {
             if (field == value) return
@@ -63,7 +77,13 @@ internal class PlanFrame(
             }
         }
     }
+    private var lastFeather = 0
     private val align = ViewTreeObserver.OnPreDrawListener {
+        val extent = headerFeather
+        if (extent != lastFeather) {
+            lastFeather = extent
+            invalidate()
+        }
         for (view in lower) alignSurface(view, view.x, view.y)
         true
     }

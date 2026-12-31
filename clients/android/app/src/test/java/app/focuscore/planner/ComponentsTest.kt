@@ -118,9 +118,9 @@ class ComponentsTest {
     }
 
     @Test
-    @Config(application = android.app.Application::class, qualifiers = "w320dp-h640dp-night-xhdpi")
+    @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun taskSeparatorFollowsTheTitleForOnePhysicalPixelAndClearsOnReuse() {
+    fun taskSurfaceKeepsOneDpDividerInsideTheUpperRowAndClearsItOnReuse() {
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         with(host) {
             val title = label("Read", Design.mobileTaskTitle)
@@ -133,7 +133,7 @@ class ComponentsTest {
             val width = dp(320 - 2 * Design.mobileGutter)
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 task.layoutDirection = direction
-                task.bindTaskSeparator(host, title, last = false)
+                task.bindTaskSurface(host, title, first = true, last = false)
                 task.place(width)
                 assertEquals(taskRowHeight(false), task.height)
                 val image = Bitmap.createBitmap(width, task.height, Bitmap.Config.ARGB_8888)
@@ -142,16 +142,103 @@ class ComponentsTest {
                 val start = dp(4) + dp(Design.mobileTarget) + dp(4)
                 val left = if (rtl) dp(16) else start
                 val right = width - if (rtl) start else dp(16)
-                for (x in 0 until width) {
-                    val expected = if (x in left until right) Design.divider(dark) else Color.TRANSPARENT
-                    assertEquals(expected, image.getPixel(x, task.height - 1))
-                    assertEquals(Color.TRANSPARENT, image.getPixel(x, task.height - 2))
+                val field = Design.taskField(dark)
+                assertEquals(2, dp(1))
+                assertEquals(Color.TRANSPARENT, image.getPixel(0, 0))
+                assertEquals(field, image.getPixel(0, task.height / 2))
+                for (x in dp(Design.rowInner) until width - dp(Design.rowInner)) {
+                    val expected = if (x in left until right) Design.divider(dark) else field
+                    for (i in 1..dp(1)) assertEquals(expected, image.getPixel(x, task.height - i))
+                    assertEquals(field, image.getPixel(x, task.height - dp(1) - 1))
                 }
-                task.bindTaskSeparator(host, title, last = true)
+                task.bindTaskSurface(host, title, first = true, last = true)
                 task.place(width)
-                assertEquals(null, task.background)
+                image.eraseColor(Color.TRANSPARENT)
+                task.draw(Canvas(image))
+                assertEquals(field, image.getPixel(width / 2, task.height - 1))
+                assertEquals(Color.TRANSPARENT, image.getPixel(0, task.height - 1))
                 assertEquals(taskRowHeight(false), task.height)
             }
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w320dp-h700dp-night-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enlargedMetadataWrapsAtPhrasesAndPreservesTheSpokenDateAndColor() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val spoken = "Overdue · Dec 30, 2026 · 1 hr · Daily"
+            val summary = android.text.SpannableString("Yesterday · 1 hr · Daily").apply {
+                setSpan(android.text.style.ForegroundColorSpan(host.danger), 0, "Yesterday".length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val metadata = TaskMetadata(host).apply { contentDescription = spoken }
+            val slot = host.column().apply { addView(metadata, LinearLayout.LayoutParams(-1, -2)) }
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                slot.layoutDirection = direction
+                metadata.bind(summary)
+                for (width in listOf(164, 420, 164)) {
+                    slot.place(host.dp(width))
+                    val expected = if (width == 164) "Yesterday\n1 hr · Daily" else summary.toString()
+                    assertEquals(expected, metadata.text.toString())
+                    assertEquals(expected.lines().size, metadata.lineCount)
+                    assertEquals(spoken, metadata.contentDescription)
+                    val styled = metadata.text as android.text.Spanned
+                    val span = styled.getSpans(0, styled.length, android.text.style.ForegroundColorSpan::class.java).single()
+                    assertEquals(host.danger, span.foregroundColor)
+                    assertEquals("Yesterday".length, styled.getSpanEnd(span))
+                    assertTrue(metadata.layout.height <= metadata.height)
+                }
+                metadata.bind("1 hr 45 min planned · Daily")
+                slot.place(host.dp(116))
+                val layout = metadata.layout
+                val lines = (0 until layout.lineCount).map { line ->
+                    assertEquals(0, layout.getEllipsisCount(line))
+                    assertTrue(layout.getLineMax(line) <= layout.width + 1)
+                    metadata.text.substring(layout.getLineStart(line), layout.getLineEnd(line)).trim().replace('\u00a0', ' ')
+                }
+                assertTrue(lines.any { "1 hr" in it } && lines.any { "45 min" in it })
+                assertTrue(lines.none { it.startsWith('·') || it.endsWith('·') })
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun featuredTaskHistoryWrapsAsAWholeAndKeepsBothAccessibleReadings() {
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        val details = host.label("Daily", Design.metadata).apply { contentDescription = "25 min · Daily" }
+        val work = host.label("", Design.metadata)
+        work.bindWork(JSONObject().put("displayMs", 12000), JSONObject(), null)
+        val history = TaskHistory(host, details, work)
+        val dot = history.getChildAt(1)
+        for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+            history.layoutDirection = direction
+            history.featured = true
+            for (width in listOf(210, 118, 210)) {
+                history.place(host.dp(width))
+                assertEquals("25 min · Daily", details.contentDescription)
+                assertEquals("Focused 00:12", work.text.toString())
+                assertEquals(1, work.lineCount)
+                if (width == 118) {
+                    assertTrue(work.top > details.bottom)
+                    assertEquals(View.GONE, dot.visibility)
+                } else {
+                    assertEquals(details.top + details.baseline, work.top + work.baseline)
+                    assertEquals(View.VISIBLE, dot.visibility)
+                    assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, dot.importantForAccessibility)
+                    assertTrue(work.left >= details.right || work.right <= details.left)
+                }
+            }
+            history.featured = false
+            history.place(host.dp(210))
+            assertEquals(host.dp(4), work.top - details.bottom)
         }
     }
 
@@ -245,10 +332,10 @@ class ComponentsTest {
                         assertEquals(row.bottom, group.top + taskRow.top)
                         assertTrue(taskRow.height >= host.dp(Design.mobileTarget))
                         if (scale == 1f) {
-                            assertEquals(host.dp(10), row.paddingTop - row.paddingBottom)
+                            assertEquals(row.paddingTop, row.paddingBottom)
                             assertEquals(host.taskRowHeight(false), taskRow.height)
                             assertEquals(host.dp(20), taskRow.paddingTop + taskRow.paddingBottom)
-                            assertEquals(host.dp(12), taskRow.paddingBottom - taskRow.paddingTop)
+                            assertEquals(taskRow.paddingTop, taskRow.paddingBottom)
                         }
                     }
                 }
@@ -320,6 +407,12 @@ class ComponentsTest {
         assertEquals("Tomorrow, Jan 1, 2027", stamp.text.toString())
         assertEquals(1, stamp.lineCount)
         assertEquals(stamp.text.toString(), stamp.contentDescription.toString())
+        val styled = stamp.text as android.text.Spanned
+        val weekday = styled.getSpans(0, styled.length, android.text.style.StyleSpan::class.java).single()
+        val date = styled.getSpans(0, styled.length, android.text.style.ForegroundColorSpan::class.java).single()
+        assertEquals(android.graphics.Typeface.BOLD, weekday.style)
+        assertEquals(host.muted, date.foregroundColor)
+        assertEquals(stamp.text.indexOf("Jan"), styled.getSpanStart(date))
     }
 
     @Test
@@ -403,6 +496,37 @@ class ComponentsTest {
             preview.bind("No time limit")
             slot.place(host.dp(284))
             assertEquals("No time limit", preview.text.toString())
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun busyDotsShareOneBaselineBelowTodaysRingAtBothTextSizes() {
+        val original = RuntimeEnvironment.getFontScale()
+        val today = LocalDate.now()
+        val busy = (-6L..6L).map { today.plusDays(it).toString() }.toSet()
+        try {
+            for (scale in listOf(1f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                val strip = WeekStrip(host, today, busy, false, {}, null, {}) {}
+                strip.place(host.dp(375 - 22))
+                val grid = (strip.getChildAt(1) as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+                val week = grid.getChildAt(0) as android.view.ViewGroup
+                for (i in 0 until week.childCount) {
+                    val cell = week.getChildAt(i)
+                    val bitmap = Bitmap.createBitmap(cell.width, cell.height, Bitmap.Config.ARGB_8888)
+                    cell.draw(Canvas(bitmap))
+                    val top = cell.height - host.dp(2) - host.dp(Design.dayDot)
+                    assertTrue(Color.alpha(bitmap.getPixel(cell.width / 2, top + host.dp(2))) == 255)
+                    for (y in top - host.dp(3) until top) for (x in 0 until cell.width) {
+                        assertEquals("Day $i at $scale×, ($x,$y)", Color.TRANSPARENT, bitmap.getPixel(x, y))
+                    }
+                }
+            }
         } finally {
             RuntimeEnvironment.setFontScale(original)
         }
@@ -598,6 +722,7 @@ class ComponentsTest {
             assertEquals(listOf("complete", "edit", "duration", "start"), calls)
             bindTaskPlay(play, "Practice", switching = true, timing = null, dense = true)
             assertEquals("Switch focus to Practice", play.contentDescription)
+            assertEquals(Design.taskPlayInk(dark), play.imageTintList!!.defaultColor)
             assertFalse(play.isLongClickable)
             assertFalse(play.createAccessibilityNodeInfo().actionList.any { it.label == Design.focusDuration })
         }

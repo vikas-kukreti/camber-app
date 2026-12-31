@@ -341,7 +341,11 @@ class TimerMotionTest {
                     toggle.caption.alpha = 1f
                     val contents = changedPixels(pixels, base, 360)
                     assertFalse(info, contents.isEmpty)
-                    val face = (0 until 360).filter { base[contents.centerY() * 360 + it] == host.accent }
+                    // The elapsed cap can share the button's scanline and color during lift.
+                    val face = (0 until 360).filter { x ->
+                        base[contents.centerY() * 360 + x] == host.accent &&
+                            frames.none { it.contains(x, contents.centerY()) }
+                    }
                     assertTrue(info, face.isNotEmpty())
                     if (face.size < required - 2) {
                         assertEquals("centered glyph: $info", (face.first() + face.last() + 1) * .5f,
@@ -608,6 +612,80 @@ class TimerMotionTest {
             }
         } finally {
             controller.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h710dp-night-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun twoLineDetailClearsResumeThroughoutLiftAndReversal() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        try {
+            val title = "Lunch with Sam"
+            val task = JSONObject().put("id", "a").put("title", title)
+            state.getJSONArray("tasks").put(task)
+            session.put("task", "a").put("title", title).put("keepOpen", true)
+                .put("start", now).put("end", now + 25 * 60_000).put("pause", now)
+            val player = TimerHandle(host, {}, { _, _ -> })
+            val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+            val width = host.dp(320)
+            fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+            player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+            player.measure(exact(width), View.MeasureSpec.makeMeasureSpec(host.dp(710), View.MeasureSpec.AT_MOST))
+            player.layout(0, 0, width, player.measuredHeight)
+            val screen = host.focusScreen(state, session, title) {}
+            screen.setPadding(0, host.dp(32), 0, host.dp(24))
+            panel.addView(screen, LinearLayout.LayoutParams(-1, 0, 1f))
+            val detail = screen.findViewWithTag<TextView>("session-detail")
+            for (height in listOf(host.dp(710), host.dp(540))) {
+                panel.measure(exact(width), exact(height))
+                panel.layout(0, 0, width, height)
+                if (height == host.dp(540)) {
+                    screen.scrollTo(0, height)
+                    assertTrue(screen.scrollY > 0)
+                }
+                assertEquals("25 min focus\nTask stays open", detail.text.toString())
+                assertEquals(2, detail.lineCount)
+                val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(image)
+                val pixels = IntArray(width * height)
+                val base = IntArray(pixels.size)
+                fun draw(out: IntArray) {
+                    panel.draw(canvas)
+                    image.getPixels(out, 0, width, 0, 0, width, height)
+                }
+                val path = mutableMapOf<Int, Pair<Rect, Int>>()
+                val samples = listOf(50, 60) + (65..100)
+                for (percent in samples + samples.reversed()) {
+                    panel.place(percent / 100f)
+                    draw(pixels)
+                    detail.alpha = 0f
+                    draw(base)
+                    detail.alpha = 1f
+                    val ink = changedPixels(pixels, base, width)
+                    val top = base.indexOf(host.accent) / width
+                    val info = "height=$height scroll=${screen.scrollY} at $percent% detail=$ink Resume=$top"
+                    var contrast = 0
+                    if (!ink.isEmpty) {
+                        assertTrue(info, ink.bottom + host.dp(8) <= top)
+                        assertTrue(info, ink.height() > detail.lineHeight)
+                        for (y in ink.top until ink.bottom) for (x in ink.left until ink.right) {
+                            val i = y * width + x
+                            contrast = maxOf(contrast, Color.red(pixels[i]) - Color.red(base[i]))
+                        }
+                    }
+                    assertEquals(info, path.getOrPut(percent) { ink to contrast }, ink to contrast)
+                }
+                val full = path.getValue(100).second
+                assertTrue(path.getValue(96).second > full * .5f)
+                assertTrue(path.getValue(99).second > full * .9f)
+                assertTrue(path.values.any { it.second in 1 until full / 2 })
+            }
+        } finally {
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
         }
     }
 

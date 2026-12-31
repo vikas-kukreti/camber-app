@@ -2,6 +2,8 @@ package app.focuscore.planner
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.text.Layout
+import android.text.Spanned
 import android.text.TextUtils
 import android.view.Gravity
 import android.widget.ImageView
@@ -13,9 +15,9 @@ import android.widget.TextView
  * against the actual text slot, including when a cached row changes width. */
 @android.annotation.SuppressLint("ViewConstructor")
 internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.metadata) : TextView(host) {
-    private var inline = ""
-    private var stacked = ""
-    private var firstLine = ""
+    private var inline: CharSequence = ""
+    private var stacked: CharSequence = ""
+    private var firstLine: CharSequence = ""
 
     init {
         typeface = host.regular
@@ -25,14 +27,14 @@ internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.meta
         setTextColor(color)
     }
 
-    fun bind(first: String, separator: String = "", second: String = "", lineBreak: String = "\n") {
-        val value = "$first$separator$second"
-        val split = if (second.isEmpty()) value else "$first$lineBreak$second"
+    fun bind(first: CharSequence, separator: String = "", second: CharSequence = "", lineBreak: String = "\n") {
+        val value = TextUtils.concat(first, separator, second)
+        val split = if (second.isEmpty()) value else TextUtils.concat(first, lineBreak, second)
         if (inline == value && stacked == split) return
         inline = value
         stacked = split
         // Interval instructions start a new paragraph in both arrangements.
-        firstLine = inline.substringBefore('\n')
+        firstLine = inline.subSequence(0, inline.indexOf('\n').takeIf { it >= 0 } ?: inline.length)
         // TextView can redraw a same-height replacement without another measure
         // pass (e.g. toggling Skip breaks). Use the current slot immediately.
         showForWidth(if (measuredWidth > 0) measuredWidth else Int.MAX_VALUE)
@@ -40,8 +42,13 @@ internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.meta
 
     private fun showForWidth(slot: Int) {
         val available = slot - compoundPaddingLeft - compoundPaddingRight
-        val value = if (inline != stacked && paint.measureText(firstLine) > available) stacked else inline
-        if (!value.contentEquals(text)) text = value
+        val width = when {
+            inline == stacked -> 0f
+            firstLine is Spanned -> Layout.getDesiredWidth(firstLine, paint)
+            else -> paint.measureText(firstLine, 0, firstLine.length)
+        }
+        val value = if (width > available) stacked else inline
+        if (value != text) text = value
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -63,12 +70,12 @@ internal fun Surfaces.resultList() = ListView(this).apply {
 @android.annotation.SuppressLint("ViewConstructor")
 internal class DetailRow(
     host: Surfaces, titleSize: Int = Design.taskTitle, lines: Int = 3, gap: Int = 4,
+    val detail: TextView = host.label("", Design.metadata, host.muted),
 ) : LinearLayout(host) {
     val titleLabel = host.label("", titleSize).apply {
         maxLines = lines
         ellipsize = TextUtils.TruncateAt.END
     }
-    val detail = host.label("", Design.metadata, host.muted)
 
     init {
         orientation = VERTICAL
@@ -80,7 +87,7 @@ internal class DetailRow(
 
     fun bind(name: String, description: String) {
         titleLabel.text = name
-        detail.text = description
+        if (detail is TaskMetadata) detail.bind(description) else detail.text = description
         detail.visibility = if (description.isEmpty()) GONE else VISIBLE
     }
 }
