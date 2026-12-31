@@ -2,6 +2,7 @@
 #:include ../PlanNavigation.cs
 #:include ../Design.cs
 #:include ../FocusPlan.cs
+#:include ../TaskContent.cs
 #:include ../Components/WorkspaceLayout.cs
 #:include ../Components/ImmersiveLayout.cs
 
@@ -47,6 +48,10 @@ Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,
     "Keep full rail targets clear of the trailing border");
 Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");
 Check(Design.HeaderCanvasPercent == 50, "50% canvas opacity above the header blur");
+Check(TaskContent.CaptureSubtasks("  Review  \r\n \r\nReply\n").SequenceEqual(
+    [new Subtask("Review", false), new Subtask("Reply", false)]), "Composer preserves one unchecked step per nonempty line");
+Check(TaskContent.CaptureSubtasks(string.Concat(Enumerable.Repeat("Item\r\n", 65))).Length > TaskContent.MaxSubtasks,
+    "Retain all entered steps for validation instead of truncating them");
 Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
 Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
 foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),

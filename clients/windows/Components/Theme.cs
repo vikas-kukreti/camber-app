@@ -46,6 +46,9 @@ static class Theme
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
     internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge),
         NoticeFill = Swatch(Design.Selection);
+    internal static readonly SolidColorBrush ComposerPaper = Swatch(dark => dark ? Design.Surface(true) : Design.Canvas(false)),
+        ComposerFill = Swatch(dark => dark ? Design.Selection(true) : Design.Surface(false)),
+        ComposerSelection = Swatch(Design.FocusSignal, .11);
 
     internal static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
 

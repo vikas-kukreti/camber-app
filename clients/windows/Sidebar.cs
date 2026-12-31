@@ -140,8 +140,7 @@ sealed partial class Agenda
 
     Grid Workspace(StackPanel content)
     {
-        BuildCapture();
-        var topBar = new StackPanel { Children = { header, capturePanel, SyncRecovery() } };
+        var topBar = new StackPanel { Children = { header, SyncRecovery() } };
         var bottomBar = new StackPanel { Children = { notice, player } };
         var pane = ReadingColumn(viewport, topBar, viewport, bottomBar);
         // Route the wheel in the gaps to the pane, never to a projected row.
@@ -188,6 +187,7 @@ sealed partial class Agenda
         shell.SizeChanged += (_, _) => FitCanvas();
         stage.Children.Add(canvas);
         stage.Children.Add(plan);
+        BuildCapture();
         return stage;
     }
 }

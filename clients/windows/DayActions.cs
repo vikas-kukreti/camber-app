@@ -7,7 +7,6 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using static Planner.Components.Theme;
 using static Planner.Components.UI;
 
@@ -15,67 +14,8 @@ namespace Planner;
 
 sealed partial class Agenda
 {
-    // Keep the same editing control across sync updates. Navigation parks
-    // drafts with their original destination, including the undated Inbox.
-    readonly Dictionary<string, string> drafts = new();
-    readonly TextBox captureTitle = Sized(new TextBox { FontFamily = Body }, Design.SectionTitle);
-    string? captureDay;
-    bool adding;
-    readonly StackPanel capturePanel = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12) };
     readonly Border timerRow = new() { Margin = new Thickness(0, 0, 0, 12) };
     Button? addTask;
-    bool captureOpen;
-    TextBlock? placeholder;
-
-    static JsonNode ParseCapture(string title, string day) =>
-        Call(new { op = "parseCapture", title, day, today = Today });
-
-    static string CaptureSummary(JsonNode parsed) => parsed["error"]?.ToString() ??
-        ((bool?)parsed["parsed"] == true ? $"{parsed["title"]} · {TaskDetails(parsed, true)}" : "");
-
-    void ClearDraft(string target, string original)
-    {
-        if (drafts.GetValueOrDefault(target) != original) return;
-        drafts.Remove(target);
-        if (captureDay == target) SetDraft("");
-    }
-
-    void SetDraft(string text)
-    {
-        // Ctrl+Z must never restore a different day's input.
-        captureTitle.IsUndoEnabled = false;
-        captureTitle.Text = text;
-        captureTitle.IsUndoEnabled = true;
-        captureTitle.CaretIndex = text.Length;
-    }
-
-    async void QuickAdd()
-    {
-        if (adding || captureDay is not { } target) return;
-        var original = captureTitle.Text;
-        var title = original.Trim();
-        captureTitle.Focus();
-        if (title.Length == 0) return;
-        var task = ParseCapture(title, target);
-        if (task["error"] is { } error) { ShowProblem(error.ToString(), Design.AddTask); return; }
-        if (TaskContent.NameTooLong(task["title"]!.ToString())) { ShowProblem(Design.ShortenTitle, Design.AddTask); return; }
-        var destination = task["day"]!.ToString();
-        if (IsPast(target) || IsPast(destination))
-        {
-            Editor(null, capture: inboxOpen);
-            return;
-        }
-        adding = captureTitle.IsReadOnly = true;
-        bool saved = await Send(new { op = "save", task });
-        adding = captureTitle.IsReadOnly = false;
-        if (!saved) return;
-        ClearDraft(target, original);
-        if (captureDay != target || !plannerVisible || page == Page.Progress || inSettings) return;
-        if (destination != target) Destination(destination);
-        else ShowNotice(target == "" ? "Added to Inbox" : "Task added");
-    }
-
-    static bool IsPast(string date) => FocusPlan.IsOverdue(date, Today);
 
     Button TimerOptions() => MenuButton(Symbol.Down, "Timer options", Muted,
         new("Start for 5 min", () => _ = Send(new { op = "free", minutes = 5, today = Today })),
@@ -90,90 +30,18 @@ sealed partial class Agenda
         DescribeStart(button, preferredMinutes, start + " (Ctrl+Shift+P)");
     }
 
-    void ShowCapture()
-    {
-        if (capturePanel.Visibility != Visibility.Visible)
-        {
-            captureOpen = true;
-            capturePanel.Visibility = Visibility.Visible;
-            Appear(capturePanel);
-        }
-        captureTitle.Focus();
-    }
-
-    void HideCapture()
-    {
-        captureOpen = false;
-        capturePanel.Visibility = Visibility.Collapsed;
-        addTask?.Focus();
-    }
-
-    void BuildCapture()
-    {
-        var plus = IconButton(Symbol.Add, Design.AddTask, () =>
-        {
-            if (string.IsNullOrWhiteSpace(captureTitle.Text)) Editor(null, capture: inboxOpen);
-            else QuickAdd();
-        }, Accent, Design.MobileIcon);
-        var details = IconButton(Symbol.Edit, Design.NewTask, () => Editor(null, capture: inboxOpen), Muted, shortcut: "Ctrl+N");
-        plus.ToolTip = details.ToolTip = "Open full task editor (Ctrl+N)";
-        AutomationProperties.SetHelpText(details, details.ToolTip.ToString());
-        placeholder = Text("", Design.SectionTitle, Muted);
-        var frame = InlineInput(captureTitle, plus, details, placeholder, "Ctrl+K");
-        var preview = SingleLine("", Design.Metadata, Accent);
-        preview.Margin = new Thickness(0, 6, 0, 0);
-        preview.Visibility = Visibility.Collapsed;
-        AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
-        captureTitle.TextChanged += (_, _) =>
-        {
-            if (captureDay == null) return;
-            bool ready = !string.IsNullOrWhiteSpace(captureTitle.Text);
-            plus.ToolTip = ready ? IsPast(captureDay) ? "Review task (Enter)" : "Add task (Enter)" : details.ToolTip;
-            preview.Text = ready ? CaptureSummary(ParseCapture(captureTitle.Text, captureDay)) : "";
-            preview.ToolTip = preview.Text;
-            preview.Visibility = preview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (captureTitle.Text.Length == 0) drafts.Remove(captureDay);
-            else drafts[captureDay] = captureTitle.Text;
-        };
-        captureTitle.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None) return;
-            e.Handled = true;
-            if (!e.IsRepeat) QuickAdd();
-        };
-        var close = IconButton(Symbol.Close, "Close quick entry and keep draft", HideCapture, Muted, shortcut: "Esc");
-        var bar = ReadingRow(frame, frame, close);
-        capturePanel.Children.Add(bar);
-        capturePanel.Children.Add(preview);
-    }
-
     void SetActions()
     {
         timerRow.Child = session == null ? null : TimerCard(session, false);
         // A tab change can rebuild the player between ticks, or while
         // paused with no future tick. Paint progress and status immediately.
         if (session != null) UpdateClock();
-        bool capture = page != Page.Progress && !inSettings;
         player.Child = session == null ? null : timerRow;
-        capturePanel.Visibility = capture && captureOpen ? Visibility.Visible : Visibility.Collapsed;
-        if (!capture) return;
-        string target = inboxOpen ? "" : DayKey(captureDate);
-        if (captureDay != target)
-        {
-            captureDay = target;
-            SetDraft(drafts.GetValueOrDefault(target, ""));
-            captureOpen = captureTitle.Text.Length != 0;
-            capturePanel.Visibility = captureOpen ? Visibility.Visible : Visibility.Collapsed;
-        }
+        if (addTask == null) return;
         var name = inboxOpen ? Design.AddToInbox : location.PlanningTomorrow ? Design.AddToTomorrow :
             page == Page.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
                 ? $"Add to {captureDate:MMM d}" : $"Add to {captureDate:MMM d, yyyy}";
-        placeholder!.Text = name;
-        AutomationProperties.SetName(captureTitle, name);
-        captureTitle.ToolTip = IsPast(target) ? "Enter to review the past date before saving." :
-            "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
-        AutomationProperties.SetHelpText(captureTitle, captureTitle.ToolTip.ToString());
-        if (addTask != null) addTask.ToolTip = $"{name} (Ctrl+K)";
+        addTask.ToolTip = $"{name} (Ctrl+N or Ctrl+K)";
     }
 
     static JsonNode SuggestFocus(DateTime now) => Call(new

@@ -63,6 +63,7 @@
                 shell.Width=w;shell.Height=height;
                 fixtureScale=scale;ApplyAppearance();await Task.Delay(210);shell.UpdateLayout();
             }
+            JsonNode ParseCapture(string title,string day)=>Call(new{op="parseCapture",title,day,today=Today});
             void Add(string title,string date){
                 var parsed=ParseCapture(title,date);
                 Accept(Call(new {op="save",task=parsed}));
@@ -123,7 +124,7 @@
             foreach(var scale in new[]{1,2.25}){
                 string suffix=scale==1?"":"-225";
                 await Resize(scale==1?1100:564,scale);Snap("overview"+suffix);
-                Check(calendarPanel.Child==null&&location.Overview&&placeholder!.Text==Design.AddToTomorrow,"upcoming list");
+                Check(calendarPanel.Child==null&&location.Overview&&addTask!.ToolTip!.ToString()!.StartsWith(Design.AddToTomorrow),"upcoming list");
                 var choose=All(header).OfType<Button>().Single(b=>Name(b)==Design.ChooseDate);choose.Focus();
                 KeyStroke(0x0D);await Task.Delay(230);
                 Check(location.ChoosingDate&&location.Month&&calendarPanel.Child!=null&&rows.Children.Count==0,"Enter chooses month");
@@ -245,7 +246,7 @@
                 Log($"{key}: {string.Join(" / ",clips.Select(c=>Box(c).ToString()))} offset {viewport.VerticalOffset} active={tint.Count(c=>c.IsVisible)}");
                 Check(tint.Length>0&&tint.Select((c,i)=>c.Opacity==(i==0 ? .5 : .25)&&c.IsVisible).All(v=>v),"bar sample "+key);
                 Snap(key);
-                var labels=All(header).OfType<TextBlock>().Concat(new[]{placeholder!}).Where(b=>b.IsVisible).ToList();
+                var labels=All(header).OfType<TextBlock>().Where(b=>b.IsVisible).ToList();
                 foreach(var tx in labels)tx.Opacity=0;
                 Snap(key+"-underlay");
                 foreach(var tx in labels)tx.Opacity=1;
@@ -260,6 +261,40 @@
             }
             await Bars("scroll",75);
             await Bars("scroll-second",48);
+                        Button ActionNamed(string name)=>All(capturePanel).OfType<Button>().First(b=>b.IsVisible&&Name(b)==name);
+            void LogComposer(string key){
+                Log($"Composer {key}, keyboard={Keyboard.FocusedElement}, title={Box(captureTitle)}, visible={capturePanel.IsVisible}");
+                foreach(var control in All(capturePanel).OfType<Control>().Where(c=>c.IsVisible))
+                    Log($"  {control.GetType().Name} {Name(control)} {Box(control)} enabled={control.IsEnabled}");
+                Snap("composer-"+key);
+            }
+            var firstRows=Box(rows);var firstOffset=viewport.VerticalOffset;
+            Click(addTask!);await Task.Delay(240);
+            LogComposer("empty");
+            Check(captureTitle.IsKeyboardFocused&&Box(rows)==firstRows&&viewport.VerticalOffset==firstOffset&&!plan.IsEnabled,"add opens floating card");
+            Check(captureCard.ActualWidth==504&&captureCard.ActualHeight==114,"composer size "+Box(captureCard));
+            captureTitle.Text="Review the launch plan";await Task.Delay(180);
+            LogComposer("typed");
+            Click(ActionNamed("Estimate"));await Task.Delay(240);LogComposer("estimate");captureMinutes.Text="1441";QuickAdd(false);await Task.Delay(200);LogComposer("error");Check(captureMinutes.IsKeyboardFocused&&captureError.IsVisible,"invalid estimate");captureMinutes.Text="45";
+            KeyStroke(0x1B);await Task.Delay(200);Check(capturePanel.IsVisible,"Escape collapses estimate");
+            Click(ActionNamed("Details"));await Task.Delay(240);captureNotes.Text="Notes for review";captureSteps.Text="Prepare agenda\r\nCheck timeline";LogComposer("details");
+            KeyStroke(0x1B);await Task.Delay(200);Check(capturePanel.IsVisible,"Escape collapses details");
+            Click(ActionNamed("Today"));await Task.Delay(240);LogComposer("date");
+            KeyStroke(0x1B);await Task.Delay(200);Check(capturePanel.IsVisible,"Escape collapses date");
+            KeyStroke(0x1B);await Task.Delay(200);Check(!capturePanel.IsVisible&&captureTitle.Text=="Review the launch plan"&&addTask!.IsKeyboardFocused,"hide and retain");
+            Click(addTask!);await Task.Delay(230);
+            Check(captureTitle.Text=="Review the launch plan"&&captureTitle.IsKeyboardFocused,"restore composer");
+            var submit=All(capturePanel).OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetAutomationId(b)=="composerSubmit");
+            Click(submit);await Task.Delay(530);
+            Check(!capturePanel.IsVisible&&state!["tasks"]!.AsArray().OfType<JsonNode>().Count(v=>v["title"]!.ToString()=="Review the launch plan")==1,"submit closes");
+            var newTask=state!["tasks"]!.AsArray().OfType<JsonNode>().Single(v=>v["title"]!.ToString()=="Review the launch plan");
+            Check(newTask["subtasks"]!.AsArray().Count==2&&(int)newTask["minutes"]! ==45&&newTask["notes"]!.ToString()=="Notes for review","saved draft fields");
+            DismissNotice();
+            await Resize(564,1,490);Click(addTask!);await Task.Delay(250);LogComposer("narrow");
+            await Resize(564,2.25,650);await Task.Delay(140);LogComposer("enlarged");
+            Click(ActionNamed("Details"));await Task.Delay(240);LogComposer("enlarged-details");
+            KeyStroke(0x1B);await Task.Delay(150);KeyStroke(0x1B);await Task.Delay(220);await Resize(1100);
+
             KeyStroke(0x4B,true);await Task.Delay(245);
             Check(capturePanel.IsVisible&&captureTitle.IsKeyboardFocused,"Ctrl+K focuses capture");
             captureTitle.Text="File project notes";KeyStroke(0x0D);await Task.Delay(400);
@@ -296,6 +331,7 @@
             Accept(Call(new{op="start",target=item["id"],version=item["version"],minutes=60,today=Today}));
             await Task.Delay(330);Snap("preparing");
             PhaseFixture(1400,paused:false);await Task.Delay(320);Snap("running");
+            var still=Box(timerRow);ShowCapture();await Task.Delay(230);LogComposer("active");Check(still==Box(timerRow)&&!plan.IsEnabled,"player stable");Escape();
             await Bars("player-scroll",155);
             ShowNotice("Moved to today",undo:()=>{});await Task.Delay(280);
             await Bars("player-notice",190);await Bars("player-notice-shift",212);DismissNotice();

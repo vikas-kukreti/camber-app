@@ -13,6 +13,8 @@ static partial class UI
     internal static class Symbol
     {
         public const string Add = "M12,3V21 M3,12H21", Close = "M5,5L19,19 M5,19L19,5",
+            Submit = "M12,20V4 M5,11L12,4 19,11",
+            Checklist = "M2,6L4,8 8,4 M11,6H21 M2,12L4,14 8,10 M11,12H21 M2,18L4,20 8,16 M11,18H21",
             More = "M3.25,12h0.01 M12,12h0.01 M20.75,12h0.01",
             Calendar = "M6.5,5H17.5Q21,5 21,8.5V17.5Q21,21 17.5,21H6.5Q3,21 3,17.5V8.5Q3,5 6.5,5Z M8,3V7 M16,3V7 M3,10H21",
             Schedule = Calendar + " M9.5,15.5H14.5 M12,13V18",

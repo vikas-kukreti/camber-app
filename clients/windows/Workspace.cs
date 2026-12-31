@@ -218,7 +218,7 @@ sealed partial class Agenda
         {
             addTask = SymbolButton(Symbol.Add, Design.AddTask, ShowCapture, Accent, Paper, out addLabel);
             addTask.Resources["ActionFocusInset"] = new Thickness(2);
-            AutomationProperties.SetAcceleratorKey(addTask, "Ctrl+K");
+            AutomationProperties.SetAcceleratorKey(addTask, "Ctrl+N");
             TrackFocus(addTask, "quick entry");
             actions.Children.Add(addTask);
             if (session == null && location.OffersFocusShortcut)
@@ -618,7 +618,7 @@ sealed partial class Agenda
         {
             if (!await Send(new { op = "dismissBreak", target })) return;
             Navigate(Page.Today);
-            Editor(null);
+            ShowCapture();
         }, Brushes.Transparent, Accent);
         add.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(add);

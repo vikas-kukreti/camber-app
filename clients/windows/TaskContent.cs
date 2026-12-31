@@ -19,6 +19,9 @@ static class TaskContent
     public static Subtask[] CleanSubtasks(IEnumerable<Subtask> items) => items
         .Where(item => !string.IsNullOrWhiteSpace(item.title))
         .Select(item => new Subtask(item.title.Trim(), item.done)).ToArray();
+    public static Subtask[] CaptureSubtasks(string text) =>
+        CleanSubtasks(text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(step => new Subtask(step, false)));
 
     public static bool Matches(JsonNode task, string term)
     {
