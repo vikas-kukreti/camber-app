@@ -115,6 +115,7 @@
     "openFailed": "Couldn’t open your plan.",
     "retry": "Try again",
     "addTask": "Add task",
+    "chooseDate": "Choose date",
     "showMonth": "Show month",
     "showWeek": "Show week",
     "searchTasks": "Search open tasks",

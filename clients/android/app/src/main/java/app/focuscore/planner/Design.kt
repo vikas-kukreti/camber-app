@@ -99,6 +99,7 @@ object Design {
     const val openFailed = "Couldn’t open your plan."
     const val retry = "Try again"
     const val addTask = "Add task"
+    const val chooseDate = "Choose date"
     const val showMonth = "Show month"
     const val showWeek = "Show week"
     const val searchTasks = "Search open tasks"
