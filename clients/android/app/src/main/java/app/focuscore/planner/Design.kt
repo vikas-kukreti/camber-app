@@ -66,7 +66,7 @@ object Design {
     const val timerTitle = 28
     const val timerDigits = 60
     const val phaseLabel = 16
-    const val barCanvasPercent = 50
+    const val barCanvasPercent = 25
     const val actionLabelSize = 15
     const val groupInset = 16
     const val groupVerticalInset = 12
@@ -99,6 +99,7 @@ object Design {
     const val openFailed = "Couldn’t open your plan."
     const val retry = "Try again"
     const val addTask = "Add task"
+    const val chooseDate = "Choose date"
     const val showMonth = "Show month"
     const val showWeek = "Show week"
     const val searchTasks = "Search open tasks"

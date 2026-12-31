@@ -1161,6 +1161,16 @@ def date_label(offset):
     return day.strftime("%A, %B %-d, %Y")
 
 
+def check_upcoming_list():
+    find("Choose date", ("content-desc",))
+    tree = ET.fromstring(device.dump_hierarchy())
+    for node in tree.iter("node"):
+        description = node.get("content-desc", "")
+        assert description not in ("Previous week", "Next week", "Previous month", "Next month")
+        assert not description.endswith((", Show month", ", Show week"))
+        assert not re.fullmatch(r"\w+, \w+ \d+, \d{4}", description)
+
+
 def calendar_pull(predictive=False):
     def check(name, count):
         if predictive:
@@ -1188,6 +1198,8 @@ def calendar_pull(predictive=False):
     tap("Open Upcoming")
     check_tab("Upcoming")
     find("Add to tomorrow")
+    check_upcoming_list()
+    tap("Choose date")
     tap(date_label(1))
     find("All upcoming")
     chosen, bounds = check("date-week", 7)
@@ -1220,6 +1232,7 @@ def calendar_pull(predictive=False):
         find("Nothing planned for .*")
         edge_back()
         find("Add to tomorrow")
+        check_upcoming_list()
         check_tab("Upcoming")
         edge_back()
         check_tab("Today")
@@ -1230,6 +1243,7 @@ def calendar_pull(predictive=False):
     else:
         tap("All upcoming")
         find("Add to tomorrow")
+        check_upcoming_list()
         tap("Open Today")
     check_tab("Today")
     find("Start Write project brief")
@@ -1541,7 +1555,7 @@ def timer_tabs():
     assert find("Your inbox is clear") == inbox
     swipe_tab("Upcoming")
     find("No upcoming tasks")
-    find(".*, Show month", ("content-desc",))
+    check_upcoming_list()
     check_player()
     tap("Timer options")
     tap("Add to tomorrow")
@@ -1808,8 +1822,10 @@ def scenario():
     find("Task completed")
     tap("Undo")
     find("Start Write project brief")
-    # Browsing weeks leaves the grouped agenda and its capture date intact.
+    # Browsing replaces the list without changing its capture destination.
     tap("Open Upcoming")
+    check_upcoming_list()
+    tap("Choose date")
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
@@ -1826,6 +1842,8 @@ def scenario():
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
     find(date_label(1))
     find("Add to tomorrow")
+    shell("input", "keyevent", "BACK")
+    check_upcoming_list()
     tap("Open Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
@@ -1901,6 +1919,8 @@ def scenario():
     find("Complete Plan summer trip")
     find("Start Write project brief")
     tap("Open Upcoming")
+    check_upcoming_list()
+    tap("Choose date")
     find(".*, Show month")
     if not device(description=date_label(7)).exists:
         tap("Next week")
@@ -1944,7 +1964,14 @@ def scenario():
     assert not device(description="Plan tomorrow").exists
     find("Open .*: Plan summer trip")
     find("Add to tomorrow", role="android.widget.ImageButton")
+    check_upcoming_list()
     capture("upcoming-filled")
+    tap("Open .*?, .*?, 1 task.*")
+    find("All upcoming")
+    find("Complete Plan summer trip")
+    capture("upcoming-day")
+    tap("All upcoming")
+    check_upcoming_list()
     tap("Open .*: Plan summer trip")
     find("Complete Plan summer trip")
     tap("Open Today")

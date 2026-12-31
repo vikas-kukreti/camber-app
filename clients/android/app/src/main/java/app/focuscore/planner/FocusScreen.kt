@@ -31,6 +31,9 @@ internal fun Agenda.focusScreen(
     return focusLayout(state, session, Design.backToPlan, back, title, step, check, note, phaseChanged,
         capture = { captureThought() }, immersive = { enterImmersive(session.getString("id")) }) {
         add(controls(state, session))
+    }.apply {
+        if (note != null || step != null || focusPrefs.getBoolean(hideFocusDigits, false))
+            addOnAttachStateChangeListener(privateContent)
     }
 }
 

@@ -154,6 +154,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             pick.add(label(recommendation.getString("reason"), Design.metadata, muted), gap = 4)
             task.optString("resumeNote").takeIf { it.isNotBlank() }?.let { note ->
                 pick.add(label(note, Design.metadata, ink).apply {
+                    addOnAttachStateChangeListener(privateContent)
                     leading(R.drawable.note, muted)
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
