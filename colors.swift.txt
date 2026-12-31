@@ -1,0 +1,36 @@
+            do {
+                let backdrop = NSWindow(contentRect: window.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                backdrop.isReleasedWhenClosed = false
+                backdrop.backgroundColor = NSColor(srgbRed: 0.12, green: 0.48, blue: 0.87, alpha: 1)
+                backdrop.order(.below, relativeTo: window.windowNumber)
+                let key = NSWindow(contentRect: NSRect(x: 0, y: 25, width: 56, height: 52), styleMask: [.titled], backing: .buffered, defer: false)
+                key.isReleasedWhenClosed = false
+                for (label, look) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+                    window.makeKeyAndOrderFront(nil)
+                    NSApp.appearance = NSAppearance(named: look)
+                    window.appearance = NSApp.appearance
+                    func screen(_ tag: String) async {
+                        try? await Task.sleep(for: .milliseconds(330))
+                        let proc = Process()
+                        proc.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                        proc.arguments = ["-x","-o","-l\(window.windowNumber)", ProcessInfo.processInfo.environment["TEST_SCREENS"]! + "/chrome-" + tag + "-" + label + ".png"]
+                        try! proc.run()
+                        proc.waitUntilExit()
+                        print("Material frame", tag, label, "key", window.isKeyWindow, "live", liveMaterials)
+                    }
+                    await screen("blue")
+                    key.makeKeyAndOrderFront(nil)
+                    await screen("inactive")
+                    key.orderOut(nil)
+                    window.makeKeyAndOrderFront(nil)
+                    for amount in [1, 2, 5, 10, -18] {
+                        _ = scrollBy(CGFloat(amount))
+                        await screen("step" + String(amount))
+                    }
+                }
+                key.close()
+                backdrop.close()
+                NSApp.appearance = NSAppearance(named: .aqua)
+                window.appearance = NSApp.appearance
+                try? await Task.sleep(for: .milliseconds(300))
+            }
