@@ -137,6 +137,46 @@ def quick(name):
     find("Complete Hh")
     snap(name+"-saved")
 
+def previews():
+    seed()
+    tap("Open Upcoming")
+    label=".*DSA.*Daily preview.*"
+    box=find(label,role="android.widget.Button")
+    snap("preview-unfocused")
+    tree=ET.fromstring(u.device.dump_hierarchy())
+    for task in ['DSA','System Design']:
+        entries=[v for v in tree.iter("node") if re.fullmatch(".*"+task+".*Daily preview.*",v.get("content-desc",""))]
+        assert len(entries)==1 and entries[0].get("clickable")=="true" and entries[0].get("focusable")=="true",task
+        assert not any(v.get("focusable")=="true" or v.get("clickable")=="true" for v in entries[0] if v.get("package")==package)
+    # Touch the physical gap where the next Later row is occluded.
+    add=find("Add to tomorrow")
+    dock=find("Open Today")
+    shell("input","tap",300,add[3]+6)
+    time.sleep(.5)
+    assert box==find(label)
+    snap("preview-gap-tap")
+    for i in range(36):
+        shell("input","keyevent","TAB")
+        tree=ET.fromstring(u.device.dump_hierarchy())
+        current=next((v for v in tree.iter('node') if v.get('focused')=='true'),None)
+        if current is None:continue
+        print("Focus",current.get('content-desc'),current.get('text'),flush=True)
+        if re.fullmatch(label,current.get('content-desc','')):break
+    else:raise AssertionError('Did not reach DSA with Tab')
+    snap('preview-keyboard')
+    shell("input","keyevent","ENTER")
+    find("Complete DSA")
+    snap("preview-activated")
+    tap("Open Upcoming")
+    tap(".*System Design.*Daily preview.*")
+    find("Complete System Design")
+    snap("preview-touch")
+    seed(True,True)
+    tap("Open Upcoming")
+    find("Complete Schedule a demo")
+    find(".*System Design.*Daily preview.*")
+    snap("mixed-previews")
+
 def main():
     shell("cmd","overlay","enable-exclusive","--category","com.android.internal.systemui.navbar.gestural")
     size(720,1568,1)
@@ -199,6 +239,7 @@ def main():
         tap("Back to plan")
         find("Switch focus to DSA")
         snap(name+"-switched")
+    previews()
     size(640,1420,2)
     shell("cmd","uimode","night","yes")
     populate()
