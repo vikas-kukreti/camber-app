@@ -20,19 +20,27 @@ internal fun Agenda.updatePanel(settings: Boolean = false): View {
             progressBackgroundTintList = ColorStateList.valueOf(stroke)
         }
     val action = button("Check for updates", card) { Updates.check(this, manual = true) }
-    val footer = column()
+    panel.add(message)
     if (settings) {
         @Suppress("DEPRECATION")
         val version = packageManager.getPackageInfo(packageName, 0).versionName
-        footer.add(label("v$version", Design.metadata, muted).apply {
+        panel.add(label("v$version", Design.metadata, muted).apply {
             gravity = Gravity.CENTER
             pad(4, 8)
         })
     }
-    footer.add(action)
-    panel.add(message)
-    panel.add(bar)
-    panel.add(footer)
+    // Reserve the footer's height during progress. Otherwise Settings clamps its
+    // scroll position and leaves Retry under the navigation bar after Cancel.
+    val caption = label("", Design.metadata, accent).apply { gravity = Gravity.CENTER }
+    val progress = column().apply {
+        gravity = Gravity.CENTER
+        add(caption)
+        add(bar)
+    }
+    panel.add(android.widget.FrameLayout(this).apply {
+        addView(action, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+        addView(progress, android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+    })
     val render: (Updates.Status) -> Unit = render@{ status ->
         if (!settings && (status !is Updates.Status.Ready || !status.explainPermission)) {
             panel.visibility = View.GONE
@@ -58,13 +66,13 @@ internal fun Agenda.updatePanel(settings: Boolean = false): View {
                     "Allow Camber to install updates. Android will ask you to confirm each update." else ""
                 else -> ""
             }
-        message.text = info
+        if (busy) caption.text = info else message.text = info
         message.setTextColor(if (status == Updates.Status.Failed) danger else accent)
-        message.visibility = if (info.isEmpty()) View.GONE else View.VISIBLE
-        bar.visibility = if (busy) View.VISIBLE else View.GONE
+        message.visibility = if (busy || info.isEmpty()) View.GONE else View.VISIBLE
+        progress.visibility = if (busy) View.VISIBLE else View.GONE
         bar.isIndeterminate = download?.percent == null
         download?.percent?.let { bar.progress = it }
-        footer.visibility = if (busy) View.GONE else View.VISIBLE
+        action.visibility = if (busy) View.INVISIBLE else View.VISIBLE
         action.controlSurface(if (ready) secondary else card)
         action.pad(14, 8)
         if (status is Updates.Status.Ready) {

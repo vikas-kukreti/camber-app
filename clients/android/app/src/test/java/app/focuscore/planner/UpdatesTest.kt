@@ -81,12 +81,17 @@ class UpdatesTest {
             Thread.yield()
         }
         val state = checkNotNull(host.app.view)
+        val guard = shadowOf(host.getSystemService(KeyguardManager::class.java))
+        guard.setKeyguardLocked(false)
+        shadowOf(host.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        controller.windowFocusChanged(true)
+        val more = root.tree().first { it.contentDescription == "More options" }
+        more.requestFocusFromTouch()
         fun allowed() = host.canInstallUpdate(fromSettings = false)
-        assertTrue(allowed())
+        assertTrue("window=${host.hasWindowFocus()} focus=${host.currentFocus} pending=${host.app.pendingCommands} page=${host.currentPage}", allowed())
         host.app.view = null
         assertFalse(allowed())
         host.app.view = state
-        val guard = shadowOf(host.getSystemService(KeyguardManager::class.java))
         guard.setKeyguardLocked(true)
         assertFalse(allowed())
         guard.setKeyguardLocked(false)
@@ -125,7 +130,7 @@ class UpdatesTest {
         assertFalse(allowed())
         shadowOf(Looper.getMainLooper()).idleFor(7, TimeUnit.SECONDS)
         assertTrue(allowed())
-        root.tree().first { it.contentDescription == "More options" }.performClick()
+        more.performClick()
         assertFalse(allowed())
         assertFalse(host.canInstallUpdate(fromSettings = true))
         controller.pause().stop().destroy()

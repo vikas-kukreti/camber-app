@@ -726,8 +726,7 @@ class Agenda : Surfaces() {
     private val offerUpdate = Runnable {
         val ready = readyUpdate ?: return@Runnable
         val granted = grantedBuild == ready.build
-        if (canInstallUpdate(ready.manual || granted) && Updates.install(this, ready, explicit = granted))
-            grantedBuild = 0
+        if (canInstallUpdate(ready.manual || granted)) Updates.install(this, ready, explicit = granted)
     }
 
     private fun scheduleUpdate() {
@@ -771,6 +770,11 @@ class Agenda : Surfaces() {
             android.net.Uri.parse("package:$packageName"))
         startActivityForResult(intent, installPermissionRequest)
         permissionBuild = build
+    }
+
+    // Keep a granted request alive through verification if a gesture defers it.
+    internal fun consumeInstallRequest() {
+        grantedBuild = 0
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

@@ -73,6 +73,15 @@ try:
     page("narrow-month")
     shell("input","swipe",320,840,320,330,480)
     page("narrow-month-end")
+    list_label = "Show dates as a list"
+    bounds = find(list_label)
+    assert bounds[3] <= find("Expand timer")[1], bounds
+    tap(list_label)
+    find("Choose date")
+    page("narrow-list")
+    shell("input","keyevent","BACK")
+    find(list_label)
+    page("narrow-list-return")
     tap("Cancel")
     check_upcoming_list()
     page("narrow-return")

@@ -78,6 +78,8 @@ internal object Updates {
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAa3v3qsS8Bk9asqKG4NGG9wjSaezfEn5L/+ISfvigCBlq8lm2Vbl4CVCsiIYV9U4/hufs8OUke5dv1m19Kr9ow=="
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val interval = TimeUnit.HOURS.toMillis(6)
+    private val retry = TimeUnit.MINUTES.toMillis(5)
     private var busy = false
     private var nextCheck = 0L
     private var status: Status = Status.Idle
@@ -127,14 +129,26 @@ internal object Updates {
     fun enabled(app: Context) = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0
 
     fun check(context: Context, manual: Boolean = false, tick: Boolean = false) {
-        if (busy || !enabled(context) || tick && System.currentTimeMillis() < nextCheck) return
+        if (busy || !enabled(context)) return
         val app = context.applicationContext
+        // Use the same throttle for foreground and clock ticks. Keep a verified
+        // result in memory, but read permission changes on every return.
+        if (!manual && nextCheck - System.currentTimeMillis() in 1..interval) {
+            val ready = status as? Status.Ready
+            if (!tick && ready != null) {
+                show(ready.copy(allowed = app.packageManager.canRequestPackageInstalls(), manual = false))
+            }
+            return
+        }
         busy = true
         if (manual) show(Status.Checking)
         worker.execute {
             val result = runCatching { download(app, manual) }
+            val checked = app.getSharedPreferences("updates", Context.MODE_PRIVATE).getLong("checked", 0)
             main.post {
                 busy = false
+                val now = System.currentTimeMillis()
+                nextCheck = if (result.isFailure || due(now, checked)) now + retry else checked + interval
                 show(result.getOrElse { Status.Failed })
             }
         }
@@ -142,8 +156,8 @@ internal object Updates {
 
     // The user can leave an update staged for days. Check the actual bytes again
     // before either handoff, including after returning from Android Settings.
-    fun install(activity: Agenda, ready: Status.Ready, explicit: Boolean): Boolean {
-        if (busy || ready != status || !explicit && !ready.automatic) return false
+    fun install(activity: Agenda, ready: Status.Ready, explicit: Boolean) {
+        if (busy || ready != status || !explicit && !ready.automatic) return
         val app = activity.applicationContext
         val interaction = activity.interaction
         busy = true
@@ -161,17 +175,22 @@ internal object Updates {
             main.post {
                 busy = false
                 if (result.isFailure) {
+                    nextCheck = 0
                     show(Status.Failed)
                     return@post
                 }
+                val allowed = app.packageManager.canRequestPackageInstalls()
+                val requestPermission = explicit && !ready.allowed
                 // A new gesture, edit or session during verification defers an
                 // automatic offer. There has been no OS prompt to remember yet.
-                if (interaction != activity.interaction || !activity.canInstallUpdate(ready.manual || explicit)) {
+                if ((!allowed && !requestPermission) || interaction != activity.interaction ||
+                    !activity.canInstallUpdate(ready.manual || explicit)) {
                     if (!ready.offered) app.getSharedPreferences("updates", Context.MODE_PRIVATE)
                         .edit().putInt("offered", result.getOrThrow()).apply()
+                    show(ready.copy(allowed = allowed))
                     return@post
                 }
-                val allowed = app.packageManager.canRequestPackageInstalls()
+                activity.consumeInstallRequest()
                 show(ready.copy(allowed = allowed, offered = true))
                 try {
                     if (allowed) {
@@ -179,13 +198,12 @@ internal object Updates {
                             setDataAndType(app.apkUri(), apkType)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         })
-                    } else if (explicit && !ready.allowed) activity.requestInstallPermission(ready.build)
+                    } else activity.requestInstallPermission(ready.build)
                 } catch (_: Exception) {
                     activity.app.message("Couldn’t open the Android installer. Try again in Settings.")
                 }
             }
         }
-        return true
     }
 
     private fun fetch(path: String, limit: Int, write: (ByteArray, Int, Int) -> Unit) {
@@ -251,7 +269,7 @@ internal object Updates {
     }
 
     internal fun due(now: Long, checked: Long) =
-        checked == 0L || now - checked !in 0 until TimeUnit.HOURS.toMillis(6)
+        checked == 0L || now - checked !in 0 until interval
 
     @Suppress("DEPRECATION")
     private fun download(app: Context, manual: Boolean): Status {
@@ -260,9 +278,7 @@ internal object Updates {
         val installed = app.packageManager.getPackageInfo(app.packageName, 0).buildNumber
         val now = System.currentTimeMillis()
         val checked = prefs.getLong("checked", 0)
-        // Only successful checks advance the persisted deadline. While open,
-        // retry a transient failure in 15 minutes, or on the next foreground.
-        nextCheck = now + TimeUnit.MINUTES.toMillis(15)
+        // Only successful checks advance the persisted deadline.
         val cached = prefs.getString("release", null)?.let { envelope ->
             runCatching { verify(JSONObject(envelope)) }.getOrNull()
         }
@@ -284,8 +300,7 @@ internal object Updates {
             apk.delete()
             val last = if (fresh == null) checked else now
             prefs.edit().remove("release").putLong("checked", last).apply()
-            nextCheck = last + TimeUnit.HOURS.toMillis(6)
-            return if (fresh != null || status == Status.Current) Status.Current else Status.Idle
+            return if (fresh != null) Status.Current else Status.Idle
         }
         val version = release.getString("version")
         require(version.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+")))
@@ -317,9 +332,6 @@ internal object Updates {
         }
         if (fresh != null) {
             prefs.edit().putString("release", fresh).putLong("checked", now).apply()
-            nextCheck = now + TimeUnit.HOURS.toMillis(6)
-        } else if (!due(now, checked)) {
-            nextCheck = checked + TimeUnit.HOURS.toMillis(6)
         }
         return Status.Ready(version, build, app.packageManager.canRequestPackageInstalls(),
             prefs.getInt("offered", 0) >= build, manual)
