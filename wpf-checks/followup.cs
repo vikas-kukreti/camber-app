@@ -36,6 +36,21 @@
                     foreach(var v in All(child))yield return v;
             }
             Rect Box(FrameworkElement el,FrameworkElement? root=null)=>el.TransformToAncestor(root??shell).TransformBounds(new Rect(el.RenderSize));
+            void SidebarCheck(int width,bool verbose=false){
+                var items=All(sidebar).OfType<Planner.Components.NavigationItem>().ToList();
+                var expected=width<700?80:width<900?187:width<1100?221:240;
+                Check(items.Count==6&&sidebar.ActualWidth==expected&&items.Count(it=>Name(it).Contains(", selected"))==1,"sidebar "+width);
+                foreach(var it in items){
+                    var bounds=Box(it);
+                    var icon=Box(All(it).OfType<System.Windows.Shapes.Path>().Single());
+                    var target=Name(it);
+                    if(verbose)Log($"Rail {width} item={target} tooltip={it.ToolTip} box={bounds} icon={icon}");
+                    Check(bounds.Width>=44&&bounds.Height>=44&&bounds.X>=0&&bounds.Right<=expected&&!string.IsNullOrWhiteSpace(target)&&it.ToolTip!=null,"full target "+target);
+                    if(width<700)Check(Math.Abs(icon.X+icon.Width/2-40)<=1&&Math.Abs(bounds.X+bounds.Width/2-40)<=1&&
+                        bounds.Width==44&&bounds.Height==44&&!All(it).OfType<TextBlock>().Any(t=>t.IsVisible),"centered "+target);
+                }
+                Check(Name(items[4])=="Suggestions for Today"&&items[4].ToolTip.ToString()==Name(items[4]),"suggestions tooltip");
+            }
             void Snap(string name,FrameworkElement? el=null){
                 el??=shell;if(el is Panel p)p.Background=Paper;el.UpdateLayout();
                 var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth,(int)el.ActualHeight,96,96,PixelFormats.Pbgra32);
@@ -114,9 +129,20 @@
             foreach(string text in new[]{"Send project summary","Book the train 15m","Return books","Call home 15m","Review the budget","Work on presentation 30m","Get groceries","Drop off the package","Pick up supplies","Water plants","Plan the next review","Ask for feedback","Call the team","Schedule check-in","Read meeting notes","Write tomorrow's brief"})Add(text,Today);
             await Resize(1100);Snap("today");Log($"header={Box(header)}, rows={Box(rows)}, sidebar={Box(sidebar)}");
             CheckHeader("wide");
+            await Resize(900);Snap("medium");CheckHeader("medium");
             await Resize(740);Snap("default");CheckHeader("default");
-            await Resize(564,1,490);Snap("narrow");CheckHeader("narrow");
-            await Resize(564,2.25,650);Snap("enlarged");CheckHeader("enlarged");
+            await Resize(564,1,490);Snap("narrow");CheckHeader("narrow");SidebarCheck(564,true);
+            var navItems=All(sidebar).OfType<Planner.Components.NavigationItem>().ToArray();
+            for(int index=0;index<navItems.Length;index++){
+                var navItem=navItems[index];navItem.Focus();await Task.Delay(90);shell.UpdateLayout();
+                var ring=(Border)navItem.Template.FindName("Focus",navItem);
+                var face=(Border)navItem.Template.FindName("Face",navItem);
+                Log($"Rail focus {index}: button={Box(navItem)} face={Box(face)} ring={Box(ring)} opacity={ring.Opacity} radius={ring.CornerRadius.TopLeft}");
+                Check(navItem.IsKeyboardFocused&&Box(ring)==Box(navItem)&&Box(face)==Box(navItem)&&ring.Opacity>.5&&ring.BorderThickness.Left>=2&&
+                    Box(ring).Left>=16&&Box(ring).Right<=63&&Box(ring).Bottom<=sidebar.ActualHeight,"rail outline "+index);
+                Snap("rail-focus-"+index);
+            }
+            await Resize(564,2.25,650);Snap("enlarged");CheckHeader("enlarged");SidebarCheck(564);
             await Resize(740);
             async Task Bars(string key,double offset){
                 viewport.ScrollToVerticalOffset(offset);await Task.Delay(220);
@@ -240,6 +266,25 @@
             Log($"Ctrl+, Settings={inSettings} pause={Box(compactParts!.Primary)}");CheckHeader("Settings",true);Escape();
             await Resize(740);
             PhaseFixture(3600);await Task.Delay(75);Snap("pause-phase");await Task.Delay(270);await Motion("paused");
+            ShowCapture();captureTitle.Text="Draft across resizes";
+            foreach(int w in new[]{564,583,584,631,632,699,700,746,747,899,900,1099,1100}){
+                await Resize(w);
+                updateSidebar?.Invoke(1337);
+                shell.UpdateLayout();SidebarCheck(w,w==699||w==700);
+                Check(captureTitle.IsKeyboardFocused&&captureTitle.Text=="Draft across resizes","draft "+w);
+                var layout=Planner.Components.WorkspaceLayout.At(w);
+                var area=compactParts!.Surface.ActualWidth;
+                var button=compactParts.Primary;
+                var pad=button.Padding.Left;
+                var mode=Planner.Components.WorkspaceLayout.PlayerAt(area);
+                Log($"Responsive w={w} rail={sidebar.ActualWidth} usable={area} mode={mode} pause={Box(button)} padding={pad}");
+                Check(area==w-layout.Sidebar-2*layout.Gutter&&pad==(area<472?12:area<520?4:7),"breakpoints "+w);
+                Check(button.ActualHeight>=44&&Box(compactParts.Finish).Right<=Box(compactParts.Surface).Right,"player bounds "+w);
+                Snap("responsive-"+w);
+            }
+            await Resize(740,2.25);updateSidebar?.Invoke(1337);shell.UpdateLayout();Snap("sidebar-225");SidebarCheck(740);
+            updateSidebar?.Invoke(2);captureTitle.Clear();HideCapture();
+            await Resize(564);Click(settingsItem);await Task.Delay(240);SidebarCheck(564,true);Snap("rail-settings");Escape();
             await Resize(564,1.5,620);await Motion("stacked");
             await Resize(564,2.25,650);await Motion("enlarged");
             PhaseFixture(3600,notes:true,longNote:true);await Task.Delay(200);

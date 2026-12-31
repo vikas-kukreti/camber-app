@@ -16,9 +16,14 @@ static void Check(bool ok, string scenario)
 
 foreach (var (width, sidebar, gutter, player) in new[]
 {
-    (580, 106, 16, PlayerLayout.Stacked),
-    (610, 106, 16, PlayerLayout.Compact),
-    (699, 106, 16, PlayerLayout.Standard),
+    (564, 80, 16, PlayerLayout.Stacked),
+    (580, 80, 16, PlayerLayout.Stacked),
+    (583, 80, 16, PlayerLayout.Stacked),
+    (584, 80, 16, PlayerLayout.Compact),
+    (610, 80, 16, PlayerLayout.Compact),
+    (631, 80, 16, PlayerLayout.Compact),
+    (632, 80, 16, PlayerLayout.Standard),
+    (699, 80, 16, PlayerLayout.Standard),
     (700, 187, 20, PlayerLayout.Compact),
     (735, 187, 20, PlayerLayout.Compact),
     (740, 187, 20, PlayerLayout.Compact),
@@ -36,6 +41,8 @@ foreach (var (width, sidebar, gutter, player) in new[]
     Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter) == player, $"Player at {width}");
 }
 Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
+Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,
+    "Keep full rail targets clear of the trailing border");
 Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");
 Check(Design.HeaderCanvasPercent == 50, "50% canvas opacity above the header blur");
 Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
