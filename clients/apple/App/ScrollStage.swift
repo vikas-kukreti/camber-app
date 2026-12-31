@@ -277,6 +277,9 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
     var spacing: CGFloat = 8
     #if os(iOS)
     var viewportHeight: Binding<CGFloat>?
+    var allowsScrollingHeader = false
+    @State private var headerHeight: CGFloat = 0
+    @State private var actionsHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     #endif
     @ViewBuilder let header: () -> Header
@@ -293,10 +296,19 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 let short = safe.size.height < rows * Design.mobileTarget + 2 * vertical
                 let inset = short ? min(vertical, 6) : vertical
                 let pinned = !short && hasActions
+                // Measure the same controls in either position. Measuring the
+                // empty overlay after moving the header would pin it again.
+                let heading = header().onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    if allowsScrollingHeader { headerHeight = $0 }
+                }
+                let scrollsHeader = allowsScrollingHeader && short &&
+                    headerHeight + spacing + actionsHeight + 2 * inset > safe.size.height
                 // Even when actions move into the scroll view, its bottom
                 // edge stays above the keyboard for native focus scrolling.
                 ScrollStage(reservesFooter: hasActions) {
-                    header().padding(.horizontal, horizontal).padding(.top, inset).padding(.bottom, spacing)
+                    if !scrollsHeader {
+                        heading.padding(.horizontal, horizontal).padding(.top, inset).padding(.bottom, spacing)
+                    }
                 } footer: {
                     if pinned {
                         footer().padding(.horizontal, horizontal).padding(.top, spacing).padding(.bottom, inset)
@@ -304,8 +316,13 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 } pages: { visible in
                     ScrollView {
                         VStack(spacing: spacing) {
+                            if scrollsHeader { heading.padding(.top, inset) }
                             content()
-                            if !pinned { footer() }
+                            if !pinned {
+                                footer().onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                    if allowsScrollingHeader { actionsHeight = $0 }
+                                }
+                            }
                         }.padding(.horizontal, horizontal).padding(.bottom, pinned ? 0 : inset)
                     }
                     .scrollBounceBehavior(.basedOnSize)
