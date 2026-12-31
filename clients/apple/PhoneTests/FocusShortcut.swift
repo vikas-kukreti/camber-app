@@ -188,7 +188,7 @@ final class FocusShortcutTests: XCTestCase {
         capture(app, name)
         // The tree alone can't distinguish a covered planner from a blocked
         // dock. Probe the header, page, player and tabs without sending taps.
-        let labels = ["Search open tasks", "Choose date", "Previous week", "Back to plan", "Resume", "End session",
+        let labels = ["Search open tasks", "Previous month", "Previous week", "Back to plan", "Resume", "End session",
                       "Timer options", "Open Today", "Open Inbox", "Open Upcoming", "Open Progress"]
         let matches = app.buttons.matching(NSPredicate(format: "label IN %@ OR label BEGINSWITH 'Paused'",
                                                        labels as NSArray))
@@ -208,11 +208,10 @@ final class FocusShortcutTests: XCTestCase {
                                      file: StaticString = #filePath, line: UInt = #line) {
         // Disabled and covered elements still count. Attach the failing tree
         // before the first assertion stops a continueAfterFailure=false test.
-        let empty = app.staticTexts["No upcoming tasks"].exists
-        let heading = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow,'")).firstMatch.exists
-        if empty || heading { captureFailure(app, "\(stage)-stale-overview") }
-        XCTAssertFalse(empty, "Empty Upcoming list exposed", file: file, line: line)
-        XCTAssertFalse(heading, "Upcoming group heading exposed", file: file, line: line)
+        let stale = app.staticTexts["No upcoming tasks"].exists || app.buttons["Choose date"].exists ||
+            app.buttons["All upcoming"].exists
+        if stale { captureFailure(app, "\(stage)-stale-overview") }
+        XCTAssertFalse(stale, "A separate Upcoming overview is exposed", file: file, line: line)
     }
 
     @MainActor
@@ -300,43 +299,43 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertTrue(waitUntil { !app.buttons["Open Upcoming"].exists })
         app.typeText("Review the plan")
         button(app, field).tap()
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        let day = tomorrow.formatted(date: .complete, time: .omitted)
+        let month = tomorrow.formatted(.dateTime.month(.wide).year())
+        let complete = app.buttons["Complete Review the plan"]
+        XCTAssertTrue(complete.waitForExistence(timeout: 5))
+        XCTAssertTrue(button(app, day).isSelected)
+        XCTAssertFalse(app.staticTexts["Later"].exists)
+        capture(app, "320pt-upcoming-filled")
+        button(app, "Previous week").tap()
+        let earlier = Calendar.current.date(byAdding: .day, value: -7, to: tomorrow)!
+        button(app, earlier.formatted(date: .complete, time: .omitted)).tap()
+        XCTAssertTrue(app.staticTexts["Later"].waitForExistence(timeout: 5))
+        XCTAssertFalse(complete.exists)
         let headings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow,'"))
         guard let heading = settledTarget(headings) else {
             captureFailure(app, "upcoming-group-missing")
             return XCTFail("Expected an actionable Tomorrow heading")
         }
         XCTAssertGreaterThanOrEqual(heading.frame.height, 47)
-        XCTAssertFalse(app.buttons["Next week"].exists)
-        XCTAssertFalse(app.buttons["Previous week"].exists)
-        let before = heading.frame
-        capture(app, "320pt-upcoming-filled")
+        XCTAssertTrue(app.buttons["Next week"].exists)
+        XCTAssertTrue(app.buttons["Previous week"].exists)
+        capture(app, "320pt-upcoming-later")
         heading.tap()
         _ = button(app, "Previous week")
-        XCTAssertTrue(app.buttons["Complete Review the plan"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Choose date"].exists)
+        XCTAssertTrue(complete.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Later"].exists || headings.firstMatch.exists)
+        XCTAssertTrue(button(app, day).isSelected)
         checkOverviewHidden(app, stage: "320pt-upcoming-day")
         capture(app, "320pt-upcoming-day")
-        button(app, "All upcoming").tap()
-        _ = button(app, "Choose date")
-        let returned = waitUntil { headings.firstMatch.exists && headings.firstMatch.frame == before }
-        if !returned { captureFailure(app, "320pt-day-return") }
-        XCTAssertTrue(returned)
-        XCTAssertFalse(app.buttons["Previous week"].exists)
-        XCTAssertTrue(app.textFields[field].exists)
-        capture(app, "320pt-upcoming-return")
-
-        button(app, "Choose date").tap()
+        button(app, month).tap()
         _ = button(app, "Next month")
         checkOverviewHidden(app, stage: "320pt-filled-picker")
-        let staleTask = app.buttons["Review the plan"].exists
-        if staleTask { captureFailure(app, "320pt-picker-stale-task") }
-        XCTAssertFalse(staleTask)
-        button(app, "Cancel").tap()
-        _ = button(app, "Choose date")
-        if settledTarget(headings, fits: { $0 == before }) == nil {
-            captureFailure(app, "320pt-picker-return")
-            XCTFail("Cancel must restore the actionable Tomorrow heading at its original position")
-        }
+        button(app, "Open Upcoming").tap()
+        _ = checkEntry(app, field: field)
+        XCTAssertTrue(button(app, day).isSelected)
+        XCTAssertEqual(enabledButtons(app, "Complete Review the plan").count, 1)
+        capture(app, "320pt-upcoming-return")
     }
 
     @MainActor
@@ -366,6 +365,10 @@ final class FocusShortcutTests: XCTestCase {
         let complete = button(app, action, timeout: 10)
         XCTAssertFalse(app.staticTexts["Your day is open"].exists)
         checkToday("02-added")
+        let plus = button(app, "Add task with details")
+        XCTAssertEqual(complete.frame.midX, plus.frame.midX, accuracy: 1)
+        let play = button(app, "Start \(title)")
+        XCTAssertEqual(plus.frame.midX + play.frame.midX, 2 * app.frame.midX - 4, accuracy: 1)
         complete.tap()
         let undo = button(app, "Undo", timeout: 10)
         XCTAssertGreaterThanOrEqual(undo.frame.height, 47)
@@ -578,7 +581,8 @@ final class FocusShortcutTests: XCTestCase {
             let names = monthLabels(containing: anchor)
             let days = app.buttons.matching(NSPredicate(format: "label IN %@", names as NSArray))
             XCTAssertEqual(days.count, 42)
-            XCTAssertEqual(days.matching(NSPredicate(format: "isSelected == YES")).count, 0)
+            let selected = tomorrow.formatted(date: .complete, time: .omitted)
+            XCTAssertEqual(days.matching(NSPredicate(format: "isSelected == YES")).count, names.contains(selected) ? 1 : 0)
         }
         func select(_ date: Date, stage: String) -> String {
             let day = date.formatted(date: .complete, time: .omitted)
@@ -592,37 +596,26 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", day)).count, 1)
             return label
         }
-        func checkOverview() {
-            let action = button(app, "Choose date")
-            XCTAssertGreaterThanOrEqual(action.frame.width, 47)
-            XCTAssertGreaterThanOrEqual(action.frame.height, 47)
-            XCTAssertLessThanOrEqual(action.frame.maxX, button(app, "Search open tasks").frame.minX + 1)
-            for name in ["Next week", "Previous week", "Next month", "Previous month", "All upcoming"] {
-                XCTAssertFalse(app.buttons[name].exists, name)
-            }
-            XCTAssertTrue(app.staticTexts["No upcoming tasks"].exists)
-        }
-        checkOverview()
-        button(app, "Choose date").tap()
+        checkOverviewHidden(app, stage: "\(prefix)-03-upcoming-week")
+        checkCalendar(tomorrow, selected: true)
+        let monthName = tomorrow.formatted(.dateTime.month(.wide).year())
+        let names = monthLabels(containing: tomorrow)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label IN %@", names as NSArray)).count, 7)
+        button(app, monthName).tap()
         checkPicker(tomorrow)
         capture(app, "\(prefix)-03-upcoming-picker")
         button(app, "Next month").tap()
         checkPicker(calendar.date(byAdding: .month, value: 1, to: tomorrow)!)
-        button(app, "Cancel").tap()
-        checkOverview()
-        button(app, "Choose date").tap()
+        button(app, "Previous month").tap()
         checkPicker(tomorrow)
-        button(app, tomorrow.formatted(.dateTime.month(.wide).year())).tap()
-        checkCalendar(tomorrow, selected: false)
+        button(app, monthName).tap()
+        checkCalendar(tomorrow, selected: true)
         checkOverviewHidden(app, stage: "\(prefix)-03-week-picker")
         button(app, "Next week").tap()
         checkCalendar(calendar.date(byAdding: .day, value: 7, to: tomorrow)!, selected: false)
-        button(app, "Cancel").tap()
-        checkOverview()
-        button(app, "Choose date").tap()
-        checkPicker(tomorrow)
-        let target = app.buttons[tomorrow.formatted(date: .complete, time: .omitted)]
-        if target.frame.maxY > app.otherElements["capture.entry"].frame.minY { scrollContent(app) }
+        XCTAssertTrue(app.textFields["Add to tomorrow"].exists)
+        button(app, "Previous week").tap()
+        checkCalendar(tomorrow, selected: true)
         var field = select(tomorrow, stage: "04-upcoming-selected-date")
         // Select a spillover day when this week spans two months. The heading
         // follows the selected month; a January prompt also needs the new year.
@@ -673,7 +666,7 @@ final class FocusShortcutTests: XCTestCase {
             let prior = app.buttons["Open \(previous)"]
             guard settledTarget(selected) != nil,
                   prior.exists, !prior.isSelected,
-                  waitUntil({ app.buttons["Choose date"].exists == (destination == "Upcoming") }),
+                  waitUntil({ app.buttons["Previous week"].exists == (destination == "Upcoming") }),
                   !app.buttons["Back to plan"].exists,
                   readout.count == 1, readout.firstMatch.label == paused else {
                 captureFailure(app, "\(name)-failed")
@@ -681,8 +674,8 @@ final class FocusShortcutTests: XCTestCase {
                 return
             }
             if destination == "Upcoming" {
-                _ = button(app, "Choose date")
-                XCTAssertFalse(app.buttons["Previous week"].exists)
+                _ = button(app, "Previous week")
+                checkOverviewHidden(app, stage: name)
             }
             _ = button(app, "Resume")
             capture(app, name)
@@ -692,7 +685,7 @@ final class FocusShortcutTests: XCTestCase {
     @MainActor
     private func checkCompactUpcomingClearance(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
         let name = "\(prefix)-09-compact-Upcoming-scrolled"
-        let labels = app.staticTexts.matching(NSPredicate(format: "label == 'No upcoming tasks'"))
+        let labels = app.staticTexts.matching(NSPredicate(format: "label == 'No tasks scheduled'"))
         XCTAssertEqual(labels.count, 1)
         let before = labels.firstMatch.frame
         let paused = readout.firstMatch.label
@@ -709,14 +702,14 @@ final class FocusShortcutTests: XCTestCase {
                 frame.maxY <= playerTop - 16 && (!needsScroll || frame.minY < before.minY)
         }) else {
             captureFailure(app, "\(name)-obstructed")
-            XCTFail("No upcoming tasks must scroll fully above the paused player (top: \(playerTop))")
+            XCTFail("The empty day must scroll fully above the paused player (top: \(playerTop))")
             return
         }
         capture(app, name)
         XCTAssertEqual(viewport.width, 320, accuracy: 1)
         XCTAssertEqual(viewport.height, 568, accuracy: 1)
         XCTAssertEqual(labels.count, 1)
-        XCTAssertGreaterThan(label.frame.height, 70, "Expected both enlarged lines")
+        XCTAssertGreaterThan(label.frame.height, 20, "Expected enlarged metadata")
         XCTAssertEqual(label.frame.height, before.height, accuracy: 1)
         XCTAssertEqual(label.frame.width, before.width, accuracy: 1)
         XCTAssertEqual(readout.firstMatch.label, paused)
@@ -727,12 +720,11 @@ final class FocusShortcutTests: XCTestCase {
     private func checkLastWeekAbovePlayer(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
         let paused = readout.firstMatch.label
         let resume = button(app, "Resume").frame
-        let overview = app.staticTexts["No upcoming tasks"]
-        let before = overview.frame
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
         let labels = monthLabels(containing: tomorrow)
         let last = labels.last!
-        button(app, "Choose date").tap()
+        button(app, "Open Upcoming").tap()
+        button(app, tomorrow.formatted(.dateTime.month(.wide).year())).tap()
         _ = button(app, "Next month")
         checkOverviewHidden(app, stage: "\(prefix)-09-picker-month")
         let viewport = app.scrollViews.matching(NSPredicate(format: "isEnabled == YES")).firstMatch.frame
@@ -767,25 +759,22 @@ final class FocusShortcutTests: XCTestCase {
         capture(app, "\(prefix)-09-picker-last-week")
         target.tap()
 
-        let back = button(app, "All upcoming")
+        _ = button(app, "Next week")
         checkOverviewHidden(app, stage: "\(prefix)-09-last-week-selected")
         let date = app.staticTexts[last]
         XCTAssertTrue(date.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons[last].isSelected)
         XCTAssertTrue(app.buttons["Next week"].exists)
-        XCTAssertGreaterThanOrEqual(back.frame.minY, button(app, "Search open tasks").frame.maxY)
-        XCTAssertGreaterThanOrEqual(date.frame.minY, back.frame.maxY - 1)
-        XCTAssertLessThanOrEqual(date.frame.maxY, readout.firstMatch.frame.minY - 7 - 16)
+        if date.frame.maxY > bottom { scrollContent(app) }
+        XCTAssertTrue(waitUntil { date.frame.minY >= top && date.frame.maxY <= bottom && date.isHittable })
         XCTAssertEqual(readout.firstMatch.label, paused)
         XCTAssertEqual(button(app, "Resume").frame, resume)
         XCTAssertFalse(app.buttons["Back to plan"].exists)
         capture(app, "\(prefix)-09-last-week-selected")
-        back.tap()
-        _ = button(app, "Choose date")
-        let restored = waitUntil { overview.exists && overview.frame == before }
-        if !restored { captureFailure(app, "\(prefix)-09-scrolled-return") }
-        XCTAssertTrue(restored, "All upcoming must restore the scrolled list above the paused player")
-        XCTAssertFalse(app.buttons["Next week"].exists)
+        button(app, "Open Upcoming").tap()
+        let restored = button(app, tomorrow.formatted(date: .complete, time: .omitted))
+        XCTAssertTrue(restored.isSelected)
+        XCTAssertTrue(app.buttons["Next week"].exists)
         XCTAssertEqual(readout.firstMatch.label, paused)
     }
 

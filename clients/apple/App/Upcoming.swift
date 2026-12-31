@@ -1,7 +1,7 @@
 import SwiftUI
 
-// Keep local calendar dates stable across time-zone changes. An untouched
-// overview tracks tomorrow even if the app stays open across midnight.
+// An implicit selection follows tomorrow across midnight. An explicit one
+// keeps its local date, independently of the range being browsed.
 struct UpcomingCalendar: Equatable {
     private(set) var selected: String?
     private(set) var choosingDate = false
@@ -24,7 +24,9 @@ struct UpcomingCalendar: Equatable {
     }
 
     mutating func browse(_ step: Int, expanded: Bool) {
+        #if os(macOS)
         guard choosingDate || selected != nil else { return }
+        #endif
         let unit: Calendar.Component = expanded ? .month : .weekOfYear
         guard let next = Calendar.current.date(byAdding: unit, value: step, to: anchor) else { return }
         // Month arithmetic can clamp the 31st to the 28th. Returning to the
@@ -94,6 +96,13 @@ struct UpcomingList: View {
     private var muted: Color { Design.muted(scheme) }
     private var accent: Color { Design.focusSignal(scheme) }
     private var detail: Font { Design.detailLabel }
+    private var titleInset: CGFloat {
+        #if os(iOS)
+        TaskRow.titleInset
+        #else
+        Design.groupInset
+        #endif
+    }
 
     var body: some View {
         if days.isEmpty {
@@ -119,7 +128,7 @@ struct UpcomingList: View {
                             .focused($keyboardFocus, equals: day.id)
                             #endif
                             .accessibilityFocused($voiceFocus, equals: day.id)
-                            .padding(.top, day.id == days.first?.id ? 0 : 12)
+                            .padding(.top, day.id == days.first?.id ? 0 : groupGap)
                         ForEach(day.rows) { row in
                             taskRow(row, day: day, date: date)
                                 .focused($keyboardFocus, equals: row.id)
@@ -155,6 +164,14 @@ struct UpcomingList: View {
             }
             #endif
         }
+    }
+
+    private var groupGap: CGFloat {
+        #if os(iOS)
+        6
+        #else
+        12
+        #endif
     }
 
     private func dateText(_ date: Date) -> String {
@@ -206,9 +223,17 @@ struct UpcomingList: View {
         let preview = row.projectedDay != nil
         let selected = highlighted == row.id
         let details = metadata(task, preview: preview)
+        #if os(iOS)
+        let action = "Open \(date.formatted(date: .long, time: .omitted))"
+        #else
         let action = preview ? "Open \(date.formatted(date: .long, time: .omitted))" : "Edit task"
+        #endif
         return Button {
+            #if os(iOS)
+            open(date)
+            #else
             if preview { opened = row.id; open(date) } else { edit(task) }
+            #endif
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 Text(task.title).font(Design.taskHeading).foregroundStyle(Design.ink(scheme))
@@ -222,11 +247,12 @@ struct UpcomingList: View {
             .padding(.horizontal, Design.groupInset).padding(.vertical, Design.groupVerticalInset)
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             #else
-            .padding(.horizontal, 16).padding(.vertical, height < 350 ? 6 : 10)
+            .padding(.leading, titleInset).padding(.trailing, Design.groupInset)
+            .padding(.vertical, height < 350 ? 6 : 10)
             .frame(maxWidth: .infinity, minHeight: Design.controlTarget + (height < 350 ? 0 : 8), alignment: .leading)
             #endif
             .modifier(GroupedRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
-                                       selected: selected))
+                                       titleInset: titleInset, selected: selected))
         }.buttonStyle(Press()).accessibilityHint(action).help(action)
             #if os(macOS) && FOCUS_SMOKE_TEST
             .onChange(of: details, initial: true) { _, value in
