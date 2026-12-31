@@ -740,7 +740,13 @@ struct FocusDuration: View {
                     #else
                         .sheetFrame("focusMinutes")
                     #endif
+                #if os(iOS)
+                // The error supplies the unit. Keep the field and range
+                // together even above a short phone's number pad.
+                if minutes != nil { Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme)) }
+                #else
                 Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme))
+                #endif
             }.frame(maxWidth: 166)
             adjust(5)
         }

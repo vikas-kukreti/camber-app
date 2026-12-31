@@ -14,14 +14,22 @@ final class ResumeNoteUITests: XCTestCase {
 
         func wait(_ message: String, line: UInt = #line, until ready: () -> Bool) {
             let end = ProcessInfo.processInfo.systemUptime + 10
-            while !ready() && ProcessInfo.processInfo.systemUptime < end {
+            repeat {
+                if ready() { return }
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
-            }
-            XCTAssertTrue(ready(), message, line: line)
+            } while ProcessInfo.processInfo.systemUptime < end
+            XCTFail(message, line: line)
         }
         func button(_ name: String) -> XCUIElement {
             let matches = app.buttons.matching(NSPredicate(format: "label == %@ AND isEnabled == YES", name))
-            wait("Missing \(name)") { matches.firstMatch.exists && matches.firstMatch.isHittable }
+            var previous: CGRect?
+            wait("Missing \(name)") {
+                let candidate = matches.firstMatch
+                guard candidate.exists, candidate.isHittable else { previous = nil; return false }
+                let frame = candidate.frame
+                defer { previous = frame }
+                return !frame.isEmpty && frame == previous
+            }
             return matches.firstMatch
         }
         func open(_ action: String) -> XCUIElement {
@@ -34,8 +42,10 @@ final class ResumeNoteUITests: XCTestCase {
         func checkActions() {
             let save = button("Save").frame
             let end = button("Save & end session").frame
+            let editor = app.textViews["Resume note"].frame
             XCTAssertFalse(save.intersects(end))
             for frame in [save, end] {
+                XCTAssertLessThanOrEqual(editor.maxY, frame.minY)
                 XCTAssertGreaterThanOrEqual(frame.height, 47)
                 XCTAssertGreaterThanOrEqual(frame.width, 47)
                 if app.keyboards.firstMatch.exists {
@@ -44,7 +54,7 @@ final class ResumeNoteUITests: XCTestCase {
             }
         }
 
-        let title = "Read the report"
+        let title = "Read report"
         let entry = app.textFields["Add task"]
         wait("Missing capture") { entry.exists && entry.isHittable }
         entry.tap()
@@ -75,9 +85,14 @@ final class ResumeNoteUITests: XCTestCase {
         let revised = restored.value as? String
         checkActions()
         button("Save & end session").tap()
-        _ = button("Start \(title)")
-        XCTAssertFalse(app.buttons["Timer options"].exists)
+        let restart = app.buttons["Start \(title)"]
+        wait("The session did not end") { restart.exists && !app.buttons["Timer options"].exists }
         XCTAssertTrue(app.buttons["Complete \(title)"].exists)
+        // At enlarged type the whole saved note appears above the play button.
+        if enlarged && !restart.isHittable {
+            let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -155)))
+        }
         button("Start \(title)").tap()
         _ = button("Back to plan")
         XCTAssertEqual(open("Edit resume note").value as? String, revised)

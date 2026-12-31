@@ -261,6 +261,7 @@ struct FloatingPlanSurface: View {
             reader.changed = { if atTop != $0 { atTop = $0 } }
         }
     }
+
     struct SheetViewportHeight: PreferenceKey {
         static let defaultValue: CGFloat = 0
         static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -289,7 +290,9 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 let short = safe.size.height < rows * Design.mobileTarget + 2 * vertical
                 let inset = short ? min(vertical, 6) : vertical
                 let pinned = !short && hasActions
-                ScrollStage(reservesFooter: pinned) {
+                // Even when actions move into the scroll view, its bottom
+                // edge stays above the keyboard for native focus scrolling.
+                ScrollStage(reservesFooter: hasActions) {
                     header().padding(.horizontal, horizontal).padding(.top, inset).padding(.bottom, spacing)
                 } footer: {
                     if pinned {

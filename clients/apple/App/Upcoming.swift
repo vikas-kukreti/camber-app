@@ -88,7 +88,9 @@ struct UpcomingList: View {
     let open: (Date) -> Void
     let edit: (Item) -> Void
     var session: Session?
+    #if os(macOS)
     @State private var opened: String?
+    #endif
     @FocusState private var keyboardFocus: String?
     @AccessibilityFocusState private var voiceFocus: String?
     @Environment(\.colorScheme) private var scheme
@@ -155,13 +157,6 @@ struct UpcomingList: View {
             #if FOCUS_SMOKE_TEST
             .onChange(of: keyboardFocus, initial: true) { _, id in ClockRenderProbe.groupFocus = id }
             #endif
-            #else
-            .onChange(of: visible) { _, showing in
-                guard showing, let opened else { return }
-                keyboardFocus = opened
-                voiceFocus = opened
-                self.opened = nil
-            }
             #endif
         }
     }
@@ -181,7 +176,9 @@ struct UpcomingList: View {
     }
 
     private func openGroup(_ date: Date) {
+        #if os(macOS)
         opened = date.day
+        #endif
         open(date)
     }
 
@@ -210,7 +207,13 @@ struct UpcomingList: View {
                 Image(systemName: "chevron.forward").font(.caption).controlSymbol().foregroundStyle(accent)
             }
             .font(detail).foregroundStyle(muted).multilineTextAlignment(.leading)
+            #if os(iOS)
+            .padding(.top, 10)
+            #endif
             .frame(maxWidth: .infinity, minHeight: Design.controlTarget, alignment: .leading)
+            #if os(iOS)
+            .contentShape(Rectangle())
+            #endif
         }
         .buttonStyle(Press()).accessibilityAddTraits(.isHeader)
         .accessibilityLabel("\(name), \(stamp)")
@@ -225,6 +228,8 @@ struct UpcomingList: View {
         let details = metadata(task, preview: preview)
         #if os(iOS)
         let action = "Open \(date.formatted(date: .long, time: .omitted))"
+        let inset: CGFloat = height < 350 ? 6 : 10
+        let lift: CGFloat = row.id == day.rows.first?.id ? 6 : 0
         #else
         let action = preview ? "Open \(date.formatted(date: .long, time: .omitted))" : "Edit task"
         #endif
@@ -248,7 +253,7 @@ struct UpcomingList: View {
             .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             #else
             .padding(.leading, titleInset).padding(.trailing, Design.groupInset)
-            .padding(.vertical, height < 350 ? 6 : 10)
+            .padding(.top, inset - lift).padding(.bottom, inset + lift)
             .frame(maxWidth: .infinity, minHeight: Design.controlTarget + (height < 350 ? 0 : 8), alignment: .leading)
             #endif
             .modifier(GroupedRowSurface(first: row.id == day.rows.first?.id, last: row.id == day.rows.last?.id,
