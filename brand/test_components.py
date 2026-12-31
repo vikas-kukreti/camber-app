@@ -29,6 +29,8 @@ class ComponentTests(unittest.TestCase):
         for family, key, value in [
             ("backdrop", "barCanvasPercent", 100),
             ("backdrop", "headerCanvasPercent", 100),
+            ("sidebar", "sidebarCanvasPercent", 100),
+            ("sidebar", "sidebarSurfacePercent", 100),
             ("sidebar", "railInset", 40),
             ("sidebar", "sidebarMediumWidth", 170),
             ("sidebar", "sidebarItemGap", -1),
@@ -55,8 +57,24 @@ class ComponentTests(unittest.TestCase):
 
     def test_inset_task_lines(self):
         self.assertEqual(self.spec["palette"]["taskSeparator"], ["#EFEFF0", "#19191B"])
+        self.assertEqual(self.spec["palette"]["divider"], ["#DADCE0", "#303034"])
         self.assertEqual(self.spec["metrics"]["rowGap"], 2)
         self.assertEqual(design.component_metrics(self.spec)["groupInset"], 16)
+
+    def test_sidebar_matches_resting_phone_dock(self):
+        m = design.component_metrics(self.spec)
+        palette = self.spec["palette"]
+        fill = m["sidebarSurfacePercent"] / 100
+        self.assertEqual(fill, 0.6)
+        for mode, target in enumerate(((250, 250, 250), (17, 17, 18))):
+            surface = bytes.fromhex(palette["surface"][mode][1:])
+            canvas = bytes.fromhex(palette["canvas"][mode][1:])
+            # Neutral material samples from macOS; opaque mode uses the canvas alone.
+            for opacity in (m["sidebarCanvasPercent"] / 100, 1):
+                native = (246, 56)[mode]
+                for s, c, expected in zip(surface, canvas, target):
+                    background = c * opacity + native * (1 - opacity)
+                    self.assertAlmostEqual(round(s * fill + background * (1 - fill)), expected, delta=2)
 
     def test_desktop_toolbar_type(self):
         sizes = self.spec["metrics"]
