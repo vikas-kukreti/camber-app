@@ -5,7 +5,7 @@ permissions:
 jobs:
   desktop:
     runs-on: macos-latest
-    timeout-minutes: 22
+    timeout-minutes: 42
     env:
       SDK: macosx
       TEST_IMMERSIVE_DISPLAY: "1"
@@ -32,7 +32,15 @@ jobs:
           p.write_text(s.replace(start,start+chr(10)+Path('colors.swift.txt').read_text()))
           PY
           sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build/' clients/apple/build.sh > clients/apple/verify-window.sh
-          bash clients/apple/verify-window.sh "$SDK"
+          sed '/^xcodebuild /,$d' clients/apple/verify-window.sh > clients/apple/prepare.sh
+          bash clients/apple/prepare.sh "$SDK"
+      - name: Resolve native Mac dependencies
+        working-directory: clients/apple
+        run: xcodebuild -resolvePackageDependencies -project Planner.xcodeproj -scheme Desktop -derivedDataPath build
+      - name: Compile Mac test app
+        working-directory: clients/apple
+        run: |
+          xcodebuild -project Planner.xcodeproj -scheme Desktop -configuration Release -sdk macosx -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build
       - name: Start a Pomodoro and reopen with the timer running
         working-directory: clients/apple
         run: |

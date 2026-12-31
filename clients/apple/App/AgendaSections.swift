@@ -282,8 +282,10 @@ struct PlanDock: View {
         let extra = gap + word
         let shift = (desktop ? 1 : emphasis) * extra / 2
         let alpha = frame.captionOpacity(item, tab: tab, capsule: capsule, iconWidth: iconWidth, extra: extra)
-        return Image(systemName: item.symbol)
-            .font(.system(size: Design.mobileIcon)).controlSymbol()
+        return Group {
+            if item == .upcoming { PhoneCalendarSymbol() }
+            else { Image(systemName: item.symbol).font(.system(size: Design.mobileIcon)).controlSymbol() }
+        }
             .frame(width: iconWidth, height: Design.mobileTarget)
             .overlay(alignment: .leading) {
                 Text(item.rawValue).font(Design.actionLabel).lineLimit(1)

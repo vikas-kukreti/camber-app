@@ -8,6 +8,9 @@ struct ChoiceRow<Value: Hashable>: View {
     @Binding var selection: Value
     let title: (Value) -> String
     @Environment(\.colorScheme) private var scheme
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
 
     var body: some View {
         Menu {
@@ -24,12 +27,21 @@ struct ChoiceRow<Value: Hashable>: View {
             }.foregroundStyle(Design.muted(scheme))
                 .frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
             #else
-            LabeledContent(label) {
-                HStack(spacing: 5) {
-                    Text(title(selection))
-                    Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
-                }.foregroundStyle(Design.muted(scheme))
-            }.frame(maxWidth: .infinity, minHeight: Design.mobileTarget).contentShape(Rectangle())
+            let value = HStack(spacing: 5) {
+                Text(title(selection))
+                Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
+            }.foregroundStyle(Design.muted(scheme))
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(label).foregroundStyle(Design.ink(scheme))
+                        value
+                    }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    LabeledContent(label) { value }
+                }
+            }.frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
+                .contentShape(Rectangle())
             #endif
         }.controlMenu().accessibilityLabel(label).accessibilityValue(title(selection))
     }
