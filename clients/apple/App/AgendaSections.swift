@@ -219,14 +219,17 @@ struct PlanSidebar: View {
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
             .background {
-                if opaque {
-                    Design.surface(scheme).ignoresSafeArea()
-                } else {
-                    MacSidebarMaterial()
-                        .overlay { BarCanvas() }
-                        .ignoresSafeArea(.container, edges: .vertical)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                // Mix the dock neutral in sRGB before the display profile is
+                // applied. Only the remaining transparency reveals the sidebar.
+                let surface = Design.sidebarSurfacePercent / 100
+                let material = (1 - surface) * (1 - Design.sidebarCanvasPercent / 100)
+                ZStack {
+                    if !opaque { MacSidebarMaterial() }
+                    Design.canvas(scheme).toward(Design.surface(scheme), by: surface)
+                        .opacity(opaque ? 1 : Double(1 - material))
                 }
+                .ignoresSafeArea(.container, edges: .vertical)
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
             .overlay(alignment: .trailing) {
                 Rectangle().fill(Design.edge(scheme)).frame(width: 1).ignoresSafeArea()
@@ -281,8 +284,10 @@ struct PlanDock: View {
         let extra = gap + word
         let shift = (desktop ? 1 : emphasis) * extra / 2
         let alpha = frame.captionOpacity(item, tab: tab, capsule: capsule, iconWidth: iconWidth, extra: extra)
-        return Image(systemName: item.symbol)
-            .font(.system(size: Design.mobileIcon)).controlSymbol()
+        return Group {
+            if item == .upcoming { PhoneCalendarSymbol() }
+            else { Image(systemName: item.symbol).font(.system(size: Design.mobileIcon)).controlSymbol() }
+        }
             .frame(width: iconWidth, height: Design.mobileTarget)
             .overlay(alignment: .leading) {
                 Text(item.rawValue).font(Design.actionLabel).lineLimit(1)
