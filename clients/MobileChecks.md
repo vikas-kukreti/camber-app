@@ -6,6 +6,7 @@ Use with [Mobile layout and motion](MobileMotion.md) and [the native UI review m
 
 - Launch an empty Today on iPhone, leave and return, then complete the last task. Inspect the first visible frame and the full illustration animation at normal size and at 320 × 568 with accessibility text in both appearances. The book must stay on the desk and clear the heading. Reduce Motion should show the settled drawing immediately.
 - At the same sizes, add the first task, complete it and tap Undo. Repeat with Undo during the transition. Inspect intermediate frames for any superimposed text from Up next and either illustrated heading. Check that the dock stays still, Undo remains accessible above Add task throughout, and one actionable task returns. The simulator test `testEnlargedFirstTaskAndUndo` holds the completion notice for accessibility snapshots; the live app dismisses it after six seconds.
+- Delay the Undo command by 450 ms before it reaches the engine. If Undo was tapped before All done appeared, the heading must never appear during the delay. If it was already visible, it should fade out from its current opacity. Repeat with a rejected command: dismiss the error and verify the completed task remains.
 
 - When changing [shared controls](../brand/Components.md), compare each mobile variant to the same control on a second screen. Inspect presets in the editor and focus sheet, task groups in Today and Inbox, and primary actions in both player layouts. Desktop sidebar sizes and hover states must leave phone hit areas, row spacing and gestures unchanged.
 

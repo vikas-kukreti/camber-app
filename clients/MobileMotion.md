@@ -16,6 +16,8 @@ On iPhone, animate the book, lamp rays and check within the illustration’s cur
 
 On iPhone, keep one Today list mounted when switching between tasks and an illustration. Fade out the old content for 130 ms, replace it at zero opacity, then fade in the new content for 130 ms. A rapid Undo cancels the pending replacement and restores the list from its current opacity. Keep task movement within each layout so a completing task cannot travel through the heading. Show the notice in place above Add task and animate the completion check there. The dock stays still throughout. With Reduce Motion, switch directly.
 
+When the user taps Undo after completing the last nonrecurring task for today, reverse immediately. Show the task while the engine checks its version, but keep its controls unavailable until the engine confirms the change. If the task has changed, use the latest data. If Undo fails, return to the confirmed state and show the error.
+
 ## P1 — One timer from compact to fullscreen
 
 The expanded timer’s eye enters immersive mode. Keep the topic and clock together as one measured group over an edge-to-edge black canvas. Move the group once per minute through the shared nine positions, using the same quick transition for both labels. With reduced motion, change positions immediately. The clock must continue from the same session. Never animate hidden digits back into view. End the presentation when the session ends or is replaced.
