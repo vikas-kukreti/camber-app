@@ -73,6 +73,45 @@ class ComponentsTest {
     @Test
     @Config(application = android.app.Application::class)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun dateListActionWrapsBelowTheGridUntilEachDayHasAFullTarget() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            for (scale in listOf(1f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                for (open in listOf(false, true)) {
+                    val strip = WeekStrip(host, LocalDate.of(2027, 1, 1), emptySet(), open, {}, null, {}) {}
+                    val button = strip.getChildAt(strip.childCount - 1) as TextView
+                    for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                        strip.layoutDirection = direction
+                        strip.place(host.dp(320 - 2 * Design.mobileGutter))
+                        assertEquals(View.VISIBLE, button.visibility)
+                        assertEquals("Show dates as a list", button.text.toString())
+                        assertEquals(Button::class.java.name, button.createAccessibilityNodeInfo().className)
+                        assertTrue(button.isClickable && button.isFocusable)
+                        assertTrue(button.width >= host.dp(48) && button.height >= host.dp(48))
+                        assertTrue(button.top >= strip.getChildAt(1).bottom && button.bottom <= strip.height)
+                        assertEquals(host.dp(Design.mobileIcon), button.compoundDrawablesRelative[0]!!.intrinsicWidth)
+                        assertEquals(if (scale == 2f) 2 else 1, button.lineCount)
+                        assertEquals(button.length(), button.layout.getLineEnd(button.lineCount - 1))
+                        assertTrue(button.layout.height <= button.height - button.paddingTop - button.paddingBottom)
+                        for (line in 0 until button.lineCount) {
+                            assertEquals(0, button.layout.getEllipsisCount(line))
+                            assertTrue(button.layout.getLineMax(line) <= button.layout.width + 1)
+                        }
+                        strip.place(7 * host.dp(Design.mobileTarget))
+                        assertEquals(View.GONE, button.visibility)
+                    }
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun selectedDateKeepsTheDayWithItsMonthAndYearAtLargeType() {
         val original = RuntimeEnvironment.getFontScale()
         try {

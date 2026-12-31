@@ -1247,7 +1247,7 @@ class AgendaTest {
             fun calendar() = root.tree().filterIsInstance<WeekStrip>().single()
             fun list(expected: Int): ActionSheet {
                 val strip = calendar()
-                val button = strip.tree().filterIsInstance<TextView>().single { it.text.toString() == "Choose date" }
+                val button = strip.tree().filterIsInstance<TextView>().single { it.text.toString() == "Show dates as a list" }
                 assertTrue(button.isShown && button.isFocusable && button.width >= 48 && button.height >= 48)
                 button.performClick()
                 val sheet = host.currentPage as ActionSheet
@@ -1270,8 +1270,11 @@ class AgendaTest {
             assertFalse(calendar().expanded)
             val week = list(7)
             assertEquals(date, week.items.tree().single { it.tag is LocalDate && it.isSelected }.tag)
-            week.dismiss()
+            val done = week.tree().filterIsInstance<TextView>().single { it.text.toString() == "Done" }
+            assertTrue(done.requestFocusFromTouch())
+            done.performClick()
             until { host.currentPage == null }
+            assertEquals("Show dates as a list", (root.findFocus() as TextView).text.toString())
             calendar().settle(true)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
             val month = list(42)
@@ -1290,6 +1293,73 @@ class AgendaTest {
         } finally {
             controller.pause().stop().destroy()
             RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-night-mdpi")
+    fun enlargedDateListClearsPausedPlayerAndRegainsKeyboardFocus() {
+        val scale = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { host.app.view != null && root.tree().any { it.contentDescription == "Open Upcoming" } }
+        val original = host.app.view!!
+        try {
+            root.menu("Upcoming")
+            val now = System.currentTimeMillis()
+            val task = durationTask().put("version", "1")
+            val session = JSONObject().put("id", "paused").put("task", task.getString("id"))
+                .put("title", task.getString("title")).put("resting", false)
+                .put("start", now - 1000).put("end", now + 1499000).put("pause", now)
+            val state = JSONObject(original.toString()).put("tasks", JSONArray().put(task)).put("session", session)
+            host.app.view = state
+            host.app.listener!!(state)
+            main.idleFor(Duration.ofMillis(400))
+            root.openDatePicker()
+            val plan = root.tree().filterIsInstance<PlanFrame>().single()
+            val player = plan.tree().filterIsInstance<TimerHandle>().single()
+            val scroll = plan.tree().filterIsInstance<CalendarScroll>().single()
+            val strip = checkNotNull(scroll.strip)
+            val button = strip.tree().filterIsInstance<TextView>().single { it.text.toString() == "Show dates as a list" }
+            val last = strip.tree().filterIsInstance<TextView>().last { it.contentDescription != null }
+            fun bounds(view: View) = Rect().also {
+                view.getDrawingRect(it)
+                plan.offsetDescendantRectToMyCoords(view, it)
+            }
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            assertTrue(scroll.scrollY > 0)
+            fun checkClearance() {
+                assertTrue(player.tree().any { it.isShown && it.contentDescription == Design.resumeTimer })
+                assertTrue(strip.expanded && bounds(last).bottom <= bounds(button).top)
+                assertTrue(bounds(button).top >= scroll.getChildAt(0).paddingTop)
+                assertTrue(bounds(button).bottom + host.dp(Design.mobileGutter) <= player.top)
+                assertTrue(button.height >= host.dp(Design.mobileTarget))
+            }
+            checkClearance()
+            assertTrue(button.requestFocusFromTouch())
+            assertEquals(button, root.findFocus())
+            host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            main.idleFor(Duration.ofMillis(400))
+            val sheet = host.currentPage as ActionSheet
+            assertTrue(sheet.items.getChildAt(0).requestFocusFromTouch())
+            assertFalse(button.requestFocus())
+            assertFalse(button.isImportantForAccessibility)
+            val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
+            assertTrue(host.onKeyUp(escape.keyCode, escape))
+            main.idleFor(Duration.ofMillis(400))
+            assertNull(host.currentPage)
+            assertNull(host.app.selectedDate)
+            assertEquals(button, root.findFocus())
+            assertTrue(button.foreground != null && button.isImportantForAccessibility)
+            checkClearance()
+        } finally {
+            host.app.view = original
+            controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(scale)
         }
     }
 
@@ -1422,7 +1492,13 @@ class AgendaTest {
         val main = shadowOf(Looper.getMainLooper())
         try {
             until { root.tree().any { it.contentDescription == "Open Upcoming" } }
+            // Establish the foreground, unlocked state required by the installer
+            // independently of Robolectric's default keyguard and window focus.
+            shadowOf(host.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(false)
+            shadowOf(host.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+            controller.windowFocusChanged(true)
             root.menu("Upcoming")
+            root.tree().single { it.contentDescription == Design.chooseDate }.requestFocusFromTouch()
             assertTrue(host.canInstallUpdate(fromSettings = false))
             val binding = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M, 0,
                 KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
