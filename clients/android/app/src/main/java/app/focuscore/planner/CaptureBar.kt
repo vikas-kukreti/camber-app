@@ -1,5 +1,6 @@
 package app.focuscore.planner
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -208,7 +209,12 @@ internal fun Agenda.restoreJot(saved: Bundle) {
 
 private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null) {
     val thought = task == null
+    // Keep both full targets and the field outline clear of the landscape IME.
+    val compactNote = !thought && compactHeight && resources.configuration.run {
+        orientation == Configuration.ORIENTATION_LANDSCAPE && fontScale <= 1f
+    }
     val input = sentenceField(if (thought) "What's on your mind?" else Design.resumeNote).apply {
+        if (compactNote) minimumHeight = dp(Design.mobileTarget)
         restoreInput(draft, initial)
     }
     val body = column().apply {
@@ -217,7 +223,7 @@ private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null
             Design.metadata, muted), gap = 8)
     }
     val page = formPage(if (thought) "Capture a thought" else resumeNoteLabel(initial.isNotBlank()), body,
-        focus = input, modal = true, dismissed = { jotDraft = null },
+        focus = input, modal = true, compactSheetPadding = if (compactNote) 2 else 4, dismissed = { jotDraft = null },
         confirmDiscard = { input.text.toString() != initial }) { page ->
         val value = input.text.toString().trim()
         if (thought && value.isEmpty()) return@formPage
