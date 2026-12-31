@@ -135,12 +135,9 @@ internal fun Surfaces.focusLayout(
                 ellipsize = TextUtils.TruncateAt.END
             }
         }
-        if (clock == null) {
-            if (caption != null) add(caption)
-            add(phase, gap = if (caption == null) 0 else 8)
-        } else {
-            add(phase)
-            if (caption != null) add(caption, gap = if (wide) 4 else 10)
+        add(phase)
+        if (caption != null) add(caption, gap = if (wide) 4 else 10)
+        if (clock != null) {
             addView(clock, LinearLayout.LayoutParams(-1, dp(if (wide) 64 else if (tight) 112 else 132)).apply {
                 topMargin = dp(if (wide) 2 else if (tight) 10 else 16)
             })

@@ -176,7 +176,6 @@ static partial class UI
     internal static Action MinutePresets(StackPanel body, string purpose, int[] minutes, Func<int?> selection, Action<int> choose)
     {
         var group = new UniformGrid { Columns = minutes.Length, Margin = new Thickness(-3, 6, -3, 0) };
-        group.Resources["ItemFocus"] = Accent;
         var box = new GroupBox { Content = group, Focusable = false,
             Template = (ControlTemplate)Application.Current.FindResource("PresetGroup") };
         AutomationProperties.SetName(box, purpose);

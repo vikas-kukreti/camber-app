@@ -36,11 +36,11 @@ On an empty day, use the start button to focus without a task.
   the detected details before saving. Start with `\` to keep a literal title.
   On Android use the capture widget, long-press the launcher icon or share
   plain text. On Mac, enable **⌥⌘N** in Settings to capture from any app.
-- **Plan ahead.** **Upcoming** groups future tasks by date, with timed tasks first.
-  Open a day heading to plan that day, or use **Choose date** to jump to
-  any date, including one with no tasks. New tasks go to tomorrow in the
-  overview and to the selected date in a day view. Browsing the calendar
-  leaves that destination unchanged. Choose **All upcoming** to return to the list.
+- **Plan ahead.** On phones, **Upcoming** opens on tomorrow. Pick a day in the
+  week, expand the month or scroll down to see later dates. On desktop,
+  open a dated group or use **Choose date**. **All upcoming** returns to the desktop list.
+  New tasks go to the selected date, or to tomorrow by default. Paging through
+  the calendar leaves that destination unchanged.
   A repeat marked **preview** links to its next open occurrence.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.

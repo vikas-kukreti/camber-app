@@ -22,8 +22,6 @@ sealed class NavigationItem : Button
         StyleAction(this);
         Tag = "Sidebar";
         Resources["ItemRadius"] = new CornerRadius(Design.SidebarRowRadius);
-        Resources["ItemFocus"] = Accent;
-        Resources["ItemHover"] = Muted;
         Background = Brushes.Transparent;
         BorderThickness = new Thickness(0);
         icon = Glyph(symbol, Muted, Design.SidebarIconSize);
@@ -91,7 +89,7 @@ sealed class NavigationItem : Button
         ToolTip = title;
         AutomationProperties.SetName(this, $"Open {title}" + (active ? ", selected" : ""));
         AutomationProperties.SetItemStatus(this, active ? "Selected" : "");
-        Background = active ? FocusField : Brushes.Transparent;
+        Background = active ? SidebarSelection : Brushes.Transparent;
         icon.Stroke = label.Foreground = count.Foreground = Foreground = active ? Accent : Muted;
     }
 }

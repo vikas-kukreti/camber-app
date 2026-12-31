@@ -29,14 +29,18 @@ static class Theme
         return true;
     }
 
-    internal static readonly SolidColorBrush Paper = Swatch(Design.Canvas), Ink = Swatch(Design.Ink),
-        Muted = Swatch(Design.Muted), CalendarMuted = Swatch(Design.CalendarMuted), Surface = Swatch(Design.Surface),
+    // Bind templates directly to these brushes. WPF can freeze a brush
+    // resolved through DynamicResource in a template, breaking RefreshTheme.
+    public static readonly SolidColorBrush Paper = Swatch(Design.Canvas), Muted = Swatch(Design.Muted),
+        Accent = Swatch(Design.FocusSignal);
+    internal static readonly SolidColorBrush Ink = Swatch(Design.Ink),
+        CalendarMuted = Swatch(Design.CalendarMuted), Surface = Swatch(Design.Surface),
         Edge = Swatch(Design.Edge), Danger = Swatch(Design.Danger),
         TaskDetail = Swatch(Design.TaskDetail), TaskField = Swatch(Design.TaskField),
         TaskSeparator = Swatch(Design.TaskSeparator),
         TaskPlay = Swatch(Design.TaskPlay), TaskPlayInk = Swatch(Design.TaskPlayInk),
         Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
-        White = Brushes.White, Accent = Swatch(Design.FocusSignal),
+        White = Brushes.White,
         Paused = Swatch(Design.PauseSignal), Resting = Swatch(Design.BreakSignal),
         FocusField = Swatch(Design.FocusField), PauseField = Swatch(Design.PauseField), BreakField = Swatch(Design.BreakField);
     internal static readonly SolidColorBrush FeaturedField = Swatch(Design.FeaturedField),
@@ -47,6 +51,7 @@ static class Theme
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
     internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge),
         NoticeFill = Swatch(Design.Selection);
+    internal static readonly SolidColorBrush SidebarSelection = Swatch(Design.FocusSignal, .13);
     internal static readonly SolidColorBrush ComposerPaper = Swatch(dark => dark ? Design.Surface(true) : Design.Canvas(false)),
         ComposerFill = Swatch(dark => dark ? Design.Selection(true) : Design.Surface(false)),
         ComposerSelection = Swatch(Design.FocusSignal, .11);

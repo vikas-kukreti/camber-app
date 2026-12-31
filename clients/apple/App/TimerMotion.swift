@@ -211,9 +211,7 @@ struct PlayerGesture: ViewModifier {
 
 enum PlayerPart: Hashable {
     case surface, title, phase, digits, progress, pause, finish, chevron, more, eye, sync, context, caption, note
-    #if os(macOS)
     case pauseContents, finishContents
-    #endif
 }
 
 struct PlayerMark: Hashable {
@@ -250,17 +248,6 @@ extension EnvironmentValues {
 }
 
 #if os(iOS)
-// Keep the dock and heading in place as they fade. Observing the fraction
-// here keeps the compact endpoint and scroll position stable.
-struct PlayerDockFade: ViewModifier {
-    let motion: PlayerMotion
-
-    func body(content: Content) -> some View {
-        content.opacity(motion.moving ? Double(max(0, 1 - motion.fraction * 3)) : 1)
-            .allowsHitTesting(!motion.moving)
-    }
-}
-
 struct PlayerOverlay: View {
     let store: Store
     let session: Session

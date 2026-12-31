@@ -78,6 +78,8 @@ static class Design
     public const int ImmersiveInset = 24;
     public const int PlayerCompactWidth = 472;
     public const int PlayerWrapWidth = 520;
+    public const int SidebarCanvasPercent = 94;
+    public const int SidebarSurfacePercent = 60;
     public const int RailWidth = 80;
     public const int SidebarWidth = 187;
     public const int SidebarMediumWidth = 221;

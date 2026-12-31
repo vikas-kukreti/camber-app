@@ -1,5 +1,6 @@
 package app.focuscore.planner
 
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +9,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.LinearLayout
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -26,7 +28,7 @@ internal class CaptureBar(
     val field = host.sentenceField(Design.addTask).apply {
         background = null
         minimumHeight = host.dp(Design.mobileTarget)
-        setPaddingRelative(0, 0, host.dp(6), 0)
+        setPaddingRelative(host.dp(4), 0, host.dp(6), 0)
         imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         setOnEditorActionListener { _, action, event ->
             if (action == EditorInfo.IME_ACTION_SEND || action == EditorInfo.IME_ACTION_DONE ||
@@ -62,14 +64,18 @@ internal class CaptureBar(
         host.quickDuration(opener = duration)
     }
     private val timer = host.floatingControls(clock, duration)
-    private val entry = host.floatingControls(plus, send, field)
+    private val entry = host.floatingControls(plus, send, field).apply {
+        setPaddingRelative(host.dp(4), 0, 0, 0)
+    }
     val root = with(host) {
         column().apply {
-            pad(Design.mobileGutter, if (compactHeight) 3 else 10)
+            pad(Design.mobileGutter, if (compactHeight) 3 else Design.controlGap)
             add(hint)
             add(row().apply {
                 add(entry, 1f)
-                add(timer, gap = 6)
+                // A wrapped hint sets the height of both backgrounds. Each
+                // shortcut retains its own centered 48dp button.
+                addView(timer, LinearLayout.LayoutParams(-2, -1).apply { marginStart = dp(Design.controlGap) })
             })
         }
     }
@@ -203,7 +209,12 @@ internal fun Agenda.restoreJot(saved: Bundle) {
 
 private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null) {
     val thought = task == null
+    // Keep both full targets and the field outline clear of the landscape IME.
+    val compactNote = !thought && compactHeight && resources.configuration.run {
+        orientation == Configuration.ORIENTATION_LANDSCAPE && fontScale <= 1f
+    }
     val input = sentenceField(if (thought) "What's on your mind?" else Design.resumeNote).apply {
+        if (compactNote) minimumHeight = dp(Design.mobileTarget)
         restoreInput(draft, initial)
     }
     val body = column().apply {
@@ -212,7 +223,7 @@ private fun Agenda.jot(task: JSONObject?, initial: String, draft: Bundle? = null
             Design.metadata, muted), gap = 8)
     }
     val page = formPage(if (thought) "Capture a thought" else resumeNoteLabel(initial.isNotBlank()), body,
-        focus = input, modal = true, dismissed = { jotDraft = null },
+        focus = input, modal = true, compactSheetPadding = if (compactNote) 2 else 4, dismissed = { jotDraft = null },
         confirmDiscard = { input.text.toString() != initial }) { page ->
         val value = input.text.toString().trim()
         if (thought && value.isEmpty()) return@formPage
