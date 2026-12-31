@@ -130,8 +130,14 @@ try:
         type_title(text)
         snap(mode+"-note")
         rotate(True)
-        find(re.escape(text),("text",))
+        x0,y0,x1,y1=find(re.escape(text),("text",))
         snap(mode+"-note-landscape")
+        pic=Image.open(out/(mode+"-note-landscape.png")).convert("RGB")
+        assert y1-y0>=round(48*300/160), (y0,y1)
+        for y in [y0+1,y1-2]:
+            for x in (x0+100, (x0+x1)//2, x1-100):
+                r,g,b=pic.getpixel((x,y))
+                assert g-r>40 and g-b>19,(mode,x,y,r,g,b)
         rotate(False)
         find(re.escape(text),("text",))
         snap(mode+"-note-restored")

@@ -2547,6 +2547,56 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w832dp-h384dp-land-notnight-300dpi")
+    fun landscapeResumeNoteClearsKeyboardAfterRotation() = checkLandscapeResumeNote()
+
+    @Test
+    @Config(qualifiers = "w832dp-h384dp-land-night-300dpi")
+    fun landscapeResumeNoteClearsKeyboardInDarkMode() = checkLandscapeResumeNote()
+
+    private fun checkLandscapeResumeNote() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        until { host.window.decorView.tree().any { it.contentDescription == Design.addTask } }
+        val draft = "Resume with section seven. Check the next four examples."
+        host.restoreJot(android.os.Bundle().apply {
+            putString("task", JSONObject().put("title", "DSA").toString())
+            putBundle("input", android.os.Bundle().apply {
+                putString("text", draft)
+                putInt("start", draft.length)
+                putInt("end", draft.length)
+            })
+        })
+        val sheet = host.currentPage!!
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        // The 1560 × 720 landscape capture leaves 199px for the sheet.
+        sheet.dispatchApplyWindowInsets(WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 45, 0, 0))
+            .setInsets(WindowInsets.Type.displayCutout(), Insets.of(83, 0, 0, 0))
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 465))
+            .setVisible(WindowInsets.Type.ime(), true).build())
+        sheet.measure(View.MeasureSpec.makeMeasureSpec(1560, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
+        sheet.layout(0, 0, 1560, 720)
+        val panel = sheet.getChildAt(0) as PagePanel
+        val input = sheet.tree().filterIsInstance<EditText>().single()
+        val bounds = Rect(0, 0, input.width, input.height)
+        panel.offsetDescendantRectToMyCoords(input, bounds)
+        assertEquals(255, panel.bottom)
+        assertEquals(draft, input.text.toString())
+        assertEquals(draft.length, input.selectionStart)
+        val cancel = sheet.tree().filterIsInstance<TextView>().single { it.text == "Cancel" }
+        for (target in listOf(input, sheet.fieldAction!!, cancel)) {
+            assertTrue(minOf(target.width, target.height) >= host.dp(Design.mobileTarget))
+        }
+        assertTrue(bounds.top >= panel.tree().filterIsInstance<PageScroll>().single().paddingTop)
+        // The opaque fallback covers the bottom inset even with no footer buttons.
+        assertTrue("Field $bounds under footer at ${panel.footerTop}", bounds.bottom <= panel.footerTop)
+        assertTrue(panel.height - bounds.bottom >= host.dp(2))
+        controller.pause().stop().destroy()
+    }
+
+    @Test
     @Config(qualifiers = "w640dp-h320dp-land-mdpi")
     fun landscapeKeyboardLeavesRoomForTheTaskNameAndSave() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()

@@ -481,6 +481,7 @@ internal fun Agenda.formPage(
     saveLabel: String = "Save",
     error: TextView? = null,
     modal: Boolean = false,
+    compactSheetPadding: Int = 4,
     save: ((PlannerPage) -> Unit)? = null,
 ): PlannerPage {
     val page = object : PlannerPage(this, if (modal) Presentation.Sheet else Presentation.Page) {
@@ -514,7 +515,7 @@ internal fun Agenda.formPage(
     }
     val content = column().apply {
         // Leave room for a full input row above a landscape keyboard.
-        pad(0, if (!modal) headerInset else if (compactHeight) 4 else 14)
+        pad(0, if (!modal) headerInset else if (compactHeight) compactSheetPadding else 14)
         if (modal) {
             val cancel = textButton("Cancel", muted, page::cancel).apply { pad(3, 5) }
             add(formHeader(name, cancel, done))
