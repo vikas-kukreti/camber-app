@@ -26,9 +26,15 @@ struct Editor: View {
     private let didSave: (() -> Void)?
     @State private var item: Item
     @State private var duration: String
+    #if os(macOS)
+    @State private var customEstimate: Bool
+    @FocusState private var timeFocused: Bool
+    #endif
     @State private var detailsVisible = false
     @State private var contentVisible: Bool
+    #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var notesHeight: CGFloat = 76
+    #endif
     private var showDetails: Bool { detailsVisible || !original.id.isEmpty }
     private var expanded: Bool { showDetails || contentVisible }
     let sourceDay: String
@@ -55,6 +61,9 @@ struct Editor: View {
         _detailsVisible = State(initialValue: details)
         _contentVisible = State(initialValue: !item.notes.isEmpty || !item.resumeNote.isEmpty || !item.subtasks.isEmpty)
         _duration = State(initialValue: item.minutes == 0 ? "" : String(item.minutes))
+        #if os(macOS)
+        _customEstimate = State(initialValue: item.minutes > 0 && !Design.presets.contains(item.minutes))
+        #endif
         self.sourceDay = sourceDay
         self.upcoming = upcoming
         self.selected = selected
@@ -63,7 +72,13 @@ struct Editor: View {
     private var dirty: Bool { item.cleaned != original.cleaned || minutes != original.minutes }
     private var minutes: Int? {
         let value = duration.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? 0 : Int(value)
+        if value.isEmpty { return 0 }
+        #if os(macOS)
+        guard let minutes = Int(value), (1...1440).contains(minutes) else { return nil }
+        return minutes
+        #else
+        return Int(value)
+        #endif
     }
     private var invalidMinutes: Bool { !(0...1440).contains(minutes ?? -1) }
     private var recurring: Bool { original.repeat != "none" }
@@ -122,20 +137,7 @@ struct Editor: View {
 
     private var schedule: some View {
         #if os(macOS)
-        MacFormGroup {
-            LabeledContent("Day") {
-                MacDayPicker(selection: day, inbox: item.day.isEmpty, clear: { item.moveToInbox() })
-            }
-            MacFormDivider()
-            Toggle("Time slot", isOn: hasTime)
-            if item.minute != nil {
-                DatePicker("Start", selection: start, displayedComponents: .hourAndMinute)
-                    .frame(minHeight: Design.desktopTarget)
-            }
-            MacFormDivider()
-            repeatPicker
-            scheduleHint.font(Design.detailLabel)
-        }
+        macSchedule
         #else
         Section {
             repeatPicker
@@ -162,14 +164,15 @@ struct Editor: View {
                 .foregroundStyle(Design.muted(scheme))
         }
     }
-    private var repeatPicker: some View {
-        ChoiceRow(label: "Repeat", options: Item.repeatOptions, selection: Binding(
-            get: { item.repeat }, set: { item.setRepeat($0, defaultDay: defaultDay) }
-        ), title: Item.repeatLabel)
-            #if os(iOS)
-            .listRowInsets(EdgeInsets(top: 2, leading: Design.groupInset, bottom: 2, trailing: Design.groupInset))
-            #endif
+    private var repeatRule: Binding<String> {
+        Binding(get: { item.repeat }, set: { item.setRepeat($0, defaultDay: defaultDay) })
     }
+    #if os(iOS)
+    private var repeatPicker: some View {
+        ChoiceRow(label: "Repeat", options: Item.repeatOptions, selection: repeatRule, title: Item.repeatLabel)
+            .listRowInsets(EdgeInsets(top: 2, leading: Design.groupInset, bottom: 2, trailing: Design.groupInset))
+    }
+    #endif
     private func save() {
         guard canSave else { return }
         if !item.id.isEmpty && store.plan.tasks.first(where: { $0.id == item.id })?.version != item.version {
@@ -201,10 +204,6 @@ struct Editor: View {
             }.buttonStyle(Press())
                 .tint(Design.danger(scheme))
                 .foregroundStyle(Design.danger(scheme))
-                #if os(macOS)
-                .padding(.horizontal, 10)
-                .background { MacBarMaterial().clipShape(Capsule()) }
-                #endif
                 .confirmationDialog(recurring ? Design.deleteSeries : "Delete this task?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete task", role: .destructive) {
@@ -220,15 +219,14 @@ struct Editor: View {
     private var actions: some View {
         HStack {
             #if os(macOS)
-                deleteTask
+                deleteTask.sheetFrame("delete")
                 Spacer()
             #endif
             Button("Cancel") {
                 if dirty { confirmDiscard = true } else { dismiss() }
             }.formAction().keyboardShortcut(.cancelAction)
                 #if os(macOS)
-                .padding(.horizontal, 10)
-                .background { MacBarMaterial().clipShape(Capsule()) }
+                .sheetFrame("cancel").padding(.trailing, Design.controlGap)
                 #endif
                 // A popover-style confirmationDialog can omit its cancel
                 // button. Keep both choices visible and accessible.
@@ -243,6 +241,9 @@ struct Editor: View {
             #endif
             Button("Save", action: save).formAction(primary: true)
                 .keyboardShortcut(saveShortcut).disabled(!canSave)
+                #if os(macOS)
+                .sheetFrame("save")
+                #endif
         }
     }
     private var titleInForm: Bool { typeSize >= .xxLarge || (item.id.isEmpty && title != Design.newTask) }
@@ -268,34 +269,7 @@ struct Editor: View {
 
     private var taskFields: some View {
         #if os(macOS)
-        ScrollSheet(vertical: 12, spacing: 10) {
-            Text(title).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
-                .padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
-        } footer: {
-            actions.font(Design.actionLabel)
-        } content: {
-            VStack(alignment: .leading, spacing: 12) {
-                MacFormGroup {
-                    TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
-                        .labelsHidden().textFieldStyle(.plain).font(Design.taskHeading)
-                        .focused($input, equals: .title).accessibilityLabel("Task name")
-                        .accessibilityHint(item.nameTooLong ? Design.shortenTitle : "")
-                        .frame(minHeight: Design.controlTarget).onSubmit(save)
-                    if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
-                    MacFormDivider()
-                    taskContent
-                    if !showDetails {
-                        MacFormDivider()
-                        scheduleSummary
-                    }
-                }
-                if showDetails {
-                    MacFormGroup { durationFields }
-                    schedule
-                }
-            }
-        }.foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
-            .frame(width: 480, height: expanded ? 500 : 290)
+        macFields
         #else
         Form {
             Section {
@@ -352,15 +326,20 @@ struct Editor: View {
             input = nil
             contentVisible.toggle()
         }.accessibilityValue(contentVisible ? "Expanded" : "Collapsed")
+        #if os(macOS)
+        .sheetFrame("details")
+        #endif
 
         if contentVisible {
             TextEditor(text: $item.notes)
                 .focused($input, equals: .notes)
-                .font(.body).scrollContentBackground(.hidden)
+                .scrollContentBackground(.hidden)
+                .contentMargins(.vertical, 0)
                 #if os(iOS)
-                    .contentMargins(.vertical, 0)
+                .font(.body).frame(height: notesHeight)
+                #else
+                .font(macActionFont).frame(height: typeSize.desktopPointSize(76))
                 #endif
-                .frame(height: notesHeight)
                 .accessibilityLabel("Notes")
                 .overlay(alignment: .topLeading) {
                     if item.notes.isEmpty {
@@ -371,10 +350,18 @@ struct Editor: View {
                             .allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
+                #if os(macOS)
+                .padding(8).fieldSurface(scheme, focused: input == .notes)
+                .sheetFrame("notes")
+                #endif
             if item.notesTooLong { Text(Item.shortenNotes).foregroundStyle(Design.danger(scheme)) }
             if !item.id.isEmpty || !item.resumeNote.isEmpty {
                 TextField(Design.resumeNote, text: $item.resumeNote, axis: .vertical)
                     .focused($input, equals: .resumeNote).lineLimit(1...4)
+                    #if os(macOS)
+                    .textFieldStyle(.plain).padding(.horizontal, 12).frame(minHeight: Design.desktopTarget)
+                    .fieldSurface(scheme, focused: input == .resumeNote)
+                    #endif
                 if item.resumeNote.utf8.count > Item.notesLimit {
                     Text("Shorten the resume note to 16 KB or less.").foregroundStyle(Design.danger(scheme))
                 }
@@ -390,7 +377,8 @@ struct Editor: View {
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(Design.focusSignal(scheme))
             } else {
-                Text(Item.subtaskCountHint).font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                Text(Item.subtaskCountHint).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                    .foregroundStyle(Design.muted(scheme))
             }
         } else if let error = item.contentError {
             Text(error).foregroundStyle(Design.danger(scheme))
@@ -422,6 +410,9 @@ struct Editor: View {
                     .focused($input, equals: .subtask(subtask.id))
                     .foregroundStyle(subtask.done ? Design.muted(scheme) : Design.ink(scheme))
                     .frame(maxWidth: .infinity, minHeight: Design.controlTarget).help(name)
+                    #if os(macOS)
+                    .padding(.horizontal, 10).fieldSurface(scheme, focused: input == .subtask(subtask.id))
+                    #endif
                     .submitLabel(.next)
                     .onSubmit {
                         guard let index = item.subtasks.firstIndex(where: { $0.id == subtask.id }) else { return }
@@ -438,6 +429,7 @@ struct Editor: View {
         }
     }
 
+    #if os(iOS)
     @ViewBuilder private var durationFields: some View {
         DurationPresets(label: "Estimate", options: Design.presets, minutes: minutes) { length in
             duration = String(length)
@@ -451,9 +443,7 @@ struct Editor: View {
                     .multilineTextAlignment(.trailing).frame(maxWidth: 90)
                     .accessibilityLabel("Minutes")
                     .accessibilityHint(invalidMinutes ? Design.durationRange : "")
-                    #if os(iOS)
-                        .keyboardType(.numberPad)
-                    #endif
+                    .keyboardType(.numberPad)
                 Text("min").foregroundStyle(Design.muted(scheme))
                 if !duration.isEmpty {
                     IconButton(label: "Clear estimate", symbol: "xmark.circle") { duration = ""; input = nil }
@@ -465,7 +455,187 @@ struct Editor: View {
             Text(store.plan.focusPreview(minutes)).font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
         }
     }
+    #endif
 }
+
+#if os(macOS)
+private extension Editor {
+    var macActionFont: Font { typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize) }
+    var macDetailFont: Font { typeSize.formFont(Design.detailLabel, size: Design.metadata) }
+
+    func fieldLabel(_ title: String) -> some View {
+        Text(title).font(macDetailFont).foregroundStyle(Design.muted(scheme)).accessibilityHidden(true)
+    }
+
+    var macFields: some View {
+        ScrollSheet(vertical: 12, spacing: 10) {
+            Text(title).font(typeSize.formFont(Design.summaryHeading, size: Design.summaryTitle))
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
+        } footer: {
+            actions
+        } content: {
+            VStack(alignment: .leading, spacing: Design.groupInset) {
+                VStack(alignment: .leading, spacing: 6) {
+                    fieldLabel("Task name")
+                    TextField("Task name", text: $item.title, prompt: Text(Design.titleHint))
+                        .labelsHidden().textFieldStyle(.plain)
+                        .font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
+                        .focused($input, equals: .title).accessibilityLabel("Task name")
+                        .accessibilityHint(item.nameTooLong ? Design.shortenTitle : "")
+                        .padding(.horizontal, 12).frame(minHeight: Design.desktopTarget)
+                        .background {
+                            Color.clear.contentShape(Rectangle()).onTapGesture { input = .title }
+                                .accessibilityHidden(true)
+                        }
+                        .fieldSurface(scheme, focused: input == .title).onSubmit(save)
+                        .sheetFrame("name")
+                    if item.nameTooLong { Text(Design.shortenTitle).foregroundStyle(Design.danger(scheme)) }
+                    taskContent
+                    if !showDetails { scheduleSummary }
+                }
+                if showDetails {
+                    schedule
+                    macEstimate
+                }
+            }
+        }
+        .font(macActionFont).foregroundStyle(Design.ink(scheme)).background(Design.canvas(scheme))
+        .frame(width: 480, height: expanded ? 500 : 290)
+        #if FOCUS_SMOKE_TEST
+        .onChange(of: item, initial: true) { _, task in ClockRenderProbe.editorTask = task }
+        .onChange(of: duration, initial: true) { _, text in ClockRenderProbe.editorDuration = text }
+        .onChange(of: canSave, initial: true) { _, enabled in ClockRenderProbe.editorCanSave = enabled }
+        .onChange(of: input, initial: true) { _, field in ClockRenderProbe.editorTypingMinutes = field == .minutes }
+        #endif
+        .task {
+            // AppKit initially selects the first field in a sheet. Leave
+            // existing names at rest until the user chooses to edit them.
+            if !item.id.isEmpty {
+                await Task.yield()
+                if input == .title { input = nil }
+            }
+        }
+    }
+
+    func scheduleField<Control: View>(_ title: String, focused: Bool = false,
+                                     @ViewBuilder control: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            fieldLabel(title)
+            control().font(macDetailFont).padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
+                .fieldSurface(scheme, focused: focused)
+                .sheetFrame(title)
+        }
+    }
+
+    var macSchedule: some View {
+        VStack(alignment: .leading, spacing: Design.controlGap) {
+            AdaptiveRow(spacing: Design.controlGap) {
+                scheduleField("Date") {
+                    MacDayPicker(selection: day, inbox: item.day.isEmpty, clear: { item.moveToInbox() }, field: true)
+                }
+                scheduleField("Time", focused: timeFocused) {
+                    if item.minute == nil {
+                        Button {
+                            hasTime.wrappedValue = true
+                            Task { @MainActor in
+                                await Task.yield()
+                                if item.minute != nil { timeFocused = true }
+                            }
+                        } label: {
+                            HStack {
+                                Text("Anytime")
+                                Spacer(minLength: 2)
+                                Image(systemName: "clock").controlSymbol()
+                            }.frame(minHeight: Design.desktopTarget)
+                        }.buttonStyle(Press()).accessibilityLabel("Set time").accessibilityValue("Anytime")
+                    } else {
+                        HStack(spacing: 0) {
+                            DatePicker("Time", selection: start, displayedComponents: .hourAndMinute)
+                                .labelsHidden().datePickerStyle(.field).fixedSize().focused($timeFocused)
+                                .frame(minHeight: Design.desktopTarget)
+                                .background {
+                                    Color.clear.contentShape(Rectangle()).onTapGesture { timeFocused = true }
+                                        .accessibilityHidden(true)
+                                }
+                            Spacer(minLength: 0)
+                            IconButton(label: "Clear time", symbol: "xmark.circle") { hasTime.wrappedValue = false }
+                                .foregroundStyle(Design.muted(scheme)).sheetFrame("clearTime")
+                        }
+                    }
+                }
+                scheduleField("Repeat") {
+                    Menu {
+                        Picker("Repeat", selection: repeatRule) {
+                            ForEach(Item.repeatOptions, id: \.self) { rule in Text(Item.repeatLabel(rule)).tag(rule) }
+                        }.labelsHidden().pickerStyle(.inline)
+                    } label: {
+                        HStack {
+                            Text(item.repeat == "none" ? "Never" : Item.repeatLabel(item.repeat))
+                            Spacer(minLength: 2)
+                            Image(systemName: "chevron.down").font(.system(size: 12)).controlSymbol()
+                        }.frame(minHeight: Design.desktopTarget)
+                    }.controlMenu().accessibilityLabel("Repeat").accessibilityValue(Item.repeatLabel(item.repeat))
+                }
+            }
+            scheduleHint.font(macDetailFont)
+        }
+    }
+
+    var macEstimate: some View {
+        // Give Custom room for the word, then let the other five share the
+        // remaining width. At larger sizes keep a stable, two-row grid.
+        let columns = typeSize.isAccessibilitySize
+            ? Array(repeating: GridItem(.flexible()), count: 3)
+            : Array(repeating: GridItem(.flexible()), count: Design.presets.count + 1) + [GridItem(.fixed(84))]
+        return VStack(alignment: .leading, spacing: 6) {
+            fieldLabel("Estimate")
+            LazyVGrid(columns: columns, spacing: Design.controlGap) {
+                ForEach([0] + Design.presets, id: \.self) { value in
+                    PresetButton(label: value == 0 ? "None" : "\(value)m",
+                                 selected: !customEstimate && minutes == value, keyboardSelectable: true) {
+                        customEstimate = false
+                        duration = value == 0 ? "" : String(value)
+                        input = nil
+                    }.accessibilityLabel(value == 0 ? "No estimate" : "\(value) minutes")
+                        .sheetFrame("estimate-\(value)")
+                }
+                PresetButton(label: "Custom", selected: customEstimate, keyboardSelectable: true) {
+                    customEstimate = true
+                    // Install the conditional field before asking AppKit for focus.
+                    Task { @MainActor in
+                        await Task.yield()
+                        if customEstimate { input = .minutes }
+                    }
+                }.sheetFrame("estimate-custom")
+            }.accessibilityElement(children: .contain).accessibilityLabel("Estimate")
+            if customEstimate {
+                HStack(spacing: Design.controlGap) {
+                    TextField("Custom minutes", text: $duration, prompt: Text("1–1,440"))
+                        .labelsHidden().textFieldStyle(.plain)
+                        .focused($input, equals: .minutes).accessibilityLabel("Custom minutes")
+                        .accessibilityHint(invalidMinutes ? Design.durationRange : "Leave blank for no estimate.")
+                        .onSubmit(save)
+                    Text("min").foregroundStyle(Design.muted(scheme))
+                }.padding(.horizontal, 12).frame(minHeight: Design.desktopTarget)
+                    .background {
+                        Color.clear.contentShape(Rectangle()).onTapGesture { input = .minutes }
+                            .accessibilityHidden(true)
+                    }
+                    .fieldSurface(scheme, focused: input == .minutes).sheetFrame("minutes")
+            }
+            if invalidMinutes {
+                Text(Design.durationRange).font(macDetailFont).foregroundStyle(Design.danger(scheme))
+                    .sheetFrame("estimateError")
+            } else if let minutes, minutes > 0, store.plan.rest > 0 && store.preferredMinutes != 0 {
+                Text("Focus timer: \(store.plan.breakPreview(minutes))")
+                    .font(macDetailFont).foregroundStyle(Design.muted(scheme))
+            }
+        }
+    }
+}
+#endif
 
 struct FocusDuration: View {
     @ObservedObject var store: Store
@@ -567,24 +737,50 @@ struct FocusDuration: View {
                     .accessibilityHint(minutes == nil ? Design.durationRange : "")
                     #if os(iOS)
                         .keyboardType(.numberPad)
+                    #else
+                        .sheetFrame("focusMinutes")
                     #endif
+                #if os(iOS)
+                // The error supplies the unit. Keep the field and range
+                // together even above a short phone's number pad.
+                if minutes != nil { Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme)) }
+                #else
                 Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme))
+                #endif
             }.frame(maxWidth: 166)
             adjust(5)
         }
     }
 
     var body: some View {
+        #if os(iOS)
+        ScrollViewReader { reader in
+            durationSheet
+                // Validation can arrive before the keyboard finishes resizing
+                // the sheet. Reveal the number and its explanation together.
+                .onChange(of: typing && minutes == nil) { _, invalid in
+                    if invalid { reader.scrollTo("duration.entry") }
+                }
+                .onPreferenceChange(SheetViewportHeight.self) { _ in
+                    if typing && minutes == nil { reader.scrollTo("duration.entry") }
+                }
+        }
+        #else
+        durationSheet
+        #endif
+    }
+
+    private var durationSheet: some View {
         #if os(macOS)
         // Leave the default break preview clear of the pinned Start button.
         // Multiline previews and validation still scroll with the fields.
         let inset: CGFloat = 14
         let gap: CGFloat = 10
         #else
-        let inset: CGFloat = 20
-        let gap: CGFloat = 14
+        let inset: CGFloat = 16
+        let gap: CGFloat = 10
         #endif
-        ScrollSheet(vertical: inset) {
+        return ScrollSheet(vertical: inset) {
             HStack {
                 if !typeSize.isAccessibilitySize {
                     Text(Design.focusDuration).font(titleFont).accessibilityAddTraits(.isHeader)
@@ -609,9 +805,6 @@ struct FocusDuration: View {
                     .primaryCapsule(scheme)
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
-                #if os(macOS)
-                .background { MacBarMaterial().clipShape(Capsule()) }
-                #endif
                 #if os(macOS) && FOCUS_SMOKE_TEST
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     ClockRenderProbe.durationStart = $0
@@ -627,7 +820,17 @@ struct FocusDuration: View {
                         $0 ? "Count up" : "Countdown"
                     }
                     if !countUp {
+                        #if os(iOS)
+                        VStack(spacing: 6) {
+                            dial
+                            if minutes == nil {
+                                Text(Design.durationRange).font(detailFont).foregroundStyle(Design.danger(scheme))
+                                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.id("duration.entry")
+                        #else
                         dial
+                        #endif
                         DurationPresets(label: Design.focusDuration, options: Design.focusPresets, minutes: minutes) { value in
                             typing = false
                             duration = String(value)
@@ -635,6 +838,9 @@ struct FocusDuration: View {
                     }
                     if store.plan.rest > 0 && !countUp {
                         Toggle("Skip breaks for this session", isOn: $skipBreaks)
+                            #if os(iOS)
+                            .frame(minHeight: Design.mobileTarget)
+                            #endif
                     }
                     if changed {
                         Text("This task changed. Choose a task again.").foregroundStyle(Design.danger(scheme))
@@ -659,9 +865,12 @@ struct FocusDuration: View {
                             #endif
                         #else
                         Text(preview).font(detailFont).foregroundStyle(Design.muted(scheme))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         #endif
                     } else {
-                        Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
+                        #if os(macOS)
+                        Text(Design.durationRange).foregroundStyle(Design.danger(scheme)).sheetFrame("focusError")
+                        #endif
                     }
                     if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
                 }.padding(.vertical, 6).padding(.horizontal, 4)
@@ -680,7 +889,7 @@ struct FocusDuration: View {
                 }
                 #endif
             #else
-                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(480), .large]).presentationDragIndicator(.visible)
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(520), .large]).presentationDragIndicator(.visible)
             #endif
     }
 }
