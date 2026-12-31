@@ -314,7 +314,8 @@ class FocusScreenTest {
         assertEquals(listOf("Paused", "Write project brief", "1:00:00"), lines.map { it.text.toString() })
         assertEquals("Paused · Write project brief", lines[1].contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
-        assertEquals(Design.pauseSignal(host.dark), lines.last().currentTextColor)
+        assertEquals(Design.pauseSignal(host.dark), lines.first().currentTextColor)
+        assertEquals(host.ink, lines.last().currentTextColor)
         assertNotNull(timer.findViewWithTag<View>("session-rail"))
         run {
             fun fullscreen() = host.focusScreen(state, session, "Write project brief") {}.also {

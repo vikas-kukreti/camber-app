@@ -181,7 +181,9 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         val startLabel = (source as? SymbolButton)?.caption
         val width = source.width + p * (target.width - source.width)
         val height = source.height + p * (target.height - source.height)
-        val face = if (target.tag == TimerAction.Toggle) toggleFace else finishFace
+        val face = if (target.tag == TimerAction.Toggle) toggleFace else finishFace.apply {
+            setColor(tint.evaluate(p, Design.taskPlay(host.dark), host.secondary) as Int)
+        }
         val inset = host.dp(3)
         val x = width * .5f - inset * (1f - p)
         val y = height * .5f - inset
