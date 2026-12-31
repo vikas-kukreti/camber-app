@@ -119,6 +119,30 @@ input tap {toggle}''')
     finally:
         if recorder.poll() is None:recorder.terminate()
     snap("route-tabs-end")
+    time.sleep(1)
+    snap('route-tabs-settled')
+    def check_no_toast(name):
+        # System UI toasts aren't included in the app's accessibility tree.
+        with Image.open(out/(name+'.png')) as screen:
+            dock=screen.crop((70,1370,650,1490)).convert('L')
+            white=sum(dock.histogram()[200:])
+            print(name,'bright pixels over dark dock',white,flush=True)
+            assert white<5000,(name,white)
+    check_no_toast('route-tabs-end')
+    check_no_toast('route-tabs-settled')
+    # With a slow frame the duplicate press can hit the old Pause button.
+    # Once the opposite action appears it must work on the first press.
+    if u.device(description='Resume').exists:
+        tap('Resume')
+        find('Pause')
+    tap('Pause')
+    find('Resume')
+    snap('route-paused')
+    tap('Resume')
+    find('Pause')
+    snap('route-running')
+    check_no_toast('route-paused')
+    check_no_toast('route-running')
 try:
     shell("cmd","overlay","enable-exclusive","--category","com.android.internal.systemui.navbar.gestural")
     size(720,1560,1)
