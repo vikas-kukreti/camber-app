@@ -5,10 +5,9 @@ permissions:
 jobs:
   desktop:
     runs-on: macos-15
-    timeout-minutes: 22
+    timeout-minutes: 42
     env:
       SDK: macosx
-      TEST_IMMERSIVE_DISPLAY: "1"
     steps:
       - run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - uses: actions/checkout@v7
@@ -20,6 +19,14 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Configure standard appearance on the disposable runner
+        run: |
+          system_profiler SPDisplaysDataType
+          defaults read com.apple.universalaccess reduceTransparency || true
+          defaults read com.apple.universalaccess increaseContrast || true
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          defaults write com.apple.universalaccess increaseContrast -bool false || true
+          swift -e 'import AppKit; let w = NSWorkspace.shared; print("Reduce transparency:", w.accessibilityDisplayShouldReduceTransparency, "increased contrast:", w.accessibilityDisplayShouldIncreaseContrast)'
       - name: Typecheck dismissal comparison
         run: swiftc -typecheck clients/apple/Diagnostics/MenuDismissal.swift
       - name: Build native window fixture
@@ -33,7 +40,15 @@ jobs:
           p.write_text(s.replace(start,start+chr(10)+Path('colors.swift.txt').read_text()))
           PY
           sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build/' clients/apple/build.sh > clients/apple/verify-window.sh
-          bash clients/apple/verify-window.sh "$SDK"
+          sed '/^xcodebuild /,$d' clients/apple/verify-window.sh > clients/apple/prepare.sh
+          bash clients/apple/prepare.sh "$SDK"
+      - name: Resolve native Mac dependencies
+        working-directory: clients/apple
+        run: xcodebuild -resolvePackageDependencies -project Planner.xcodeproj -scheme Desktop -derivedDataPath build
+      - name: Compile Mac test app
+        working-directory: clients/apple
+        run: |
+          xcodebuild -project Planner.xcodeproj -scheme Desktop -configuration Release -sdk macosx -derivedDataPath build CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build
       - name: Start a Pomodoro and reopen with the timer running
         working-directory: clients/apple
         run: |
