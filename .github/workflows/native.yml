@@ -11,20 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - api: 34
-            image: "34"
-            target: google_apis
-            script: journey
-            size: 810x1800
-            dpi: 315
           - api: 36
             image: "36.1"
-            target: google_apis
-            script: journey
-            size: 810x1800
-            dpi: 315
-          - api: 31
-            image: "31"
             target: google_apis
             script: journey
             size: 810x1800

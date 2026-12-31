@@ -104,7 +104,7 @@ def options(name, hidden=False):
 
 def centered(nodes, name):
     if api >= 33:
-        return any("Camber" in n.get("content-desc", "") and bounds(n)[0] < width/2 < bounds(n)[2]
+        return any(n.get("content-desc") == "Camber Preview" and bounds(n)[0] < width/2 < bounds(n)[2]
                    for n in nodes)
     # Quickstep 12 can return an empty tree. Distinguish the green Camber
     # icon above the middle thumbnail from the blue system Settings icon.
@@ -131,11 +131,18 @@ def switch(name, control, private=False):
         nodes = snapshot(first, False)
         if centered(nodes, first):
             break
-        if api >= 33 and not any("Camber" in n.get("content-desc", "") for n in nodes):
+        if api >= 33 and not any(n.get("content-desc") == "Camber Preview" for n in nodes):
             if dev.app_current()["package"] == "com.android.settings":
                 continue
-        shell("input", "swipe", 130, 950, 635, 950, 550)
-        time.sleep(.65)
+        # Allow the live Settings tile to finish attaching, then verify the
+        # launcher accepted the swipe before trying to interact with a card.
+        for i in range(4):
+            shell("input", "swipe", 165, 730, 707, 730, 400)
+            time.sleep(.8)
+            key = name + f"-swipe-{i}"
+            nodes = snapshot(key, False)
+            if centered(nodes, key):
+                break
         break
     nodes = snapshot(name + "-recent", False)
     assert centered(nodes, name + "-recent"), "Camber card not centered: " + name
