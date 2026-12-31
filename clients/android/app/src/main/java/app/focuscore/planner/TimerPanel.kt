@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.asin
+import kotlin.math.sin
 
 /** Draw the two measured layouts in a common coordinate space while the card
  * is moving. Neither text layout nor the clock depends on the animation frame. */
@@ -75,7 +77,10 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 val start = Color.rgb(overPaper(Color.red(field), Color.red(host.paper)),
                     overPaper(Color.green(field), Color.green(host.paper)),
                     overPaper(Color.blue(field), Color.blue(host.paper)))
-                tint.evaluate((progress * 1.6f).coerceAtMost(1f), start, host.paper) as Int
+                // In dark mode the dimmed plan is also black. Keep the phase
+                // tint visible along the moving edge until it reaches the top.
+                val blend = if (host.dark) progress * progress else (progress * 1.6f).coerceAtMost(1f)
+                tint.evaluate(blend, start, host.paper) as Int
             }
         }
         (background as? ColorDrawable)?.color = color
@@ -158,11 +163,11 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         }
 
         fun reveal(start: Float, end: Float, required: Float): Float {
-            val share = ((required - start) / maxOf(1f, end - start)).coerceIn(.5f, 1f)
-            // In the second half of smoothstep, spread is at least its input.
-            // The full verb therefore fits even if it needs the entire width.
-            val ready = turn + (widened - turn) * share
-            return smooth((opening - ready) / minOf(.26f, 1f - ready))
+            // Invert smoothstep to get the first frame that fits the whole
+            // label and its padding, independent of drag speed or direction.
+            val share = ((required - start) / maxOf(1f, end - start)).coerceIn(0f, 1f)
+            val ready = turn + (widened - turn) * (.5f - sin(asin(1f - 2f * share) / 3f))
+            return ((opening - ready) / minOf(.18f, 1f - ready)).coerceIn(0f, 1f)
         }
     }
     private val travel = Travel()
@@ -186,25 +191,25 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         face.draw(this)
         restoreToCount(faceSave)
         val labelled = startLabel?.visibility == VISIBLE
-        // Only the caption scales. Keep the whole glyph and its foreground
-        // even when a pause arrives while the player is being dragged.
+        // Move the icon clear of the whole verb, then fade the measured label
+        // in at native size. The pair settles together within the spare width.
         val offset = icon.x + icon.width * .5f - target.width * .5f
         val initial = if (labelled) startIcon.x + startIcon.width * .5f - source.width * .5f else 0f
         val captionWidth = label.width + (label.layoutParams as LayoutParams).marginStart
         val required = icon.width + target.paddingLeft + target.paddingRight + captionWidth
         val reveal = if (labelled) 1f else travel.reveal(source.width - 2f * inset, target.width.toFloat(), required.toFloat())
-        val shift = if (labelled) initial + (offset - initial) * p else offset * reveal
+        val opacity = smooth((reveal - .4f) / .6f)
+        val spare = (x - required * .5f).coerceIn(0f, host.dp(5).toFloat())
+        val slide = (if (layoutDirection == LAYOUT_DIRECTION_RTL) -spare else spare) * (1f - opacity)
+        val shift = if (labelled) initial + (offset - initial) * p else (offset + slide) * smooth(reveal / .4f)
         part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f, 1f)
-        if (reveal == 0f) return
-        // The trailing half of the capsule is free even when the icon is
-        // centered. Use that space to avoid a tiny first frame of lettering.
-        val scale = (1f + reveal) * .5f
+        if (opacity == 0f) return
         val endX = label.x + label.width * .5f - target.width * .5f
         val lx = if (labelled) {
             val startX = startLabel.x + startLabel.width * .5f - source.width * .5f
             startX + (endX - startX) * p
-        } else endX * reveal + kotlin.math.sign(endX) * (icon.width * .5f + label.width * .25f) * (1f - reveal)
-        part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, reveal * label.alpha)
+        } else endX + slide
+        part(label, cx + lx - label.width * .5f, cy - label.height * .5f, 1f, 1f, opacity * label.alpha)
     }
 
     override fun dispatchDraw(canvas: Canvas) {

@@ -71,7 +71,9 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             val minutes = list.sumOf { it.getInt("minutes") }
             body.add(row().apply {
                 tag = if (date == tomorrow) "tomorrow" else date
-                pad(0, 6)
+                // Keep the full date target, with the label 5dp closer to
+                // its first task. Neither control extends into the other.
+                setPadding(0, dp(6) + dp(5), 0, dp(6) - dp(5))
                 actionTarget(radius = Design.fieldRadius) { open(date, null) }
                 if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 val count = if (list.size == 1) "1 task" else "${list.size} tasks"
@@ -95,7 +97,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             }, gap = if (compactHeight || body.childCount == 1) 0 else 6)
             body.add(column().apply {
                 for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
-                    add(taskRow(date, key, task).apply {
+                    add(taskRow(date, key, task, first = index == 0).apply {
                         bindTaskSeparator(host, titleLabel, last = index == list.lastIndex)
                     }, gap = if (index == 0) 0 else Design.rowGap)
                 }
@@ -104,7 +106,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         if (focus != null) body.findViewWithTag<View>(focus)?.requestFocus()
     }
 
-    private fun taskRow(date: LocalDate, key: String, task: JSONObject): DetailRow = with(host) {
+    private fun taskRow(date: LocalDate, key: String, task: JSONObject, first: Boolean): DetailRow = with(host) {
         val id = task.getString("id")
         val title = task.getString("title")
         val time = if (task.isNull("minute")) null else clockText(LocalTime.ofSecondOfDay(task.getInt("minute") * 60L))
@@ -124,7 +126,10 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             minimumHeight = taskRowHeight(details.isNotEmpty())
             gravity = Gravity.CENTER_VERTICAL
             val vertical = dp(if (compactHeight) 6 else 10)
-            setPaddingRelative(dp(4) * 2 + dp(Design.mobileTarget), vertical, dp(Design.groupInset), vertical)
+            // Move the first title closer to its date without changing row
+            // height, separator position or the bounds of either target.
+            val lift = if (first) dp(6) else 0
+            setPaddingRelative(dp(4) * 2 + dp(Design.mobileTarget), vertical - lift, dp(Design.groupInset), vertical + lift)
             detail.setTextColor(Design.taskDetail(dark))
             bind(title, details)
             titleLabel.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
