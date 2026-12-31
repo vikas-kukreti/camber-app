@@ -653,6 +653,9 @@
                 print("Focus: sidebar", ClockRenderProbe.sidebarFocus as Any, "page", ClockRenderProbe.focusedPage as Any,
                       "date", ClockRenderProbe.dateActionFocused, "group", ClockRenderProbe.groupFocus as Any,
                       "responder", NSApp.keyWindow?.firstResponder as Any)
+                print("Capture: inline", ClockRenderProbe.inlineEntry, "focused", ClockRenderProbe.captureFocused,
+                      "last prompt:", ClockRenderProbe.captureLabel, "field:", ClockRenderProbe.captureField,
+                      "header height:", ClockRenderProbe.headerHeight, "draft empty:", ClockRenderProbe.draft.isEmpty)
                 for window in NSApp.windows {
                     print(type(of: window), window.title, window.isVisible, window.isMiniaturized, window.isKeyWindow)
                 }
@@ -1176,20 +1179,32 @@
             checkSidebar(size: .accessibility5)
             precondition(window.frame.width == 560 && ClockRenderProbe.selectedTab == Destination.day.rawValue)
             func check(_ name: String, label: String, dark: Bool) async {
-                await waitFor { ClockRenderProbe.page == destination.wrappedValue && !ClockRenderProbe.captureFocused }
+                await waitFor {
+                    ClockRenderProbe.page == destination.wrappedValue &&
+                    !ClockRenderProbe.captureFocused && !ClockRenderProbe.inlineEntry
+                }
+                let closedHeight = ClockRenderProbe.headerHeight
+                print("Requesting enlarged capture:", label, "closed header height:", closedHeight)
                 NotificationCenter.default.post(name: .newTaskRequest, object: nil)
-                await waitFor { ClockRenderProbe.captureLabel == label && ClockRenderProbe.captureFocused }
+                await waitFor {
+                    ClockRenderProbe.inlineEntry && ClockRenderProbe.captureFocused && ClockRenderProbe.captureLabel == label
+                }
                 await capturePlan("prompt-enlarged-\(name)", dark ? .darkAqua : .aqua, settle: 280)
                 checkSidebar(size: .accessibility5)
                 let field = ClockRenderProbe.captureField
                 let text = ClockRenderProbe.capturePrompt
                 print("Enlarged capture:", label, text, "field:", field)
+                precondition(ClockRenderProbe.inlineEntry && ClockRenderProbe.captureFocused)
                 precondition(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
                 precondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
                 precondition(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
                 precondition(field.maxX <= DesktopLayout(width: window.frame.width).content + 1)
                 sendEscape()
-                await waitFor { !ClockRenderProbe.captureFocused }
+                // Focus can leave before the outgoing field finishes collapsing.
+                await waitFor {
+                    !ClockRenderProbe.captureFocused && !ClockRenderProbe.inlineEntry &&
+                    abs(ClockRenderProbe.headerHeight - closedHeight) <= 1
+                }
             }
             destination.wrappedValue = .inbox
             await check("inbox", label: Design.addToInbox, dark: false)
@@ -1200,6 +1215,8 @@
             for (month, day, name) in [(9, 30, "date"), (1, 9, "jan-9")] {
                 let date = Calendar.current.date(from: DateComponents(year: year, month: month, day: day))!
                 ClockRenderProbe.navigation.send(.reveal(date))
+                // The overview and the selected agenda share the same destination.
+                await waitForUpcomingFocus(day: date.day)
                 await check(name, label: Design.captureLabel(day: date.day, selected: true), dark: month == 1)
                 ClockRenderProbe.navigation.send(.back)
                 await waitFor { ClockRenderProbe.detailDay == nil && upcoming.wrappedValue.selected == nil }
