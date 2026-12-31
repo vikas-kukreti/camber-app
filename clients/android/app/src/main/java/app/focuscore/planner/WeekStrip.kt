@@ -90,7 +90,7 @@ internal class WeekStrip(
     private var pageFraction = 0f
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chooseDate = with(host) {
-        textButton("Choose date", action = ::showDateList).apply {
+        textButton(Design.chooseDate, action = ::showDateList).apply {
             leading(R.drawable.calendar, accent)
             visibility = GONE
         }
@@ -131,7 +131,7 @@ internal class WeekStrip(
     }
 
     private fun showDateList() {
-        val sheet = ActionSheet(host, "Choose date")
+        val sheet = ActionSheet(host, Design.chooseDate)
         val start = if (expanded) first else weekStart
         repeat(if (expanded) 42 else 7) { index ->
             val day = start.plusDays(index.toLong())

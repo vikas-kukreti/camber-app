@@ -31,6 +31,7 @@
   "metrics": {
     "dayTitle": 34,
     "pageTitle": 30,
+    "desktopHeadingSize": 24,
     "emptyTitle": 28,
     "summaryTitle": 20,
     "sectionTitle": 16,
@@ -69,7 +70,8 @@
   },
   "components": {
     "backdrop": {
-      "barCanvasPercent": 50
+      "headerCanvasPercent": 50,
+      "barCanvasPercent": 25
     },
     "action": {
       "actionLabelSize": 15
@@ -115,6 +117,7 @@
     "openFailed": "Couldn’t open your plan.",
     "retry": "Try again",
     "addTask": "Add task",
+    "chooseDate": "Choose date",
     "showMonth": "Show month",
     "showWeek": "Show week",
     "searchTasks": "Search open tasks",

@@ -627,10 +627,11 @@ def check_gesture_backdrop():
     find("Open Tomorrow: Idle deadline")
     width, height = device.window_size()
     _, top, _, bottom = find("Open Progress")
-    # Start just beneath the dock's 5dp padding. Leave the gap
-    # above the gesture inset in the sample so a seam there fails the test.
-    sample_top = bottom + round((bottom - top) * 7 / 48)
-    assert height - sample_top > 12
+    # The dock has 5dp padding, then a 10dp gap to the system inset.
+    dp = (bottom - top) / 48
+    sample_top = bottom + round(7 * dp)
+    inset = height - bottom - round(15 * dp)
+    assert inset > 12
     samples = []
     for name in ("safe-area", "safe-area-scrolled"):
         if samples:
@@ -638,16 +639,18 @@ def check_gesture_backdrop():
         capture(name)
         assert find("Expand timer") == timer
         with Image.open(out / f"{name}.png") as image:
-            band = image.crop((width // 8, sample_top, width * 3 // 10, height - 2)).convert("L")
+            band = image.crop((width // 8, sample_top, width * 3 // 10, height)).convert("L")
             samples.append(band)
-            # A hard join at the gesture inset or unfiltered text will leave
-            # an abrupt change in adjacent scan lines.
-            top = band.crop((0, 0, band.width, band.height - 1))
-            bottom = band.crop((0, 1, band.width, band.height))
-            assert ImageChops.difference(top, bottom).getextrema()[1] < 6, name
+            # Rows stay sharp. Even the strongest stroke must approach the
+            # canvas as it passes under the gesture handle.
+            canvas = 255 if image.convert("L").getpixel((2, height // 2)) > 128 else 0
+            for d in range(inset):
+                line = band.crop((0, band.height - d - 1, band.width, band.height - d))
+                limit = 255 * d / (inset - 2) + 2
+                assert max(abs(value - canvas) for value in line.getextrema()) <= limit, (name, d)
     delta = ImageChops.difference(*samples)
-    edge = delta.crop((0, delta.height - 10, delta.width, delta.height))
-    assert sum(edge.histogram()[1:]) > .10 * edge.width * edge.height, "Backdrop stopped at gesture inset"
+    edge = delta.crop((0, delta.height - inset, delta.width, delta.height))
+    assert edge.getextrema()[1] > 2, "Rows stopped at gesture inset"
     # Move the first task behind the heading as well as the bottom controls.
     shell("input", "swipe", width // 2, height // 2, width // 2, height // 4, 950)
     capture("safe-area-header")
@@ -1115,13 +1118,15 @@ def long_agenda():
             with Image.open(out / f"{name}.png") as image:
                 if high:
                     check_bars(image, True)
+                    gap = image.crop((width // 4, add[3] + 2, width // 2, dock[1] - round(5 * dp) - 2))
+                    assert gap.convert("L").getextrema() == (0, 0), "High contrast left the control gap clear"
                 else:
                     # Sample away from status icons, the camera and the gesture handle.
                     pixels = image.convert("RGB")
                     r, g, b = pixels.getpixel((width // 3, 3))
                     assert g > r and g > b, (name, r, g, b)
-                    edge = pixels.getpixel((width // 4, height - 3))
-                    assert edge != ((0, 0, 0) if mode == "yes" else (255, 255, 255)), (name, edge)
+                    edge = pixels.getpixel((width // 4, height - 1))
+                    assert edge == ((0, 0, 0) if mode == "yes" else (255, 255, 255)), (name, edge)
                 for bounds in (heading, dock, add):
                     # A blurred foreground loses the steep edges of the symbols.
                     ink = image.crop(bounds).convert("L")
@@ -1148,6 +1153,36 @@ def long_agenda():
                 last = find("Start Write project brief")
                 assert last == previous[1], (theme, previous, last)
                 assert last[3] + 16 * dp <= add[1] and find("Open Progress") == dock
+                # Compare the same letters of "Sort receipts" in the gap and
+                # in plain view. Measure the actual scroll delta, including slop.
+                end_shift = anchor - settled_row_top()
+                left, top, right, bottom = find("Sort receipts", ("text",))
+                # Gesture and three-button navigation put the dock at different heights.
+                target = add[3] + round(5 * dp)
+                scroll_to(end_shift + (top + bottom) // 2 - target)
+                name = f"agenda-{theme}-gap"
+                capture(name)
+                dy = end_shift - (anchor - settled_row_top())
+                y1 = max(add[3] + 2, top + dy)
+                y2 = min(dock[1] - round(5 * dp) - 2, bottom + dy)
+                assert y2 > y1, (name, top, bottom, dy, y1, y2)
+                with Image.open(out / f"{name}.png") as live, Image.open(out / f"agenda-{theme}-end.png") as end:
+                    gap = live.crop((left, y1, right, y2)).convert("L")
+                    clear = end.crop((left, y1 - dy, right, y2 - dy)).convert("L")
+                    low, high = clear.getextrema()
+                    assert high - low > 100, (name, low, high)
+                    assert ImageChops.difference(gap, clear).getextrema()[1] <= 2, name
+                    # The last 15dp after the tab hit target are dock padding
+                    # and a clear gap. Only the actual system inset fades.
+                    start = dock[3] + round(15 * dp)
+                    canvas = 0 if theme == "dark" else 255
+                    for y in range(start - 8, height):
+                        fraction = max(0, (y + .5 - start) / (height - start - .5))
+                        for x in range(width * 30 // 100, width * 35 // 100, 3):
+                            raw = end.getpixel((x, y - dy))[0]
+                            expected = raw + (canvas - raw) * fraction
+                            actual = live.getpixel((x, y))[0]
+                            assert abs(actual - expected) < 4, (name, x, y, raw, actual, expected)
     finally:
         for key, value in saved.items():
             if value == "null":
@@ -1159,6 +1194,30 @@ def long_agenda():
 def date_label(offset):
     day = date.fromisoformat(shell("date", "+%F")) + timedelta(days=offset)
     return day.strftime("%A, %B %-d, %Y")
+
+
+def check_upcoming_list():
+    find("Choose date", ("content-desc",))
+    tree = ET.fromstring(device.dump_hierarchy())
+    for node in tree.iter("node"):
+        description = node.get("content-desc", "")
+        assert description not in ("Previous week", "Next week", "Previous month", "Next month")
+        assert not description.endswith((", Show month", ", Show week"))
+        assert not re.fullmatch(r"\w+, \w+ \d+, \d{4}", description)
+
+
+def open_date_picker():
+    check_upcoming_list()
+    tap("Choose date")
+    find(".*, Show week", ("content-desc",))
+    find("Cancel", ("content-desc",))
+    find(date_label(1))
+    tree = ET.fromstring(device.dump_hierarchy())
+    days = [node for node in tree.iter("node") if node.get("package") == package
+            and re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
+    assert len(days) == 42 and not any(node.get("selected") == "true" for node in days)
+    assert not any(node.get("text") == "No upcoming tasks" or
+                   node.get("content-desc", "").startswith("Open Tomorrow") for node in tree.iter("node"))
 
 
 def calendar_pull(predictive=False):
@@ -1188,6 +1247,8 @@ def calendar_pull(predictive=False):
     tap("Open Upcoming")
     check_tab("Upcoming")
     find("Add to tomorrow")
+    open_date_picker()
+    capture("date-picker-month" if not predictive else "back-date-picker-month")
     tap(date_label(1))
     find("All upcoming")
     chosen, bounds = check("date-week", 7)
@@ -1220,6 +1281,7 @@ def calendar_pull(predictive=False):
         find("Nothing planned for .*")
         edge_back()
         find("Add to tomorrow")
+        check_upcoming_list()
         check_tab("Upcoming")
         edge_back()
         check_tab("Today")
@@ -1230,6 +1292,7 @@ def calendar_pull(predictive=False):
     else:
         tap("All upcoming")
         find("Add to tomorrow")
+        check_upcoming_list()
         tap("Open Today")
     check_tab("Today")
     find("Start Write project brief")
@@ -1541,7 +1604,7 @@ def timer_tabs():
     assert find("Your inbox is clear") == inbox
     swipe_tab("Upcoming")
     find("No upcoming tasks")
-    find(".*, Show month", ("content-desc",))
+    check_upcoming_list()
     check_player()
     tap("Timer options")
     tap("Add to tomorrow")
@@ -1808,8 +1871,18 @@ def scenario():
     find("Task completed")
     tap("Undo")
     find("Start Write project brief")
-    # Browsing weeks leaves the grouped agenda and its capture date intact.
+    # Browsing replaces the list without changing its capture destination.
     tap("Open Upcoming")
+    open_date_picker()
+    tap("Next month")
+    find("Add to tomorrow")
+    tap("Cancel")
+    check_upcoming_list()
+    open_date_picker()
+    shell("input", "keyevent", "BACK")
+    open_date_picker()
+    tap(".*, Show week")
+    find(".*, Show month")
     day = find(r"(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, .*", ("content-desc",))
     width = int(shell("wm", "size").split()[-1].split("x")[0])
     y = (day[1] + day[3]) // 2
@@ -1826,6 +1899,8 @@ def scenario():
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
     find(date_label(1))
     find("Add to tomorrow")
+    shell("input", "keyevent", "BACK")
+    check_upcoming_list()
     tap("Open Inbox")
     find("Your inbox is clear")
     capture("09-inbox")
@@ -1901,6 +1976,8 @@ def scenario():
     find("Complete Plan summer trip")
     find("Start Write project brief")
     tap("Open Upcoming")
+    open_date_picker()
+    tap(".*, Show week")
     find(".*, Show month")
     if not device(description=date_label(7)).exists:
         tap("Next week")
@@ -1944,7 +2021,14 @@ def scenario():
     assert not device(description="Plan tomorrow").exists
     find("Open .*: Plan summer trip")
     find("Add to tomorrow", role="android.widget.ImageButton")
+    check_upcoming_list()
     capture("upcoming-filled")
+    tap("Open .*?, .*?, 1 task.*")
+    find("All upcoming")
+    find("Complete Plan summer trip")
+    capture("upcoming-day")
+    tap("All upcoming")
+    check_upcoming_list()
     tap("Open .*: Plan summer trip")
     find("Complete Plan summer trip")
     tap("Open Today")

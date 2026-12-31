@@ -155,6 +155,7 @@ internal fun Agenda.compactPlayer(
         else task?.getString("title") ?: session.getString("title")
     val note = task?.optString("resumeNote").orEmpty()
     val contextLine = note.ifBlank { task?.nextStepTitle().orEmpty() }
+    if (clock.hideDigits || !compactHeight && contextLine.isNotBlank()) addOnAttachStateChangeListener(privateContent)
     val target = Design.mobileTarget
     val status = session.phaseLabel(clock.hideDigits)
     val caption = label(title, Design.taskTitle).apply {

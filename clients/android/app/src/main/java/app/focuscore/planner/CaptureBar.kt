@@ -49,6 +49,7 @@ internal class CaptureBar(
     }
     private val send = host.iconButton(R.drawable.submit, "Save task", host.actionFill, Color.WHITE, ::submit)
     private val hint = host.textButton("") { destination?.let(::openEditor) }.apply {
+        background = host.floatingSurface(host.card, Design.mobileTarget / 2, 222)
         textSize = Design.metadata.toFloat()
         maxLines = 2
         ellipsize = android.text.TextUtils.TruncateAt.END
