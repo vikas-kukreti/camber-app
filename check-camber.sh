@@ -1,10 +1,10 @@
 #!/bin/bash
-# After c144-beforemenu.py, the macOS build, and signing on a disposable runner.
+# After c144-beforecompare.py, the macOS build, and signing on a disposable runner.
 set -euo pipefail
 umask 077
 out="${RUNNER_TEMP:?}/menu-test"
 mkdir -p "$out"
-exec > >(tee "$out/camber.log") 2>&1
+exec > >(tee "$out/compare.log") 2>&1
 if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted || $(uname -s) != Darwin ]]; then
     echo "INCONCLUSIVE: requires an isolated macOS Actions desktop"
     exit 0
@@ -77,14 +77,22 @@ func run() async throws {
         throw Inconclusive("Camber process unavailable")
     }
     let data = read("buttons").split(separator: " ").compactMap { Double($0) }
-    guard data.count == 4, !camber.isTerminated else { throw Inconclusive("Camber status or plan not ready") }
-    let target = CGPoint(x: data[0], y: data[1])
-    let planID = Int(data[3])
-    guard screen.frame.contains(target), target.y > 1, target.y < NSStatusBar.system.thickness + 2,
-          data[2] >= (mode == "ticking" ? 65 : 12),
-          info(planID)?[kCGWindowOwnerPID as String] as? Int == Int(pid) else {
-        throw Inconclusive("invalid Camber status item or plan ID")
+    guard data.count == 10, !camber.isTerminated else { throw Inconclusive("Camber status or plan not ready") }
+    var targets = [CGPoint]()
+    for i in [0, 3, 6] {
+        let p = CGPoint(x: data[i], y: data[i+1])
+        guard screen.frame.contains(p), p.y > 1, p.y < NSStatusBar.system.thickness + 2,
+              data[i+2] >= 12, targets.allSatisfy({ abs($0.x - p.x) > 12 }) else {
+            throw Inconclusive("Camber comparison status targets hidden or overlapping")
+        }
+        targets.append(p)
     }
+    let planID = Int(data[9])
+    guard camber.activationPolicy == .regular,
+          info(planID)?[kCGWindowOwnerPID as String] as? Int == Int(pid) else {
+        throw Inconclusive("invalid Camber policy or plan ID")
+    }
+    print("Camber pid=\(pid) regular policy; SwiftUI, attached, manual: \(targets)")
     let (plan, visible) = try geometry(planID)
     let left = plan.minX - area.minX, right = area.maxX - plan.maxX
     let gap = max(left, right)
@@ -96,7 +104,6 @@ func run() async throws {
     marker.title = "Marker"
     marker.backgroundColor = .systemGreen
     marker.makeKeyAndOrderFront(nil)
-    NSApp.activate(ignoringOtherApps: true)
     await pause(850)
     let center = NSPoint(x: marker.frame.midX, y: marker.frame.midY)
     let original = CGPoint(x: center.x, y: height - center.y)
@@ -128,26 +135,18 @@ func run() async throws {
         if on && delta < 3 && planOn && moved < 3 { return hit ? "stationary" : "lost-hit-only" }
         return "ambiguous"
     }
-    func isFront(_ own: Bool) -> Bool {
-        own ? camber.isActive && !NSApp.isActive : NSApp.isActive && !camber.isActive
+    func markerFront() -> Bool {
+        NSApp.isActive && !camber.isActive && camber.activationPolicy == .regular
     }
-    func foreground(_ own: Bool) async throws {
-        if own {
-            _ = camber.activate(options: [.activateIgnoringOtherApps])
-        } else {
-            marker.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-        }
-        await pause(850)
-        if !isFront(own) {
-            let point = own ? CGPoint(x: plan.minX + 105, y: plan.minY + 14) : original
-            let local = NSPoint(x: point.x, y: height - point.y)
-            if NSWindow.windowNumber(at: local, belowWindowWithWindowNumber: 0) == (own ? planID : markerID) {
-                try click(point)
-                await pause(500)
+    func foreground() async throws {
+        if !markerFront() {
+            guard NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0) == markerID else {
+                throw Inconclusive("cannot target the marker")
             }
+            try click(original)
+            await pause(850)
         }
-        guard try sample("before") == "stationary", isFront(own) else {
+        guard try sample("before") == "stationary", markerFront(), read("tracking") != "open" else {
             throw Inconclusive("foreground or marker geometry unconfirmed")
         }
         try checkWallpaper()
@@ -165,12 +164,8 @@ func run() async throws {
             throw Inconclusive("\(name) close after one click unconfirmed")
         }
         if b == "displaced" || b == "lost-hit-only" {
-            // Show Desktop itself can temporarily cover the wallpaper hit target.
-            do { try checkWallpaper(); try click(wallClick) }
-            catch {
-                marker.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
-            }
+            try checkWallpaper()
+            try click(wallClick)
             await pause(950)
             guard try sample(name + " restored") == "stationary" else {
                 throw Inconclusive("marker did not return after reveal")
@@ -179,33 +174,39 @@ func run() async throws {
         return b
     }
 
-    for own in [false, true] {
-        let name = own ? "Camber-front" : "marker-front"
-        print("=== \(mode) \(name) ===")
-        try await foreground(own)
-        let control = try await measure("bare")
-        print("CONTROL \(mode) \(name) bare=\(control)")
-        var results = [String]()
-        for trial in 1...2 {
-            try await foreground(own)
-            guard read("tracking") != "open" else { throw Inconclusive("menu already tracking") }
-            try click(target)
-            await pause(1450)
-            let beforeDismissal = try sample("\(name) menu \(trial) open")
-            guard read("tracking") == "open", isFront(own), beforeDismissal == "stationary" else {
-                throw Inconclusive("\(name) Camber tracking or foreground unconfirmed")
-            }
-            let result = try await measure("menu \(trial)", dismissing: true)
-            results.append(result)
+    func control(_ name: String) async throws {
+        try await foreground()
+        let result = try await measure(name)
+        print("CONTROL \(name)=\(result)")
+        guard result == "displaced" else {
+            throw Inconclusive("\(name) could not verify wallpaper reveal")
         }
-        try await foreground(own)
-        let repeatControl = try await measure("bare-repeat")
-        let summary = "\(mode) \(name) bare=\(control) menu=\(results.joined(separator: ",")) bare-repeat=\(repeatControl)"
-        guard control == "displaced", repeatControl == control, !summary.contains("lost-hit-only") else {
-            throw Inconclusive("\(summary); reveal disabled or movement not observable")
-        }
-        print("MEASURED \(summary)")
     }
+    func trial(_ name: String, _ target: CGPoint) async throws -> String {
+        print("=== idle marker-front \(name) ===")
+        try await foreground()
+        try click(target)
+        await pause(1450)
+        let before = try sample("\(name) open")
+        guard read("tracking") == "open", markerFront(), before == "stationary" else {
+            throw Inconclusive("\(name) menu tracking or foreground unconfirmed")
+        }
+        let result = try await measure(name, dismissing: true)
+        guard result == "displaced" || result == "stationary" else {
+            throw Inconclusive("\(name) movement unconfirmed")
+        }
+        print("RESULT \(name)=\(result)")
+        return result
+    }
+    try await control("bare")
+    let real = try await trial("SwiftUI", targets[0])
+    let attached = try await trial("NSStatusItem.menu", targets[1])
+    try await control("bare-repeat")
+    print("MEASURED idle marker-front bare=displaced SwiftUI=\(real) NSStatusItem.menu=\(attached) bare-repeat=displaced")
+    fflush(stdout)
+    let manual = try await trial("NSMenu.popUp", targets[2])
+    try await control("bare-final")
+    print("MEASURED idle marker-front bare-repeat=displaced NSMenu.popUp=\(manual) bare-final=displaced")
 }
 
 let app = NSApplication.shared
@@ -225,7 +226,7 @@ import os, plistlib, subprocess as sp, sys
 root = Path(sys.argv[1])
 app = Path("clients/apple/build/Build/Products/Release/Camber.app/Contents").resolve()
 meta = plistlib.loads((app/"Info.plist").read_bytes())
-if meta.get("CFBundleIdentifier") != "app.focuscore.cambermenu.c144":
+if meta.get("CFBundleIdentifier") != "app.focuscore.cambercompare.c144":
     sys.exit("Refusing to launch a non-diagnostic Camber build")
 binary = app/"MacOS"/"Camber"
 print("Camber diagnostic", meta.get("CFBundleShortVersionString"), meta.get("CFBundleVersion"), flush=True)
@@ -234,21 +235,18 @@ try:
            cwd=root, check=True, timeout=90)
 except (sp.CalledProcessError, sp.TimeoutExpired):
     sys.exit("INCONCLUSIVE: could not build Marker")
-for mode in ("idle", "ticking"):
-    print(f"\n=== {mode} ===", flush=True)
-    cwd = root/mode
-    cwd.mkdir()
-    env = dict(os.environ, C144_DIR=str(cwd), C144_MODE=mode)
-    with sp.Popen([binary], cwd=cwd, env=env) as probe:
-        try:
-            result = sp.run([root/"Marker", mode, str(probe.pid)], cwd=cwd, timeout=70)
-            if result.returncode or probe.poll() is not None:
-                print(f"INCONCLUSIVE {mode}: process exited unexpectedly", flush=True)
-        except sp.TimeoutExpired:
-            print(f"INCONCLUSIVE {mode}: 70s timeout", flush=True)
-        finally:
-            if probe.poll() is None:
-                probe.terminate()
-                try: probe.wait(timeout=2)
-                except sp.TimeoutExpired: probe.kill()
+cwd = root/"idle"
+cwd.mkdir()
+with sp.Popen([binary], cwd=cwd, env=dict(os.environ, C144_DIR=str(cwd))) as probe:
+    try:
+        result = sp.run([root/"Marker", "idle", str(probe.pid)], cwd=cwd, timeout=70)
+        if result.returncode or probe.poll() is not None:
+            print("INCONCLUSIVE: process exited unexpectedly", flush=True)
+    except sp.TimeoutExpired:
+        print("INCONCLUSIVE: 70s timeout", flush=True)
+    finally:
+        if probe.poll() is None:
+            probe.terminate()
+            try: probe.wait(timeout=2)
+            except sp.TimeoutExpired: probe.kill()
 PY

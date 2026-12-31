@@ -91,6 +91,11 @@
         static var captureField: CGRect { composerFrames["name"] ?? .zero }
         static var composerPanel: MacComposer.Panel?
         static var composerChoice: MacComposer.Panel?
+        static var composerField: MacComposer.Field?
+        static var composerTask: Item?
+        static var composerDateLabel = ""
+        static var composerEstimate: String?
+        static var rejectedEstimates = 0
         static var addFocused = false
         static var captureLabel = ""
         static var featuredCaption = CGRect.zero
@@ -699,6 +704,10 @@
                 print("Composer:", ClockRenderProbe.composerOpen, "focused", ClockRenderProbe.captureFocused,
                       "last prompt:", ClockRenderProbe.captureLabel, "field:", ClockRenderProbe.captureField,
                       "header height:", ClockRenderProbe.headerHeight, "draft empty:", ClockRenderProbe.draft.isEmpty)
+                print("Composer options: panel", ClockRenderProbe.composerPanel as Any, "choice", ClockRenderProbe.composerChoice as Any,
+                      "input", ClockRenderProbe.composerField as Any, "date label", ClockRenderProbe.composerDateLabel,
+                      "estimate", ClockRenderProbe.composerEstimate as Any, "task", ClockRenderProbe.composerTask as Any,
+                      "frames", ClockRenderProbe.composerFrames)
                 for window in NSApp.windows {
                     print(type(of: window), window.title, window.isVisible, window.isMiniaturized, window.isKeyWindow)
                 }
@@ -879,11 +888,76 @@
             }
             precondition(abs(ClockRenderProbe.captureField.minX - card.minX - 20) <= 1)
             precondition(abs(frames["submit"]!.midY - ClockRenderProbe.captureField.midY) <= 1)
+            if extras.contains("Subtasks") {
+                let notes = frames["Notes"]!, steps = frames["Subtasks"]!, prompt = frames["stepsPrompt"]!
+                print("Composer details alignment: notes", notes, "steps", steps, "placeholder", prompt)
+                precondition(notes.minX == steps.minX && notes.width == steps.width && steps.contains(prompt))
+                precondition(abs(prompt.minX - steps.minX - 10) <= 1 && abs(prompt.minY - steps.minY - 10) <= 1)
+            }
         }
 
         func clickComposer(_ key: String) {
             guard let frame = ClockRenderProbe.composerFrames[key] else { preconditionFailure("Missing \(key)") }
-            click(NSPoint(x: frame.midX, y: window.frame.height - frame.midY))
+            let point = NSPoint(x: frame.midX, y: window.frame.height - frame.midY)
+            print("Composer click:", key, point, "frame:", frame)
+            click(point)
+        }
+
+        func composerEditor(_ input: MacComposer.Field, line: Int = #line) async -> NSTextView {
+            let key = input == .notes ? "Notes" : "Subtasks"
+            await waitFor({
+                guard ClockRenderProbe.composerField == input, !ClockRenderProbe.captureFocused,
+                      let box = ClockRenderProbe.composerFrames[key],
+                      let editor = window.firstResponder as? NSTextView, editor.window === window,
+                      !editor.isFieldEditor, !editor.visibleRect.isEmpty else { return false }
+                let rect = editor.convert(editor.visibleRect, to: nil)
+                return box.contains(CGPoint(x: rect.midX, y: window.frame.height - rect.midY))
+            }, line: line)
+            let editor = window.firstResponder as! NSTextView
+            print("Composer editor:", input, "selection:", editor.selectedRange(), "visible:", editor.visibleRect)
+            return editor
+        }
+
+        func checkEnlargedDetails() async {
+            let frames = ClockRenderProbe.composerFrames
+            let submit = frames["submit"]!
+            sendKey("p", 35)
+            await waitFor { ClockRenderProbe.draft == "p" }
+            clickComposer("details")
+            await waitFor { ClockRenderProbe.composerPanel == .details }
+            let notes = await composerEditor(.notes)
+            await capturePlan("composer-details-enlarged", .aqua)
+            checkComposer(["Notes"])
+            let viewport = ClockRenderProbe.composerFrames["options"]!
+            let steps = ClockRenderProbe.composerFrames["Subtasks"]!
+            precondition(steps.maxY > viewport.maxY && viewport.contains(ClockRenderProbe.composerFrames["Notes"]!))
+            // Follow the focused editor to its form, avoiding both the native
+            // text scroller inside Notes and the plan beneath the composer.
+            let ancestors = sequence(first: notes as NSView, next: { $0.superview })
+            guard let form = ancestors.compactMap({ $0 as? NSScrollView }).first(where: {
+                abs($0.bounds.height - viewport.height) <= 1 && $0.documentView != nil
+            }) else { preconditionFailure("No scrolling Details form") }
+            let clip = form.contentView
+            let end = edgeOffset(form, top: false)
+            print("Composer scroll:", clip.bounds.origin, "→", end, "viewport:", viewport, "Subtasks:", steps)
+            clip.scroll(to: end)
+            form.reflectScrolledClipView(clip)
+            await waitFor { viewport.contains(ClockRenderProbe.composerFrames["Subtasks"]!) }
+            checkComposer(["Subtasks"])
+            clickComposer("Subtasks")
+            let editor = await composerEditor(.steps)
+            let titles = ["Read draft", "Check dates", "Send feedback"]
+            editor.insertText(titles.joined(separator: "\n"), replacementRange: editor.selectedRange())
+            await waitFor { ClockRenderProbe.composerTask?.subtasks.map(\.title) == titles }
+            await capturePlan("composer-details-enlarged-bottom", .aqua, settle: 260)
+            let box = ClockRenderProbe.composerFrames["Subtasks"]!
+            print("Composer scrolled: Subtasks", box, "editor:", editor.visibleRect, "submit", submit)
+            precondition(viewport.contains(box) && editor.string == titles.joined(separator: "\n"))
+            precondition(ClockRenderProbe.composerFrames["submit"] == submit && submit.maxY < viewport.minY)
+            sendEscape()
+            await waitFor { ClockRenderProbe.composerPanel == nil && ClockRenderProbe.composerChoice == .details }
+            precondition(ClockRenderProbe.composerOpen)
+            await capturePlan("composer-details-chip-focus", .aqua, settle: 240)
         }
 
         // Use the actual hit view at the height of the native window buttons.
@@ -1085,6 +1159,34 @@
                     }
                     let submit = frames["submit"]!
                     let scale = CGFloat(width) / target.frame.width
+                    if name == "composer-details" || name == "composer-details-enlarged" {
+                        // Empty native scrollers used to draw a gray thumb
+                        // inside the field even when there was no overflow.
+                        for key in name == "composer-details" ? ["Notes", "Subtasks"] : ["Notes"] {
+                            let box = frames[key]!
+                            let y = Int(box.midY * scale)
+                            let strip = (6...30).map { dx in
+                                let x = Int((box.maxX - CGFloat(dx)) * scale)
+                                return Int(pixels[4 * (y * width + x)])
+                            }
+                            print("Composer empty \(key) trailing edge:", strip.min()!, strip.max()!)
+                            precondition(strip.max()! - strip.min()! <= 4)
+                        }
+                    }
+                    if name == "composer-details-enlarged-bottom" {
+                        // The fixture has exactly three short lines. Sample
+                        // each inside the box, clear of its focus ring and caret.
+                        let content = frames["Subtasks"]!.insetBy(dx: 10, dy: 10)
+                        let line = content.height / 3
+                        for index in 0..<3 {
+                            let region = CGRect(x: content.minX, y: content.minY + CGFloat(index) * line + 4,
+                                                width: 110, height: line - 8)
+                            let contrast = textContrast(pixels, width: width, height: height, window: target.frame.size,
+                                                        frame: region, dark: dark)
+                            print("Composer enlarged subtask line", index + 1, "contrast:", contrast)
+                            precondition(contrast >= 4.5)
+                        }
+                    }
                     var green = 0
                     for y in max(0, Int(submit.minY * scale))..<min(height, Int(submit.maxY * scale)) {
                         for x in max(0, Int(submit.minX * scale))..<min(width, Int(submit.maxX * scale)) {
@@ -1289,20 +1391,16 @@
                 precondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
                 precondition(abs(ClockRenderProbe.headerHeight - closedHeight) <= 1)
                 if name == "inbox" {
-                    clickComposer("details")
-                    await waitFor { ClockRenderProbe.composerPanel == .details }
-                    await capturePlan("composer-details-enlarged", .aqua)
-                    checkComposer(["Notes"])
-                    clickComposer("Notes")
-                    await waitFor { !ClockRenderProbe.captureFocused }
-                    sendEscape()
-                    await waitFor { ClockRenderProbe.composerPanel == nil && ClockRenderProbe.composerChoice == .details }
-                    precondition(ClockRenderProbe.composerOpen)
+                    await checkEnlargedDetails()
                 }
                 sendEscape()
                 await waitFor {
                     !ClockRenderProbe.captureFocused && !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused &&
                     abs(ClockRenderProbe.headerHeight - closedHeight) <= 1
+                }
+                if name == "inbox" {
+                    ClockRenderProbe.navigation.send(.draft(""))
+                    await waitFor { ClockRenderProbe.draft.isEmpty }
                 }
             }
             destination.wrappedValue = .inbox
@@ -1512,32 +1610,72 @@
             checkComposer()
             let name = ClockRenderProbe.captureField
             let header = ClockRenderProbe.headerHeight
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!.day
+            func checkTomorrow(_ stage: String, line: Int = #line) {
+                let item = ClockRenderProbe.composerTask
+                print("Composer \(stage): expected", tomorrow, "chip", ClockRenderProbe.composerDateLabel, "draft", item as Any)
+                precondition(item?.day == tomorrow && ClockRenderProbe.composerDateLabel == "Tomorrow",
+                             "Composer changed destination at \(stage)", line: UInt(line))
+            }
             sendKey("z", 6)
             await waitFor { ClockRenderProbe.draft == "z" }
             clickComposer("date")
             await waitFor { ClockRenderProbe.composerPanel == .date }
             await capturePlan("composer-date", .darkAqua)
             checkComposer(["tomorrow", "inbox", "Date", "Time", "Repeat"])
+            precondition(ClockRenderProbe.composerDateLabel == Design.inbox)
             clickComposer("tomorrow")
+            // The synthetic release is queued. Wait for the real button action
+            // and the resulting chip update before Escape removes its panel.
+            await waitFor { ClockRenderProbe.composerTask?.day == tomorrow && ClockRenderProbe.composerDateLabel == "Tomorrow" }
+            checkTomorrow("after date click")
+            await capturePlan("composer-tomorrow", .darkAqua, settle: 210)
             sendEscape()
             await waitFor { ClockRenderProbe.composerPanel == nil && ClockRenderProbe.composerChoice == .date }
             precondition(ClockRenderProbe.composerOpen && ClockRenderProbe.captureField == name)
+            checkTomorrow("after date Escape")
             clickComposer("estimate")
             await waitFor { ClockRenderProbe.composerPanel == .estimate }
             await capturePlan("composer-estimate", .aqua)
             checkComposer(["preset-0", "preset-15", "preset-25", "preset-45", "preset-60", "Custom minutes"])
+            clickComposer("Custom minutes")
+            await waitFor { ClockRenderProbe.composerField == .minutes }
+            sendKey("0", 29)
+            await waitFor {
+                ClockRenderProbe.composerEstimate == "0" && ClockRenderProbe.composerFrames["estimateError"] != nil
+            }
+            let rejected = ClockRenderProbe.rejectedEstimates
+            clickComposer("submit")
+            await waitFor { ClockRenderProbe.rejectedEstimates > rejected && ClockRenderProbe.composerField == .minutes }
+            await capturePlan("composer-estimate-invalid", .aqua, settle: 250)
+            let validation = ClockRenderProbe.composerFrames["estimateError"]!
+            print("Composer inline estimate error:", validation)
+            precondition(ClockRenderProbe.composerFrames["options"]!.contains(validation) && !validation.isEmpty)
+            precondition(ClockRenderProbe.composerPanel == .estimate && !store.plan.tasks.contains { $0.title == "z" })
+            checkTomorrow("after invalid estimate")
             clickComposer("preset-25")
-            await waitFor { ClockRenderProbe.composerPanel == nil && ClockRenderProbe.captureFocused }
+            await waitFor {
+                ClockRenderProbe.composerPanel == nil && ClockRenderProbe.captureFocused &&
+                ClockRenderProbe.composerEstimate == "25" && ClockRenderProbe.composerTask?.minutes == 25
+            }
+            checkTomorrow("after estimate")
             clickComposer("details")
             await waitFor { ClockRenderProbe.composerPanel == .details }
+            let notes = await composerEditor(.notes)
             await capturePlan("composer-details", .aqua)
             checkComposer(["Notes", "Subtasks"])
             precondition(ClockRenderProbe.captureField == name && ClockRenderProbe.headerHeight == header)
-            clickComposer("Notes")
-            await waitFor { !ClockRenderProbe.captureFocused }
-            sendKey("n", 45)
+            precondition(window.firstResponder === notes && notes.selectedRange() == NSRange(location: 0, length: 0))
+            let note = "Share the draft with the team."
+            let steps = ["Check dates", "Send feedback"]
+            notes.insertText(note, replacementRange: notes.selectedRange())
+            await waitFor { ClockRenderProbe.composerTask?.notes == note }
             clickComposer("Subtasks")
-            sendKey("s", 1)
+            let subtasks = await composerEditor(.steps)
+            subtasks.insertText(steps.joined(separator: "\n"), replacementRange: subtasks.selectedRange())
+            await waitFor { ClockRenderProbe.composerTask?.subtasks.map(\.title) == steps }
+            checkTomorrow("after details")
+            await capturePlan("composer-details-typed", .aqua, settle: 160)
             click(NSPoint(x: window.frame.width - 20, y: 45))
             await waitFor { !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused }
             destination.wrappedValue = .day
@@ -1545,14 +1683,24 @@
             destination.wrappedValue = .inbox
             await waitFor { ClockRenderProbe.page == .inbox && ClockRenderProbe.draft == "z" }
             NotificationCenter.default.post(name: .newTaskRequest, object: nil)
-            await waitFor { ClockRenderProbe.captureFocused && ClockRenderProbe.composerOpen }
+            await waitFor {
+                ClockRenderProbe.captureFocused && ClockRenderProbe.composerOpen && ClockRenderProbe.composerTask?.title == "z" &&
+                ClockRenderProbe.composerDateLabel == "Tomorrow"
+            }
+            checkTomorrow("restored before submit")
+            precondition(ClockRenderProbe.composerTask?.notes == note && ClockRenderProbe.composerTask?.subtasks.map(\.title) == steps)
+            precondition(ClockRenderProbe.composerTask?.minutes == 25)
             clickComposer("submit")
-            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!.day
-            await waitFor { !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused && ClockRenderProbe.draft.isEmpty }
+            await waitFor {
+                !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused && ClockRenderProbe.draft.isEmpty &&
+                store.plan.tasks.contains { $0.title == "z" }
+            }
+            print("Composer saved: expected", tomorrow, "matches", store.plan.tasks.filter { $0.title == "z" })
             guard let saved = store.plan.tasks.first(where: { $0.title == "z" && $0.day == tomorrow }) else {
                 preconditionFailure("Composer lost the chosen date")
             }
-            precondition(saved.minutes == 25 && saved.notes == "n" && saved.subtasks.map(\.title) == ["s"])
+            precondition(saved.minutes == 25 && saved.notes == note && saved.subtasks.map(\.title) == steps)
+            await capturePlan("composer-arrow-saved", .aqua, settle: 260)
             store.send("delete", ["target": saved.id, "version": saved.version])
             await waitFor { !store.plan.tasks.contains { $0.id == saved.id } }
             store.notice = nil
