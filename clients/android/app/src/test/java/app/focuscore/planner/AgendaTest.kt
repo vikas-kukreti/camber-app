@@ -502,26 +502,57 @@ class AgendaTest {
             host.app.view = state
             host.app.listener!!.invoke(state)
         }
-        fun preview() = root.findViewWithTag<View>("Walk")
+        fun preview(): ViewGroup {
+            val row = root.findViewWithTag<ViewGroup>("Walk")
+            val info = row.createAccessibilityNodeInfo()
+            assertEquals(android.widget.Button::class.java.name, info.className)
+            assertEquals("View next open task: Walk, 25 min · Daily preview", info.contentDescription)
+            assertTrue(info.isEnabled && info.isClickable && info.isFocusable)
+            assertEquals(listOf(row), row.tree().filter { it.isClickable || it.isFocusable }.toList())
+            assertTrue(row.tree().drop(1).none { it.contentDescription != null || it.isImportantForAccessibility })
+            assertEquals(2, row.tree().filterIsInstance<ImageView>().count { it.drawable != null })
+            return row
+        }
         fun labels() = root.tree().filterIsInstance<TextView>().map { it.text.toString() }.toList()
+        fun checkOpened() {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+            assertTrue(root.tree().any { it.isShown && it.contentDescription == "Complete Walk" })
+            assertTrue(root.tree().any { it.isShown && it.contentDescription == "Start Walk" })
+        }
         try {
             render(walk, read)
             root.menu("Upcoming")
             assertEquals(1, labels().count { it == "Daily previews" })
             assertTrue(Design.viewTask !in labels())
-            val row = preview()
-            val details = row.tree().filterIsInstance<TextView>().single { it.text == "25 min" }
-            assertEquals("25 min · Daily preview", details.contentDescription)
-            assertTrue(row.tree().any { it.contentDescription == "View next open Walk" })
-            assertTrue(row.tree().none { it.contentDescription == "Complete Walk" })
+            assertTrue(preview().tree().filterIsInstance<TextView>().any { it.text == "25 min" })
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                val row = preview()
+                row.layoutDirection = direction
+                row.measure(View.MeasureSpec.makeMeasureSpec(720 - 2 * host.dp(Design.mobileGutter), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                row.layout(0, 0, row.measuredWidth, row.measuredHeight)
+                assertEquals(direction == View.LAYOUT_DIRECTION_RTL, row.getChildAt(0).left > row.getChildAt(2).left)
+                assertTrue(row.height >= host.taskRowHeight(true))
+                val x = if (direction == View.LAYOUT_DIRECTION_LTR) .5f else row.width - .5f
+                val now = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(now, now, action, x, row.height / 2f, 0)
+                    assertTrue(row.dispatchTouchEvent(event))
+                    event.recycle()
+                }
+                checkOpened()
+                root.menu("Upcoming")
+            }
             render(walk, read, task("Call", today.plusDays(1), "none"))
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
             assertFalse("Daily previews" in labels())
-            assertTrue(preview().tree().filterIsInstance<TextView>().any { it.text == "25 min · Daily preview" })
-            val chevron = preview().tree().filterIsInstance<ImageButton>().single { it.contentDescription == "View task: Walk" }
-            assertTrue(chevron.isClickable && chevron.isFocusable && chevron.drawable != null)
-            assertEquals(host.dp(Design.mobileTarget), chevron.layoutParams.width)
-            chevron.selectTab()
-            assertTrue(root.tree().any { it.isShown && it.contentDescription == "Complete Walk" })
+            val mixed = preview()
+            assertTrue(mixed.tree().filterIsInstance<TextView>().any { it.text == "25 min · Daily preview" })
+            assertTrue(mixed.requestFocusFromTouch())
+            assertEquals(listOf(mixed), mixed.getFocusables(View.FOCUS_FORWARD))
+            host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            checkOpened()
         } finally {
             host.app.view = original
             controller.pause().stop().destroy()

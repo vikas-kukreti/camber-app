@@ -12,6 +12,8 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -65,6 +67,69 @@ internal fun Surfaces.taskRowHeight(details: Boolean) = dp(if (details) 66 else 
 
 internal fun Surfaces.featuredSurface() = shape(Design.featuredField(dark), Design.bannerRadius)
 
+/** At large type, move a whole detail to the next line and drop the joining dot.
+ * Keep the original spans and spoken description independent of the available width. */
+@android.annotation.SuppressLint("ViewConstructor")
+internal class TaskMetadata(host: Surfaces) : TextView(host) {
+    private val enlarged = resources.configuration.fontScale > 1.15f
+    var inline: CharSequence = ""
+        private set
+    private var measuredFor = -1
+
+    init {
+        typeface = host.regular
+        textSize = Design.metadata.toFloat()
+        fontFeatureSettings = "tnum"
+        includeFontPadding = false
+        setTextColor(Design.taskDetail(host.dark))
+    }
+
+    fun bind(value: CharSequence) {
+        inline = value
+        measuredFor = -1
+        text = value
+        if (enlarged) requestLayout()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val slot = MeasureSpec.getSize(widthMeasureSpec)
+        if (enlarged && slot != measuredFor) {
+            measuredFor = slot
+            val display = if (slot > 0 && Layout.getDesiredWidth(inline, paint) > slot) wrap(slot) else inline
+            if (!TextUtils.equals(text, display)) text = display
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    private fun wrap(slot: Int): CharSequence {
+        val result = SpannableStringBuilder()
+        var start = 0
+        var dot = inline.indexOf(" · ")
+        while (dot >= 0) {
+            val next = dot + 3
+            val end = inline.indexOf(" · ", next)
+            if (Layout.getDesiredWidth(inline, start, if (end < 0) inline.length else end, paint) > slot) {
+                result.append(inline, start, dot).append('\n')
+                start = next
+            }
+            dot = end
+        }
+        result.append(inline, start, inline.length)
+        // A compound estimate can itself be wider than a line. Allow a break
+        // between hours and minutes while keeping each unit with its number.
+        if (Layout.getDesiredWidth(result, paint) > slot) {
+            for (space in unitSpace.findAll(result)) {
+                result.replace(space.range.first, space.range.first + 1, "\u00a0")
+            }
+        }
+        return result
+    }
+
+    private companion object {
+        val unitSpace = Regex("""(?<=\d) (?=(?:hr|min)\b)""")
+    }
+}
+
 /** Keep the accessible task details and the live work reading independent, even inline. */
 @android.annotation.SuppressLint("ViewConstructor")
 internal class TaskHistory(host: Surfaces, private val details: TextView, private val work: TextView) : LinearLayout(host) {
@@ -87,7 +152,7 @@ internal class TaskHistory(host: Surfaces, private val details: TextView, privat
         addView(work, LayoutParams(-2, -2))
     }
 
-    private fun TextView.lineWidth() = ceil(Layout.getDesiredWidth(text, paint)).toInt()
+    private fun TextView.lineWidth() = ceil(Layout.getDesiredWidth(if (this is TaskMetadata) inline else text, paint)).toInt()
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Each TextView rounds its own width up, including inline note icons.
@@ -140,13 +205,19 @@ internal class CompletionButton(host: Surfaces, title: String, done: Boolean, ac
 /** Keep metadata readable as the label changes between ordinary, overdue and featured rows. */
 internal fun Surfaces.taskBody(title: String, preview: Boolean, dense: Boolean, action: () -> Unit) =
     column().apply {
-        actionTarget(radius = 12, action = action)
-        accessibilityDelegate = object : View.AccessibilityDelegate() {
-            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-                buttonRole.onInitializeAccessibilityNodeInfo(host, info)
-                val verb = if (preview) Design.viewTask else Design.editTask
-                info.addAction(AccessibilityNodeInfo.AccessibilityAction(
-                    AccessibilityNodeInfo.ACTION_CLICK, "$verb: $title"))
+        if (preview) {
+            // The whole preview is one button. Keep the same text slot as an editable task.
+            minimumWidth = dp(Design.mobileTarget)
+            minimumHeight = dp(Design.mobileTarget)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        } else {
+            actionTarget(radius = 12, action = action)
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    buttonRole.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                        AccessibilityNodeInfo.ACTION_CLICK, "${Design.editTask}: $title"))
+                }
             }
         }
         val inset = dp(if (dense) 3 else 6)
