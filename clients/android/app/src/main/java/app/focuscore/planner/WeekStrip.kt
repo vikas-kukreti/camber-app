@@ -7,7 +7,13 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.view.*
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
@@ -22,12 +28,24 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+internal fun Surfaces.agendaDate(name: String, date: String, color: Int): TextView =
+    PairedCaption(this, color, Design.sectionTitle).apply {
+        val weekday = SpannableString(name).apply {
+            setSpan(StyleSpan(Typeface.BOLD), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val stamp = SpannableString(date).apply {
+            setSpan(ForegroundColorSpan(muted), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(RelativeSizeSpan(Design.metadata.toFloat() / Design.sectionTitle), 0, length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        bind(weekday, if (name.endsWith(',')) " " else "  ", stamp)
+    }
+
 /** The selection is a heading, separate from the currently browsed range. */
 internal fun Surfaces.selectedDateRow(day: LocalDate, today: LocalDate): TextView {
     val weekday = if (day == today.plusDays(1)) "Tomorrow," else day.format(DateTimeFormatter.ofPattern("EEE,"))
     val date = day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "MMM d" else "MMM d, uuuu"))
-    return PairedCaption(this, ink, Design.sectionTitle).apply {
-        bind(weekday, " ", date)
+    return agendaDate(weekday, date, ink).apply {
         contentDescription = "$weekday $date"
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
@@ -53,8 +71,13 @@ internal class WeekStrip(
     private val full = DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
     private val rowHeight = host.dp(Design.mobileTarget)
     private val enlarged = host.resources.configuration.fontScale > 1.3f
-    private val dayDiameter = host.dp(Design.dayCircle + if (enlarged) 4 else 0)
-    private val markerSpace = if (enlarged) host.dp(6) else 0
+    // Every day reserves the same band. Clamp the largest ring after dp rounding
+    // so even fractional densities leave at least 3dp clear above the dot.
+    private val markerSpace = host.dp(8)
+    private val dotSize = host.dp(Design.dayDot)
+    private val dotTop = rowHeight - host.dp(2) - dotSize
+    private val dayDiameter = min(host.dp(Design.dayCircle + if (enlarged) 4 else 0),
+        2 * (dotTop - host.dp(3)) - (rowHeight - markerSpace))
     val travel = rowHeight * 5
     private val viewport = FrameLayout(host)
     private val grid = host.column()
@@ -154,8 +177,6 @@ internal class WeekStrip(
             // Keep the canvas in cell coordinates. Single-line TextView enables
             // horizontal scrolling, which also shifts custom drawing offscreen.
             maxLines = 1
-            // Reserve the same space for every two-digit date, including days
-            // without a ring. The dot has its own space below enlarged circles.
             setPadding(0, 0, 0, markerSpace)
             textSize = Design.dayNumber.toFloat()
             setTextColor(when {
@@ -203,8 +224,7 @@ internal class WeekStrip(
             super.onDraw(canvas)
             if (marked && !selectedDay) {
                 marker.color = if (current || inMonth) host.accent else calendarMuted
-                val dotY = if (enlarged) height - host.dp(4).toFloat() else y + host.dp(13)
-                canvas.drawCircle(x, dotY, host.dp(Design.dayDot) / 2f, marker)
+                canvas.drawCircle(x, dotTop + dotSize / 2f, dotSize / 2f, marker)
             }
         }
     }
