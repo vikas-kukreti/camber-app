@@ -338,7 +338,9 @@ fun Agenda.nextTask(
 ): ScrollView {
     val today = LocalDate.now().toString()
     val tasks = nextOpen(state)
-    fun choice(task: JSONObject, suggested: Boolean): LinearLayout {
+    fun choice(index: Int): LinearLayout {
+        val task = tasks[index]
+        val suggested = index == 0
         val title = task.getString("title")
         val metadata = taskDetails(task, task.getString("day") != today)
         val mode = focusDefault
@@ -352,7 +354,10 @@ fun Agenda.nextTask(
         }
         return row().apply {
             pad(Design.groupInset, Design.groupVerticalInset)
-            controlSurface(if (suggested) accent else paper, Design.cardRadius)
+            val titleLabel = label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
+                if (suggested) paper else ink)
+            if (suggested) controlSurface(accent, Design.cardRadius)
+            else bindTaskSeparator(this@nextTask, titleLabel, last = index == tasks.lastIndex)
             actionTarget(if (suggested) paper else accent, Design.cardRadius) { start(task) }
             val retained = suggested && task.getString("id") == state.optString("continueTask")
             contentDescription = if (retained) "Continue this task: $title, $details"
@@ -361,8 +366,7 @@ fun Agenda.nextTask(
                 column().apply {
                     if (suggested) add(label(if (retained)
                         "Continue this task" else Design.startFocus, 14, paper))
-                    add(label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
-                        if (suggested) paper else ink), gap = if (suggested) 6 else 0)
+                    add(titleLabel, gap = if (suggested) 6 else 0)
                     add(label(details, Design.metadata, if (suggested) paper else muted), gap = 4)
                 },
                 1f,
@@ -381,7 +385,7 @@ fun Agenda.nextTask(
                     },
                 )
                 if (tasks.isEmpty()) add(label(Design.emptyDay, 16, muted), gap = 18)
-                tasks.firstOrNull()?.let { add(choice(it, true), gap = 12) }
+                if (tasks.isNotEmpty()) add(choice(0), gap = 12)
                 if (tasks.size > 1) {
                     val others = column().apply {
                         visibility = if (nextChoices) View.VISIBLE else View.GONE
@@ -395,7 +399,7 @@ fun Agenda.nextTask(
                         toggle.text = if (nextChoices) Design.hideOtherTasks else Design.chooseAnother
                     }
                     add(toggle, gap = 10)
-                    tasks.drop(1).forEach { task -> others.add(choice(task, false), gap = 12) }
+                    for (index in 1..tasks.lastIndex) others.add(choice(index), gap = 12)
                     add(others)
                 }
                 add(button(if (defaultCountUp) "Count up without a task" else Design.continueFocus,

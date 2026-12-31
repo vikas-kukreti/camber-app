@@ -96,7 +96,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             body.add(column().apply {
                 for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
                     add(taskRow(date, key, task).apply {
-                        background = TaskSurface(host, index == 0, index == list.lastIndex)
+                        bindTaskSeparator(host, titleLabel, last = index == list.lastIndex)
                     }, gap = if (index == 0) 0 else Design.rowGap)
                 }
             })
@@ -104,7 +104,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         if (focus != null) body.findViewWithTag<View>(focus)?.requestFocus()
     }
 
-    private fun taskRow(date: LocalDate, key: String, task: JSONObject): View = with(host) {
+    private fun taskRow(date: LocalDate, key: String, task: JSONObject): DetailRow = with(host) {
         val id = task.getString("id")
         val title = task.getString("title")
         val time = if (task.isNull("minute")) null else clockText(LocalTime.ofSecondOfDay(task.getInt("minute") * 60L))
