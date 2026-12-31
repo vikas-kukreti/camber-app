@@ -389,9 +389,9 @@ private struct NextTaskChoice: View {
                 }
                 Spacer()
                 Image(systemName: "play.fill").font(.system(size: 16)).foregroundStyle(suggested ? Color.white : accent)
-            }.multilineTextAlignment(.leading).padding(16)
+            }.multilineTextAlignment(.leading).padding(Design.groupInset)
                 .foregroundStyle(suggested ? Color.white : Design.ink(scheme))
-                .cardSurface(suggested ? actionFill : Design.surface(scheme))
+                .cardSurface(suggested ? actionFill : Color.clear)
                 .contentShape(Rectangle())
         }.accessibilityHint(Design.startFocus)
     }
@@ -1774,7 +1774,8 @@ struct Agenda: View {
             Label(Design.backToPlan, systemImage: "chevron.backward").labelStyle(ControlLabelStyle())
                 .frame(minHeight: Design.controlTarget)
         }.foregroundStyle(muted)
-        let content = LazyVStack(alignment: .leading, spacing: 12) {
+        let spacing: CGFloat = 12
+        let content = LazyVStack(alignment: .leading, spacing: spacing) {
                 #if os(macOS)
                     back
                 #endif
@@ -1803,6 +1804,8 @@ struct Agenda: View {
                         ForEach(Array(tasks.dropFirst())) { task in
                             NextTaskChoice(task: task, today: today, suggested: false, previewText: intervalPreview(task)) {
                                 startFocus(task)
+                            }.overlay(alignment: .bottom) {
+                                if task.id != tasks.last?.id { TaskSeparator(gap: spacing) }
                             }
                         }
                     }
