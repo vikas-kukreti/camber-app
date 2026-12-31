@@ -1139,7 +1139,6 @@ struct Agenda: View {
                     .onReceive(ClockRenderProbe.navigation) { action in
                         print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
                         switch action {
-                        case .chooseDate: chooseDate()
                         case .choose(let date): choose(date)
                         case .reveal(let date): reveal(date)
                         case .back: goBack()
@@ -2063,6 +2062,11 @@ struct Agenda: View {
             .foregroundStyle(Design.ink(scheme))
             .focused($dateActionFocused)
             .accessibilityFocused($dateActionVoiceFocus)
+            #if os(macOS) && FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
+                ClockRenderProbe.dateButton = $0
+            }
+            #endif
     }
 
     private var todayTitle: some View {
@@ -2297,10 +2301,8 @@ struct Agenda: View {
                 if destination == .day && store.plan.goal > 0 {
                     FocusGoal(goal: store.plan.goal, log: store.dayLog(.now), offset: store.plan.offset)
                 }
-                if destination == .upcoming {
-                    IconButton(label: "Go to date", symbol: "calendar", font: shortcutFont, action: toggleMonth)
-                }
                 if showSyncRecovery { syncRecovery(compact: true) }
+                if overview { dateAction }
             }
             searchButton(active: !expanded)
         }.fixedSize()
@@ -2343,17 +2345,11 @@ struct Agenda: View {
         store.plan.syncNeedsAttention || (store.plan.status == "Sending" && prolongedSending)
     }
 
-    private func headingActions(active: Bool, dateInMenu: Bool = false) -> some View {
+    #if os(iOS)
+    private func headingActions(active: Bool, dateInMenu: Bool) -> some View {
         HStack(spacing: 0) {
-            #if os(iOS)
-                if showSyncRecovery { syncRecovery(compact: false) }
-            #else
-                if overview { dateAction }
-            #endif
+            if showSyncRecovery { syncRecovery(compact: false) }
             searchButton(active: active)
-            #if os(macOS)
-                if showSyncRecovery { syncRecovery(compact: false) }
-            #else
             Menu {
                 if overview && dateInMenu {
                     if upcoming.choosingDate {
@@ -2382,9 +2378,9 @@ struct Agenda: View {
             }.controlMenu()
                 .accessibilityLabel("More options").help("More options")
                 .accessibilityHint(overview && dateInMenu ? (upcoming.choosingDate ? "Cancel date selection" : Design.chooseDate) : "")
-            #endif
         }
     }
+    #endif
 
     private func syncRecovery(compact: Bool) -> some View {
         let status = store.plan.syncLabel

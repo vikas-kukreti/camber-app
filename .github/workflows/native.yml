@@ -37,6 +37,10 @@ jobs:
           mkdir -p "$TEST_SCREENS"
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys, os
+          import tempfile
+          with tempfile.TemporaryDirectory() as seed:
+              p = subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO"], env={**os.environ, "TEST_PLAN":seed, "PLAN_PREVIEW":"1"}, timeout=150)
+              print("Preview exit:", p.returncode)
           for args in ([], ["--restart"]):
               # Allow for 130 native captures across the launch and restart passes.
               with subprocess.Popen(["/usr/bin/env", "NSUnbufferedIO=YES", sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:

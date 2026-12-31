@@ -51,7 +51,7 @@
         // Deliver actions to the rendered Agenda, not the copy retained by
         // the startup task before SwiftUI installed the new page's focus.
         enum Navigation {
-            case chooseDate, choose(Date), reveal(Date), back
+            case choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
             case editor(Item?), enlargeDuration
             case sidebar(count: Int?, size: DynamicTypeSize)
@@ -69,6 +69,7 @@
         static var dateFrame = CGRect.zero
         static var titleFrame = CGRect.zero
         static var addButton = CGRect.zero
+        static var dateButton = CGRect.zero
         static var selectedTab = ""
         static var suggestionTitle = CGRect.zero
         static var suggestionMove = CGRect.zero
@@ -1920,6 +1921,69 @@
             precondition(backdropsReady, "Live strips did not finish updating their appearance")
             precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
+        if ProcessInfo.processInfo.environment["PLAN_PREVIEW"] == "1" {
+            let sample = [
+                (0, "Write the project brief", 25), (0, "Review the design sketches", 20),
+                (0, "Share notes with the team", 10), (0, "Book a train ticket", 5),
+                (0, "Water the plants", 5), (0, "Read a chapter", 20),
+                (1, "Send the revised brief", 15), (1, "Prepare for the workshop", 30),
+                (2, "Order new notebooks", 5), (3, "Review the launch plan", 25),
+                (3, "Call Alex", 10), (5, "Organize travel receipts", 10)
+            ]
+            for (n, title, minutes) in sample {
+                let date = Calendar.current.date(byAdding: .day, value: n, to: Date.now)!
+                store.save(Item(title: title, day: date.day, minutes: minutes)) {}
+            }
+            await waitFor { store.plan.tasks.count == sample.count }
+            store.notice = nil
+            ClockRenderProbe.transparency.send(.transparent)
+            window.makeKeyAndOrderFront(nil)
+            for (w,h) in [(560,480), (735,628), (960,700)] {
+                window.setContentSize(NSSize(width:w,height:h))
+                await capturePlan("preview-today-\(w)", .aqua)
+                await capturePlan("preview-dark-\(w)", .darkAqua)
+                destination.wrappedValue = .upcoming
+                await capturePlan("preview-upcoming-\(w)", .aqua)
+                await capturePlan("preview-dark-upcoming-\(w)", .darkAqua)
+                destination.wrappedValue = .day
+            }
+            await capturePlan("preview-planner", .aqua)
+            let entry = headerFrame(ClockRenderProbe.addButton)
+            click(NSPoint(x: entry.midX, y: window.frame.height - entry.midY))
+            await capturePlan("preview-add", .aqua)
+            sendEscape()
+            await capturePlan("preview-escape", .aqua)
+            let task = store.plan.tasks.first { $0.title == sample[0].1 }!
+            let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
+            let session = Session(id:"preview",title:task.title,task:task.id,start:now-480_000,
+                                  end:now+1_020_000,pause:nil,resting:false,preparing:false,countdown:true,rest:5)
+            store.displayFixtureSession(session)
+            await capturePlan("preview-player", .aqua, settle: 500)
+            NotificationCenter.default.post(name:.settingsRequest,object:nil)
+            await capturePlan("preview-settings", .aqua)
+            await capturePlan("preview-settings-dark", .darkAqua)
+            sendEscape()
+            await capturePlan("preview-after-settings", .aqua)
+            for (w,h) in [(960,700),(560,480),(735,628)] {
+                let appearance:NSAppearance.Name = w == 735 ? .darkAqua : .aqua
+                window.setContentSize(NSSize(width:w,height:h))
+                await capturePlan("preview-start-\(w)",appearance)
+                for n in [5, 12, 23, 33, 45, 50, 61, 75, 82, 94, 99, 50, 0] {
+                    ClockRenderProbe.navigation.send(.lift(CGFloat(n) / 100))
+                    await capturePlan("preview-lift-\(w)-\(n)",appearance,settle:100)
+                    print("Flight", w, n, ClockRenderProbe.flight)
+                }
+                let trigger = NSPoint(x:ClockRenderProbe.stripTime.midX, y:43)
+                click(trigger)
+                await capturePlan("preview-click-\(w)",appearance,settle:110)
+                print("Click",w, ClockRenderProbe.travel, ClockRenderProbe.moving)
+                await capturePlan("preview-expanded-\(w)",appearance,settle:500)
+                sendEscape()
+                await capturePlan("preview-return-\(w)",appearance,settle:490)
+            }
+            exit(0)
+        }
+
         if !restarting {
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
@@ -1982,7 +2046,9 @@
             await waitFor { ClockRenderProbe.page == .upcoming }
             await capturePlan("upcoming-overview", .aqua)
             precondition(ClockRenderProbe.calendarHeight == nil && !upcoming.wrappedValue.choosingDate)
-            ClockRenderProbe.navigation.send(.chooseDate)
+            let pickerButton = headerFrame(ClockRenderProbe.dateButton)
+            precondition(min(pickerButton.width, pickerButton.height) >= Design.desktopTarget)
+            click(NSPoint(x: pickerButton.midX, y: window.frame.height - pickerButton.midY))
             await waitFor { ClockRenderProbe.calendarHeight == monthHeight }
             precondition(calendar.expanded && calendar.progress == 1 && upcoming.wrappedValue.selected == nil)
             precondition(upcoming.wrappedValue.anchor.day == UpcomingCalendar.tomorrow().day)
@@ -2000,7 +2066,7 @@
             precondition(!calendar.expanded && calendar.progress == 0 && ClockRenderProbe.calendarHeight == weekHeight)
             calendar.finish(100, reduced: true)
             await waitFor { ClockRenderProbe.calendarHeight == monthHeight }
-            ClockRenderProbe.navigation.send(.back)
+            click(NSPoint(x: pickerButton.midX, y: window.frame.height - pickerButton.midY))
             await waitFor { !upcoming.wrappedValue.choosingDate && ClockRenderProbe.calendarHeight == nil }
             NotificationCenter.default.post(name: .monthRequest, object: nil)
             await waitFor { calendar.expanded && ClockRenderProbe.calendarHeight == monthHeight }
