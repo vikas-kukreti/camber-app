@@ -163,10 +163,8 @@ class Agenda : Surfaces() {
                     add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                 }
                 val body = if (destination == PlanTab.Progress) plan.progress.value.body else day.list
-                // Let the first row's transparent hit padding meet the static
-                // date caption without shrinking the row's action targets.
                 val planning = destination == PlanTab.Upcoming
-                add(body.apply { pad(Design.mobileGutter, 0) }, if (planning) 0f else 1f, gap = if (planning) -6 else 0)
+                add(body.apply { pad(Design.mobileGutter, 0) }, if (planning) 0f else 1f)
                 if (destination == PlanTab.Upcoming) {
                     add(upcoming.body.apply { pad(Design.mobileGutter, 0) })
                 }
@@ -1364,7 +1362,7 @@ class Agenda : Surfaces() {
         // Align the outside circles to the text gutter, letting their hit areas
         // extend into it. Seven full targets fit on a 360dp phone.
         addHeader(calendar, inset = Design.mobileGutter - (Design.mobileTarget - Design.dayCircle) / 2)
-        addHeader(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()), gap = 6)
+        addHeader(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()), gap = 12)
         if (restoreDayFocus) calendar.focusSelection()
     }
 
@@ -1911,23 +1909,30 @@ class Agenda : Surfaces() {
         for (heading in listOf(Design.nextUp, Design.overdue, "Schedule", "Anytime", Design.inbox, "Completed")) {
             val items = groups[heading] ?: continue
             val completed = heading == "Completed"
+            val currentGroup = heading == "Anytime" || heading == "Schedule"
+            val commonRepeat = if (items.size > 1 && items.all { it.getString("id") in previews })
+                items.first().repeatLabel(false)?.takeIf { rule -> items.all { it.repeatLabel(false) == rule } }
+                else null
             if (rebuild && heading == Design.overdue) {
                 list.add(label("$heading · ${items.size}", Design.sectionTitle, danger).apply {
+                    paint.isFakeBoldText = true
                     if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 }, gap = if (dense) 8 else 18)
-            } else if (rebuild && (completed || mixedSchedule && (heading == "Anytime" || heading == "Schedule")))
+            } else if (rebuild && currentGroup && !mixedSchedule && Design.overdue in groups) {
+                list.add(label("Today", Design.sectionTitle).apply {
+                    paint.isFakeBoldText = true
+                    if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                }, gap = if (dense) 16 else 18)
+            } else if (rebuild && (completed || mixedSchedule && currentGroup))
                 list.add(
                     row().apply {
                         add(
                             textRow().apply {
-                                add(
-                                    label(
-                                        heading,
-                                        Design.sectionTitle,
-                                        muted,
-                                    )
-                                )
-                                add(label("${items.size}", 14, muted), gap = 8)
+                                add(label(heading, Design.sectionTitle).apply {
+                                    paint.isFakeBoldText = true
+                                    if (!completed && Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+                                })
+                                add(label("${items.size}", Design.metadata, muted), gap = 8)
                             }
                         )
                         if (completed) {
@@ -1953,26 +1958,29 @@ class Agenda : Surfaces() {
                             }
                         }
                     },
-                    gap = if (planning && list.childCount == 0) 12 else if (dense) 2 else if (completed) 8 else 22,
+                    gap = if (planning && list.childCount == 0) 12 else if (completed) 8 else if (dense) 16 else 18,
                 )
             if (completed && collapsed) continue
+            if (rebuild && commonRepeat != null) {
+                list.add(label("$commonRepeat previews", Design.metadata, muted), gap = 4)
+            }
             val group = surface.sections.getOrPut(heading) { column().apply { clipChildren = false } }
             for ((index, task) in items.withIndex()) {
                 val id = task.getString("id")
                 val preview = id in previews
                 val entry = times[id]
                 val key =
-                    "${entry != null}:$id:${task.getString("version")}:$inbox:$selected:$preview"
+                    "${entry != null}:$id:${task.getString("version")}:$inbox:$selected:$preview:$commonRepeat"
                 keys.add(key)
                 val item =
                     rowCache.getOrPut(key) {
-                        taskRow(task, preview, inbox, selected, entry != null).also {
+                        taskRow(task, preview, inbox, selected, entry != null, commonRepeat).also {
                             if (animate) it.view.arrive()
                         }
                     }
                 item.bind(
                     switching = session != null, primary = id == next,
-                    last = index == items.lastIndex,
+                    first = index == 0, last = index == items.lastIndex,
                 )
                 if (entry != null && log != null) item.work?.bindWork(entry, log, clock)
                 if (group.getChildAt(index) === item.view) continue
@@ -1984,7 +1992,7 @@ class Agenda : Surfaces() {
             }
             if (rebuild) list.add(group, gap = when {
                 completed -> 0
-                planning && list.childCount == 0 -> 0
+                planning && list.childCount == 0 -> 10
                 heading == Design.overdue -> if (dense) 6 else 8
                 active != null && list.childCount == 0 -> 8
                 compactHeight -> 4
@@ -2025,15 +2033,15 @@ class Agenda : Surfaces() {
     ) {
         private var style: RowStyle? = null
 
-        fun bind(switching: Boolean, primary: Boolean, last: Boolean) {
+        fun bind(switching: Boolean, primary: Boolean, first: Boolean, last: Boolean) {
             val mode = if (primary) focusDefault else null
-            val next = RowStyle(mode, switching, last)
+            val next = RowStyle(mode, switching, first, last)
             if (style == next) return
             val previous = style
             style = next
             val feature = primary && !compactHeight
             if (primary) view.background = featuredSurface()
-            else view.bindTaskSeparator(this@Agenda, title, last)
+            else view.bindTaskSurface(this@Agenda, title, first, last)
             view.minimumHeight = if (feature) dp(if (denseRows) 92 else 108)
                 else taskRowHeight(metadata != null || work != null || task.optString("resumeNote").isNotBlank())
             if (play == null) return
@@ -2071,6 +2079,7 @@ class Agenda : Surfaces() {
                 metadata.showDetails(taskDetails(task, false), task, if (primary) minutes else null)
                 metadata.visibility = if (metadata.text.isBlank()) View.GONE else View.VISIBLE
             }
+            (work?.parent as? TaskHistory)?.featured = primary
             bindTaskPlay(play, title.text, switching, if (primary) timing else null, dense)
             // Keep the play axis 32dp from the end, independent of the
             // featured touch target and vertical density.
@@ -2079,10 +2088,10 @@ class Agenda : Surfaces() {
         }
     }
 
-    private data class RowStyle(val mode: FocusDefault?, val switching: Boolean, val last: Boolean)
+    private data class RowStyle(val mode: FocusDefault?, val switching: Boolean, val first: Boolean, val last: Boolean)
 
     private fun taskRow(t: JSONObject, preview: Boolean,
-                        inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {
+                        inbox: Boolean, selected: LocalDate, worked: Boolean, commonRepeat: String?): TaskRow {
         val title = t.getString("title")
         var play: ImageButton? = null
         var completion: CompletionButton? = null
@@ -2134,22 +2143,23 @@ class Agenda : Surfaces() {
                             ellipsize = TextUtils.TruncateAt.END
                         }, gap = 4)
                         val info = label("", Design.metadata, Design.taskDetail(dark))
-                        info.showDetails(taskDetails(t, overdue, preview), t, overdueOn = if (overdue) selected else null)
+                        info.showDetails(taskDetails(t, overdue, preview), t, overdueOn = if (overdue) selected else null,
+                            commonRepeat = commonRepeat)
                         if (info.text.isNotBlank()) {
                             metadata = info
-                            add(info, gap = 4)
+                            add(if (work == null) info else TaskHistory(this@Agenda, info, work), gap = 4)
+                        } else if (preview) {
+                            contentDescription = "$title, ${info.contentDescription}"
                         }
                     }
-                    if (work != null) add(work, gap = 4)
+                    if (work != null && metadata == null) add(work, gap = 4)
                 },
                 1f,
                 gap = 4,
             )
             if (preview)
-                add(textButton(Design.viewTask, action = ::viewSeries).apply {
-                    contentDescription = "${Design.viewTask}: $title"
-                    pad(Design.controlGap, 6)
-                })
+                square(navigationButton("${Design.viewTask}: $title", forward = true, tint = muted,
+                    action = ::viewSeries), Design.mobileTarget, 4)
             else if (!done) {
                 val start = taskPlayButton({ startFocus(t) }) { quickDuration(taskId = t.getString("id"), opener = it) }
                 play = start
@@ -2171,11 +2181,12 @@ class Agenda : Surfaces() {
     }
 
     private fun TextView.showDetails(summary: String, task: JSONObject, focusMinutes: Int? = null,
-                                     overdueOn: LocalDate? = null) {
+                                     overdueOn: LocalDate? = null, commonRepeat: String? = null) {
         val estimate = task.optInt("minutes")
         val brief = summary.split(" · ").mapNotNull {
             when {
                 it == "Anytime" || it == "Notes" -> null
+                commonRepeat != null && it == "$commonRepeat ${Design.preview}" -> null
                 focusMinutes == null || it != durationText(estimate) -> it
                 focusMinutes == estimate -> null
                 else -> "$it planned"

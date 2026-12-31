@@ -16,6 +16,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.ceil
 
 /** Clip the moving sheet to the player without scaling text or relaying out the clock. */
 internal class TimerOutline(host: Agenda, private val player: TimerHandle) : ViewOutlineProvider() {
@@ -126,7 +127,7 @@ internal class TimerHandle(
 }
 
 internal fun Surfaces.phaseField(session: JSONObject) = when {
-    !session.isNull("pause") -> Design.pauseField(dark)
+    !session.isNull("pause") -> Design.surface(dark)
     session.getBoolean("resting") -> Design.breakField(dark)
     else -> Design.focusField(dark)
 }
@@ -156,17 +157,22 @@ internal fun Agenda.compactPlayer(
     val contextLine = note.ifBlank { task?.nextStepTitle().orEmpty() }
     if (clock.hideDigits || !compactHeight && contextLine.isNotBlank()) addOnAttachStateChangeListener(privateContent)
     val target = Design.mobileTarget
+    val lineGap = if (compactHeight) 2 else 4
     val status = session.phaseLabel(clock.hideDigits)
+    val phase = label(status, Design.metadata, tint).apply {
+        tag = "session-phase"
+        gravity = Gravity.CENTER
+        if (phaseChanged) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+    }
     val caption = label(title, Design.taskTitle).apply {
         tag = "session-caption"
         gravity = Gravity.CENTER
         contentDescription = "$status · $title"
         maxLines = if (compactHeight) 1 else 2
         ellipsize = TextUtils.TruncateAt.END
-        paint.isFakeBoldText = true
     }
     val summary = column().apply {
-        actionTarget(tint, 12, expand)
+        actionTarget(accent, 12, expand)
         gravity = Gravity.CENTER_VERTICAL
         pad(8, 2)
         contentDescription = Design.expandTimer
@@ -192,19 +198,16 @@ internal fun Agenda.compactPlayer(
         // Keep the readout in the same order around a single axis at both ends.
         // A change in the phase's width can no longer move the clock or title.
         clipChildren = false
-        add(label(status, Design.metadata, tint).apply {
-            tag = "session-phase"
-            gravity = Gravity.CENTER
-        })
-        add(caption, gap = 1)
+        add(phase)
+        add(caption, gap = lineGap)
         if (clock.hideDigits) {
             // Progress and the daily goal still need the attached clock's ticks.
             addView(clock, LinearLayout.LayoutParams(0, 0))
         } else {
-            clock.textSize = 15f
+            clock.textDirection = View.TEXT_DIRECTION_LTR
+            clock.textSize = (if (compactHeight) Design.summaryTitle else Design.mobileClock).toFloat()
             clock.paint.isFakeBoldText = true
-            clock.setTextColor(tint)
-            add(clock, gap = 1)
+            add(clock, gap = lineGap)
         }
         if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
             tag = "session-context"
@@ -214,12 +217,13 @@ internal fun Agenda.compactPlayer(
                 leading(R.drawable.note, muted)
                 contentDescription = "${Design.resumeNote}: $note"
             }
-        }, gap = 2)
-        // Keep the empty track in place during preparation. Inserting it on
-        // the first focus tick moves the bottom-anchored timing row by 6dp
-        // and clips the translated labels against their new bounds.
+        }, gap = lineGap)
+        // Reserve the whole track during preparation so the first work tick
+        // changes only the reading and phase on this bottom-anchored card.
         if (!clock.hideDigits && !session.countUp)
-            addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(4) })
+            addView(timerProgress(clock, tint), LinearLayout.LayoutParams(-1, dp(3)).apply {
+                topMargin = dp(if (compactHeight) 4 else 6)
+            })
     }
     // Keep the same face as the expanded timer, including during a drag.
     val toggle = pauseButton(session).apply {
@@ -231,21 +235,24 @@ internal fun Agenda.compactPlayer(
         add(toggle, 1f)
         square(iconButton(session.finishIcon(), finishLabel, action = finish).apply {
             tag = TimerAction.Finish
-            background = InsetDrawable(controlFace(secondary), dp(3))
+            background = InsetDrawable(controlFace(Design.taskPlay(dark), outlined = true), dp(3))
             scaleType = ImageView.ScaleType.FIT_CENTER
             pad((target - Design.mobileIcon) / 2)
             focusPress()
         }, target)
         square(trailing.apply { focusPress() }, target)
-        if (phaseChanged) summary.findViewWithTag<View>("session-phase").accessibilityLiveRegion =
-            View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     setPadding(dp(Design.mobileGutter), 0, dp(Design.mobileGutter), dp(if (compactHeight) 3 else 8))
     val card = object : LinearLayout(this@compactPlayer) {
         // Reserve the same space for both states so pausing never moves a control.
         private val controlsWidth = dp(target) * actions.childCount
         private val pillWidth = toggleLabel.paint.measureText(Design.resumeTimer).toInt() + dp(24 + Design.mobileIcon + 5)
-        private val summaryWidth = dp(16) + (caption.textSize * if (session.countUp) 9f else 7.5f).toInt()
+        // Android scales the title and the smaller phase at different rates.
+        // Budget for the longest phase before deciding where the actions sit.
+        private val summaryWidth = dp(16) + ceil(maxOf(
+            caption.textSize * if (session.countUp) 9f else 7.5f,
+            phase.paint.measureText(session.pausedPreparationLabel())
+        )).toInt()
         // Give the task title and note room before adding text to the pause button.
         private val preferredWidth = if (task == null) summaryWidth else dp(16) + (caption.textSize * 11).toInt()
 
@@ -253,7 +260,8 @@ internal fun Agenda.compactPlayer(
             tag = task?.getString("id")
             isBaselineAligned = false
             gravity = Gravity.CENTER_VERTICAL
-            pad(6, if (compactHeight) 3 else 8)
+            setPadding(dp(6), dp(if (compactHeight) 3 else Design.groupVerticalInset),
+                dp(6), dp(if (compactHeight) 3 else 8))
             background = floatingSurface(phaseField(session), Design.cardRadius, 222)
             add(summary)
             add(actions)
@@ -281,9 +289,9 @@ internal fun Agenda.compactPlayer(
         if (!compactHeight) addView(View(context).apply {
             tag = "session-grip"
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = shape(tint, 2).apply { alpha = 78 }
+            background = shape(muted, 2).apply { alpha = 88 }
         }, FrameLayout.LayoutParams(dp(26), dp(3), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(4)
+            topMargin = dp(5)
         })
     })
 }

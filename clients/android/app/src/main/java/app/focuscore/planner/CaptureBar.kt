@@ -2,8 +2,13 @@ package app.focuscore.planner
 
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.Bundle
+import android.transition.ChangeBounds
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -27,6 +32,7 @@ internal class CaptureBar(
     private var saving = false
     val field = host.sentenceField(Design.addTask).apply {
         background = null
+        defaultFocusHighlightEnabled = false
         minimumHeight = host.dp(Design.mobileTarget)
         setPaddingRelative(host.dp(4), 0, host.dp(6), 0)
         imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -49,7 +55,11 @@ internal class CaptureBar(
     private val plus = host.iconButton(R.drawable.add, Design.addTask, fg = host.accent) {
         destination?.let(::openEditor)
     }
-    private val send = host.iconButton(R.drawable.submit, "Save task", host.actionFill, Color.WHITE, ::submit)
+    private val send = host.iconButton(R.drawable.submit, "Save task", host.actionFill, Color.WHITE, ::submit).apply {
+        // The 48dp target stays flush with the end of the field. Inset only
+        // the painted circle, leaving 4dp clear of the 2dp focus stroke.
+        background = InsetDrawable(background, host.dp(2) + host.dp(4))
+    }
     private val hint = host.textButton("") { destination?.let(::openEditor) }.apply {
         background = host.floatingSurface(host.card, Design.mobileTarget / 2, 222)
         textSize = Design.metadata.toFloat()
@@ -122,11 +132,15 @@ internal class CaptureBar(
         val empty = text.isEmpty()
         if (root.isShown && root.isLaidOut && (send.visibility == View.VISIBLE) == empty &&
             android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            // Keep the editor and its cursor attached when the action changes.
-            android.transition.TransitionManager.beginDelayedTransition(root, android.transition.TransitionSet().apply {
-                addTransition(android.transition.ChangeBounds().addTarget(entry).addTarget(field))
-                addTransition(android.transition.Fade().addTarget(send).addTarget(timer))
-                duration = Design.arrivalMs.toLong()
+            // Change the bounds between the two fades. Otherwise the moving
+            // outline passes over the submit circle on the first or last letter.
+            TransitionManager.beginDelayedTransition(root, TransitionSet().apply {
+                ordering = TransitionSet.ORDERING_SEQUENTIAL
+                val fadeMs = Design.arrivalMs.toLong() / 4
+                addTransition(Fade(Fade.OUT).addTarget(send).addTarget(timer).setDuration(fadeMs))
+                addTransition(ChangeBounds().addTarget(entry).addTarget(field)
+                    .setDuration(Design.arrivalMs - 2 * fadeMs))
+                addTransition(Fade(Fade.IN).addTarget(send).addTarget(timer).setDuration(fadeMs))
             })
         }
         timer.visibility = if (showTimer && empty) View.VISIBLE else View.GONE

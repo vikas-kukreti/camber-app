@@ -78,7 +78,8 @@ internal fun Agenda.floatingControls(leading: View, trailing: View, input: EditT
     if (input != null) {
         add(input, 1f)
         input.setOnFocusChangeListener { _, focused ->
-            foreground = if (focused) focusOutline(accent, radius) else null
+            // Trace the plate edge itself so the idle hairline is covered.
+            foreground = if (focused) focusOutline(accent, radius, inset = 0) else null
             requestApplyInsets()
         }
     }

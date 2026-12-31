@@ -44,10 +44,12 @@ internal fun clockSeconds(ms: Long, countUp: Boolean) = if (countUp) ms / 1000 e
 fun JSONObject.remaining(s: JSONObject) =
     clockMillis(s.clockAnchor, s.optLong("pause", System.currentTimeMillis() + getLong("offset")), s.countUp)
 
+internal fun JSONObject.pausedPreparationLabel() =
+    if (getBoolean("resting")) "Paused before break" else "Paused before focus"
+
 fun JSONObject.phase() =
     when {
-        !isNull("pause") && optBoolean("preparing") ->
-            if (getBoolean("resting")) "Paused before break" else "Paused before focus"
+        !isNull("pause") && optBoolean("preparing") -> pausedPreparationLabel()
         !isNull("pause") -> Design.paused
         optBoolean("preparing") -> if (getBoolean("resting")) Design.breakIn else Design.focusIn
         getBoolean("resting") -> Design.onBreak
