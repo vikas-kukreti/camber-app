@@ -637,7 +637,7 @@
                 header().frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
                     .background {
                         MacBackdrop(source: source, top: true)
-                            .overlay { BarCanvas() }
+                            .overlay { BarCanvas(header: true) }
                             .ignoresSafeArea(.container, edges: .top)
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }

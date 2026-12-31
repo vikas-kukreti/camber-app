@@ -71,8 +71,15 @@ jobs:
           SIMCTL_CHILD_OPAQUE=1 capture today-half opaque
           SIMCTL_CHILD_CLEAR=1 capture today-half reference-half
           SIMCTL_CHILD_CLEAR=1 capture today-more reference-more
+          SIMCTL_CHILD_BARE=1 capture today-half bare-half
+          SIMCTL_CHILD_BARE=1 capture today-more bare-more
+          for delta in 12 24 52 64 76; do
+            SIMCTL_CHILD_EXTRA=$delta capture today-half gap-$delta
+            SIMCTL_CHILD_EXTRA=$delta SIMCTL_CHILD_BARE=1 capture today-half bare-$delta
+          done
           SIMCTL_CHILD_NARROW=1 capture today-half narrow-half
           xcrun simctl ui "$device" appearance dark
+          capture keyboard dark-keyboard
           capture today dark
           capture today-edge dark-edge
           capture today-half dark-half
@@ -81,6 +88,12 @@ jobs:
           SIMCTL_CHILD_OPAQUE=1 capture today-half dark-opaque
           SIMCTL_CHILD_CLEAR=1 capture today-half dark-reference-half
           SIMCTL_CHILD_CLEAR=1 capture today-more dark-reference-more
+          SIMCTL_CHILD_BARE=1 capture today-half dark-bare-half
+          SIMCTL_CHILD_BARE=1 capture today-more dark-bare-more
+          for delta in 12 24 52 64 76; do
+            SIMCTL_CHILD_EXTRA=$delta capture today-half dark-gap-$delta
+            SIMCTL_CHILD_EXTRA=$delta SIMCTL_CHILD_BARE=1 capture today-half dark-bare-$delta
+          done
           xcrun simctl ui "$device" content_size accessibility-large
           SIMCTL_CHILD_NARROW=1 capture today-half dark-narrow-large
           SIMCTL_CHILD_NARROW=1 capture today-end dark-narrow-end

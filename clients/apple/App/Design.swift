@@ -120,6 +120,7 @@ enum Design {
     static let timerTitle: CGFloat = 28
     static let timerDigits: CGFloat = 60
     static let phaseLabel: CGFloat = 16
+    static let headerCanvasPercent: CGFloat = 50
     static let barCanvasPercent: CGFloat = 25
     static let actionLabelSize: CGFloat = 15
     static let groupInset: CGFloat = 16
@@ -153,6 +154,7 @@ enum Design {
     static let openFailed = "Couldn’t open your plan."
     static let retry = "Try again"
     static let addTask = "Add task"
+    static let chooseDate = "Choose date"
     static let showMonth = "Show month"
     static let showWeek = "Show week"
     static let searchTasks = "Search open tasks"
