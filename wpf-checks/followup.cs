@@ -129,6 +129,8 @@
                 if(!location.ChoosingDate){Click(choose);await Task.Delay(200);}
                 Snap("choose"+suffix);
                 FocusCheck("choose"+suffix,"Calendar month");
+                KeyStroke(0x09);await Task.Delay(130);FocusCheck("tab-previous"+suffix,"Calendar previous");
+                KeyStroke(0x09,shift:true);await Task.Delay(130);FocusCheck("tab-month"+suffix,"Calendar month");
                 var date=DateTime.Today.AddDays(1);
                 var dayButton=All(calendarPanel).OfType<Button>().Single(b=>Name(b)==date.ToLongDateString());
                 dayButton.Focus();KeyStroke(0x0D);await Task.Delay(270);Snap("selected"+suffix);
@@ -159,6 +161,15 @@
                 await Resize(scale==1?740:564,scale);viewport.ScrollToTop();await Task.Delay(220);
                 Snap("populated"+suffix);
                 Button Group(DateTime when)=>rows.Children.OfType<Button>().Single(b=>Equals(b.Tag,DayKey(when)));
+                var tomorrowGroup=Group(DateTime.Today.AddDays(1));
+                tomorrowGroup.Focus();await Task.Delay(140);Snap("tomorrow-focus"+suffix);
+                FocusCheck("tomorrow-focus"+suffix,tomorrowKey);
+                var tomorrowRing=Box((Border)tomorrowGroup.Template.FindName("Focus",tomorrowGroup));
+                var labels=All(tomorrowGroup).OfType<TextBlock>().ToArray();
+                var weekday=Box(labels[0]);var stamp=Box(labels[1]);
+                Log($"Group layout {scale}: ring={tomorrowRing} weekday={weekday} date={stamp}");
+                Check(weekday.X-tomorrowRing.X>=9&&weekday.Y-tomorrowRing.Y>=6&&stamp.Bottom<=tomorrowRing.Bottom-6&&
+                    stamp.Height<TypeSize(22)&&(scale==1?stamp.X>weekday.Right:stamp.X==weekday.X&&stamp.Y>=weekday.Bottom),"group padding / wrap");
                 var originDay=DateTime.Today.AddDays(3);
                 var group=Group(originDay);
                 var names=All(rows).OfType<Button>().Select(Name).ToList();
