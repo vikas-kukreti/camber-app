@@ -8,6 +8,9 @@ struct ChoiceRow<Value: Hashable>: View {
     @Binding var selection: Value
     let title: (Value) -> String
     @Environment(\.colorScheme) private var scheme
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
 
     var body: some View {
         Menu {
@@ -24,12 +27,21 @@ struct ChoiceRow<Value: Hashable>: View {
             }.foregroundStyle(Design.muted(scheme))
                 .frame(minHeight: Design.desktopTarget).contentShape(Rectangle())
             #else
-            LabeledContent(label) {
-                HStack(spacing: 5) {
-                    Text(title(selection))
-                    Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
-                }.foregroundStyle(Design.muted(scheme))
-            }.frame(maxWidth: .infinity, minHeight: Design.mobileTarget).contentShape(Rectangle())
+            let value = HStack(spacing: 5) {
+                Text(title(selection))
+                Image(systemName: "chevron.up.chevron.down").font(.caption).controlSymbol()
+            }.foregroundStyle(Design.muted(scheme))
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(label).foregroundStyle(Design.ink(scheme))
+                        value
+                    }.multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    LabeledContent(label) { value }
+                }
+            }.frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
+                .contentShape(Rectangle())
             #endif
         }.controlMenu().accessibilityLabel(label).accessibilityValue(title(selection))
     }
@@ -57,6 +69,9 @@ struct DetailDisclosure: View {
 struct PresetButton: View {
     let label: String
     let selected: Bool
+    #if os(macOS)
+    var keyboardSelectable = false
+    #endif
     let choose: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -65,7 +80,7 @@ struct PresetButton: View {
     #endif
 
     var body: some View {
-        Button(action: choose) {
+        let button = Button(action: choose) {
             Text(label).font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
                 .frame(maxWidth: .infinity, minHeight: 38)
                 #if os(macOS)
@@ -80,15 +95,22 @@ struct PresetButton: View {
                 #endif
                 .frame(minHeight: Design.controlTarget)
         }.buttonStyle(Press()).accessibilityAddTraits(selected ? .isSelected : [])
-            #if os(macOS)
-            .focused($focused).focusEffectDisabled()
-            .overlay {
-                if focused {
-                    Capsule().strokeBorder(Design.focusSignal(scheme), lineWidth: 2)
-                        .padding(.horizontal, -3).allowsHitTesting(false)
-                }
+        #if os(macOS)
+        Group {
+            if keyboardSelectable {
+                button.keyboardActivation($focused, equals: true, action: choose)
+            } else {
+                button.focused($focused).focusEffectDisabled()
             }
-            #endif
+        }.overlay {
+            if focused {
+                Capsule().strokeBorder(Design.focusSignal(scheme), lineWidth: 2)
+                    .padding(.horizontal, -3).allowsHitTesting(false)
+            }
+        }
+        #else
+        button
+        #endif
     }
 }
 
