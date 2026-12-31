@@ -192,9 +192,10 @@ try:
     snap("large-week")
     tap(".*, Show month")
     snap("large-month")
-    shell("input","swipe",320,900,320,290,400)
+    start_y=find("Expand timer")[1]-108
+    shell("input","swipe",320,start_y,320,290,400)
     snap("large-scroll")
-    shell("input","swipe",320,880,320,310,300)
+    shell("input","swipe",320,start_y,320,310,300)
     snap("large-end")
 except Exception:
     snap("failure")
