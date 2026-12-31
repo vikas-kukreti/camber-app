@@ -1728,7 +1728,7 @@ struct Agenda: View {
     private func expandedTimer(_ session: Session) -> some View {
         Group {
             #if os(macOS)
-                MacScrollStage {
+                MacScrollStage(reservesFooter: FocusScreen.pinnedTask(store.plan, session: session, size: typeSize) != nil) {
                     timerHeader(session)
                 } footer: {
                     VStack(spacing: 0) {

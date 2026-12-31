@@ -139,52 +139,82 @@ struct PlayerRow: Layout {
     }
 }
 
-// Reveal the verb at its natural size as its share of the capsule grows.
-private struct VerbReveal: Layout {
-    let fraction: CGFloat
+// Resolve every frame from the current drag fraction and the expanded
+// control's measured contents. Reversal follows the exact same path.
+struct VerbReveal: Equatable {
+    let required: CGFloat
+    let fits: Bool
+    let iconTravel: CGFloat
+    let opacity: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let size = subviews[0].sizeThatFits(.unspecified)
-        return CGSize(width: size.width * fraction, height: size.height)
+    static func smooth(_ value: CGFloat) -> CGFloat {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews[0].place(at: bounds.origin, proposal: .unspecified)
+    // Finish widening before the end of travel, leaving time to show
+    // even a label which only just fits at the destination.
+    static func widening(_ p: CGFloat, stacked: Bool) -> CGFloat {
+        let start: CGFloat = stacked ? 0.61 : 0.16
+        return smooth((p - start) / (0.78 - start))
     }
+
+    init(_ p: CGFloat, width: CGFloat, required: CGFloat, expanded: CGFloat, stacked: Bool) {
+        self.required = required
+        fits = width >= required
+        let start: CGFloat = stacked ? 0.61 : 0.16
+        let share = (required - Design.desktopTarget) / max(1, expanded - Design.desktopTarget)
+        // On the second half of smoothstep the width is at least the
+        // corresponding linear share. Hold the icon centered until then.
+        let ready = start + (0.78 - start) * min(1, max(0.5, share))
+        let t = fits ? (p - ready) / min(0.34, 0.98 - ready) : 0
+        iconTravel = Self.smooth(t / 0.56)
+        opacity = Self.smooth((t - 0.56) / 0.44)
+    }
+
+    var offset: CGFloat { fits ? (required - Design.desktopTarget) * (1 - iconTravel) / 2 : 0 }
 }
 
 struct TimerActionLabel: View {
     let session: Session
     let primary: Bool
     let opening: CGFloat
+    var reveal: VerbReveal?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
         let title = primary ? session.toggleLabel : session.finishLabel
         let height = Design.desktopTarget + (Design.mobileTarget - Design.desktopTarget) * opening
-        HStack(spacing: 7 * opening) {
+        let contents = HStack(spacing: 7) {
             TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
-            if opening > 0 {
-                VerbReveal(fraction: opening) {
-                    // Reserve the longest expanded verb across phase changes.
-                    ZStack {
-                        if primary {
-                            Text(Design.pauseTimer).hidden()
-                            Text(Design.resumeTimer).hidden()
-                        } else {
-                            Text(Design.finishTask).hidden()
-                            Text(Design.skipBreak).hidden()
-                            Text(Design.endSession).hidden()
-                        }
-                        Text(title)
-                    }.fixedSize()
-                }.clipped().opacity(Double(opening))
+                .offset(x: (reveal?.offset ?? 0) * (direction == .rightToLeft ? -1 : 1))
+            if opening > 0 && (reveal?.fits ?? true) {
+                // Reserve the longest expanded verb across phase changes.
+                ZStack {
+                    if primary {
+                        Text(Design.pauseTimer).hidden()
+                        Text(Design.resumeTimer).hidden()
+                    } else {
+                        Text(Design.finishTask).hidden()
+                        Text(Design.skipBreak).hidden()
+                        Text(Design.endSession).hidden()
+                    }
+                    Text(title)
+                }.fixedSize().opacity(Double(reveal?.opacity ?? 1))
+            }
+        }
+        .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+        .fixedSize().padding(.horizontal, 12)
+        Group {
+            if reveal == nil && opening == 1 {
+                contents.playerPart(primary ? .pauseContents : .finishContents, full: true)
+            } else {
+                contents
             }
         }
         .transaction { $0.animation = nil }
-        .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-        .padding(.horizontal, 12)
         .frame(maxWidth: opening == 0 ? Design.desktopTarget : .infinity, minHeight: height)
         .transportCapsule(primary: primary, scheme: scheme)
     }

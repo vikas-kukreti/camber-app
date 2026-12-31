@@ -98,10 +98,16 @@ private struct MacPlayerPath {
         guard let pause = frame(.pause, full: true), let finish = frame(.finish, full: true) else { return false }
         return finish.minY >= pause.maxY
     }
-    var buttonSpread: CGFloat { stackedActions ? max(0, (spread - 0.6) / 0.4) : spread }
+    var buttonSpread: CGFloat { VerbReveal.widening(p, stacked: stackedActions) }
 
     func button(_ part: PlayerPart) -> CGRect? {
         move(part, horizontal: buttonSpread, vertical: stackedActions ? min(1, spread / 0.6) : spread)
+    }
+
+    func reveal(_ part: PlayerPart, width: CGFloat) -> VerbReveal {
+        let required = frame(part == .pause ? .pauseContents : .finishContents, full: true)?.width
+        return VerbReveal(p, width: width, required: required ?? .infinity,
+                          expanded: frame(part, full: true)?.width ?? width, stacked: stackedActions)
     }
 }
 
@@ -198,8 +204,12 @@ struct MacPlayerOverlay: View {
         }
         ForEach([PlayerPart.pause, .finish], id: \.self) { part in
             if let frame = path.button(part) {
-                TimerActionLabel(session: session, primary: part == .pause, opening: path.buttonSpread)
+                let reveal = path.reveal(part, width: frame.width)
+                TimerActionLabel(session: session, primary: part == .pause, opening: path.buttonSpread, reveal: reveal)
                     .environment(\.layoutDirection, direction).inPlayer(frame)
+                    #if FOCUS_SMOKE_TEST
+                    .onChange(of: reveal, initial: true) { _, value in ClockRenderProbe.verbs[part] = value }
+                    #endif
             }
         }
         if let menu = path.frame(.more, full: false) {

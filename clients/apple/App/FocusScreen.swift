@@ -108,6 +108,11 @@ struct FocusScreen: View {
                     .transition(.identity).opacity(live ? 1 : 0)
                 Text(detail).font(typeSize.formFont(.subheadline, size: Design.metadata))
                     .foregroundStyle(Design.muted(scheme)).transition(.identity)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        ClockRenderProbe.fullDetail = $0
+                    }
+                    #endif
             }
         }.multilineTextAlignment(.center)
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 20)

@@ -222,7 +222,9 @@ struct PlanSidebar: View {
                 if opaque {
                     Design.surface(scheme).ignoresSafeArea()
                 } else {
-                    MacSidebarMaterial().ignoresSafeArea(.container, edges: .vertical)
+                    MacSidebarMaterial()
+                        .overlay { BarCanvas() }
+                        .ignoresSafeArea(.container, edges: .vertical)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }

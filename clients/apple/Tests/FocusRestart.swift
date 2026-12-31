@@ -70,6 +70,7 @@
         static var travel: CGFloat = 0
         static var moving = false
         static var flight = [CGRect]()
+        static var verbs = [PlayerPart: VerbReveal]()
         static var playerFooter = CGRect.zero
         static var playerFooterHeight: CGFloat { playerFooter.height }
         static var dateFrame = CGRect.zero
@@ -98,6 +99,7 @@
         static var fullTitle = CGRect.zero
         static var fullNote = CGRect.zero
         static var fullStep = CGRect.zero
+        static var fullDetail = CGRect.zero
         static var fullPhase = ""
         static var fullActions = CGRect.zero
         static let requestSidebarFocus = PassthroughSubject<String?, Never>()
@@ -461,6 +463,21 @@
     private func checkFocusOptions() {
         checkImmersiveAccessibility()
         checkWeekReport()
+        // Check all intermediate positions, including a verb that requires
+        // the entire width and the separate-line layout at enlarged type.
+        for (required, expanded, stacked) in [(105, 195, false), (162, 195, false), (209, 209, false), (209, 400, true)] {
+            var last = CGFloat.zero
+            for frame in 0...200 {
+                let p = CGFloat(frame) / 200
+                let width = Design.desktopTarget + (CGFloat(expanded) - Design.desktopTarget) * VerbReveal.widening(p, stacked: stacked)
+                let verb = VerbReveal(p, width: width, required: CGFloat(required), expanded: CGFloat(expanded), stacked: stacked)
+                if width < CGFloat(required) { precondition(verb.iconTravel == 0 && verb.opacity == 0) }
+                if verb.opacity > 0 { precondition(verb.iconTravel == 1 && verb.fits) }
+                precondition(verb.opacity >= last)
+                last = verb.opacity
+            }
+            precondition(last == 1)
+        }
         precondition(Design.immersiveShiftSeconds == 60 && Design.immersivePositions.count == 9)
         for safe in [CGSize(width: 320, height: 568), CGSize(width: 660, height: 294),
                      CGSize(width: 1440, height: 880)] {
@@ -2183,6 +2200,14 @@
             await capturePlan("expanded-enlarged-note", .aqua, settle: 420)
             let note = ClockRenderProbe.fullNote
             let pinned = ClockRenderProbe.fullActions
+            func checkPinnedViewport() -> CGFloat {
+                guard let scroll = scrollView(in: window) else { preconditionFailure("Missing expanded note scroll view") }
+                let edge = window.frame.height - scroll.convert(scroll.bounds, to: nil).minY
+                print("Expanded note viewport ends at", edge, "actions start at", pinned.minY)
+                precondition(edge <= pinned.minY - 15 && edge > Design.desktopTarget * 3)
+                return edge
+            }
+            let edge = checkPinnedViewport()
             print("Resume note:", note, "step:", ClockRenderProbe.fullStep, "controls:", pinned)
             precondition(note.height > 6 * standardPhase.height && note.minY >= ClockRenderProbe.fullTitle.maxY)
             precondition(pinned.height >= 2 * Design.desktopTarget && pinned.maxY <= window.frame.height)
@@ -2190,6 +2215,7 @@
             await capturePlan("expanded-enlarged-note-middle", .aqua, settle: 220)
             let middle = ClockRenderProbe.fullNote
             precondition(middle.minY < note.minY && middle.height == note.height)
+            precondition(checkPinnedViewport() == edge && middle.maxY < edge && ClockRenderProbe.fullStep.maxY < edge)
             precondition(ClockRenderProbe.fullActions == pinned)
             precondition(scrollBy(1000))
             await capturePlan("expanded-enlarged-note-end", .darkAqua, settle: 280)
@@ -2197,6 +2223,8 @@
             print("Resume note end:", ClockRenderProbe.fullNote, "step:", step, "controls:", ClockRenderProbe.fullActions)
             precondition(ClockRenderProbe.fullNote.minY < note.minY && ClockRenderProbe.fullNote.maxY <= step.minY)
             precondition(step.height >= Design.desktopTarget && step.minY >= Design.desktopTarget && step.maxY < pinned.minY)
+            let detail = ClockRenderProbe.fullDetail
+            precondition(checkPinnedViewport() == edge && detail.minY > step.maxY && detail.maxY <= edge - 12)
             precondition(ClockRenderProbe.fullActions == pinned && ClockRenderProbe.draft == draft)
             expanded.wrappedValue = false
             ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
@@ -2229,6 +2257,38 @@
             ClockRenderProbe.navigation.send(.lift(0))
             store.hideTime = false
             await waitFor { !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
+            for enlarged in [false, true] {
+                let size: DynamicTypeSize = enlarged ? .accessibility2 : .large
+                ClockRenderProbe.navigation.send(.sidebar(count: nil, size: size))
+                await waitFor { ClockRenderProbe.sidebar?.typeSize == size }
+                let prefix = enlarged ? "lift-enlarged" : "lift-regular"
+                let fading: CGFloat = enlarged ? 0.90 : 0.76
+                var forward = [PlayerPart: VerbReveal]()
+                for (fraction, stage) in [(CGFloat(0.5), "icons"), (fading, "verbs"), (0.99, "complete"), (fading, "reverse")] {
+                    ClockRenderProbe.navigation.send(.lift(fraction))
+                    await capturePlan("\(prefix)-\(stage)", .darkAqua, settle: 130)
+                    let verbs = ClockRenderProbe.verbs
+                    let buttons = ClockRenderProbe.flight.suffix(2)
+                    print("Revealing \(prefix) \(stage):", verbs, buttons)
+                    precondition(abs(ClockRenderProbe.travel - fraction) < 0.001 && buttons.count == 2 && verbs.count == 2)
+                    for (part, button) in zip([PlayerPart.pause, .finish], buttons) {
+                        let verb = verbs[part]!
+                        precondition(verb.required.isFinite && verb.required > Design.desktopTarget)
+                        if verb.opacity > 0 { precondition(button.width >= verb.required && verb.iconTravel == 1) }
+                        if stage == "icons" { precondition(verb.opacity == 0) }
+                        if stage == "complete" { precondition(verb.opacity == 1) }
+                    }
+                    if stage == "verbs" {
+                        precondition(verbs.values.contains { $0.opacity > 0 && $0.opacity < 1 })
+                        forward = verbs
+                    }
+                    if stage == "reverse" { precondition(verbs == forward) }
+                }
+                ClockRenderProbe.navigation.send(.lift(0))
+                await waitFor { !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
+            }
+            ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
+            await waitFor { ClockRenderProbe.sidebar?.typeSize == .large && ClockRenderProbe.player == strip }
             // Exercise the real click, reverse via Escape, then click to
             // resume before reaching the strip. Slow only this display link.
             ClockRenderProbe.slowTravel = true

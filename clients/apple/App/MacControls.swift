@@ -138,6 +138,7 @@
     // or a draft above a live timer changes the last row's clearance, without
     // moving the timer or remounting the scroll view.
     struct MacScrollStage<Header: View, Footer: View, Pages: View>: View {
+        var reservesFooter = false
         @ViewBuilder let header: () -> Header
         @ViewBuilder let footer: () -> Footer
         @ViewBuilder let pages: (CGSize) -> Pages
@@ -149,13 +150,17 @@
             GeometryReader { safe in
                 let visible = CGSize(width: safe.size.width, height: max(0, safe.size.height - top - bottom))
                 let above = top + safe.safeAreaInsets.top
+                // An expanded timer can pin two rows of actions. End its
+                // scroll viewport above them, including the gaps between buttons.
+                let inset = reservesFooter ? bottom : 0
                 pages(visible)
                     .environment(\.scrollSource, source)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentMargins(.top, above, for: .scrollContent)
-                    .contentMargins(.bottom, bottom, for: .scrollContent)
+                    .contentMargins(.bottom, bottom - inset, for: .scrollContent)
                     .contentMargins(.top, above, for: .scrollIndicators)
-                    .contentMargins(.bottom, bottom, for: .scrollIndicators)
+                    .contentMargins(.bottom, bottom - inset, for: .scrollIndicators)
+                    .padding(.bottom, inset)
                     .ignoresSafeArea(.container, edges: .top)
             }
             .overlay(alignment: .top) {
