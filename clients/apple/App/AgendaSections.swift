@@ -28,6 +28,46 @@ enum Destination: String, CaseIterable {
         }
     }
 
+    // Both sides use the same clock. Fade the old labels out in the first
+    // half and reveal the new ones in the second, including on reversal.
+    private struct DayFade: ViewModifier, Animatable {
+        let current: Bool
+        var animatableData: Double
+
+        init(current: Bool) {
+            self.current = current
+            animatableData = current ? 1 : 0
+        }
+
+        func body(content: Content) -> some View {
+            let opacity = max(0, 2 * animatableData - 1)
+            let interactive = current && opacity > 0
+            content.opacity(opacity)
+                .allowsHitTesting(interactive)
+                .accessibilityHidden(!interactive)
+        }
+    }
+
+    struct DayReplacement: ViewModifier {
+        let illustrated: Bool?
+        let enabled: Bool
+
+        func body(content: Content) -> some View {
+            if let illustrated {
+                // Keep the row namespace inside each scene. Otherwise the
+                // last row flies through All done on its way to Completed.
+                ZStack(alignment: .topLeading) {
+                    content.id(illustrated)
+                        .transition(enabled ? .modifier(active: DayFade(current: false),
+                                                        identity: DayFade(current: true)) : .identity)
+                }
+                .animation(enabled ? .linear(duration: Double(Design.phaseMs) / 1000) : nil, value: illustrated)
+            } else {
+                content
+            }
+        }
+    }
+
     // A namespace per page keeps a real task separate from its representations
     // on the other mounted tabs. Only realized lazy rows participate.
     struct AgendaMoves: ViewModifier {
