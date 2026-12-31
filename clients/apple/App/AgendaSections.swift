@@ -219,14 +219,15 @@ struct PlanSidebar: View {
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
             .background {
-                if opaque {
-                    Design.surface(scheme).ignoresSafeArea()
-                } else {
-                    MacSidebarMaterial()
-                        .overlay { BarCanvas() }
-                        .ignoresSafeArea(.container, edges: .vertical)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                // Match the resting phone dock while letting a little of the
+                // native sidebar color through the canvas on supported desktops.
+                ZStack {
+                    if !opaque { MacSidebarMaterial() }
+                    Design.canvas(scheme).opacity(opaque ? 1 : Double(Design.sidebarCanvasPercent) / 100)
+                    Design.surface(scheme).opacity(Double(Design.sidebarSurfacePercent) / 100)
                 }
+                .ignoresSafeArea(.container, edges: .vertical)
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
             .overlay(alignment: .trailing) {
                 Rectangle().fill(Design.edge(scheme)).frame(width: 1).ignoresSafeArea()
