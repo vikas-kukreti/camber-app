@@ -1,0 +1,145 @@
+            void Log(string s)=>File.AppendAllText("trace.txt",s+"\n");
+            Log($"Hosted Windows, {SystemParameters.PrimaryScreenWidth}x{SystemParameters.PrimaryScreenHeight}, dark={Dark}, HighContrast={SystemParameters.HighContrast}");
+            // The two hosted processes share a user profile. Exercise the
+            // persisted hidden state, then begin the next set with time shown.
+            if(hideTime){Log("Restored hidden time on launch");ToggleTime();}
+            int failures=0;
+            void Check(bool value,string msg){if(!value){Log("FAIL "+msg);failures++;}}
+            string Name(DependencyObject b)=>System.Windows.Automation.AutomationProperties.GetName(b);
+            string ContentText(TextBlock t)=>new System.Windows.Documents.TextRange(t.ContentStart,t.ContentEnd).Text;
+            IEnumerable<DependencyObject> All(DependencyObject obj){
+                yield return obj;
+                foreach(var child in LogicalTreeHelper.GetChildren(obj).OfType<DependencyObject>())
+                    foreach(var v in All(child))yield return v;
+            }
+            Rect Box(FrameworkElement el,FrameworkElement? root=null)=>el.TransformToAncestor(root??shell).TransformBounds(new Rect(el.RenderSize));
+            void Snap(string name,FrameworkElement? el=null){
+                el??=shell;if(el is Panel p)p.Background=Paper;el.UpdateLayout();
+                var bmp=new System.Windows.Media.Imaging.RenderTargetBitmap((int)el.ActualWidth,(int)el.ActualHeight,96,96,PixelFormats.Pbgra32);
+                bmp.Render(el);var png=new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                using var dest=File.Create(name+".png");png.Save(dest);
+            }
+            async Task Resize(int w,double scale=1,int height=700){
+                shell.Width=w;shell.Height=height;
+                fixtureScale=scale;ApplyAppearance();await Task.Delay(210);shell.UpdateLayout();
+            }
+            void Add(string title,string date){
+                var parsed=ParseCapture(title,date);
+                Accept(Call(new {op="save",task=parsed}));
+            }
+            Add("Review proposal at 11:30pm 45m",DayKey(DateTime.Today.AddDays(-1)));
+            Add("Prepare an agenda for the design review 45m",Today);
+            Add("Collect samples 15m","");
+            Add("Confirm venue with the team","");
+            Add("Book the train 15m",DayKey(DateTime.Today.AddDays(1)));
+            var january=new DateTime(DateTime.Today.Year+1,1,9);
+            Add("Call the team at 11:30pm 45m",DayKey(january));
+            void PhaseFixture(int seconds=3600,bool paused=true,bool rest=false,bool count=false,bool prep=false,bool retained=false,bool notes=false,bool longNote=false){
+                var next=state!.DeepClone();next["serial"]=(long)state["serial"]!+1;
+                var s=next["session"]!;
+                var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()+(long)next["offset"]!;
+                s["preparing"]=prep;s["resting"]=rest;s["pause"]=paused?now:null;
+                s["start"]=prep?now+(paused?3000:5000):now-(count?seconds*1000L:rest||seconds==86400?0:1200000L);
+                s["end"]=(prep?(long)s["start"]!:now)+seconds*1000L;s["countUp"]=count;
+                s["remainingFocus"]=rest&&!retained?15:0;s["keepOpen"]=true;
+                var task=next["tasks"]!.AsArray().OfType<JsonNode>().Single(t=>t["id"]!.ToString()==s["task"]!.ToString());
+                task["resumeNote"]=notes?"Check the final cost estimates before sharing the proposal.":"";
+                if(longNote)task["resumeNote"]=task["resumeNote"]!.ToString()+" Include a summary of the costs, project milestones and key dates for the design and engineering teams. Check the signed copy is attached.";
+                task["subtasks"]=notes?JsonNode.Parse("""[{"title":"Review the budget with the team","done":false}]"""):new JsonArray();
+                Accept(next);UpdateClock();
+            }
+            void Click(Button b) { b.Focus();b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+            void Escape() => RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+            foreach(string text in new[]{"Send project summary","Book the train 15m","Return books","Call home 15m","Review the budget","Work on presentation 30m","Get groceries","Drop off the package","Pick up supplies","Water plants","Plan the next review","Ask for feedback","Call the team","Schedule check-in","Read meeting notes","Write tomorrow's brief"})Add(text,Today);
+            await Resize(1100);Snap("today");Log($"header={Box(header)}, rows={Box(rows)}, sidebar={Box(sidebar)}");
+            Check(Box(rows).Y>=66&&Box(rows).Y<=80,"first row");
+            await Resize(740);Snap("default");
+            await Resize(564,1,490);Snap("narrow");
+            await Resize(564,2.25,650);Snap("enlarged");
+            await Resize(740);
+            async Task Bars(string key,double offset){
+                viewport.ScrollToVerticalOffset(offset);await Task.Delay(220);
+                var pane=(Grid)viewport.Parent;
+                var clips=pane.Children.OfType<Grid>().Where(g=>Panel.GetZIndex(g)<0&&g.ClipToBounds&&g.ActualHeight>0).ToArray();
+                var tint=clips.Select(g=>(Border)g.Children[1]).ToArray();
+                Log($"{key}: {string.Join(" / ",clips.Select(c=>Box(c).ToString()))} offset {viewport.VerticalOffset} active={tint.Count(c=>c.IsVisible)}");
+                Check(tint.Length>0&&tint.All(c=>c.Opacity==.25&&c.IsVisible),"bar sample "+key);
+                Snap(key);
+                foreach(var c in tint)c.Opacity=0;Snap(key+"-blur");
+                foreach(var c in tint)c.Opacity=.25;
+                fixtureOpaque=true;ApplyAppearance();await Task.Delay(100);
+                Check(tint.All(c=>!c.IsVisible)&&CaptureFill.Opacity==1,"opaque");Snap(key+"-opaque");
+                fixtureOpaque=false;ApplyAppearance();await Task.Delay(120);
+                Check(tint.All(c=>c.IsVisible)&&CaptureFill.Opacity==.6,"restore");Snap(key+"-restored");
+                foreach(var tx in All(header).OfType<TextBlock>().Concat(new[]{placeholder!}).Where(b=>b.IsVisible))
+                    Log($"  {ContentText(tx)} {Box(tx)} {tx.Foreground}");
+            }
+            await Bars("scroll",75);
+            Click(addTask!);await Task.Delay(200);Snap("capture");
+            await Bars("prompt",80);
+            captureTitle.Text="Unsaved draft";Escape();Check(!capturePanel.IsVisible,"Escape hides capture");
+            Click(addTask!);Check(captureTitle.Text=="Unsaved draft","draft preserved");await Task.Delay(180);
+            Click(settingsItem);await Task.Delay(230);Snap("settings");
+            Check(settingsBody!=null&&!capturePanel.IsVisible&&Name(settingsItem).Contains("selected"),"Settings selected");
+            await Bars("settings-scroll",208);
+            await Resize(564,1.5);Snap("settings-large");
+            await Resize(1100);Settings(true);await Task.Delay(270);Snap("sync");
+            var url=All(settingsBody!).OfType<TextBox>().Single();
+            var original=url.Text;url.Text="unsaved";
+            void Dialog(bool discard){
+                _=Dispatcher.InvokeAsync(async ()=>{
+                    await Task.Delay(250);var win=OwnedWindows.OfType<Window>().Single(w=>w.IsVisible);
+                    Snap("discard",(FrameworkElement)win.Content);if(discard)win.DialogResult=true;else win.Close();
+                });
+                Navigate(Page.Inbox);
+            }
+            Dialog(false);Check(inSettings&&url.Text=="unsaved","keep editing");
+            Dialog(true);Check(!inSettings&&page==Page.Inbox,"discard");
+            Navigate(Page.Today);await Task.Delay(210);Check(captureTitle.Text=="Unsaved draft","draft on return");
+            captureTitle.Clear();HideCapture();viewport.ScrollToTop();
+            var item=state!["tasks"]!.AsArray().OfType<JsonNode>().Single(v=>v["title"]!.ToString().StartsWith("Review proposal"));
+            Accept(Call(new{op="start",target=item["id"],version=item["version"],minutes=60,today=Today}));
+            await Task.Delay(330);Snap("preparing");
+            PhaseFixture(1400,paused:false);await Task.Delay(320);Snap("running");
+            await Bars("player-scroll",155);
+            viewport.ScrollToTop();await Task.Delay(200);
+            async Task Motion(string key){
+                Snap(key+"-compact");
+                Click(expandTimer!);await Task.Delay(95);
+                Log($"{key} click travel={travel?.Position}");Snap(key+"-click");
+                Escape();await Task.Delay(410);Check(overlay==null&&plan.IsVisible,"reverse");
+                Snap(key+"-reversed");
+                Click(expandTimer!);await Task.Delay(480);Snap(key+"-expanded");
+                Check(overlay!=null&&!plan.IsVisible&&backToPlan!.IsKeyboardFocused,"expanded focus");
+                Click(backToPlan!);await Task.Delay(130);Snap(key+"-collapse");Log($"{key} return travel={travel?.Position}");
+                await Task.Delay(390);Snap(key+"-returned");
+                Check(overlay==null&&expandTimer!.IsKeyboardFocused,"restore expand focus");
+                Click(expandTimer!);
+                foreach(double fraction in new[]{.04,.12,.25,.5,.75,.94}){
+                    travel!.Frame(fraction);Snap($"{key}-{(int)(fraction*100):00}");
+                }
+                FinishTravel(false);
+            }
+            await Motion("wide");
+            await Resize(740);
+            PhaseFixture(3600);await Task.Delay(300);await Motion("paused");
+            await Resize(564,1.5,620);await Motion("stacked");
+            await Resize(740);Click(settingsItem);await Task.Delay(250);Snap("settings-player");
+            await Bars("settings-player-scroll",204);
+            Settings(true);await Task.Delay(220);var token=All(settingsBody!).OfType<PasswordBox>().Single();token.Password="test-only";
+            await Motion("preferences");
+            Check(token.Password=="test-only"&&settingsBody!=null,"sync draft through timer");
+            token.Clear();Escape();await Task.Delay(230);
+            PhaseFixture(3600,notes:true);await Task.Delay(300);await Motion("note");
+            ToggleTime();await Task.Delay(250);await Motion("hidden");
+            Check(clock.Text==""&&compactParts?.Strip==null,"hidden time");ToggleTime();
+            fixtureMotion=false;Click(expandTimer!);Check(travel==null&&overlay!=null,"motion off open");
+            await Task.Delay(160);Snap("motion-off");Escape();Check(overlay==null&&plan.IsVisible,"motion off closed");
+            fixtureMotion=true;Click(expandTimer!);await Task.Delay(100);ToggleTime();await Task.Delay(110);Snap("privacy");
+            Check(largeClock?.Text==""&&expandedParts?.Strip==null,"immediate privacy");
+            await Task.Delay(280);Escape();await Task.Delay(390);ToggleTime();
+            Navigate(Page.Upcoming);await Task.Delay(230);Snap("upcoming");
+            Navigate(Page.Progress);await Task.Delay(230);Snap("progress");Navigate(Page.Inbox);await Task.Delay(230);Snap("inbox");
+            Log($"COMPLETED failures={failures}");
+            if(failures!=0)Environment.Exit(3);

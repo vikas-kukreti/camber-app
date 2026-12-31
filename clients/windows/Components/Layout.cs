@@ -147,7 +147,7 @@ static partial class UI
     internal static Border TaskRow(int index, int count, FrameworkElement leading, Button edit,
         Button? schedule, FrameworkElement? trailing) =>
         GroupRow(TaskActions(edit, trailing, leading, schedule), index, count,
-            new Thickness(6, 8, trailing is TimerDisclosure ? 6 : 10, 8));
+            new Thickness(6, 4, trailing is TimerDisclosure ? 6 : 10, 4));
 
     internal static Border Card(UIElement content, Brush? fill = null, Thickness? padding = null,
         double radius = Design.CardRadius, Thickness margin = default) => new()

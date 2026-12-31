@@ -127,8 +127,7 @@ sealed partial class Agenda
         if (overlay == null) { Settings(openSync: true); return; }
         // Leave full screen without stopping the session. Settings belongs to
         // the planner so a timer ending cannot close an in-progress token edit.
-        overlay.Closed += (_, _) => Dispatcher.InvokeAsync(() => Settings(openSync: true));
-        overlay.Close();
+        CollapseTimer(() => Settings(openSync: true));
     }
 
     Button SyncRecovery(bool expanded = false)
@@ -144,6 +143,7 @@ sealed partial class Agenda
         AutomationProperties.SetLiveSetting(button, AutomationLiveSetting.Polite);
         void Refresh()
         {
+            if (!expanded && inSettings) { button.Visibility = Visibility.Collapsed; return; }
             var status = state!["status"]!.ToString();
             var issue = state["issue"]!.ToString();
             if (status is not ("Offline" or "Check token") && issue == "")
@@ -179,8 +179,98 @@ sealed partial class Agenda
     void PageHeader(string name)
     {
         var heading = Text(name, Design.PageTitle);
+        CommandRow(heading);
+    }
+
+    // Measure labels at the current Windows text scale. Lose the secondary
+    // caption before shortening the date, and keep full targets at every size.
+    void CommandRow(TextBlock heading, Button? summary = null, bool today = false, Button? back = null, Button? calendar = null)
+    {
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
-        header.Children.Add(ReadingRow(heading, heading, SearchButton()));
+        var title = heading.Text;
+        var full = selected.ToString("dddd, MMMM\u00a0d");
+        var abbreviated = selected.ToString("ddd, MMM\u00a0d");
+        var date = new System.Windows.Documents.Run { Foreground = Ink };
+        if (today)
+        {
+            SizeRun(date, Design.Metadata);
+            heading.Inlines.Add(date);
+            AutomationProperties.SetName(heading, $"{title}, {full}");
+        }
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        bool capture = !inSettings && page != Page.Progress;
+        addTask = null;
+        TextBlock? addLabel = null, focusLabel = null;
+        Button? focus = null;
+        string focusName = preferredMinutes == 0 ? "Count up" : $"Focus {preferredMinutes} min";
+        if (capture)
+        {
+            addTask = SymbolButton(Symbol.Add, Design.AddTask, ShowCapture, Accent, Paper, out addLabel);
+            addTask.Resources["ActionFocusInset"] = new Thickness(2);
+            AutomationProperties.SetAcceleratorKey(addTask, "Ctrl+K");
+            TrackFocus(addTask, "quick entry");
+            actions.Children.Add(addTask);
+            if (session == null && location.OffersFocusShortcut)
+            {
+                focus = SymbolButton(Symbol.Clock, focusName, StartPomodoro, Brushes.Transparent, Accent, out focusLabel);
+                DescribeFreeTimer(focus);
+                TrackFocus(focus, "quick focus");
+                var options = TimerOptions();
+                TrackFocus(options, "focus choices");
+                var split = FloatingField(new StackPanel { Orientation = Orientation.Horizontal, Children = { focus, options } });
+                split.Margin = new Thickness(Design.ControlGap, 0, 0, 0);
+                actions.Children.Add(split);
+            }
+        }
+        if (calendar != null) actions.Children.Add(calendar);
+        if (summary != null) actions.Children.Add(summary);
+        actions.Children.Add(SearchButton());
+        var row = ReadingRow(heading, back, heading, actions);
+        row.Margin = new Thickness(0, 0, 0, 12);
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        void Fit()
+        {
+            var width = viewport.ActualWidth;
+            var minimum = Design.DesktopTarget;
+            var titleWidth = WidestLabel(today ? Design.DayTitle : back == null ? Design.PageTitle : Design.EmptyTitle, title) + 16;
+            var reserve = actions.Children.Count * minimum + (focus == null ? 0 : minimum + Design.ControlGap + 2);
+            bool stack = width < titleWidth + reserve + (back == null ? 0 : minimum);
+            Grid.SetRow(actions, stack ? 1 : 0);
+            Grid.SetColumn(actions, stack ? 0 : row.ColumnDefinitions.Count - 1);
+            Grid.SetColumnSpan(actions, stack ? row.ColumnDefinitions.Count : 1);
+            Grid.SetColumnSpan(heading, stack ? 2 : 1);
+            var spare = width - reserve - (stack ? 0 : titleWidth + (back == null ? 0 : minimum));
+            bool Label(Button action, TextBlock label)
+            {
+                var extra = WidestLabel(Design.ActionLabelSize, label.Text) + 21 + 6 + 26 - minimum;
+                bool show = spare >= extra;
+                if (show) spare -= extra;
+                label.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                action.Padding = new Thickness(show ? 10 : 0, 0, show ? 10 : 0, 0);
+                return show;
+            }
+            if (addTask != null && addLabel != null) Label(addTask, addLabel);
+            if (today)
+            {
+                double room = stack ? width - titleWidth : spare;
+                string value = "";
+                foreach (var stamp in new[] { full, abbreviated })
+                {
+                    var required = WidestLabel(Design.Metadata, "   " + stamp);
+                    if (room < required) continue;
+                    value = "   " + stamp;
+                    if (!stack) spare -= required;
+                    break;
+                }
+                if (date.Text != value) date.Text = value;
+                heading.ToolTip = full;
+            }
+            if (focus != null && focusLabel != null) Label(focus, focusLabel);
+        }
+        OnArrangePlan(Fit);
+        header.Children.Add(row);
     }
 
     bool shortPlan;
@@ -208,65 +298,18 @@ sealed partial class Agenda
         var heading = today ? "Today" : selected.ToString("ddd, " + format);
         var title = Text(heading, today ? Design.DayTitle : Design.EmptyTitle);
         if (today) title.FontWeight = FontWeights.SemiBold;
-        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
-        var caption = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title } };
         var details = Detail("");
         var summary = DaySummary(planned, log, details);
-        var search = SearchButton();
         Button? back = null;
-        Action? fitHeading = null;
-        if (today)
+        if (!today)
         {
-            var full = selected.ToString("dddd, MMMM\u00a0d");
-            var shortDate = selected.ToString("ddd, MMM\u00a0d");
-            var date = Detail(full);
-            caption.Children.Add(date);
-            double width = 0;
-            void FitDate()
-            {
-                if (width == 0) width = WidestLabel(Design.Metadata, full);
-                date.Text = caption.ActualWidth >= width ? full : shortDate;
-            }
-            caption.SizeChanged += (_, e) => { if (e.WidthChanged) FitDate(); };
-            OnTypeChange(caption, () => { width = 0; FitDate(); });
-        }
-        else
-        {
-            back = SymbolButton(Symbol.Left, "All upcoming", AllUpcoming, Brushes.Transparent, Accent, out var label);
-            back.Padding = new Thickness(4);
-            back.ToolTip = "All upcoming";
-            back.HorizontalAlignment = HorizontalAlignment.Left;
-            var shortDate = selected.ToString(format);
+            back = IconButton(Symbol.Left, "All upcoming", AllUpcoming, Accent);
             AutomationProperties.SetName(title, selected.ToLongDateString());
-            void FitBack()
-            {
-                var width = viewport.ActualWidth;
-                var stacked = width < WidestLabel(Design.EmptyTitle, shortDate) + 3 * Design.DesktopTarget;
-                var available = width - (stacked ? 0 : 3 * Design.DesktopTarget);
-                var required = WidestLabel(Design.EmptyTitle, heading);
-                title.Text = available >= required ? heading : shortDate;
-                var room = stacked ? width - 2 * Design.DesktopTarget - 44 : available - required;
-                label.Visibility = room >= WidestLabel(Design.ActionLabelSize, label.Text)
-                    ? Visibility.Visible : Visibility.Collapsed;
-                Grid.SetColumnSpan(caption, stacked ? 4 : 1);
-                Grid.SetColumn(back, stacked ? 0 : 1);
-                Grid.SetRow(back, stacked ? 1 : 0);
-                Grid.SetRow(summary, stacked ? 1 : 0);
-                Grid.SetRow(search, stacked ? 1 : 0);
-            }
-            fitHeading = FitBack;
             TrackFocus(back, "All upcoming");
         }
-        var bar = ReadingRow(caption, caption, back, summary, search);
-        if (fitHeading != null)
-        {
-            bar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            bar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            OnArrangePlan(fitHeading);
-        }
-        var group = new StackPanel { Children = { bar, details } };
-        if (today) OnArrangePlan(() => group.Margin = new Thickness(0, 0, 0, shortPlan || TypeSize(1) >= 2 ? 8 : 16));
-        header.Children.Add(group);
+        CommandRow(title, summary, today, back);
+        details.Margin = new Thickness(0, 0, 0, 8);
+        header.Children.Add(details);
     }
 
     Action? toggleMonth;
@@ -650,7 +693,7 @@ sealed partial class Agenda
         }
         else
         {
-            var hint = Text("Add a task below or focus without one.", 15, Muted);
+            var hint = Text(Design.DayHint, 15, Muted);
             hint.TextAlignment = TextAlignment.Center;
             body.Children.Add(hint);
             var label = preferredMinutes == 0 ? "Start counting up" : $"Start {preferredMinutes} min";

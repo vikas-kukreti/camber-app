@@ -70,8 +70,6 @@ sealed partial class Agenda
             if (scroll == viewport) CaptureFill.Opacity = CaptureEdge.Opacity = enabled ? .6 : 1;
             update();
         }
-        // Settings is a temporary window. Keep it in sync with preference
-        // changes only while mounted, without replacing the planner's handler.
         pane.Loaded += (_, _) =>
         {
             refreshBackdrop += Refresh;

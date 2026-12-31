@@ -45,10 +45,10 @@ sealed partial class Agenda
         }
         if (overlay != null)
         {
-            overlay.Closed += (_, _) => Dispatcher.InvokeAsync(OpenToday);
-            overlay.Close();
+            CollapseTimer(OpenToday);
             return;
         }
+        if (!LeaveSettings()) return;
         if (state?["breakPrompt"] is { } target && !await Send(new { op = "dismissBreak", target })) return;
         if (state == null) return;
         var task = FocusPlan.MorningTask(state, Today);

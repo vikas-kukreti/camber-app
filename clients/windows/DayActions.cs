@@ -21,11 +21,10 @@ sealed partial class Agenda
     readonly TextBox captureTitle = Sized(new TextBox { FontFamily = Body }, Design.SectionTitle);
     string? captureDay;
     bool adding;
-    StackPanel? actionsBar;
-    readonly StackPanel capturePanel = new();
-    readonly Border timerRow = new();
-    Button? quickFocus;
-    Border? focusActions;
+    readonly StackPanel capturePanel = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 12) };
+    readonly Border timerRow = new() { Margin = new Thickness(0, 0, 0, 12) };
+    Button? addTask;
+    bool captureOpen;
     TextBlock? placeholder;
 
     static JsonNode ParseCapture(string title, string day) =>
@@ -71,7 +70,7 @@ sealed partial class Agenda
         adding = captureTitle.IsReadOnly = false;
         if (!saved) return;
         ClearDraft(target, original);
-        if (captureDay != target || !plannerVisible || page == Page.Progress) return;
+        if (captureDay != target || !plannerVisible || page == Page.Progress || inSettings) return;
         if (destination != target) Destination(destination);
         else ShowNotice(target == "" ? "Added to Inbox" : "Task added");
     }
@@ -91,7 +90,25 @@ sealed partial class Agenda
         DescribeStart(button, preferredMinutes, start + " (Ctrl+Shift+P)");
     }
 
-    StackPanel CaptureBar()
+    void ShowCapture()
+    {
+        if (capturePanel.Visibility != Visibility.Visible)
+        {
+            captureOpen = true;
+            capturePanel.Visibility = Visibility.Visible;
+            Appear(capturePanel);
+        }
+        captureTitle.Focus();
+    }
+
+    void HideCapture()
+    {
+        captureOpen = false;
+        capturePanel.Visibility = Visibility.Collapsed;
+        addTask?.Focus();
+    }
+
+    void BuildCapture()
     {
         var plus = IconButton(Symbol.Add, Design.AddTask, () =>
         {
@@ -124,36 +141,29 @@ sealed partial class Agenda
             e.Handled = true;
             if (!e.IsRepeat) QuickAdd();
         };
-        quickFocus = IconButton(Symbol.Clock, Design.StartFocus, StartPomodoro, size: Design.MobileIcon);
-        var options = TimerOptions();
-        quickFocus.Width = options.Width = Design.DesktopTarget;
-        focusActions = FloatingField(new StackPanel { Orientation = Orientation.Horizontal, Children = { quickFocus, options } });
-        focusActions.Margin = new Thickness(Design.ControlGap, 0, 0, 0);
-        var bar = ReadingRow(frame, frame, focusActions);
-        bar.Margin = new Thickness(0, 10, 0, 0);
-        capturePanel.Children.Add(preview);
+        var close = IconButton(Symbol.Close, "Close quick entry and keep draft", HideCapture, Muted, shortcut: "Esc");
+        var bar = ReadingRow(frame, frame, close);
         capturePanel.Children.Add(bar);
-        // Keep transport controls at the same coordinates when capture
-        // grows to show a parsed draft or disappears on Progress.
-        return new StackPanel { Margin = new Thickness(0, 0, 0, 18), Children = { capturePanel, timerRow } };
+        capturePanel.Children.Add(preview);
     }
 
     void SetActions()
     {
-        actionsBar ??= CaptureBar();
         timerRow.Child = session == null ? null : TimerCard(session, false);
         // A tab change can rebuild the player between ticks, or while
         // paused with no future tick. Paint progress and status immediately.
         if (session != null) UpdateClock();
-        player.Child = page == Page.Progress && session == null ? null : actionsBar;
-        capturePanel.Visibility = page == Page.Progress ? Visibility.Collapsed : Visibility.Visible;
-        focusActions!.Visibility = session == null && location.OffersFocusShortcut ? Visibility.Visible : Visibility.Collapsed;
-        if (page == Page.Progress) return;
+        bool capture = page != Page.Progress && !inSettings;
+        player.Child = session == null ? null : timerRow;
+        capturePanel.Visibility = capture && captureOpen ? Visibility.Visible : Visibility.Collapsed;
+        if (!capture) return;
         string target = inboxOpen ? "" : DayKey(captureDate);
         if (captureDay != target)
         {
             captureDay = target;
             SetDraft(drafts.GetValueOrDefault(target, ""));
+            captureOpen = captureTitle.Text.Length != 0;
+            capturePanel.Visibility = captureOpen ? Visibility.Visible : Visibility.Collapsed;
         }
         var name = inboxOpen ? Design.AddToInbox : location.Overview ? Design.AddToTomorrow :
             page == Page.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
@@ -163,7 +173,7 @@ sealed partial class Agenda
         captureTitle.ToolTip = IsPast(target) ? "Enter to review the past date before saving." :
             "Try “Read every night 20m”. Enter to add. Ctrl+N for details. Start with \\ for a literal title.";
         AutomationProperties.SetHelpText(captureTitle, captureTitle.ToolTip.ToString());
-        DescribeFreeTimer(quickFocus!);
+        if (addTask != null) addTask.ToolTip = $"{name} (Ctrl+K)";
     }
 
     static JsonNode SuggestFocus(DateTime now) => Call(new

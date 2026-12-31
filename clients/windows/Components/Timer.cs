@@ -155,14 +155,17 @@ static partial class UI
         return body;
     }
 
-    internal static Grid PlayerDetails(TextBlock clock, FrameworkElement grip, StackPanel details)
+    internal static Grid PlayerDetails(TextBlock clock, FrameworkElement grip, StackPanel details, Grid track)
     {
-        var content = ReadingRow(details, grip, details);
+        var content = ReadingRow(details, grip, details, clock);
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetRow(details, 1);
-        content.Children.Insert(0, clock);
+        Grid.SetRow(track, 1);
+        Grid.SetColumn(track, 1);
+        Grid.SetColumnSpan(track, 2);
+        track.Margin = new Thickness(4, 4, 4, 0);
+        content.Children.Add(track);
         return content;
     }
 
@@ -203,15 +206,12 @@ static partial class UI
             toggle.MinWidth = Math.Max(compact ? 96 : 106, primary + chrome + 2 * (padding - 4));
             finish.MinWidth = Math.Max(compact ? 120 : 132, secondary + chrome + 2 * (padding - 4));
             // More moves beside the clock when the transport is below it.
-            // At the largest scale put the chevron beside the task only, so
-            // even a two-digit hour count fits without shrinking the verbs.
+            // At the largest scale use the chevron's space for the clock.
             bool wideClock = stacked && width < stackedClock;
             bool compactClock = compact || wideClock;
             clock.FontSize = TypeSize(compactClock ? 18 : 21);
-            Grid.SetRow(grip, wideClock ? 1 : 0);
-            Grid.SetRowSpan(grip, wideClock ? 1 : 2);
-            Grid.SetColumn(clock, wideClock ? 0 : 1);
-            Grid.SetColumnSpan(clock, wideClock ? 2 : 1);
+            grip.Visibility = wideClock ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetRowSpan(grip, 2);
             details.Margin = compactClock ? new Thickness(3, 0, 4, 0) : new Thickness(6, 0, 6, 0);
             clock.Margin = wideClock ? new Thickness(0) : details.Margin;
             expand.Padding = new Thickness(compactClock ? 0 : 4, 0, 0, 0);
@@ -235,41 +235,32 @@ static partial class UI
         return strip;
     }
 
-    internal static Action<double, int>? ClockLine(TextBlock display, Run digits, Brush signal, string phase, bool hidden)
+    internal static Action<double, int>? ClockLine(TextBlock display, Brush signal, string phase, bool hidden, out TextBlock label)
     {
         if (display.Parent is Panel old) old.Children.Remove(display);
         display.Foreground = signal;
         display.TextWrapping = TextWrapping.NoWrap;
         Typography.SetNumeralAlignment(display, FontNumeralAlignment.Tabular);
-        display.Inlines.Clear();
-        var gap = hidden ? "" : "  ";
-        var status = new Run(phase + gap);
-        SizeRun(status, Design.Metadata);
-        display.Inlines.Add(status);
-        display.Inlines.Add(digits);
+        display.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
+        label = SingleLine(phase, Design.Metadata, signal);
+        var caption = label;
         if (CompactPreparation(phase) is not { } compact) return null;
 
         var pause = Glyph(Symbol.Pause, signal, Design.Metadata);
         pause.Margin = new Thickness(-2, 0, 0, -2);
-        var marker = new InlineUIContainer(pause);
-        double measuredSize = 0, required = 0;
-        return (width, size) =>
+        bool shortened = false;
+        void Fit()
         {
-            // A rebuilt strip reuses the same clock and digits.
-            var first = display.Inlines.FirstInline;
-            if (first != status && first != marker) return;
-            if (measuredSize != TypeSize(size))
-            {
-                measuredSize = TypeSize(size);
-                // Only the five-second lead-in uses these labels.
-                required = WidestLabel(Design.Metadata, phase + gap) + (hidden ? 0 : WidestLabel(size, "88:88"));
-            }
-            var shorten = width < required;
-            if (shorten == (first == marker)) return;
-            status.Text = (shorten ? compact : phase) + gap;
-            if (shorten) display.Inlines.InsertBefore(status, marker);
-            else display.Inlines.Remove(marker);
-        };
+            var shorten = caption.ActualWidth < WidestLabel(Design.Metadata, phase);
+            if (shorten == shortened) return;
+            shortened = shorten;
+            caption.Inlines.Clear();
+            if (shorten) caption.Inlines.Add(new InlineUIContainer(pause));
+            caption.Inlines.Add(shorten ? compact : phase);
+            AutomationProperties.SetName(caption, phase);
+        }
+        caption.SizeChanged += (_, _) => Fit();
+        return (_, _) => Fit();
     }
 
     internal static Grid ElapsedBar(Brush signal, bool visible, out ScaleTransform? progress)

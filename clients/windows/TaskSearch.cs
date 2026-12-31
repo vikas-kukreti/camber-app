@@ -37,7 +37,7 @@ sealed partial class Agenda
 
     void FindTask()
     {
-        if (state == null || refreshSettings != null || state["breakPrompt"] != null) return;
+        if (state == null || state["breakPrompt"] != null) return;
         var body = new StackPanel();
         var cancel = CancelButton();
         cancel.HorizontalAlignment = HorizontalAlignment.Right;

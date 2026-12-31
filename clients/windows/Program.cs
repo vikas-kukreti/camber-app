@@ -67,19 +67,16 @@ sealed partial class Agenda : Window
     readonly StackPanel header = new();
     bool inboxFolded = true;
     readonly TextBlock clock = Text("", 21);
-    readonly System.Windows.Documents.Run clockDigits = new();
     Button? expandTimer;
     TextBlock? largeClock;
     readonly Border player = new();
     ScaleTransform? focusProgress, miniProgress;
     Action? refreshSettings;
-    SlideWindow? settingsPage;
-    SlideWindow? overlay;
     ImmersiveWindow? immersive;
     string? expandedNext;
     bool needsDraw;
     bool plannerVisible => IsVisible && WindowState != WindowState.Minimized &&
-        (overlay == null || overlay.Previewing) && (settingsPage == null || settingsPage.Previewing);
+        (overlay == null || travel != null);
     JsonNode? state;
     JsonNode? session => state?["session"];
     DateTime lastDay = DateTime.Today;
@@ -126,26 +123,58 @@ sealed partial class Agenda : Window
         Content = opening;
         PreviewMouseDown += (_, e) =>
         {
-            if (e.ChangedButton != MouseButton.XButton1 || !navigation.CanGoBack || state?["breakPrompt"] != null) return;
+            if (overlay != null)
+            {
+                if (e.ChangedButton == MouseButton.XButton1) { CollapseTimer(); e.Handled = true; }
+                return;
+            }
+            if (e.ChangedButton != MouseButton.XButton1 || !inSettings && (!navigation.CanGoBack || state?["breakPrompt"] != null)) return;
             Back();
             e.Handled = true;
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (state == null || state["breakPrompt"] != null) return;
+            if (overlay != null)
+            {
+                if (e.Key is Key.Escape or Key.BrowserBack || e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
+                {
+                    e.Handled = true;
+                    if (!e.IsRepeat) CollapseTimer();
+                }
+                else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.K)
+                {
+                    e.Handled = true;
+                    if (travel == null && !e.IsRepeat) SessionEntry();
+                }
+                else if (travel != null) e.Handled = true;
+                return;
+            }
+            if (state == null || !inSettings && state["breakPrompt"] != null) return;
+            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && capturePanel.IsVisible)
+            {
+                HideCapture();
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && dismissDaySummary != null)
             {
                 dismissDaySummary();
                 e.Handled = true;
                 return;
             }
-            if (navigation.CanGoBack &&
+            if ((inSettings || navigation.CanGoBack) &&
                 (e.Key is Key.Escape or Key.BrowserBack && Keyboard.Modifiers == ModifierKeys.None ||
                  e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt))
             {
                 if (!e.IsRepeat) Back();
                 e.Handled = true;
                 return;
+            }
+            if (inSettings && (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.K or Key.N or Key.F ||
+                Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.M))
+            {
+                e.Handled = true;
+                if (e.IsRepeat || !LeaveSettings() || state["breakPrompt"] != null) return;
             }
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
@@ -159,6 +188,10 @@ sealed partial class Agenda : Window
                 else return;
             }
             else if (Keyboard.Modifiers != ModifierKeys.Control) return;
+            else if (e.Key >= Key.D1 && e.Key <= Key.D4)
+            {
+                if (!e.IsRepeat) Navigate((Page)(e.Key - Key.D1));
+            }
             else if (e.Key == Key.N) Editor(null, capture: inboxOpen);
             else if (e.Key == Key.K)
             {
@@ -166,7 +199,7 @@ sealed partial class Agenda : Window
                 else
                 {
                     if (page == Page.Progress) Navigate(Page.Today);
-                    captureTitle.Focus();
+                    ShowCapture();
                 }
             }
             else if (e.Key == Key.F) FindTask();
@@ -230,6 +263,11 @@ sealed partial class Agenda : Window
             {
                 Restore();
                 if (!Confirm(this, "Discard unsaved tasks?", "Quick entry drafts will be lost.", "Quit", Design.KeepEditing, true)) return;
+            }
+            if (inSettings)
+            {
+                Restore();
+                if (!LeaveSettings()) return;
             }
             tray.Dispose();
             Application.Current.Shutdown();
@@ -364,7 +402,7 @@ sealed partial class Agenda : Window
         if (minutes.HasValue) request["minutes"] = minutes.Value;
         if (countUp) request["countUp"] = true;
         var source = location;
-        if (await Send(request) && source == location && (page == Page.Today || inboxOpen) &&
+        if (await Send(request) && !inSettings && source == location && (page == Page.Today || inboxOpen) &&
             session?["task"]?.ToString() == t["id"]!.ToString())
             viewport.ScrollToTop();
     }
@@ -409,22 +447,22 @@ sealed partial class Agenda : Window
         {
             promptHeading = previous?["rest"]?.GetValue<int>() == 0 ? "Focus complete" : Design.BreakComplete;
             DismissNotice();
-            viewport.ScrollToTop();
-            if (!IsActive && overlay?.IsActive != true && immersive?.IsActive != true)
+            if (!inSettings) viewport.ScrollToTop();
+            if (!IsActive && immersive?.IsActive != true)
                 Notify(promptHeading, Design.WhatsNext);
         }
         if (change)
         {
             morningId = null;
             if (session != null) DismissNotice();
-            if (!prompt && !IsActive && overlay?.IsActive != true && immersive?.IsActive != true && (session != null || finished) &&
+            if (!prompt && !IsActive && immersive?.IsActive != true && (session != null || finished) &&
                 !OwnedWindows.OfType<Window>().Any(w => w.IsActive))
             {
                 Notify(session == null ? "Session complete" :
                     Preparing(session) && session["pause"] == null && !hideTime ? $"{Phase(session)} 5 seconds" : Phase(session),
                     SessionTitle((session ?? previous)!), timeout: 3000);
             }
-            if (session == null && !editingSession) overlay?.Close();
+            if (overlay != null && !FocusPlan.SameTimer(previous, session)) FinishTravel(false);
         }
         // Tray updates shouldn't create controls that no one can see.
         needsDraw = true;
@@ -434,7 +472,7 @@ sealed partial class Agenda : Window
             // what was displayed, even when the session itself hasn't changed.
             var upcoming = BreakPreview(session);
             if (change || edited || !JsonNode.DeepEquals(previous, session) || expandedNext != upcoming)
-                overlay.Content = TimerCard(session, true, change, upcoming);
+                overlay.Child = TimerCard(session, true, change, upcoming);
         }
         TimerVisibility();
         if (change && plannerVisible && session != null) Appear(timerRow);
@@ -496,7 +534,7 @@ sealed partial class Agenda : Window
         }
         if (needsDraw && plannerVisible) Draw();
         tick.IsEnabled = session != null && session["pause"] == null &&
-            (plannerVisible || overlay != null || updateTrayClock != null);
+            (plannerVisible || overlay != null && IsVisible && WindowState != WindowState.Minimized || updateTrayClock != null);
         // An idle or paused plan has no second ticks. Wake it once when the
         // local day turns over, accounting for changes in the UTC offset.
         midnight.Stop();
@@ -549,33 +587,13 @@ sealed partial class Agenda : Window
         }
         if (plannerVisible)
         {
-            clockDigits.Text = label;
+            clock.Text = label;
             var status = hideTime ? Phase(session) : $"{Phase(session)}, {description}";
             System.Windows.Automation.AutomationProperties.SetName(clock, status);
             if (expandTimer != null) System.Windows.Automation.AutomationProperties.SetItemStatus(expandTimer, status);
             if (miniProgress != null) miniProgress.ScaleX = elapsed;
         }
     }
-    void Expand()
-    {
-        if (session == null || overlay != null) return;
-        overlay = SlideWindow.FullPage(TimerCard(session, true), TimerVisibility);
-        overlay.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) overlay?.Close();
-            else if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control) SessionEntry();
-        };
-        overlay.Closed += (_, _) =>
-        {
-            overlay = null;
-            refreshOverlaySync = null;
-            focusProgress = null;
-            largeClock = null;
-            TimerVisibility();
-        };
-        overlay.Show(); TimerVisibility();
-    }
-
     void EnterImmersive(JsonNode shown, Button opener)
     {
         if (immersive != null || session?["id"]?.ToString() != shown["id"]!.ToString() ||
@@ -683,16 +701,18 @@ sealed partial class Agenda : Window
         if (!expanded)
         {
             var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
-            var fitPhase = ClockLine(clock, clockDigits, signal, Phase(s), hideTime);
+            var fitPhase = ClockLine(clock, signal, Phase(s), hideTime, out var status);
             var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             // A full interval description can crowd the task out of a
             // one-line preview. Keep it in the tooltip and expanded view.
             var description = upcoming == null ? SessionTitle(s) : $"{Design.NextUp} · {upcoming}";
             var task = SingleLine(rest && FocusPlan.Remaining(s) > 0 ? $"{Design.NextUp} · {title}" : description, Design.TaskTitle);
+            task.HorizontalAlignment = status.HorizontalAlignment = HorizontalAlignment.Left;
             task.ToolTip = description;
+            details.Children.Add(status);
             details.Children.Add(task);
-            details.Children.Add(ElapsedBar(signal, timed, out miniProgress));
-            var expand = expandTimer = RowButton(PlayerDetails(clock, grip, details), Expand);
+            var track = ElapsedBar(signal, timed, out miniProgress);
+            var expand = expandTimer = RowButton(PlayerDetails(clock, grip, details, track), Expand);
             expand.Foreground = signal;
             Track(expand, "expand");
             expand.ToolTip = $"{Design.ExpandTimer}: {description}";
@@ -717,7 +737,7 @@ sealed partial class Agenda : Window
                 () => EnterImmersive(s, more), DispatcherPriority.ContextIdle), Symbol.Eye));
             actions.Add(privacy);
             more = MenuButton(Symbol.More, "Timer options", signal, actions.ToArray());
-            if (immersive?.Owner == this) immersive.Opener = more;
+            if (immersive != null && overlay == null) immersive.Opener = more;
             if (current != null) System.Windows.Automation.AutomationProperties.SetHelpText(more, EndAndKeepOpen);
             Track(more, "more");
             var card = new StackPanel();
@@ -731,24 +751,28 @@ sealed partial class Agenda : Window
                 card.Children.Add(resume);
             }
             card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more, fitPhase));
-            return Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
+            var surface = Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
+            compactParts = new(surface, status, task, hideTime ? null : clock, timed ? track : null, toggle, finish,
+                [grip, more, .. card.Children.OfType<Button>()]);
+            return surface;
         }
         var layout = new DockPanel { Background = Paper };
         var stack = new StackPanel();
-        var back = BackToPlan(() => overlay?.Close());
+        var back = BackToPlan(() => CollapseTimer());
         Track(back, "back");
         var capture = SymbolButton(Symbol.Add, "Capture a distraction", () => SessionEntry(), Paper, Accent);
         capture.ToolTip = "Save to Inbox (Ctrl+K)";
         var eye = IconButton(Symbol.Eye, Design.ImmersiveMode, ink: Muted);
         eye.Click += (_, _) => EnterImmersive(s, eye);
-        if (immersive != null && immersive.Owner == overlay) immersive.Opener = eye;
+        if (immersive != null) immersive.Opener = eye;
         var options = MenuButton(Symbol.More, "Timer options", Muted, privacy);
         capture.Margin = eye.Margin = new Thickness(0, 14, 0, 4);
         options.Margin = new Thickness(0, 14, 20, 4);
         Track(capture, "capture");
         Track(eye, "immersive");
         Track(options, "more");
-        Docked(layout, ReadingRow(back, back, capture, eye, options), Dock.Top);
+        var toolbar = ReadingRow(back, back, capture, eye, options);
+        Docked(layout, toolbar, Dock.Top);
         var recovery = SyncRecovery(expanded: true);
         Track(recovery, "sync");
         Docked(layout, recovery, Dock.Top);
@@ -758,10 +782,11 @@ sealed partial class Agenda : Window
             parent.Children.Add(text);
         }
         var phase = Text(Phase(s), Design.PhaseLabel, signal);
+        phase.HorizontalAlignment = HorizontalAlignment.Center;
         phase.Margin = new Thickness(0, 0, 0, 12);
-        if (reveal) Appear(phase);
         Center(stack, phase);
         var heading = Text(rest ? Design.BreakTitle : title, Design.TimerTitle);
+        heading.HorizontalAlignment = HorizontalAlignment.Center;
         Center(stack, heading);
         if (current?["resumeNote"]?.ToString() is { Length: > 0 } savedNote)
         {
@@ -817,9 +842,10 @@ sealed partial class Agenda : Window
             HorizontalAlignment = HorizontalAlignment.Center };
         var timing = new StackPanel();
         focusProgress = null;
+        Grid? elapsedBar = null;
         if (timed)
         {
-            var bar = ElapsedBar(signal, true, out focusProgress);
+            var bar = elapsedBar = ElapsedBar(signal, true, out focusProgress);
             bar.MaxWidth = 430;
             bar.Margin = new Thickness(0, 0, 0, 10);
             timing.Children.Add(bar);
@@ -848,11 +874,15 @@ sealed partial class Agenda : Window
             secondary.Children.Add(note);
             secondary.Children.Add(stop);
         }
-        layout.Children.Add(ExpandedPlayer(stack, digits, timing, controls, secondary, EndAndKeepOpen));
+        var body = ExpandedPlayer(stack, digits, timing, controls, secondary, EndAndKeepOpen);
+        layout.Children.Add(body);
+        expandedParts = new(layout, phase, heading, digits, elapsedBar, toggle, finish,
+            [toolbar, recovery, secondary, .. timing.Children.OfType<TextBlock>(), .. stack.Children.OfType<FrameworkElement>().Skip(2)]);
+        backToPlan = back;
         return layout;
     }
 
-    void CenterScene() => scene.MinHeight = scene.Child == null || page != Page.Today || state?["breakPrompt"] != null
+    void CenterScene() => scene.MinHeight = inSettings || scene.Child == null || page != Page.Today || state?["breakPrompt"] != null
         ? 0 : Math.Max(0, viewport.ActualHeight - 10);
 
     void Draw(JsonNode? focusSuggestion = null)
@@ -869,10 +899,19 @@ sealed partial class Agenda : Window
         arrangePlan = null;
         var tasks = state["tasks"]!.AsArray().OfType<JsonNode>();
         toggleMonth = null;
-        sidebar.Visibility = state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
+        sidebar.Visibility = inSettings || state["breakPrompt"] == null ? Visibility.Visible : Visibility.Collapsed;
+        if (settingsBody != null)
+        {
+            updateSidebar?.Invoke(tasks.Count(t => t["day"]!.ToString() == "" && !(bool)t["done"]!));
+            PageHeader("Settings");
+            if (scene.Child != settingsBody) scene.Child = settingsBody;
+            SetActions();
+            return;
+        }
         if (state["breakPrompt"] is { } prompt)
         {
             dismissDaySummary = null;
+            capturePanel.Visibility = Visibility.Collapsed;
             timerRow.Child = null;
             player.Child = null;
             scene.Child = NextTask(prompt.ToString(), tasks);
@@ -1111,8 +1150,8 @@ sealed partial class Agenda : Window
                     new Thickness(6, 4, 8, 4), Design.BannerRadius);
                 OnArrangePlan(() =>
                 {
-                    feature.MinHeight = compactPlan ? 84 : 100;
-                    feature.Margin = new Thickness(0, 0, 0, compactPlan ? 8 : 12);
+                    feature.MinHeight = 80;
+                    feature.Margin = new Thickness(0, 0, 0, 8);
                 });
                 rows.Children.Add(feature);
             }
@@ -1124,7 +1163,7 @@ sealed partial class Agenda : Window
 
     void ShowProblem(string message, string title)
     {
-        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? (Window?)overlay ?? this;
+        var owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this;
         if (!owner.IsVisible || owner.WindowState == WindowState.Minimized)
         {
             Notify(title, message, warning: true);
@@ -1426,35 +1465,24 @@ sealed partial class Agenda : Window
 
     void Settings(bool openSync)
     {
-        if (state == null || refreshSettings != null || overlay != null) return;
-        var back = BackToPlan(() => settingsPage?.Close());
-        back.Background = BackFill;
-        var body = new StackPanel { MaxWidth = 620, Margin = new Thickness(24, 0, 24, 24) };
-        var scroll = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var layout = ReadingColumn(scroll, back, scroll);
-        layout.Background = Paper;
-        ScrollBackdrop(layout, scroll, body, back);
-        var dialog = SlideWindow.FullPage(layout, TimerVisibility);
-        dialog.Owner = this;
-        dialog.Title = "Settings";
-        dialog.FontFamily = Body;
-        Sized(dialog, Design.SectionTitle);
-        dialog.Foreground = Ink;
-        dialog.Resources["PlannerCanvas"] = Paper;
-        dialog.KeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(); } };
+        if (state == null || overlay != null) return;
+        if (inSettings)
+        {
+            if (openSync) focusSync?.Invoke();
+            else { settingsItem.Focus(); viewport.ScrollToTop(); }
+            return;
+        }
+        beforeSettings = Origin();
+        settingsOpener = Keyboard.FocusedElement as Control;
+        var body = new StackPanel();
+        Sized(body, Design.SectionTitle);
+        body.Resources["PlannerCanvas"] = Paper;
         var url = new TextBox { Text = state["url"]!.ToString() };
         var token = new PasswordBox();
         bool savingSync = false;
         bool EditingSync() => url.Text != state["url"]!.ToString() || token.Password != "";
-        dialog.Closing += (_, e) =>
-        {
-            e.Cancel = savingSync || (EditingSync() &&
-                !Confirm(dialog, Design.DiscardChanges, Design.SyncDevices, "Discard", Design.KeepEditing, true));
-        };
-        var heading = Text("Settings", Design.PageTitle);
-        heading.FontWeight = FontWeights.SemiBold;
-        heading.Margin = new Thickness(0, 16, 0, 16);
-        body.Children.Add(heading);
+        canLeaveSettings = () => !savingSync && (!EditingSync() ||
+            Confirm(this, Design.DiscardChanges, Design.SyncDevices, "Discard", Design.KeepEditing, true));
         var refreshFocus = FocusSettings(body);
         var sync = SettingsGroup(body);
         var summary = Text("", Design.Metadata, Muted);
@@ -1495,11 +1523,7 @@ sealed partial class Agenda : Window
             else url.Focus();
             sync.BringIntoView();
         }
-        dialog.Loaded += (_, _) =>
-        {
-            if (openSync) FocusSync();
-            else back.Focus();
-        };
+        focusSync = FocusSync;
         var syncError = Text("", Design.Metadata, Danger);
         System.Windows.Automation.AutomationProperties.SetLiveSetting(syncError, System.Windows.Automation.AutomationLiveSetting.Polite);
         sync.Children.Add(syncError);
@@ -1565,14 +1589,10 @@ sealed partial class Agenda : Window
             body.Children.Add(updates);
             body.Children.Add(feedback);
         }
-        settingsPage = dialog;
-        TimerVisibility();
-        try { dialog.ShowDialog(); }
-        finally
-        {
-            settingsPage = null;
-            refreshSettings = null;
-            TimerVisibility();
-        }
+        settingsBody = body;
+        settingsItem.Focus();
+        refreshSync?.Invoke();
+        ShowLocation();
+        if (openSync) Dispatcher.InvokeAsync(() => focusSync?.Invoke(), DispatcherPriority.Input);
     }
 }

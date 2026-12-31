@@ -66,7 +66,8 @@ sealed partial class Agenda
         {
             OnArrangePlan(() =>
             {
-                play.Width = play.Height = compactPlan ? 66 : 80;
+                    play.Width = compactPlan ? 66 : 80;
+                    play.Height = compactPlan ? 64 : 72;
                 face.Width = face.Height = compactPlan ? Design.CompactPlay : Design.FeaturedPlay;
                 triangle.LayoutTransform = compactPlan ? new ScaleTransform(.875, .875) : Transform.Identity;
             });
@@ -120,7 +121,8 @@ sealed partial class Agenda
         hideTime = !hideTime;
         StoreTimerPreference("HideTime", hideTime ? 1 : 0);
         RefreshTrayTitle();
-        if (overlay != null && session != null) overlay.Content = TimerCard(session, true, false);
+        refreshSettings?.Invoke();
+        if (overlay != null && session != null) overlay.Child = TimerCard(session, true, false);
         needsDraw = true;
         TimerVisibility();
     }
@@ -137,7 +139,7 @@ sealed partial class Agenda
         var title = task != null ? ResumeNoteAction(task) : "Capture a distraction";
         var body = new StackPanel();
         var actions = new DockPanel();
-        var dialog = Sheet(title, body, (Window?)overlay ?? this, actions);
+        var dialog = Sheet(title, body, this, actions);
         var original = task?["resumeNote"]?.ToString() ?? "";
         var input = new TextBox { Text = original, AcceptsReturn = note, TextWrapping = TextWrapping.Wrap,
             MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -191,7 +193,6 @@ sealed partial class Agenda
         finally
         {
             editingSession = false;
-            if (session == null) overlay?.Close();
         }
     }
 }

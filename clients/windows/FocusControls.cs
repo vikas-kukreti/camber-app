@@ -267,6 +267,7 @@ sealed partial class Agenda
         Rule(body);
         var hide = SettingSwitch("Hide timer digits");
         hide.IsChecked = hideTime;
+        refresh += () => hide.IsChecked = hideTime;
         hide.Checked += (_, _) => { if (!hideTime) ToggleTime(); };
         hide.Unchecked += (_, _) => { if (hideTime) ToggleTime(); };
         body.Children.Add(hide);

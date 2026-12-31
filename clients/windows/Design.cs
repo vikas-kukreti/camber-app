@@ -67,7 +67,7 @@ static class Design
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
-    public const int BarCanvasPercent = 50;
+    public const int BarCanvasPercent = 25;
     public const int ActionLabelSize = 15;
     public const int GroupInset = 16;
     public const int GroupVerticalInset = 12;
@@ -100,6 +100,7 @@ static class Design
     public const string OpenFailed = "Couldn’t open your plan.";
     public const string Retry = "Try again";
     public const string AddTask = "Add task";
+    public const string ChooseDate = "Choose date";
     public const string ShowMonth = "Show month";
     public const string ShowWeek = "Show week";
     public const string SearchTasks = "Search open tasks";
