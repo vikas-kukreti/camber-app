@@ -14,6 +14,8 @@ Follow these priorities in order when revisiting phone interactions. Keep the na
 
 On iPhone, animate the book, lamp rays and check within the illustration’s current bounds. Anchor the book at the desk line (125 of 144 artwork units). The header and footer can change size during the first layout. All layers must adopt the new bounds together so the book stays on the desk.
 
+When Today changes between an illustration and a list of tasks, fade out the old content in the first half of the 260 ms transition. Fade in the new content in the second half. Keep task movement within each layout so a completing task cannot travel through the heading. Leave the dock and Undo outside this transition. With Reduce Motion, switch directly.
+
 ## P1 — One timer from compact to fullscreen
 
 The expanded timer’s eye enters immersive mode. Keep the topic and clock together as one measured group over an edge-to-edge black canvas. Move the group once per minute through the shared nine positions, using the same quick transition for both labels. With reduced motion, change positions immediately. The clock must continue from the same session. Never animate hidden digits back into view. End the presentation when the session ends or is replaced.
