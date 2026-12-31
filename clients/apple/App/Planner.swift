@@ -491,6 +491,23 @@ private struct PlayerLayer: ViewModifier {
     }
 }
 
+// A mounted ScrollView can expose its document even when the enclosing
+// ScrollViewReader is hidden. Keep the document and its focus bindings alive,
+// but remove its children from accessibility while the picker or day is open.
+private struct UpcomingDocument: ViewModifier {
+    let overview: Bool
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if overview {
+            content.accessibilityElement(children: active ? .contain : .ignore)
+                .accessibilityHidden(!active)
+        } else {
+            content
+        }
+    }
+}
+
 private struct CaptureFades: EnvironmentKey {
     static let defaultValue = CaptureFades()
     var text: Double = 1
@@ -2726,8 +2743,8 @@ struct Agenda: View {
                                 planActions(width: layout.content).padding(.top, 10)
                                     .padding(.bottom, short ? 10 : 16)
                                     #if FOCUS_SMOKE_TEST
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                        ClockRenderProbe.playerFooterHeight = $0
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                        ClockRenderProbe.playerFooter = $0
                                     }
                                     #endif
                             }
@@ -2741,7 +2758,7 @@ struct Agenda: View {
                             if settings {
                                 Preferences(store: store, url: store.plan.url, presented: Binding(
                                     get: { settings }, set: { if !$0 { leaveSettings(settingsExit ?? .previous) } }
-                                ), syncFirst: showSyncFirst, exitRequest: $settingsExit, width: layout.content)
+                                ), syncFirst: showSyncFirst, exitRequest: $settingsExit, layout: layout)
                             }
                         }
                     }
@@ -3039,8 +3056,13 @@ struct Agenda: View {
                             MoveKeyframe(8)
                             CubicKeyframe(CGFloat.zero, duration: Double(Design.arrivalMs) / 1000)
                         }
+                        #if os(iOS)
+                        .modifier(UpcomingDocument(overview: page == .upcoming && detail == nil && !picker,
+                                                   active: active))
+                        #endif
                 }
                 #if os(iOS)
+                    .accessibilityHidden(!active)
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: sections.finished && store.plan.session == nil) { _, finished in
                         if phone && page == .day {
