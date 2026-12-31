@@ -85,8 +85,11 @@
         static var suggestionMove = CGRect.zero
         static var longSuggestionTitle = CGRect.zero
         static var longSuggestionMove = CGRect.zero
-        static var capturePrompt = CGRect.zero
-        static var captureField = CGRect.zero
+        static var composerFrames = [String: CGRect]()
+        static var capturePrompt: CGRect { composerFrames["prompt"] ?? .zero }
+        static var captureField: CGRect { composerFrames["name"] ?? .zero }
+        static var composerPanel: MacComposer.Panel?
+        static var addFocused = false
         static var captureLabel = ""
         static var featuredCaption = CGRect.zero
         static var featuredTitle = CGRect.zero
@@ -121,7 +124,7 @@
         static var rowPhaseFrame = CGRect.zero
         static var draft = ""
         static var captureFocused = false
-        static var inlineEntry = false
+        static var composerOpen = false
         static var selectedRow: String?
         static var page: Destination?
         static var calendarHeight: CGFloat?
@@ -197,7 +200,7 @@
         }
     }
 
-    // Use the actual heading and prompt bounds in the toolbar.
+    // Use the actual heading and composer prompt bounds in the window.
     private func textContrast(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int,
                               window: CGSize, frame: CGRect, dark: Bool) -> Double {
         let scale = CGFloat(width) / window.width
@@ -538,6 +541,26 @@
         verifyCondition(Store.parseCapture("Review", day: pastDay).needsDateReview)
         verifyCondition(!Store.parseCapture("Review", day: upcomingDay).needsDateReview)
         verifyCondition(!Store.parseCapture("Review", day: "").needsDateReview)
+        let draft = MacCaptureDraft(source: "")
+        draft.title = "Write 45m"
+        verifyCondition(draft.task.minutes == 45 && draft.task.title == "Write")
+        draft.estimate = "1441"
+        verifyCondition(draft.minutes == nil)
+        draft.estimate = "37"
+        draft.setTime(550)
+        draft.setRepeat("weekly")
+        draft.notes = "  Bring the launch notes.  "
+        draft.steps = "First step\n\n Second step "
+        let scheduled = draft.task
+        verifyCondition(scheduled.day == Date.now.day && scheduled.minute == 550 && scheduled.repeat == "weekly")
+        verifyCondition(scheduled.minutes == 37 && scheduled.notes == "Bring the launch notes.")
+        verifyCondition(scheduled.subtasks.map(\.title) == ["First step", "Second step"])
+        draft.schedule(pastDay)
+        verifyCondition(draft.task.needsDateReview)
+        draft.schedule("")
+        verifyCondition(draft.task.minute == nil && draft.task.repeat == "none" && draft.task.day.isEmpty)
+        draft.reset()
+        verifyCondition(draft.task == Item())
         plan.continueTask = "open"
         verifyCondition(plan.nextChoices(today: today).map(\.id) == ["open", "timed", "late"])
         plan.continueTask = "inbox"
@@ -654,7 +677,7 @@
                 print("Focus: sidebar", ClockRenderProbe.sidebarFocus as Any, "page", ClockRenderProbe.focusedPage as Any,
                       "date", ClockRenderProbe.dateActionFocused, "group", ClockRenderProbe.groupFocus as Any,
                       "responder", NSApp.keyWindow?.firstResponder as Any)
-                print("Capture: inline", ClockRenderProbe.inlineEntry, "focused", ClockRenderProbe.captureFocused,
+                print("Composer:", ClockRenderProbe.composerOpen, "focused", ClockRenderProbe.captureFocused,
                       "last prompt:", ClockRenderProbe.captureLabel, "field:", ClockRenderProbe.captureField,
                       "header height:", ClockRenderProbe.headerHeight, "draft empty:", ClockRenderProbe.draft.isEmpty)
                 for window in NSApp.windows {
@@ -812,6 +835,36 @@
 
         func headerFrame(_ frame: CGRect) -> CGRect {
             frame.offsetBy(dx: DesktopLayout(width: window.frame.width).contentLeading, dy: 0)
+        }
+
+        func checkComposer(_ extras: [String] = []) {
+            let layout = DesktopLayout(width: window.frame.width)
+            let frames = ClockRenderProbe.composerFrames
+            let card = frames["card"] ?? .zero
+            print("Composer:", card, "controls:", frames)
+            verifyCondition(ClockRenderProbe.composerOpen && window.attachedSheet == nil)
+            verifyCondition(abs(card.width - min(504, layout.content)) <= 1)
+            verifyCondition(abs(card.midX - (layout.contentLeading + layout.content / 2)) <= 1)
+            verifyCondition(abs(card.minY - (window.frame.height * 0.36 - 57)) <= 1)
+            verifyCondition(card.maxY <= window.frame.height - 11)
+            if ClockRenderProbe.composerPanel == nil && ClockRenderProbe.sidebar?.typeSize == .large {
+                verifyCondition(abs(card.height - 114) <= 1)
+            }
+            let keys = ["name", "submit", "date", "estimate", "details"] + extras
+            for (index, key) in keys.enumerated() {
+                guard let rect = frames[key] else { preconditionFailure("Missing composer control: \(key)") }
+                verifyCondition(rect.width >= 44 && rect.height >= 44 && card.contains(rect))
+                for other in keys.dropFirst(index + 1) {
+                    verifyCondition(!rect.intersects(frames[other] ?? .zero), "\(key) overlaps \(other)")
+                }
+            }
+            verifyCondition(abs(ClockRenderProbe.captureField.minX - card.minX - 20) <= 1)
+            verifyCondition(abs(frames["submit"]!.midY - ClockRenderProbe.captureField.midY) <= 1)
+        }
+
+        func clickComposer(_ key: String) {
+            guard let frame = ClockRenderProbe.composerFrames[key] else { preconditionFailure("Missing \(key)") }
+            click(NSPoint(x: frame.midX, y: window.frame.height - frame.midY))
         }
 
         // Use the actual hit view at the height of the native window buttons.
@@ -1004,10 +1057,10 @@
             let inbox = name.hasPrefix("inbox-opaque-") || name.hasPrefix("inbox-live-")
             if back || inbox || name == "capture-dark" {
                 if inbox { verifyCondition(ClockRenderProbe.captureLabel == Design.addToInbox) }
-                let reference = back ? ClockRenderProbe.titleFrame : ClockRenderProbe.capturePrompt
+                let reference = back ? headerFrame(ClockRenderProbe.titleFrame) : ClockRenderProbe.capturePrompt
                 let ratio = withExtendedLifetime(context) {
                     textContrast(pixels, width: width, height: height, window: target.frame.size,
-                                 frame: headerFrame(reference), dark: dark)
+                                 frame: reference, dark: dark)
                 }
                 print("Text contrast \(name):", ratio, back ? "Settings" : ClockRenderProbe.captureLabel)
                 if ratio < 4.5 { contrastVerified = false }
@@ -1059,10 +1112,6 @@
                         verifyCondition(button.insetBy(dx: 4, dy: 4).contains(label))
                         verifyCondition(label.height >= size.desktopPointSize(Design.actionLabelSize))
                     }
-                    if ClockRenderProbe.inlineEntry {
-                        let field = ClockRenderProbe.captureField
-                        verifyCondition(field.minY >= commands.maxY + 4 && field.maxY <= ClockRenderProbe.headerHeight)
-                    }
                 }
                 if name == "sidebar-compact" || name == "sidebar-narrow" {
                     verifyCondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
@@ -1096,7 +1145,7 @@
                 verifyCondition((18...24).contains(firstInk ?? 0) && (68...80).contains(firstRow ?? 0))
                 verifyCondition(ClockRenderProbe.titleFrame.maxX < ClockRenderProbe.addButton.minX)
                 verifyCondition(ClockRenderProbe.addButton.height >= Design.desktopTarget)
-                verifyCondition(!ClockRenderProbe.inlineEntry)
+                verifyCondition(!ClockRenderProbe.composerOpen)
             }
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
@@ -1138,7 +1187,9 @@
             ClockRenderProbe.previewSidebarHover.send(nil)
             let draft = "Review the launch plan"
             ClockRenderProbe.navigation.send(.draft(draft))
-            await waitFor { ClockRenderProbe.draft == draft }
+            await waitFor { ClockRenderProbe.draft == draft && ClockRenderProbe.captureFocused }
+            sendEscape()
+            await waitFor { !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused }
             for utility in ["Suggestions", "Settings"] {
                 ClockRenderProbe.requestSidebarFocus.send(utility)
                 await waitFor { window.isKeyWindow && ClockRenderProbe.sidebarFocus == utility }
@@ -1178,28 +1229,27 @@
             func check(_ name: String, label: String, dark: Bool) async {
                 await waitFor {
                     ClockRenderProbe.page == destination.wrappedValue &&
-                    !ClockRenderProbe.captureFocused && !ClockRenderProbe.inlineEntry
+                    !ClockRenderProbe.captureFocused && !ClockRenderProbe.composerOpen
                 }
                 let closedHeight = ClockRenderProbe.headerHeight
                 print("Requesting enlarged capture:", label, "closed header height:", closedHeight)
                 NotificationCenter.default.post(name: .newTaskRequest, object: nil)
                 await waitFor {
-                    ClockRenderProbe.inlineEntry && ClockRenderProbe.captureFocused && ClockRenderProbe.captureLabel == label
+                    ClockRenderProbe.composerOpen && ClockRenderProbe.captureFocused && ClockRenderProbe.captureLabel == label
                 }
                 await capturePlan("prompt-enlarged-\(name)", dark ? .darkAqua : .aqua, settle: 280)
                 checkSidebar(size: .accessibility5)
                 let field = ClockRenderProbe.captureField
                 let text = ClockRenderProbe.capturePrompt
                 print("Enlarged capture:", label, text, "field:", field)
-                verifyCondition(ClockRenderProbe.inlineEntry && ClockRenderProbe.captureFocused)
+                checkComposer()
+                verifyCondition(ClockRenderProbe.composerOpen && ClockRenderProbe.captureFocused)
                 verifyCondition(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
                 verifyCondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
-                verifyCondition(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
-                verifyCondition(field.maxX <= DesktopLayout(width: window.frame.width).content + 1)
+                verifyCondition(abs(ClockRenderProbe.headerHeight - closedHeight) <= 1)
                 sendEscape()
-                // Focus can leave before the outgoing field finishes collapsing.
                 await waitFor {
-                    !ClockRenderProbe.captureFocused && !ClockRenderProbe.inlineEntry &&
+                    !ClockRenderProbe.captureFocused && !ClockRenderProbe.composerOpen &&
                     abs(ClockRenderProbe.headerHeight - closedHeight) <= 1
                 }
             }
@@ -1372,7 +1422,7 @@
             return NSPoint(x: time.midX, y: footer.maxY - time.midY)
         }
         func checkInboxEntry() async {
-            let frame = headerFrame(ClockRenderProbe.capturePrompt)
+            let frame = ClockRenderProbe.capturePrompt
             let point = NSPoint(x: frame.midX, y: window.frame.height - frame.midY)
             click(point)
             await waitFor { ClockRenderProbe.captureFocused && ClockRenderProbe.draft.isEmpty }
@@ -1385,7 +1435,7 @@
             typeKey("x", 7)
             await waitFor { ClockRenderProbe.draft == "x" }
             sendEscape()
-            await waitFor { !ClockRenderProbe.captureFocused && !ClockRenderProbe.inlineEntry }
+            await waitFor { !ClockRenderProbe.captureFocused && !ClockRenderProbe.composerOpen }
             NotificationCenter.default.post(name: .newTaskRequest, object: nil)
             await waitFor { ClockRenderProbe.captureFocused && ClockRenderProbe.draft == "x" }
             typeKey("\u{7f}", 51)
@@ -1404,6 +1454,56 @@
             }
             verifyCondition(ClockRenderProbe.captureFocused && store.plan.session == nil)
             print("Quick entry: click, Escape, draft restoration and consecutive Return submissions")
+        }
+
+        func checkComposerOptions() async {
+            checkComposer()
+            let name = ClockRenderProbe.captureField
+            let header = ClockRenderProbe.headerHeight
+            sendKey("z", 6)
+            await waitFor { ClockRenderProbe.draft == "z" }
+            clickComposer("date")
+            await waitFor { ClockRenderProbe.composerPanel == .date }
+            await capturePlan("composer-date", .darkAqua)
+            checkComposer(["tomorrow", "inbox", "Date", "Time", "Repeat"])
+            clickComposer("tomorrow")
+            sendEscape()
+            await waitFor { ClockRenderProbe.composerPanel == nil && ClockRenderProbe.captureFocused }
+            verifyCondition(ClockRenderProbe.composerOpen && ClockRenderProbe.captureField == name)
+            clickComposer("estimate")
+            await waitFor { ClockRenderProbe.composerPanel == .estimate }
+            await capturePlan("composer-estimate", .aqua)
+            checkComposer(["preset-0", "preset-15", "preset-25", "preset-45", "preset-60", "Custom minutes"])
+            clickComposer("preset-25")
+            await waitFor { ClockRenderProbe.composerPanel == nil && ClockRenderProbe.captureFocused }
+            clickComposer("details")
+            await waitFor { ClockRenderProbe.composerPanel == .details }
+            await capturePlan("composer-details", .aqua)
+            checkComposer(["Notes", "Subtasks"])
+            verifyCondition(ClockRenderProbe.captureField == name && ClockRenderProbe.headerHeight == header)
+            clickComposer("Notes")
+            await waitFor { !ClockRenderProbe.captureFocused }
+            sendKey("n", 45)
+            clickComposer("Subtasks")
+            sendKey("s", 1)
+            click(NSPoint(x: window.frame.width - 20, y: 45))
+            await waitFor { !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused }
+            destination.wrappedValue = .day
+            await waitFor { ClockRenderProbe.page == .day && ClockRenderProbe.draft.isEmpty }
+            destination.wrappedValue = .inbox
+            await waitFor { ClockRenderProbe.page == .inbox && ClockRenderProbe.draft == "z" }
+            NotificationCenter.default.post(name: .newTaskRequest, object: nil)
+            await waitFor { ClockRenderProbe.captureFocused && ClockRenderProbe.composerOpen }
+            clickComposer("submit")
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!.day
+            await waitFor { !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused && ClockRenderProbe.draft.isEmpty }
+            guard let saved = store.plan.tasks.first(where: { $0.title == "z" && $0.day == tomorrow }) else {
+                preconditionFailure("Composer lost the chosen date")
+            }
+            verifyCondition(saved.minutes == 25 && saved.notes == "n" && saved.subtasks.map(\.title) == ["s"])
+            store.send("delete", ["target": saved.id, "version": saved.version])
+            await waitFor { !store.plan.tasks.contains { $0.id == saved.id } }
+            store.notice = nil
         }
 
         // Exercise the real window and engine after the restart assertions.
@@ -1431,6 +1531,7 @@
             NotificationCenter.default.post(name: .newTaskRequest, object: nil)
             await waitFor { ClockRenderProbe.captureFocused && ClockRenderProbe.captureLabel == Design.addTask }
             await capturePlan("capture-dark", .darkAqua)
+            checkComposer()
             sendEscape()
             await waitFor { !ClockRenderProbe.captureFocused }
             // The runner may request Reduce Transparency. Override only the
@@ -1568,7 +1669,7 @@
                 destination.wrappedValue = page
                 await capturePlan("active-\(page.rawValue.lowercased())", .darkAqua)
                 verifyCondition(store.plan.session?.id == session.id)
-                verifyCondition(!ClockRenderProbe.inlineEntry)
+                verifyCondition(!ClockRenderProbe.composerOpen)
                 checkCommandPosition()
                 checkAnchor()
             }
@@ -1577,7 +1678,7 @@
             await capturePlan("settings-light", .aqua)
             await capturePlan("settings-dark", .darkAqua)
             verifyCondition(ClockRenderProbe.selectedTab == "Settings" && window.attachedSheet == nil)
-            verifyCondition(!ClockRenderProbe.inlineEntry)
+            verifyCondition(!ClockRenderProbe.composerOpen)
             checkCommandPosition()
             verifyCondition(store.plan.session?.id == session.id)
             checkAnchor()
@@ -1754,9 +1855,11 @@
             let draft = "Review the launch plan"
             ClockRenderProbe.navigation.send(.draft(draft))
             await capturePlan("draft-live", .aqua)
+            checkComposer()
             checkAnchor()
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("draft-live-min", .aqua)
+            checkComposer()
             verifyCondition(ClockRenderProbe.draft == draft && store.plan.session?.id == session.id)
             ClockRenderProbe.navigation.send(.back)
             window.setContentSize(NSSize(width: 735, height: 628))
@@ -1860,6 +1963,7 @@
             await capturePlan("inbox-live-dark", .darkAqua)
             await checkInboxEntry()
             await capturePlan("inbox-live-light", .aqua)
+            await checkComposerOptions()
             ClockRenderProbe.transparency.send(.system)
             store.start(inboxTask, minutes: 0)
             await waitFor { store.plan.session?.task == inboxTask.id }
@@ -1904,6 +2008,9 @@
             await capturePlan("hour-520", .darkAqua, settle: 480)
             verifyCondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: Design.playerWrapWidth, height: strip.height))
             ClockRenderProbe.navigation.send(.draft(draft))
+            await waitFor { ClockRenderProbe.captureFocused && ClockRenderProbe.draft == draft }
+            sendEscape()
+            await waitFor { !ClockRenderProbe.composerOpen }
             for width in [560, 583, 584, 631, 632, 699, 700, 735, 740, 746, 747, 899, 900, 1099, 1100, 1200] {
                 window.setContentSize(NSSize(width: CGFloat(width), height: 628))
                 await capturePlan("hour-window-\(width)", width.isMultiple(of: 2) ? .aqua : .darkAqua)
@@ -2238,7 +2345,8 @@
                 }
                 let baseHeights = textHeights(regularSidebar)
                 ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility1))
-                await capturePlan("sidebar-enlarged", .darkAqua)
+                await capturePlan("prompt-enlarged-sidebar", .darkAqua)
+                checkComposer()
                 let enlargedSidebar = checkSidebar(size: .accessibility1, badge: "999+")
                 verifyCondition(enlargedSidebar.labels["Inbox"]!.width > regular.width * 1.15)
                 let largeHeights = textHeights(enlargedSidebar)
@@ -2248,6 +2356,9 @@
                 }
                 let play = ClockRenderProbe.featuredPlay
                 verifyCondition(play.minX > ClockRenderProbe.featuredCaption.maxX && play.minY < ClockRenderProbe.featuredTitle.maxY)
+                sendEscape()
+                await waitFor { !ClockRenderProbe.composerOpen && ClockRenderProbe.addFocused }
+                await capturePlan("sidebar-enlarged", .darkAqua)
                 await sidebarInteractions()
                 ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility5))
                 await capturePlan("sidebar-reflow", .aqua)

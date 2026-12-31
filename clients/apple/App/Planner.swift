@@ -602,6 +602,7 @@ private struct PhoneCapturePrompt: ViewModifier {
 }
 #endif
 
+#if os(iOS)
 // Keep unfinished titles with their original destination across date changes,
 // timer starts, search and editor cancellation. Only a successful save clears one.
 @Observable
@@ -613,40 +614,6 @@ private final class CaptureDrafts {
         if titles[destination] == title { titles[destination] = nil }
     }
 }
-
-#if os(macOS)
-// AppKit dims the native prompt. Size quick entry with a full-contrast label
-// and let long destinations wrap at enlarged type.
-private struct CapturePrompt: ViewModifier {
-    let label: String
-    let empty: Bool
-    let focused: Bool
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    private var prompt: some View {
-        Text(label).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-            #if FOCUS_SMOKE_TEST
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
-                ClockRenderProbe.capturePrompt = $0
-                ClockRenderProbe.captureLabel = label
-            }
-            #endif
-    }
-
-    func body(content: Content) -> some View {
-        ZStack(alignment: .leading) {
-            content
-            if empty {
-                prompt.padding(.leading, focused ? 2 : 0)
-                    .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 0)
-                    .foregroundStyle(Design.muted(scheme))
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }.font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-    }
-}
-#endif
 
 private struct QuickCapture<Trailing: View>: View {
     let store: Store
@@ -709,14 +676,6 @@ private struct QuickCapture<Trailing: View>: View {
                 // the row, even when the native field and menu have their own
                 // containers and the clock is the only plain SwiftUI button.
                 .accessibilityElement(children: .contain)
-            #else
-                HStack(spacing: Design.controlGap) {
-                    entry(task)
-                    trailing()
-                }
-                if !blank {
-                    preview(task).padding(.horizontal, Design.groupInset)
-                }
             #endif
         }
         #if os(iOS)
@@ -740,13 +699,8 @@ private struct QuickCapture<Trailing: View>: View {
     private func entry(_ task: Item) -> some View {
         let add = task.day == destination ? label : Design.captureLabel(day: task.day)
         let detailsLabel = "\(add) with details"
-        #if os(macOS)
-        let iconFont = Font.system(size: 19)
-        let symbol = "calendar.badge.plus"
-        #else
         let iconFont = Font.title3
         let symbol = blank ? "plus" : "ellipsis.circle"
-        #endif
         return HStack(spacing: 0) {
             IconButton(label: detailsLabel, symbol: symbol, font: iconFont) { details(task) }
                 .foregroundStyle(Design.focusSignal(scheme))
@@ -764,19 +718,12 @@ private struct QuickCapture<Trailing: View>: View {
                 #if os(iOS)
                 .accessibilityLabel(label).accessibilityHint("Press Return to add the task").accessibilityFocused(voiceFocus)
                 #endif
-                #if os(macOS)
-                .modifier(CapturePrompt(label: label, empty: title.isEmpty, focused: focused.wrappedValue))
-                #else
                 .modifier(PhoneCapturePrompt(label: label, empty: title.isEmpty, focused: focused.wrappedValue))
-                #endif
                 .padding(.trailing, blank ? 10 : 0).frame(minHeight: target)
                 .background {
                     Color.clear.contentShape(Rectangle()).onTapGesture { focused.wrappedValue = true }
                         .accessibilityHidden(true)
                 }
-                #if os(macOS)
-                .accessibilityLabel(label).accessibilityHint("Press Return to add the task").accessibilityFocused(voiceFocus)
-                #endif
                 .submitLabel(.done).onSubmit {
                     submit()
                     #if os(iOS)
@@ -798,16 +745,10 @@ private struct QuickCapture<Trailing: View>: View {
             .floatingCapsule(focused: focused.wrappedValue)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("capture.entry")
-            #else
-            .fieldSurface(scheme, focused: focused.wrappedValue)
-            #endif
-            #if os(macOS) && FOCUS_SMOKE_TEST
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
-                ClockRenderProbe.captureField = $0
-            }
             #endif
     }
 }
+#endif
 
 struct Agenda: View {
     #if FOCUS_SMOKE_TEST
@@ -852,23 +793,29 @@ struct Agenda: View {
     @State private var reportDay: Date?
     @State private var returnLocation: (page: Destination, calendar: UpcomingCalendar)?
     @State private var destination = Destination.day
-    @State private var captureSource: (day: String, text: String, overview: Bool, selected: Bool)?
     @State private var searching = false
     @State private var suggestions = false
     #if os(macOS)
         // The sheet keeps keyboard focus through its dismissal animation.
         @State private var sidebarSheetPresented = false
         @State private var settingsExit: SettingsExit?
+        @State private var drafts = [String: MacCaptureDraft]()
+        @State private var composer: MacCaptureDraft?
+        @State private var composerPanel: MacComposer.Panel?
+        @FocusState private var addButtonFocused: Bool
+        private var capturePresented: Bool { composer != nil }
+    #else
+        @State private var captureSource: (day: String, text: String, overview: Bool, selected: Bool)?
+        @State private var drafts = CaptureDrafts()
+        @State private var capturePresented = false
+        @State private var returnToAdd = false
     #endif
-    @State private var drafts = CaptureDrafts()
-    @State private var capturePresented = false
     @FocusState private var capturing: Bool
     @State private var found: Item?
     @State private var suggestedAnytime: String?
     @State private var editing: Item?
     @State private var reopening: Item?
     @AccessibilityFocusState(for: .voiceOver) private var addFocused: Bool
-    @State private var returnToAdd = false
     @State private var settings = false
     @State private var showSyncFirst = false
     @State private var prolongedSending = false
@@ -1017,6 +964,9 @@ struct Agenda: View {
     // Defer navigation during loading or an open draft. Never discard an
     // editor or sync credentials in response to a notification.
     private var pendingReminder: UUID? {
+        #if os(macOS)
+        if capturePresented { return nil }
+        #endif
         guard store.plan.serial > 0, editing == nil, !settings, store.timerSheet == nil else { return nil }
         return store.anytimeOpened
     }
@@ -1085,6 +1035,7 @@ struct Agenda: View {
         else { store.error = "This series is no longer available." }
     }
 
+    #if os(iOS)
     private func editCapture(_ parsed: Item? = nil, source: String? = nil) {
         guard !drafts.saving else { return }
         let key = source ?? captureDay
@@ -1097,16 +1048,11 @@ struct Agenda: View {
 
     private func showCapture() {
         if destination == .progress { editCapture(); return }
-        #if os(macOS)
-        capturePresented = true
-        capturing = true
-        #else
         if store.plan.session != nil && !capturePresented {
             capturePresented = true
         } else {
             capturing = true
         }
-        #endif
     }
 
     private func closeCapture() {
@@ -1115,6 +1061,39 @@ struct Agenda: View {
         capturePresented = false
         if desktop && wasEditing && !expanded && editing == nil && !searching && !settings { navigating = true }
     }
+    #else
+    private var composerDay: String {
+        settings || store.plan.breakPrompt != nil ? Date.now.day : captureDay
+    }
+
+    private func showCapture() {
+        guard composer == nil else { capturing = true; return }
+        let day = composerDay
+        let draft = drafts[day] ?? MacCaptureDraft(source: day)
+        drafts[day] = draft
+        composer = draft
+        composerPanel = nil
+    }
+
+    private func closeCapture() {
+        guard composer != nil else { return }
+        capturing = false
+        composerPanel = nil
+        composer = nil
+        if !expanded && !settings && store.plan.breakPrompt == nil {
+            if destination == .progress { navigating = true }
+            else { addButtonFocused = true; addFocused = true }
+        }
+    }
+
+    private func escapeComposer() {
+        guard composer?.saving == false else { return }
+        if composerPanel != nil {
+            composerPanel = nil
+            capturing = true
+        } else { closeCapture() }
+    }
+    #endif
 
     private func toggle(_ task: Item) {
         #if os(macOS)
@@ -1167,7 +1146,10 @@ struct Agenda: View {
                     .onChange(of: dateActionFocused, initial: true) { _, focused in ClockRenderProbe.dateActionFocused = focused }
                     .onChange(of: highlighted) { _, row in ClockRenderProbe.selectedRow = row }
                     .onChange(of: capturing, initial: true) { _, focused in ClockRenderProbe.captureFocused = focused }
-                    .onChange(of: drafts.titles[captureDay]) { _, text in ClockRenderProbe.draft = text ?? "" }
+                    .onChange(of: drafts[composerDay]?.title) { _, text in ClockRenderProbe.draft = text ?? "" }
+                    .onChange(of: capturePresented, initial: true) { _, open in ClockRenderProbe.composerOpen = open }
+                    .onChange(of: composerPanel) { _, panel in ClockRenderProbe.composerPanel = panel }
+                    .onChange(of: addButtonFocused) { _, focused in ClockRenderProbe.addFocused = focused }
                     .onReceive(ClockRenderProbe.navigation) { action in
                         print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
                         switch action {
@@ -1181,8 +1163,8 @@ struct Agenda: View {
                         case .enlargeDuration: enlargedDuration = true
                         case .sidebar(let count, _): previewCount = count
                         case .draft(let text):
-                            drafts.titles[captureDay] = text
-                            if text.isEmpty { closeCapture() } else { showCapture() }
+                            if text.isEmpty { closeCapture(); drafts[composerDay] = nil }
+                            else { showCapture(); composer?.title = text }
                         case .lift(let fraction):
                             guard fraction > 0, let id = store.plan.session?.id else {
                                 player.reset(open: expanded)
@@ -1231,7 +1213,7 @@ struct Agenda: View {
                     store.undoNotice(notice) { openDestination(.inbox) }
                 } label: {
                     Text("Undo").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-                }.keyboardShortcut(capturing || editing != nil || searching || settings || suggestions ||
+                }.keyboardShortcut(capturing || capturePresented || editing != nil || searching || settings || suggestions ||
                     store.choosingDuration || store.timerSheet != nil
                     ? nil : KeyboardShortcut("z"))
             }
@@ -1450,7 +1432,7 @@ struct Agenda: View {
                 }
             }
             .modifier(PlayerGesture(motion: player, session: store.plan.session?.id, open: $expanded,
-                                    atTop: timerAtTop, enabled: store.plan.breakPrompt == nil && !searching &&
+                                    atTop: timerAtTop, enabled: !capturePresented && store.plan.breakPrompt == nil && !searching &&
                                     !suggestions && editing == nil && store.timerSheet == nil && !store.choosingDuration))
             .environment(player)
         #else
@@ -1474,6 +1456,15 @@ struct Agenda: View {
 
     private var plan: some View {
         planLayers
+        #if os(macOS)
+        .disabled(capturePresented).allowsHitTesting(!capturePresented).accessibilityHidden(capturePresented)
+        .overlay {
+            if let composer {
+                MacComposer(store: store, draft: composer, label: settings || store.plan.breakPrompt != nil ? Design.addTask : captureLabel,
+                            focused: $capturing, panel: $composerPanel, dismiss: closeCapture, escape: escapeComposer)
+            }
+        }
+        #endif
         .onChange(of: destination) { _, page in
             closeCapture()
             highlighted = nil
@@ -1484,7 +1475,7 @@ struct Agenda: View {
         .onChange(of: expanded) { _, open in
             if open {
                 #if os(macOS)
-                    capturing = false
+                    closeCapture()
                 #else
                     capturePresented = false
                 #endif
@@ -1493,9 +1484,7 @@ struct Agenda: View {
         .onChange(of: store.plan.session?.id) { previous, id in
             timerAtTop = true
             if id != nil { suggestedAnytime = nil; highlighted = nil }
-            #if os(macOS)
-                if !settings && (previous == nil || id == nil) { closeCapture() }
-            #else
+            #if os(iOS)
                 if openingSession != id { openingSession = nil }
                 if pendingSwitch?.previous.id != id { pendingSwitch = nil }
                 if id == nil { capturePresented = false }
@@ -1514,23 +1503,23 @@ struct Agenda: View {
         }
         #if os(macOS)
             .onReceive(NotificationCenter.default.publisher(for: .settingsRequest)) { _ in
-                guard !searching, !suggestions, !store.choosingDuration, editing == nil, store.timerSheet == nil else { return }
+                guard !capturePresented, !searching, !suggestions, !store.choosingDuration, editing == nil, store.timerSheet == nil else { return }
                 openSettings()
             }
             .onReceive(NotificationCenter.default.publisher(for: .monthRequest)) { _ in
+                guard !capturePresented else { return }
                 if settings && !expanded { settingsExit = .month } else { toggleMonth() }
             }
             .onReceive(NotificationCenter.default.publisher(for: .newTaskRequest)) { _ in
                 guard !searching, !suggestions, !store.choosingDuration, editing == nil, store.timerSheet == nil else { return }
                 if expanded { store.timerSheet = .capture; return }
-                if settings || store.plan.breakPrompt != nil { editing = Item(day: Date.now.day); return }
                 showCapture()
             }
             .onExitCommand {
                 if searching || suggestions || store.choosingDuration || editing != nil || store.timerSheet != nil { return }
+                if capturePresented { escapeComposer(); return }
                 if expanded { expanded = false; return }
                 if settings { settingsExit = .previous; return }
-                if capturing || capturePresented { closeCapture(); return }
                 if let prompt = store.plan.breakPrompt { store.send("dismissBreak", ["target": prompt]); return }
                 goBack()
             }
@@ -1545,18 +1534,16 @@ struct Agenda: View {
             store.refreshReminders()
             store.objectWillChange.send()
         }
+        #if os(macOS)
+        .sheet(item: $editing) { task in
+            Editor(store: store, item: task, sourceDay: captureDay).tint(accent)
+        }
+        #else
         .sheet(item: $editing, onDismiss: {
             captureSource = nil
             if returnToAdd {
                 returnToAdd = false
                 addFocused = true
-                #if os(macOS)
-                    if capturePresented {
-                        capturing = true
-                    } else {
-                        navigating = true
-                    }
-                #endif
             }
         }) { task in
             Editor(store: store, item: task, sourceDay: captureSource?.day ?? captureDay, details: captureSource != nil,
@@ -1568,6 +1555,7 @@ struct Agenda: View {
             }
                 .tint(accent)
         }
+        #endif
         .sheet(isPresented: $searching, onDismiss: {
             if let found { highlighted = found.id; navigating = true }
         }) {
@@ -1805,7 +1793,11 @@ struct Agenda: View {
                 Button {
                     store.send("dismissBreak", ["target": prompt]) {
                         openDestination(.day)
+                        #if os(macOS)
+                        DispatchQueue.main.async { showCapture() }
+                        #else
                         editing = Item(day: today)
+                        #endif
                     }
                 } label: {
                     Label(Design.addTask, systemImage: "plus").font(Design.actionLabel).foregroundStyle(accent)
@@ -1963,22 +1955,11 @@ struct Agenda: View {
             .accessibilityLabel(label).accessibilityFocused($addFocused).help("\(label) (⌘N)")
             .keyboardShortcut("n")
     }
-    #endif
-
     private func captureActions(key: String, label: String, planningDay: Bool) -> some View {
         QuickCapture(store: store, drafts: drafts, destination: key, label: label,
                             focused: $capturing, voiceFocus: $addFocused, details: { editCapture($0, source: key) }, saved: {
-            #if os(macOS)
-            if key == captureDay && capturePresented && !settings && !expanded { capturing = true }
-            #else
             if key == captureDay && (capturePresented || !desktop) { closeCapture() }
-            #endif
         }) {
-            #if os(macOS)
-            IconButton(label: "Close quick entry", symbol: "xmark", action: closeCapture)
-                .foregroundStyle(muted).help("Close quick entry, keeping the draft (Esc)")
-                .keyboardShortcut(.cancelAction)
-            #else
             if store.plan.session != nil {
                 IconButton(label: "Back to timer", symbol: "xmark", action: closeCapture)
                     .foregroundStyle(muted).floatingCapsule()
@@ -2003,7 +1984,6 @@ struct Agenda: View {
                 .accessibilityIdentifier("focus.shortcuts")
                 #endif
             }
-            #endif
         }.id(key).frame(minWidth: 146)
             .onAppear {
                 if capturePresented {
@@ -2011,10 +1991,8 @@ struct Agenda: View {
                     addFocused = true
                 }
             }
-            #if os(macOS)
-            .accessibilityAction(.escape) { closeCapture() }
-            #endif
     }
+    #endif
 
     private let actionSize = Design.controlTarget
     #if os(macOS)
@@ -2345,6 +2323,8 @@ struct Agenda: View {
                         .background { RoundedRectangle(cornerRadius: 10).fill(accent).padding(.vertical, 4) }
                 }
                 .accessibilityLabel(captureLabel).help("\(captureLabel) (⌘N)")
+                .upcomingFocus($addButtonFocused, equals: true, accent: accent, horizontalOutset: 3, action: showCapture)
+                .accessibilityFocused($addFocused)
                 #if FOCUS_SMOKE_TEST
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
                     ClockRenderProbe.addButton = $0
@@ -2407,19 +2387,11 @@ struct Agenda: View {
                     .frame(maxWidth: stacked ? .infinity : nil, alignment: .trailing)
                     .layoutPriority(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if capturePresented && !settings && destination != .progress {
-                captureActions(key: captureDay, label: captureLabel, planningDay: planningDay)
-                    .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -6)))
-            }
         }
         .frame(maxWidth: width).padding(.top, 13).padding(.bottom, 8)
-        .animation(motion, value: capturePresented)
         #if FOCUS_SMOKE_TEST
         .coordinateSpace(name: "desktopHeader")
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ClockRenderProbe.headerHeight = $0 }
-        .onChange(of: capturePresented && !settings && destination != .progress, initial: true) { _, open in
-            ClockRenderProbe.inlineEntry = open
-        }
         #endif
     }
     #endif
