@@ -1,23 +1,6 @@
 #if os(iOS)
 import SwiftUI
 
-// Reserve the scaled width of the final label alongside a single symbol.
-private struct ActionLabelReveal: Layout {
-    let fraction: CGFloat
-    let finalWidth: CGFloat?
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = finalWidth ?? proposal.width
-        let size = subviews[0].sizeThatFits(.init(width: width, height: nil))
-        return CGSize(width: min(proposal.width ?? .infinity, size.width * fraction), height: size.height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews[0].place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
-                          proposal: .init(width: finalWidth ?? bounds.width, height: nil))
-    }
-}
-
 // Let the two halves of a short title move onto separate baselines before
 // centering them. Each word is drawn once, at least at its compact size.
 private struct PlayerTitleRows: Layout {
@@ -122,15 +105,20 @@ private struct PlayerActionPath {
         self.readout = playerRect(readout, fullReadout, x: center, y: p)
     }
 
-    func reveal(_ p: CGFloat, required: CGSize, expanded: CGFloat, current: CGRect) -> CGFloat {
+    func reveal(_ p: CGFloat, required: CGSize, expanded: CGSize, current: CGRect) -> (offset: CGFloat, opacity: CGFloat) {
         let start = Design.mobileTarget
-        let share = min(1, max(0.5, (required.width + 20 - start) / max(1, expanded - start)))
-        // After its midpoint smoothstep is at least its input. Even the longest
-        // verb will fit at `ready`, with time left for the symbol and label.
-        let ready = turn + (widened - turn) * share
-        let progress = Self.smooth((p - ready) / min(0.26, 1 - ready))
-        let available = current.height - 8 * (1 - p)
-        return min(progress, available / max(1, required.height))
+        // Invert the width's smoothstep to find the first frame with room
+        // for the measured label and its padding. Allow for wrapped text too.
+        let share = min(1, max(0, (required.width + 20 - start) / max(1, expanded.width - start)))
+        let fit = 0.5 - sin(asin(1 - 2 * share) / 3)
+        let height = (required.height - (start - 8)) / max(1, expanded.height - (start - 8))
+        let ready = max(height, turn + (widened - turn) * fit)
+        let t = (p - ready) / max(0.001, min(0.18, 1 - ready))
+        let travel = Self.smooth(t / 0.4)
+        let opacity = Self.smooth((t - 0.4) / 0.6)
+        let spare = min(5, max(0, (current.width - required.width - 20) / 2))
+        let centered = (required.width - 20) / 2
+        return (centered * (1 - travel) + spare * (1 - opacity) * travel, opacity)
     }
 
     func clearance(_ rect: CGRect) -> CGFloat {
@@ -356,26 +344,29 @@ struct MobilePlayer: View {
         let contents: PlayerPart = primary ? .pauseContents : .finishContents
         let icon = TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
         let expanded = flight?.frame(primary ? .pause : .finish, full: true)
-        let width = expanded.map { max(1, $0.width - 47) }
-        let reveal: CGFloat
-        if let path, let expanded, let required = flight?.frame(contents, full: true) {
-            reveal = path.reveal(progress, required: required.size, expanded: expanded.width,
+        let required = path == nil ? nil : flight?.frame(contents, full: true)
+        let reveal: (offset: CGFloat, opacity: CGFloat)
+        if let path, let expanded, let required {
+            reveal = path.reveal(progress, required: required.size, expanded: expanded.size,
                                  current: primary ? path.pause : path.finish)
         } else {
-            reveal = progress == 1 ? 1 : 0
+            reveal = (0, progress == 1 ? 1 : 0)
         }
-        return HStack(spacing: 7 * reveal) {
+        // Keep the final line breaks and type size. The hidden word travels
+        // with the icon and becomes visible only once both fit side by side.
+        return HStack(spacing: 7) {
             icon.fixedSize()
-            if reveal > 0 {
-                ActionLabelReveal(fraction: reveal, finalWidth: width) {
-                    Text(label).font(Design.actionLabel).multilineTextAlignment(.center)
-                        .scaleEffect(reveal)
-                }.opacity(Double(reveal))
+            if required != nil || progress == 1 {
+                Text(label).font(Design.actionLabel).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).opacity(Double(reveal.opacity))
             }
         }
+        .frame(width: required?.width, height: required?.height)
         .playerPart(contents, full: progress == 1)
+        .offset(x: reveal.offset * (flight?.reading == .rightToLeft ? -1 : 1))
+        .frame(width: required == nil ? nil : 20, height: required == nil ? nil : 20)
         .playerContent()
-        .padding(.horizontal, 10 * progress)
+        .padding(.horizontal, 10 * progress).padding(.vertical, 4)
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)
         .transportCapsule(primary: primary, scheme: scheme, inset: 4 * (1 - progress))
         .contentShape(Rectangle())
@@ -549,7 +540,9 @@ struct MobilePlayer: View {
                     backdrop.frame(width: surface.width, height: surface.height)
                         .position(x: surface.midX, y: surface.midY)
                 } else {
-                    session.style.field(scheme).toward(Design.canvas(scheme), by: p)
+                    // Preserve a subtle boundary against the black planner.
+                    let blend = scheme == .dark ? 1 - max(0, 1 - p * p).squareRoot() : p
+                    session.style.field(scheme).toward(Design.canvas(scheme), by: blend)
                 }
                 movingTitle(flight, path: path)
                 if let rect = flight.rect(.phase) {

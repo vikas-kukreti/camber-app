@@ -79,6 +79,7 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertLessThanOrEqual(plus.maxX, text.minX + 1)
         XCTAssertEqual(plus.width, 48, accuracy: 1)
         XCTAssertEqual(plus.height, 48, accuracy: 1)
+        XCTAssertEqual(plus.midX - entry.minX, 28, accuracy: 1)
         XCTAssertLessThanOrEqual(abs(plus.midX - app.frame.midX) + plus.width / 2, 161)
         return entry
     }
@@ -99,7 +100,7 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(frame.height, 48, accuracy: 1)
             XCTAssertLessThanOrEqual(abs(frame.midX - center) + frame.width / 2, 161)
         }
-        XCTAssertLessThanOrEqual(entry.maxX, start.minX)
+        XCTAssertEqual(start.minX - entry.maxX, 8, accuracy: 1)
         XCTAssertEqual(start.maxX, duration.minX, accuracy: 1)
         XCTAssertEqual(start.midY, duration.midY, accuracy: 1)
         XCTAssertEqual(entry.midY, start.midY, accuracy: 1)
@@ -288,6 +289,31 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testUpcomingNewYearSpillover() {
+        continueAfterFailure = false
+        let calendar = Calendar.current
+        let january = calendar.dateInterval(of: .year, for: .now)!.end
+        let december = calendar.date(byAdding: .day, value: -1, to: january)!
+        let app = XCUIApplication()
+        app.launchEnvironment["TEST_UPCOMING_DAY"] = "\(calendar.component(.year, from: december))-12-31"
+        app.launchEnvironment["TEST_UPCOMING_MONTH"] = "0"
+        app.launch()
+        _ = button(app, "Next month", timeout: 10)
+        let day = january.formatted(date: .complete, time: .omitted)
+        let target = app.buttons[day]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        if target.frame.maxY > app.otherElements["capture.entry"].frame.minY { scrollContent(app) }
+        button(app, day).tap()
+        _ = button(app, "Next week")
+        XCTAssertTrue(button(app, day).isSelected)
+        XCTAssertEqual(enabledButtons(app, day).count, 1)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", day)).count, 1)
+        _ = button(app, january.formatted(.dateTime.month(.wide).year()))
+        _ = checkEntry(app, field: "Add to \(january.formatted(.dateTime.month().day().year()))")
+        capture(app, "320pt-upcoming-new-year")
+    }
+
+    @MainActor
     func testUpcomingGroupOpensOneDay() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -365,6 +391,11 @@ final class FocusShortcutTests: XCTestCase {
         let complete = button(app, action, timeout: 10)
         XCTAssertFalse(app.staticTexts["Your day is open"].exists)
         checkToday("02-added")
+        let plus = button(app, "Add task with details")
+        XCTAssertEqual(complete.frame.midX, plus.frame.midX, accuracy: 1)
+        let play = app.buttons["Start \(title)"].frame
+        XCTAssertEqual(play.midX, app.frame.midX + 160 - 18 - 32, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(min(play.width, play.height), 47)
         complete.tap()
         let undo = button(app, "Undo", timeout: 10)
         XCTAssertGreaterThanOrEqual(undo.frame.height, 47)

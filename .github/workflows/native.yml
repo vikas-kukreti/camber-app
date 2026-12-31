@@ -60,14 +60,14 @@ jobs:
           capture seed seed
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for key in today upcoming detail month inbox progress today-more today-end jumpStart jump jumpEnd reverse; do
+            for key in today upcoming detail month boundary boundary-selected inbox progress today-more today-end jumpStart jump jumpEnd reverse; do
               capture "$key" "$mode-$key"
             done
           done
           xcrun simctl ui "$device" content_size accessibility-large
           for mode in dark light; do
             xcrun simctl ui "$device" appearance "$mode"
-            for key in today upcoming detail month inbox progress today-more; do
+            for key in today upcoming detail month boundary boundary-selected inbox progress today-more; do
               SIMCTL_CHILD_NARROW=1 capture "$key" "$mode-narrow-$key"
             done
           done
@@ -86,6 +86,7 @@ jobs:
           done
           xcrun simctl ui "$device" content_size large
           xcrun simctl ui "$device" appearance dark
+          record route-tabs route-tabs 13
           record route-player route-player 13
           record playback playback 13
           capture today timer

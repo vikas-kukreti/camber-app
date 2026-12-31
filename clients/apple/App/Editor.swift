@@ -740,23 +740,47 @@ struct FocusDuration: View {
                     #else
                         .sheetFrame("focusMinutes")
                     #endif
+                #if os(iOS)
+                // The error supplies the unit. Keep the field and range
+                // together even above a short phone's number pad.
+                if minutes != nil { Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme)) }
+                #else
                 Text("minutes").font(detailFont).foregroundStyle(Design.muted(scheme))
+                #endif
             }.frame(maxWidth: 166)
             adjust(5)
         }
     }
 
     var body: some View {
+        #if os(iOS)
+        ScrollViewReader { reader in
+            durationSheet
+                // Validation can arrive before the keyboard finishes resizing
+                // the sheet. Reveal the number and its explanation together.
+                .onChange(of: typing && minutes == nil) { _, invalid in
+                    if invalid { reader.scrollTo("duration.entry") }
+                }
+                .onPreferenceChange(SheetViewportHeight.self) { _ in
+                    if typing && minutes == nil { reader.scrollTo("duration.entry") }
+                }
+        }
+        #else
+        durationSheet
+        #endif
+    }
+
+    private var durationSheet: some View {
         #if os(macOS)
         // Leave the default break preview clear of the pinned Start button.
         // Multiline previews and validation still scroll with the fields.
         let inset: CGFloat = 14
         let gap: CGFloat = 10
         #else
-        let inset: CGFloat = 20
-        let gap: CGFloat = 14
+        let inset: CGFloat = 16
+        let gap: CGFloat = 10
         #endif
-        ScrollSheet(vertical: inset) {
+        return ScrollSheet(vertical: inset) {
             HStack {
                 if !typeSize.isAccessibilitySize {
                     Text(Design.focusDuration).font(titleFont).accessibilityAddTraits(.isHeader)
@@ -796,7 +820,17 @@ struct FocusDuration: View {
                         $0 ? "Count up" : "Countdown"
                     }
                     if !countUp {
+                        #if os(iOS)
+                        VStack(spacing: 6) {
+                            dial
+                            if minutes == nil {
+                                Text(Design.durationRange).font(detailFont).foregroundStyle(Design.danger(scheme))
+                                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.id("duration.entry")
+                        #else
                         dial
+                        #endif
                         DurationPresets(label: Design.focusDuration, options: Design.focusPresets, minutes: minutes) { value in
                             typing = false
                             duration = String(value)
@@ -804,6 +838,9 @@ struct FocusDuration: View {
                     }
                     if store.plan.rest > 0 && !countUp {
                         Toggle("Skip breaks for this session", isOn: $skipBreaks)
+                            #if os(iOS)
+                            .frame(minHeight: Design.mobileTarget)
+                            #endif
                     }
                     if changed {
                         Text("This task changed. Choose a task again.").foregroundStyle(Design.danger(scheme))
@@ -828,12 +865,12 @@ struct FocusDuration: View {
                             #endif
                         #else
                         Text(preview).font(detailFont).foregroundStyle(Design.muted(scheme))
+                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         #endif
                     } else {
-                        Text(Design.durationRange).foregroundStyle(Design.danger(scheme))
-                            #if os(macOS)
-                            .sheetFrame("focusError")
-                            #endif
+                        #if os(macOS)
+                        Text(Design.durationRange).foregroundStyle(Design.danger(scheme)).sheetFrame("focusError")
+                        #endif
                     }
                     if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
                 }.padding(.vertical, 6).padding(.horizontal, 4)
@@ -852,7 +889,7 @@ struct FocusDuration: View {
                 }
                 #endif
             #else
-                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(480), .large]).presentationDragIndicator(.visible)
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(520), .large]).presentationDragIndicator(.visible)
             #endif
     }
 }
