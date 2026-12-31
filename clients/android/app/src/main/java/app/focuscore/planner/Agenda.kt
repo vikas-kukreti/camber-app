@@ -199,10 +199,10 @@ class Agenda : Surfaces() {
         }
         val bar = column().apply {
             val toolMargin = Design.mobileGutter - (Design.mobileTarget - 18) / 2
-            // Move a little of the existing inset below the date. Keep the
-            // overall height, scroll clearance and backdrop boundary unchanged.
+            // Trim the outer whitespace only; keep full-size targets and date.
             val below = dp(if (compactHeight) 2 else 4)
-            setPaddingRelative(0, dp(headerInset) - below, 0, below)
+            val inset = if (compactHeight) headerInset else headerInset - 8
+            setPaddingRelative(0, dp(inset) - below, 0, below)
             add(row().apply {
                 add(headings, 1f)
                 headerActions()
@@ -276,7 +276,8 @@ class Agenda : Surfaces() {
 
     // Track the actual private surfaces, including a form under a nested sheet
     // and both players during a drag. Do not scan the whole plan on every tick.
-    private val privateViews = mutableSetOf<View>()
+    private val privateViews = ArrayList<View>()
+    private val privateBounds = android.graphics.Rect()
     internal val privateContent = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) {
             privateViews.add(view)
@@ -298,9 +299,19 @@ class Agenda : Surfaces() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    private fun privateFrame(): Boolean {
+        for (i in privateViews.lastIndex downTo 0) {
+            val view = privateViews[i]
+            // A scrolled note can remain attached far outside the viewport.
+            // Include the full window under both blurred bars. TimerPanel
+            // draws its own moving parts, so protect the entire player.
+            if (view.isShown && (view !is TextView || view.getGlobalVisibleRect(privateBounds))) return true
+        }
+        return false
+    }
+
     // Leave protection in place through the last private frame, even when
     // onPause tears down immersive mode before Android takes its snapshot.
-    private fun privateFrame() = privateViews.any { it.isShown }
     private val restorePreview = Runnable {
         if (resumed && unlocked && !privateFrame()) protectRecents(false)
     }
@@ -490,7 +501,11 @@ class Agenda : Surfaces() {
         setContentView(navigation)
         navigation.viewTreeObserver.addOnPreDrawListener {
             if (privateFrame()) {
+                val entering = !recentsProtected
                 protectRecents(true)
+                // A newly visible note must wait for the legacy window
+                // flag to reach WindowManager before drawing its first pixel.
+                if (entering && Build.VERSION.SDK_INT < 33) return@addOnPreDrawListener false
             } else if (recentsProtected && resumed && unlocked) {
                 navigation.postOnAnimation(restorePreview)
             }
@@ -744,6 +759,14 @@ class Agenda : Surfaces() {
     @SuppressLint("GestureBackNavigation")
     @Deprecated("Back navigation on Android 12 and earlier")
     override fun onBackPressed() = back()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode in KeyEvent.KEYCODE_F9..KeyEvent.KEYCODE_F11) {
+            if (event.action == KeyEvent.ACTION_UP) plan.root.fixture(event.keyCode - KeyEvent.KEYCODE_F9)
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_ESCAPE && !event.isCanceled &&

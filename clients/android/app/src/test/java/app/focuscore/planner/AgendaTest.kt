@@ -140,7 +140,7 @@ class AgendaTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun planBarsBlend25PercentCanvasOverBlurAndCoverUnfilteredContent() {
+    fun planTintsOnlyHeaderAndControlsAndFadesOnlyTheSystemInset() {
         // Keep the native graphics sandbox independent of the plan engine.
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         val dock = PlanDock(host) {}
@@ -156,6 +156,9 @@ class AgendaTest {
         val pixels = android.graphics.Bitmap.createBitmap(390, 780, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(pixels)
         val sample = 0xff607080.toInt()
+        pixels.eraseColor(sample)
+        page.drawControlBackdrop(canvas)
+        assertEquals(0xff485460.toInt(), pixels.getPixel(0, 0)) // 25% black
         for (keyboard in listOf(0, 260, 0)) {
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard)).build())
@@ -176,7 +179,15 @@ class AgendaTest {
                     val covered = y < header.bottom || y >= page.footerTop
                     val expected = when {
                         y >= page.backdropBottom || !blurred && covered -> host.paper
-                        covered -> 0xff485460.toInt() // 25% black over the known backdrop
+                        y < header.bottom -> 0xff303840.toInt() // 50% black
+                        keyboard == 0 && y >= page.height - 24 -> {
+                            val remaining = (page.height - 1 - y) / 23.5
+                            for (x in listOf(0, page.width / 2, page.width - 1)) {
+                                val pixel = pixels.getPixel(x, y)
+                                assertEquals(128 * remaining, android.graphics.Color.blue(pixel).toDouble(), 1.0)
+                            }
+                            continue
+                        }
                         else -> sample
                     }
                     for (x in listOf(0, page.width / 2, page.width - 1))
@@ -1723,6 +1734,62 @@ class AgendaTest {
     }
 
     @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun recentsProtectsNotesUnderTheBarsButNotOutsideThePager() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { app.view != null && root.tree().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        try {
+            val tasks = JSONArray()
+            for (i in 0..24) tasks.put(JSONObject().put("id", "$i").put("version", "1")
+                .put("title", "Task $i").put("day", LocalDate.now().toString())
+                .put("done", false).put("repeat", "none").put("minutes", 25))
+            val task = tasks.getJSONObject(0).put("resumeNote", "Private note")
+            fun publish() {
+                val state = JSONObject(original.toString()).put("tasks", JSONArray(tasks.toString()))
+                app.view = state
+                app.listener!!(state)
+                main.idleFor(Duration.ofMillis(500))
+            }
+            publish()
+            val note = root.tree().filterIsInstance<TextView>().single { it.text == "Private note" }
+            val scroll = root.tree().filterIsInstance<CalendarScroll>().single()
+            assertTrue(host.recentsProtected)
+            val position = IntArray(2)
+            note.getLocationInWindow(position)
+            scroll.scrollTo(0, position[1] + note.height / 2)
+            main.idleFor(Duration.ofMillis(100))
+            assertTrue(note.getGlobalVisibleRect(Rect()))
+            assertTrue(host.recentsProtected)
+            scroll.scrollTo(0, position[1] + note.height + 100)
+            main.idleFor(Duration.ofMillis(100))
+            assertTrue(note.isShown)
+            assertFalse(note.getGlobalVisibleRect(Rect()))
+            assertFalse(host.recentsProtected)
+            scroll.scrollTo(0, 0)
+            main.idleFor(Duration.ofMillis(100))
+            assertTrue(host.recentsProtected)
+            scroll.translationX = scroll.width.toFloat()
+            main.idleFor(Duration.ofMillis(100))
+            assertFalse(host.recentsProtected)
+            scroll.translationX = scroll.width * .5f
+            main.idleFor(Duration.ofMillis(100))
+            assertTrue(host.recentsProtected)
+            scroll.translationX = 0f
+            task.put("version", "2").remove("resumeNote")
+            publish()
+            assertFalse(host.recentsProtected)
+        } finally {
+            app.view = original
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     @Config(sdk = [32, 34], qualifiers = "w390dp-h774dp-mdpi")
     fun recentsProtectionFollowsTheVisibleTimerAndSurvivesInterruption() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
@@ -1739,10 +1806,13 @@ class AgendaTest {
         until { app.view != null && host.window.decorView.tree().any { it.contentDescription == Design.addTask } }
         val original = app.view!!
         val now = System.currentTimeMillis()
-        val session = JSONObject().put("task", "").put("title", "Pomodoro").put("id", "first")
+        val task = JSONObject().put("id", "focus").put("title", "Read").put("version", "1")
+            .put("day", LocalDate.now().toString()).put("done", false).put("repeat", "none").put("minutes", 25)
+        val session = JSONObject().put("task", "focus").put("title", "Read").put("id", "first")
             .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
         fun publish() {
             val state = JSONObject(original.toString()).put("session", JSONObject(session.toString()))
+                .put("tasks", JSONArray().put(JSONObject(task.toString())))
             app.view = state
             app.listener!!(state)
         }
@@ -1753,11 +1823,21 @@ class AgendaTest {
             session.put("pause", now)
             publish()
             checkProtection(false)
-            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            task.put("version", "2").put("resumeNote", "My private note")
             publish()
             checkProtection(true)
-            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            task.put("version", "3").remove("resumeNote")
+            task.put("subtasks", JSONArray().put(JSONObject().put("title", "First step").put("done", false)))
             publish()
+            checkProtection(true)
+            task.put("version", "4").remove("subtasks")
+            publish()
+            checkProtection(false)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            app.listener!!(app.view!!)
+            checkProtection(true)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            app.listener!!(app.view!!)
             checkProtection(false)
             host.enterImmersive("first")
             checkProtection(true)
