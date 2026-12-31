@@ -201,6 +201,10 @@ struct Editor: View {
             }.buttonStyle(Press())
                 .tint(Design.danger(scheme))
                 .foregroundStyle(Design.danger(scheme))
+                #if os(macOS)
+                .padding(.horizontal, 10)
+                .background { MacBarMaterial().clipShape(Capsule()) }
+                #endif
                 .confirmationDialog(recurring ? Design.deleteSeries : "Delete this task?",
                                     isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete task", role: .destructive) {
@@ -222,6 +226,10 @@ struct Editor: View {
             Button("Cancel") {
                 if dirty { confirmDiscard = true } else { dismiss() }
             }.formAction().keyboardShortcut(.cancelAction)
+                #if os(macOS)
+                .padding(.horizontal, 10)
+                .background { MacBarMaterial().clipShape(Capsule()) }
+                #endif
                 // A popover-style confirmationDialog can omit its cancel
                 // button. Keep both choices visible and accessible.
                 .alert(Design.discardChanges, isPresented: $confirmDiscard) {
@@ -601,6 +609,9 @@ struct FocusDuration: View {
                     .primaryCapsule(scheme)
             }.buttonStyle(Press()).keyboardShortcut(.defaultAction)
                 .disabled(minutes == nil || changed).opacity(minutes == nil || changed ? 0.5 : 1)
+                #if os(macOS)
+                .background { MacBarMaterial().clipShape(Capsule()) }
+                #endif
                 #if os(macOS) && FOCUS_SMOKE_TEST
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     ClockRenderProbe.durationStart = $0
@@ -762,7 +773,7 @@ struct Preferences: View {
                         .padding(.leading, layout.contentLeading - layout.sidebar)
                         .padding(.top, 4).padding(.bottom, 20)
                         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                        .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
+                        .background { MacScrollDocument().frame(width: 1, height: 1) }
                 }
                 // Keep AppKit's scroll bar mounted while the timer lifts.
                 // The form inherits the actual command gate above, and the
