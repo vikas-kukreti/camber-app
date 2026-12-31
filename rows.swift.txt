@@ -1,6 +1,8 @@
 
         .task {
             let key = ProcessInfo.processInfo.environment["FIXTURE"] ?? "today"
+            while store.plan.serial == 0 && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(80)) }
+            guard !Task.isCancelled else { return }
             if key == "seed" {
                 let today = Date.now
                 let late = Calendar.current.date(byAdding: .day, value: -1, to: today)!
@@ -43,14 +45,14 @@
                     precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
                     if key == "cancel" { tabDrag.settle(.day, animated: true) }
                 }
-            } else if ["back25","back75","lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
+            } else if ["labels","reveal","back25","back75","lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
                 destination = .upcoming
                 try? await Task.sleep(for: .milliseconds(1300))
                 if let id = store.plan.session?.id {
                     player.begin(id)
                     let span = player.compact.minY - player.canvas.minY
                     if key == "lower" || key.hasPrefix("back") { player.drag(up: span * 0.90) }
-                    let samples: [String: CGFloat] = ["back25":0.25,"back75":0.75,"initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
+                    let samples: [String: CGFloat] = ["back25":0.25,"back75":0.75,"initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42,"labels":0.68,"reveal":0.72, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
                     player.drag(up: span * (samples[key] ?? 0.50))
                     precondition(abs(player.fraction - (samples[key] ?? 0.50)) < 0.001)
                 }
@@ -135,7 +137,7 @@
                             expanded = true
                             try? await Task.sleep(for: .milliseconds(900))
                         }
-                        for (cmd, delay) in [("pause", 750), ("resume", 750), ("pause", 110), ("resume", 900)] {
+                        for (cmd, delay) in [("resume", 750), ("pause", 750), ("resume", 110), ("pause", 900)] {
                             store.send(cmd, ["target":session.id])
                             try? await Task.sleep(for: .milliseconds(delay))
                         }
@@ -165,5 +167,9 @@
                 for task in store.plan.tasks where !task.day.isEmpty && task.day <= Date.now.day && !task.done {
                     store.act("done", task)
                 }
+            }
+            try? await Task.sleep(for: .milliseconds(900))
+            if let snap = ProcessInfo.processInfo.environment["SNAP"], !Task.isCancelled {
+                try! Data("settled".utf8).write(to: URL.documentsDirectory.appending(path: "ready-" + snap))
             }
         }

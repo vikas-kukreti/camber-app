@@ -32,7 +32,7 @@ jobs:
           mkdir -p screens
           capture() {
             echo "Rendering $2"
-            SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
+            SIMCTL_CHILD_SNAP="$2" SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
             if [[ "$1" == seed ]]; then
               dir=$(xcrun simctl get_app_container "$device" app.focuscore.planner data)
               for i in {1..45}; do
@@ -41,19 +41,27 @@ jobs:
               done
               test -s "$dir/Documents/ready"
             fi
-            sleep 3
+            for i in {1..40}; do
+              [[ -s "$dir/Documents/ready-$2" ]] && break
+              sleep 1
+            done
+            test -s "$dir/Documents/ready-$2"
             xcrun simctl io "$device" screenshot "screens/$2.png"
           }
           record() {
-            SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
+            SIMCTL_CHILD_SNAP="$2" SIMCTL_CHILD_FIXTURE="$1" xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner
             xcrun simctl io "$device" recordVideo --codec=h264 "screens/$2.mp4" &
             rec=$!
-            sleep "$3"
+            for i in {1..50}; do
+              [[ -s "$dir/Documents/ready-$2" ]] && break
+              sleep 1
+            done
             kill -INT "$rec"
             wait "$rec" || true
             test -s "screens/$2.mp4"
             xcrun simctl io "$device" screenshot "screens/$2-end.png"
           }
+          dir=$(xcrun simctl get_app_container "$device" app.focuscore.planner data)
           capture seed seed
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
@@ -73,7 +81,7 @@ jobs:
           capture phase paused
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for key in today upcoming initial approach early pass quarter third midpoint lift lower after threeQuarter back25 back75 late last full; do
+            for key in today upcoming initial approach early pass quarter third midpoint lift lower after labels reveal threeQuarter back25 back75 late last full; do
               capture "$key" "$mode-player-$key"
             done
           done
