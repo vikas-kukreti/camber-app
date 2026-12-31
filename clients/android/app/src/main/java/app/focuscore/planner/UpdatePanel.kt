@@ -33,7 +33,12 @@ internal fun Agenda.updatePanel(settings: Boolean = false): View {
     panel.add(message)
     panel.add(bar)
     panel.add(footer)
-    val render: (Updates.Status) -> Unit = { status ->
+    val render: (Updates.Status) -> Unit = render@{ status ->
+        if (!settings && (status !is Updates.Status.Ready || !status.explainPermission)) {
+            panel.visibility = View.GONE
+            return@render
+        }
+        panel.visibility = View.VISIBLE
         val ready = status is Updates.Status.Ready
         val download = status as? Updates.Status.Downloading
         val busy =
@@ -41,8 +46,6 @@ internal fun Agenda.updatePanel(settings: Boolean = false): View {
                 download != null ||
                 status == Updates.Status.Verifying
         val permission = status is Updates.Status.Ready && !status.allowed
-        panel.visibility = if (settings || status is Updates.Status.Ready && permission && !status.offered)
-            View.VISIBLE else View.GONE
         val info =
             when (status) {
                 Updates.Status.Checking -> "Checking for updates…"

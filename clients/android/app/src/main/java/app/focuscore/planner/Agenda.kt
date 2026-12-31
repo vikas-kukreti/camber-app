@@ -649,6 +649,8 @@ class Agenda : Surfaces() {
     }
 
     private var touching = false
+    internal var interaction = 0L
+        private set
     private var permissionBuild = 0
     private var grantedBuild = 0
     private var readyUpdate: Updates.Status.Ready? = null
@@ -659,22 +661,23 @@ class Agenda : Surfaces() {
     private val offerUpdate = Runnable {
         val ready = readyUpdate ?: return@Runnable
         val granted = grantedBuild == ready.build
-        if (canInstallUpdate(ready.manual || granted)) {
-            grantedBuild = 0
-            Updates.install(this, ready, explicit = granted)
-        }
+        if (canInstallUpdate(ready.manual || granted)) Updates.install(this, ready, explicit = granted)
     }
 
     private fun scheduleUpdate() {
-        app.main.removeCallbacks(offerUpdate)
         val ready = readyUpdate ?: return
-        if (!resumed || touching || !ready.allowed) return
-        val granted = grantedBuild == ready.build
-        if (granted || !ready.offered) app.main.postDelayed(offerUpdate, if (granted) 0L else 1800L)
+        app.main.removeCallbacks(offerUpdate)
+        if (!resumed || touching) return
+        val granted = ready.allowed && grantedBuild == ready.build
+        if (granted || ready.automatic) {
+            // Give restored Settings a frame to settle on permission return.
+            app.main.postDelayed(offerUpdate, if (granted) Design.phaseMs.toLong() else 1800L)
+        }
     }
 
     override fun onUserInteraction() {
         super.onUserInteraction()
+        interaction++
         scheduleUpdate()
     }
 
@@ -686,8 +689,12 @@ class Agenda : Surfaces() {
             expanded || lifting || plan.pager.childCount != 1 || undo.visibility == View.VISIBLE ||
             !plan.capture.drafts.isEmpty || plan.capture.field.hasFocus() || incoming != null ||
             pending != null || pendingJot != null || currentFocus is EditText) return false
-        if (Build.VERSION.SDK_INT >= 30 && navigation.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true)
-            return false
+        @Suppress("DEPRECATION")
+        navigation.rootWindowInsets?.let {
+            val keyboard = if (Build.VERSION.SDK_INT >= 30) it.isVisible(WindowInsets.Type.ime())
+                else it.systemWindowInsetBottom > dp(100)
+            if (keyboard) return false
+        }
         return top === pages || fromSettings && top === settings && settings?.slide?.inFlight == false &&
             settings?.closing == false && top.translationX == 0f
     }
@@ -699,11 +706,17 @@ class Agenda : Surfaces() {
         permissionBuild = build
     }
 
+    // Keep a granted request alive through verification if a gesture defers it.
+    internal fun consumeInstallRequest() {
+        grantedBuild = 0
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == installPermissionRequest) {
             grantedBuild = if (packageManager.canRequestPackageInstalls()) permissionBuild else 0
             permissionBuild = 0
+            if (grantedBuild != 0 && readyUpdate?.allowed != true) Updates.check(this)
             scheduleUpdate()
         }
     }
@@ -876,6 +889,7 @@ class Agenda : Surfaces() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) interaction++
         if (hasFocus && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
         if (app.listener === observe) app.agendaFocused = hasFocus
         if (hasFocus) getSystemService(android.app.NotificationManager::class.java).cancel(2)
@@ -885,6 +899,7 @@ class Agenda : Surfaces() {
 
     override fun onPause() {
         resumed = false
+        interaction++
         touching = false
         grantedBuild = 0
         Updates.remove(updateChanged)

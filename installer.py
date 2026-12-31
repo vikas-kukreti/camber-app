@@ -51,10 +51,6 @@ def idle(name,expect=title):
     if expect:check(expect)
 def prefs():
     return sh('run-as',pkg,'cat','shared_prefs/updates.xml')
-def old():
-    time.sleep(2.5)
-    assert sh('run-as',pkg,'cat','shared_prefs/updates.xml') if False else True
-    assert 'packageinstaller' not in device.app_current()['package']
 mode='78'
 req=[]
 class Server(BaseHTTPRequestHandler):
@@ -69,7 +65,7 @@ class Server(BaseHTTPRequestHandler):
         self.end_headers()
         for offset in range(0,len(data),65536):
             self.wfile.write(data[offset:offset+65536])
-            if mode=='79':time.sleep(.05)
+            if mode=='79':time.sleep(.08)
 srv=ThreadingHTTPServer(('127.0.0.1',8351),Server)
 threading.Thread(target=srv.serve_forever,daemon=True).start()
 adb('reverse','tcp:8351','tcp:8351')
@@ -82,6 +78,7 @@ try:
     if scenario=='permission':
         launch()
         check('Allow installs')
+        time.sleep(3)
         snap('01-allow')
         sh('cmd','uimode','night','yes')
         sh('wm','size','640x1344')
@@ -110,8 +107,28 @@ try:
         settings()
         snap('10-retry-narrow')
         tap('Install update.*')
-        installer('11-system-retry')
+        installer('11-system-retry',True)
         assert len(req)==2,req
+        for _ in range(30):
+            if 'versionCode=78 ' in sh('dumpsys','package',pkg):break
+            time.sleep(1)
+        assert 'versionCode=78 ' in sh('dumpsys','package',pkg)
+        tap('Done')
+        sh('settings','put','system','font_scale','1.0')
+        sh('wm','size','810x1800')
+        sh('wm','density','315')
+        launch()
+        idle('12-preserved')
+        settings()
+        mode='79'
+        tap('Check for updates')
+        back()
+        device(description='Add task').click(timeout=4)
+        check('Save')
+        time.sleep(12)
+        idle('13-deferred-editor','Save')
+        tap('Cancel')
+        installer('14-after-editor')
     else:
         sh('am','start','-W','-a','android.settings.MANAGE_UNKNOWN_APP_SOURCES','-d','package:'+pkg)
         grant()
@@ -142,7 +159,7 @@ try:
             time.sleep(1)
         assert 'versionCode=78 ' in sh('dumpsys','package',pkg)
         snap('07-upgraded')
-        launch()
+        tap('Open')
         idle('08-preserved')
         settings()
         snap('09-manual')

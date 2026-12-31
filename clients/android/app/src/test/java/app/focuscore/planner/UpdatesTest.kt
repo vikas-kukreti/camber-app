@@ -24,6 +24,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class UpdatesTest {
     @Test
+    fun permissionIsExplicitAndDismissalsLeaveOnlyManualRetry() {
+        val ready = Updates.Status.Ready("1.0.0", 100, allowed = true, offered = false, manual = false)
+        assertTrue(ready.automatic)
+        assertFalse(ready.explainPermission)
+        val restricted = ready.copy(allowed = false)
+        assertFalse(restricted.automatic)
+        assertTrue(restricted.explainPermission)
+        for (status in listOf(ready, restricted)) {
+            val dismissed = status.copy(offered = true)
+            assertFalse(dismissed.automatic)
+            assertFalse(dismissed.explainPermission)
+        }
+    }
+
+    @Test
     fun onlyRecentSuccessfulChecksThrottleForegroundChecks() {
         val now = TimeUnit.DAYS.toMillis(5)
         assertTrue(Updates.due(now, 0))
@@ -66,9 +81,17 @@ class UpdatesTest {
             Thread.yield()
         }
         val state = checkNotNull(host.app.view)
-        fun allowed() = host.canInstallUpdate(fromSettings = false)
-        assertTrue(allowed())
         val guard = shadowOf(host.getSystemService(KeyguardManager::class.java))
+        guard.setKeyguardLocked(false)
+        shadowOf(host.getSystemService(android.os.PowerManager::class.java)).setIsInteractive(true)
+        controller.windowFocusChanged(true)
+        val more = root.tree().first { it.contentDescription == "More options" }
+        more.requestFocusFromTouch()
+        fun allowed() = host.canInstallUpdate(fromSettings = false)
+        assertTrue("window=${host.hasWindowFocus()} focus=${host.currentFocus} pending=${host.app.pendingCommands} page=${host.currentPage}", allowed())
+        host.app.view = null
+        assertFalse(allowed())
+        host.app.view = state
         guard.setKeyguardLocked(true)
         assertFalse(allowed())
         guard.setKeyguardLocked(false)
@@ -103,7 +126,11 @@ class UpdatesTest {
         assertFalse(allowed())
         capture.setText("")
         assertTrue(allowed())
-        root.tree().first { it.contentDescription == "More options" }.performClick()
+        host.notice("Task completed", "Undo")
+        assertFalse(allowed())
+        shadowOf(Looper.getMainLooper()).idleFor(7, TimeUnit.SECONDS)
+        assertTrue(allowed())
+        more.performClick()
         assertFalse(allowed())
         assertFalse(host.canInstallUpdate(fromSettings = true))
         controller.pause().stop().destroy()
