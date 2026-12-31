@@ -29,8 +29,8 @@ internal fun ViewGroup.sheetMotion(
     panel.clipToOutline = true
     return Slide(panel, vertical = true, anchor = anchor) { visible ->
         // Dim the completed plan, including its live materials, exactly once.
-        val strength = if (timer() && host.dark) 128 else dim
-        scrim.color = Color.argb((strength * visible).roundToInt(), 0, 0, 0)
+        val alpha = if (timer()) ((if (host.dark) 128 else dim) * visible).roundToInt() else (dim * visible).toInt()
+        scrim.color = Color.argb(alpha, 0, 0, 0)
         progress?.invoke(visible)
     }
 }

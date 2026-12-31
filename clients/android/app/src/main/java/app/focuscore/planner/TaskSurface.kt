@@ -64,7 +64,7 @@ internal fun Surfaces.taskLine(title: TextView): LinearLayout {
             super.onLayout(changed, l, t, r, b)
             val check = getChildAt(0)
             val center = (title.parent as View).top + title.top + title.layout.getLineBottom(0) / 2
-            val top = (center - check.height / 2).coerceIn(0, height - check.height)
+            val top = (center - check.height / 2).coerceIn(0, (height - check.height).coerceAtLeast(0))
             check.offsetTopAndBottom(top - check.top)
         }
     }

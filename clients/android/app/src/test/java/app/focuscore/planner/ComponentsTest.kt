@@ -70,8 +70,7 @@ class ComponentsTest {
             with(Robolectric.buildActivity(Agenda::class.java).get()) {
                 val title = label("Team meeting", Design.mobileTaskTitle)
                 val check = View(this)
-                val body = taskBody("Team meeting", false, true) {
-                }.apply {
+                val body = taskBody("Team meeting", false, true) {}.apply {
                     add(label("Up next\n45 min", Design.metadata))
                     add(title)
                 }
@@ -85,6 +84,33 @@ class ComponentsTest {
                 val task = JSONObject().put("minutes", 60).put("repeat", "daily")
                 assertEquals("1 hr · Daily", taskDetails(task, false))
                 assertTrue(taskDetails(task.put("minute", 720), false).contains("–"))
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wrappedInboxPromptGrowsBothCaptureSurfaces() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val capture = CaptureBar(host) { _, _ -> }
+            capture.bind("", Design.addToInbox, active = false, allowFocus = true)
+            val entry = capture.field.parent as LinearLayout
+            val timer = (entry.parent as LinearLayout).getChildAt(1) as LinearLayout
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                capture.root.layoutDirection = direction
+                capture.root.place(host.dp(320))
+                assertEquals(entry.height, timer.height)
+                assertTrue(entry.height > host.dp(48))
+                assertEquals(host.dp(48), timer.getChildAt(0).width)
+                assertEquals(host.dp(48), timer.getChildAt(1).width)
+                assertEquals(host.dp(8), maxOf(entry.left, timer.left) - minOf(entry.right, timer.right))
+                assertEquals(Design.addToInbox, capture.field.hint)
             }
         } finally {
             RuntimeEnvironment.setFontScale(original)
@@ -262,6 +288,20 @@ class ComponentsTest {
     }
 
     @Test
+    @Config(application = android.app.Application::class, qualifiers = "w360dp-h780dp-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun tomorrowShowsTheNewYearOnOneLine() {
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        val today = LocalDate.of(2026, 12, 31)
+        val stamp = host.selectedDateRow(today.plusDays(1), today)
+        val heading = host.column().apply { addView(stamp, LinearLayout.LayoutParams(-1, -2)) }
+        heading.place(host.dp(360 - 2 * Design.mobileGutter))
+        assertEquals("Tomorrow, Jan 1, 2027", stamp.text.toString())
+        assertEquals(1, stamp.lineCount)
+        assertEquals(stamp.text.toString(), stamp.contentDescription.toString())
+    }
+
+    @Test
     @Config(application = android.app.Application::class)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun selectedDateKeepsTheDayWithItsMonthAndYearAtLargeType() {
@@ -272,19 +312,20 @@ class ComponentsTest {
             val dates = listOf(LocalDate.of(2026, 12, 27) to "Dec 27", LocalDate.of(2027, 1, 17) to "Jan 17, 2027")
             for ((date, detail) in dates) {
                 val stamp = host.selectedDateRow(date, LocalDate.of(2026, 12, 1))
+                val heading = host.column().apply { addView(stamp, LinearLayout.LayoutParams(-1, -2)) }
                 for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
-                    stamp.layoutDirection = direction
-                    stamp.place(host.dp(320 - 2 * Design.mobileGutter))
+                    heading.layoutDirection = direction
+                    heading.place(host.dp(320 - 2 * Design.mobileGutter))
                     assertEquals("Sun, $detail", stamp.contentDescription.toString())
                     assertTrue(stamp.isAccessibilityHeading)
                     val first = stamp.text.indexOf(detail)
                     assertTrue(first >= 0)
                     assertEquals(stamp.layout.getLineForOffset(first), stamp.layout.getLineForOffset(stamp.length() - 1))
                     assertFalse(stamp.isClickable)
-                    stamp.place(stamp.paint.measureText(detail).toInt() + host.dp(3))
+                    heading.place(stamp.paint.measureText(detail).toInt() + host.dp(3))
                     assertEquals("Sun,\n$detail", stamp.text.toString())
                     assertEquals(2, stamp.lineCount)
-                    stamp.place(host.dp(600))
+                    heading.place(host.dp(600))
                     assertEquals("Sun, $detail", stamp.text.toString())
                     assertEquals(1, stamp.lineCount)
                 }

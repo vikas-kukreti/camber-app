@@ -1257,7 +1257,7 @@ class Agenda : Surfaces() {
         toolbar.removeAllViews()
         toolbar.setPaddingRelative(if (dayTab || !compactHeight) dp(Design.mobileGutter) else 0, 0, 0, 0)
         headingArea.removeAllViews()
-        headingArea.setPaddingRelative(dp(Design.mobileGutter), 0, 0, 0)
+        headingArea.setPaddingRelative(if (upcoming) 0 else dp(Design.mobileGutter), 0, 0, 0)
         if (!dayTab) {
             surface.scroll.strip = null
             toolbar.add(row().apply {
@@ -1334,11 +1334,16 @@ class Agenda : Surfaces() {
             next.describe("Next $range")
         }
         describe(monthOpen)
-        headingArea.add(row().apply {
+        fun addHeader(view: View, inset: Int = Design.mobileGutter, gap: Int = 0) {
+            headingArea.addView(view, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(inset), dp(gap), dp(inset), 0)
+            })
+        }
+        addHeader(row().apply {
             add(column().apply { addView(mode, LinearLayout.LayoutParams(-2, -2)) }, 1f)
             square(previous, Design.mobileTarget)
             square(next, Design.mobileTarget)
-        }, endGap = Design.mobileGutter)
+        })
         val calendar = WeekStrip(this, page, busy, monthOpen, {
             monthOpen = it
             describe(it)
@@ -1353,9 +1358,10 @@ class Agenda : Surfaces() {
         previous.tag = "calendar-previous"
         next.tag = "calendar-next"
         surface.scroll.strip = calendar
-        headingArea.add(calendar, endGap = Design.mobileGutter)
-        headingArea.add(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()),
-            gap = 6, endGap = Design.mobileGutter)
+        // Align the outside circles to the text gutter, letting their hit areas
+        // extend into it. Seven full targets fit on a 360dp phone.
+        addHeader(calendar, inset = Design.mobileGutter - (Design.mobileTarget - Design.dayCircle) / 2)
+        addHeader(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()), gap = 6)
         if (restoreDayFocus) calendar.focusSelection()
     }
 

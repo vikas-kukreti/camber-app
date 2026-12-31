@@ -257,6 +257,82 @@ class TimerMotionTest {
         return rect
     }
 
+    @Test @Config(qualifiers = "w360dp-h780dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortTaskHasOneReadoutAxisOnLiftAndReturnEvenWithHiddenTime() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val task = JSONObject().put("id", "a").put("title", "DSA")
+        state.getJSONArray("tasks").put(task)
+        session.put("task", "a").put("title", "DSA").put("start", now - 1000).put("end", now + 3_599_000)
+        val bitmap = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(360 * 780)
+        val base = IntArray(pixels.size)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for (hidden in listOf(false, true)) {
+                host.focusPrefs.edit().putBoolean(hideFocusDigits, hidden).apply()
+                val player = TimerHandle(host, {}, { _, _ -> })
+                val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+                player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+                player.measure(exact(360), View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
+                player.layout(0, 0, 360, player.measuredHeight)
+                panel.addView(host.focusScreen(state, session, "DSA") {})
+                panel.measure(exact(360), exact(780))
+                panel.layout(0, 0, 360, 780)
+                val parts = mutableListOf("session-phase", "session-caption")
+                if (hidden) {
+                    assertNull(panel.findViewWithTag<View>("session-clock"))
+                    assertNull(panel.findViewWithTag<View>("session-rail"))
+                } else parts.addAll(listOf("session-clock", "session-rail"))
+                fun draw(output: IntArray) {
+                    panel.draw(canvas)
+                    bitmap.getPixels(output, 0, 360, 0, 0, 360, 780)
+                }
+                val path = mutableMapOf<Float, List<Rect>>()
+                val toggle = panel.findViewWithTag<SymbolButton>(TimerAction.Toggle)
+                val required = toggle.glyph.width + toggle.caption.width +
+                    (toggle.caption.layoutParams as LinearLayout.LayoutParams).marginStart +
+                    toggle.paddingLeft + toggle.paddingRight
+                val samples = listOf(.03f, .12f, .25f, .36f, .4f, .5f, .7f, .99f)
+                for (p in samples + samples.reversed()) {
+                    panel.place(p)
+                    draw(pixels)
+                    val frames = parts.map { part ->
+                        val view = panel.findViewWithTag<View>(part)
+                        view.alpha = 0f
+                        draw(base)
+                        view.alpha = 1f
+                        changedPixels(pixels, base, 360).also { assertFalse("$part at $p", it.isEmpty) }
+                    }
+                    val info = "hidden=$hidden at $p: $frames"
+                    for ((a, b) in frames.zipWithNext()) {
+                        assertTrue(info, a.bottom < b.top)
+                        assertEquals(info, a.exactCenterX(), b.exactCenterX(), 3f)
+                    }
+                    assertEquals(info, path.getOrPut(p) { frames }, frames)
+                    toggle.glyph.imageAlpha = 0
+                    toggle.caption.alpha = 0f
+                    draw(base)
+                    toggle.glyph.imageAlpha = 255
+                    toggle.caption.alpha = 1f
+                    val contents = changedPixels(pixels, base, 360)
+                    assertFalse(info, contents.isEmpty)
+                    val face = (0 until 360).filter { base[contents.centerY() * 360 + it] == host.accent }
+                    assertTrue(info, face.isNotEmpty())
+                    if (face.size < required - 2) {
+                        assertEquals("centered glyph: $info", (face.first() + face.last() + 1) * .5f,
+                            contents.exactCenterX(), 2f)
+                    }
+                }
+            }
+        } finally {
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test @Config(qualifiers = "w329dp-h658dp-420dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inboxCountdownKeepsItsTimingRowAndTrackThroughCollapse() {
