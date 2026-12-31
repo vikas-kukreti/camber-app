@@ -324,11 +324,15 @@ extension Plan {
         }
     }
 
+    func breakPreview(_ minutes: Int) -> String {
+        let breaks = intervals ? (minutes + 29) / 30 : 1
+        return breaks > 1 ? "\(breaks) × \(rest) min breaks" : "\(rest) min break"
+    }
+
     func focusPreview(_ minutes: Int, skipBreaks: Bool = false) -> String {
         let focus = "\(minutes) min focus"
         guard rest > 0 && !skipBreaks else { return focus + " · No break" }
-        let breaks = intervals ? (minutes + 29) / 30 : 1
-        return focus + (breaks > 1 ? " + \(breaks) × \(rest) min breaks" : " + \(rest) min break")
+        return focus + " + " + breakPreview(minutes)
     }
 }
 
