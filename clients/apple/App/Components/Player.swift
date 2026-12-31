@@ -91,6 +91,8 @@ struct DesktopPhaseLabel: View {
 enum PlayerSize {
     case standard, compact, stacked
 
+    var titleSize: CGFloat { self == .compact ? 16 : Design.taskTitle }
+
     init(width: CGFloat) {
         if width < Design.playerCompactWidth { self = .stacked }
         else if width < Design.playerWrapWidth { self = .compact }
@@ -143,17 +145,22 @@ struct PlayerRow: Layout {
 
 // Reserve the widest verb for each position. Every phase shares the same
 // width, so updating the primary verb cannot move the adjacent button.
-private struct TimerActionLabel: View {
+struct TimerActionLabel: View {
     let session: Session
     let primary: Bool
     let size: PlayerSize
+    var opening: CGFloat? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let expanded = size == .stacked
         let title = primary ? session.toggleLabel : session.finishLabel
-        HStack(spacing: expanded ? 7 : size == .compact ? 4 : 6) {
+        let amount = opening ?? 0
+        let spacing: CGFloat = expanded ? 7 : size == .compact ? 4 : 6
+        let inset: CGFloat = expanded ? 12 : size == .compact ? 7 : 10
+        let height = expanded ? Design.mobileTarget : Design.controlTarget
+        HStack(spacing: spacing + (7 - spacing) * amount) {
             TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
             ZStack {
                 if primary {
@@ -169,8 +176,8 @@ private struct TimerActionLabel: View {
         }
         .transaction { $0.animation = nil }
         .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-        .padding(.horizontal, expanded ? 12 : size == .compact ? 7 : 10)
-        .frame(maxWidth: .infinity, minHeight: expanded ? Design.mobileTarget : Design.controlTarget)
+        .padding(.horizontal, inset + (12 - inset) * amount)
+        .frame(maxWidth: .infinity, minHeight: height + (Design.mobileTarget - height) * amount)
         .transportCapsule(primary: primary, scheme: scheme)
         .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
@@ -188,6 +195,7 @@ struct TimerActions: View {
                     alignment: .center, measureFit: true) {
             Button(action: toggle) {
                 TimerActionLabel(session: session, primary: true, size: size)
+                    .playerPart(.pause, full: fullscreen)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         if !fullscreen { ClockRenderProbe.pauseFrame = $0 }
@@ -196,6 +204,7 @@ struct TimerActions: View {
             }
             Button(action: finish) {
                 TimerActionLabel(session: session, primary: false, size: size)
+                    .playerPart(.finish, full: fullscreen)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         if !fullscreen { ClockRenderProbe.finishFrame = $0 }
