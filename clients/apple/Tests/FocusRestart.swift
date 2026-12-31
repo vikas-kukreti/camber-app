@@ -1295,31 +1295,67 @@
         }
         func checkGroupReturn(_ day: String, task: String) async {
             let initial = window.frame
+            print("Upcoming before resize:", day, initial, "heading:", ClockRenderProbe.groupFrames[day] as Any)
             window.setContentSize(NSSize(width: 700, height: 480))
             window.makeKeyAndOrderFront(nil)
+            // Both widths can use the same sidebar. Wait for the resized list
+            // and heading to agree across layout passes before scrolling it.
+            let layout = DesktopLayout(width: window.frame.width)
+            var previous = [CGRect]()
             await waitFor {
-                window.isKeyWindow && ClockRenderProbe.sidebar?.width == DesktopLayout(width: window.frame.width).sidebar &&
-                ClockRenderProbe.groupFrames[day] != nil && scrollView(in: window) != nil
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard window.isKeyWindow, let sidebar = ClockRenderProbe.sidebar, sidebar.width == layout.sidebar,
+                      let heading = ClockRenderProbe.groupFrames[day], !heading.isEmpty, let list = scrollView(in: window),
+                      list.bounds.width <= window.frame.width - layout.sidebar + 1 else { return false }
+                let frames = [window.frame, list.contentView.bounds, heading, sidebar.rows[Destination.upcoming.rawValue] ?? .zero]
+                if previous != frames {
+                    print("Upcoming resize:", day, "window, clip, heading:", frames, "top:", edgeOffset(list, top: true))
+                    previous = frames
+                    return false
+                }
+                return true
             }
             let scroll = scrollView(in: window)!
-            let before = ClockRenderProbe.groupFrames[day]!
-            verifyCondition(scrollBy(40))
-            await waitFor { (ClockRenderProbe.groupFrames[day]?.minY ?? before.minY) < before.minY - 1 }
+            let clip = scroll.contentView
+            let origin = clip.bounds.origin
             let heading = ClockRenderProbe.groupFrames[day]!
-            let offset = scroll.contentView.bounds.origin.y
-            // The sidebar and headings use SwiftUI's global coordinates.
-            click(NSPoint(x: heading.midX, y: ClockRenderProbe.sidebar!.bottom - heading.midY))
+            // AppKit can scroll the clip without a new SwiftUI global frame.
+            // Save the heading in clip coordinates while its position is known.
+            let center = NSPoint(x: heading.midX, y: ClockRenderProbe.sidebar!.bottom - heading.midY)
+            let target = clip.convert(center, from: nil)
+            let distance: CGFloat = 40
+            verifyCondition(scrollBy(distance))
+            try! await Task.sleep(for: .milliseconds(100))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let offset = clip.bounds.origin
+            let point = clip.convert(target, to: nil)
+            print("Upcoming click:", day, "clip:", origin, "→", offset, "window:", center, "→", point,
+                  "heading probe:", ClockRenderProbe.groupFrames[day] as Any)
+            verifyCondition(abs(abs(offset.y - origin.y) - distance) <= 1 && clip.bounds.contains(target))
+            verifyCondition(abs(point.y - center.y - distance) <= 1)
+            await capturePlan("scrolled-upcoming", .aqua, settle: 180)
+            click(point)
             await waitForUpcomingFocus(day: day)
+            await capturePlan("scrolled-detail", .aqua, settle: 220)
             sendKey("\u{F701}", 125, flags: [.function, .numericPad])
             await waitFor { ClockRenderProbe.selectedRow == task }
-            sendEscape()
-            await waitForUpcomingFocus(group: day)
-            verifyCondition(scrollView(in: window) === scroll && abs(scroll.contentView.bounds.origin.y - offset) <= 1)
-            verifyCondition(abs(ClockRenderProbe.groupFrames[day]!.minY - heading.minY) <= 1)
+            func checkEscape() async {
+                sendEscape()
+                await waitForUpcomingFocus(group: day)
+                try! await Task.sleep(for: .milliseconds(Design.arrivalMs))
+                window.contentView?.layoutSubtreeIfNeeded()
+                await capturePlan("scrolled-return", .aqua, settle: 180)
+                let returned = clip.convert(target, to: nil)
+                print("Upcoming return:", day, "focus:", ClockRenderProbe.groupFocus as Any,
+                      "clip:", clip.bounds.origin, "window:", returned, "heading probe:", ClockRenderProbe.groupFrames[day] as Any)
+                verifyCondition(ClockRenderProbe.groupFocus == day && ClockRenderProbe.sidebarFocus == nil)
+                verifyCondition(scrollView(in: window) === scroll && abs(clip.bounds.origin.y - offset.y) <= 1)
+                verifyCondition(abs(returned.y - point.y) <= 1 && abs(returned.x - point.x) <= 1)
+            }
+            await checkEscape()
             sendKey("\r", 36)
             await waitForUpcomingFocus(day: day)
-            sendEscape()
-            await waitForUpcomingFocus(group: day)
+            await checkEscape()
             window.setFrame(initial, display: true)
         }
         func playerClickPoint() -> NSPoint {
@@ -2169,17 +2205,6 @@
             verifyCondition(contrastVerified, "Date, Settings or quick capture fell below 4.5:1")
             verifyCondition(backdropsReady, "Live strips did not finish updating their appearance")
             verifyCondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
-        }
-        if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-            store.save(Item(title: "First task", day: Date.now.day)) {}
-            store.save(Item(title: "Reschedule", day: Date.now.day)) {}
-            store.send("goal", ["minutes": 60])
-            store.send("keepOpen", ["value": true])
-            store.send("intervals", ["value": true])
-            await waitFor { store.plan.tasks.count == 2 && store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
-            await desktopCases()
-            print("Isolated desktop timer tests finished")
-            exit(0)
         }
         if !restarting {
             await capturePlan("empty", .aqua)
