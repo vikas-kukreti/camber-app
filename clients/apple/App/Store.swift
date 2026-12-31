@@ -713,6 +713,7 @@ final class Store: ObservableObject {
         // Keep the real banner in place across the clearance test's two
         // accessibility snapshots, even on a slow simulator.
         if value.message == "Time saved", ProcessInfo.processInfo.arguments.contains("-holdTimeSaved") { return }
+        if value.completed, ProcessInfo.processInfo.arguments.contains("-holdCompletion") { return }
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
             if self?.notice?.id == value.id { self?.notice = nil }
