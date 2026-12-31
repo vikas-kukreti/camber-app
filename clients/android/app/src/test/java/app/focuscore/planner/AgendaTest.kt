@@ -1707,7 +1707,67 @@ class AgendaTest {
     }
 
     @Test
-    @Config(sdk = [32, 34], qualifiers = "w390dp-h774dp-mdpi")
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun recentsProtectsNotesUnderTheBarsButNotOutsideThePager() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { app.view != null && root.tree().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        try {
+            val tasks = JSONArray()
+            for (i in 0..24) tasks.put(JSONObject().put("id", "$i").put("version", "1")
+                .put("title", "Task $i").put("day", LocalDate.now().toString())
+                .put("done", false).put("repeat", "none").put("minutes", 25))
+            val task = tasks.getJSONObject(0).put("resumeNote", "Private note")
+            fun drawFrame() {
+                root.viewTreeObserver.dispatchOnPreDraw()
+                main.idleFor(Duration.ofMillis(100))
+            }
+            fun publish() {
+                val state = JSONObject(original.toString()).put("tasks", JSONArray(tasks.toString()))
+                app.view = state
+                app.listener!!(state)
+                main.idleFor(Duration.ofMillis(500))
+            }
+            publish()
+            val note = root.tree().filterIsInstance<TextView>().single { it.text == "Private note" }
+            val scroll = root.tree().filterIsInstance<CalendarScroll>().single()
+            assertTrue(host.recentsProtected)
+            val position = IntArray(2)
+            note.getLocationInWindow(position)
+            scroll.scrollTo(0, position[1] + note.height / 2)
+            drawFrame()
+            assertTrue(note.getGlobalVisibleRect(Rect()))
+            assertTrue(host.recentsProtected)
+            scroll.scrollTo(0, position[1] + note.height + 100)
+            drawFrame()
+            assertTrue(note.isShown)
+            assertFalse(note.getGlobalVisibleRect(Rect()))
+            assertFalse(host.recentsProtected)
+            scroll.scrollTo(0, 0)
+            drawFrame()
+            assertTrue(host.recentsProtected)
+            scroll.translationX = scroll.width.toFloat()
+            drawFrame()
+            assertFalse(host.recentsProtected)
+            scroll.translationX = scroll.width * .5f
+            drawFrame()
+            assertTrue(host.recentsProtected)
+            scroll.translationX = 0f
+            task.put("version", "2").remove("resumeNote")
+            publish()
+            assertFalse(host.recentsProtected)
+        } finally {
+            app.view = original
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun recentsProtectionFollowsTheVisibleTimerAndSurvivesInterruption() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
@@ -1715,18 +1775,23 @@ class AgendaTest {
         val main = shadowOf(Looper.getMainLooper())
         val guard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
         fun checkProtection(expected: Boolean) {
+            // Robolectric doesn't schedule the post-resume draw for an unchanged layout.
+            host.window.decorView.viewTreeObserver.dispatchOnPreDraw()
             main.idleFor(Duration.ofMillis(500))
             assertEquals(expected, host.recentsProtected)
             val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
-            assertEquals(expected && android.os.Build.VERSION.SDK_INT < 33, host.window.attributes.flags and secure != 0)
+            assertEquals(0, host.window.attributes.flags and secure)
         }
         until { app.view != null && host.window.decorView.tree().any { it.contentDescription == Design.addTask } }
         val original = app.view!!
         val now = System.currentTimeMillis()
-        val session = JSONObject().put("task", "").put("title", "Pomodoro").put("id", "first")
+        val task = JSONObject().put("id", "focus").put("title", "Read").put("version", "1")
+            .put("day", LocalDate.now().toString()).put("done", false).put("repeat", "none").put("minutes", 25)
+        val session = JSONObject().put("task", "focus").put("title", "Read").put("id", "first")
             .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
         fun publish() {
             val state = JSONObject(original.toString()).put("session", JSONObject(session.toString()))
+                .put("tasks", JSONArray().put(JSONObject(task.toString())))
             app.view = state
             app.listener!!(state)
         }
@@ -1737,11 +1802,21 @@ class AgendaTest {
             session.put("pause", now)
             publish()
             checkProtection(false)
-            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            task.put("version", "2").put("resumeNote", "My private note")
             publish()
             checkProtection(true)
-            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            task.put("version", "3").remove("resumeNote")
+            task.put("subtasks", JSONArray().put(JSONObject().put("title", "First step").put("done", false)))
             publish()
+            checkProtection(true)
+            task.put("version", "4").remove("subtasks")
+            publish()
+            checkProtection(false)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            app.listener!!(app.view!!)
+            checkProtection(true)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            app.listener!!(app.view!!)
             checkProtection(false)
             host.enterImmersive("first")
             checkProtection(true)

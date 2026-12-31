@@ -272,7 +272,8 @@ class Agenda : Surfaces() {
 
     // Track the actual private surfaces, including a form under a nested sheet
     // and both players during a drag. Do not scan the whole plan on every tick.
-    private val privateViews = mutableSetOf<View>()
+    private val privateViews = ArrayList<View>()
+    private val privateBounds = android.graphics.Rect()
     internal val privateContent = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) {
             privateViews.add(view)
@@ -294,9 +295,19 @@ class Agenda : Surfaces() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    private fun privateFrame(): Boolean {
+        for (i in privateViews.lastIndex downTo 0) {
+            val view = privateViews[i]
+            // A scrolled note can remain attached far outside the viewport.
+            // Include the full window under both blurred bars. TimerPanel
+            // draws its own moving parts, so protect the entire player.
+            if (view.isShown && (view !is TextView || view.getGlobalVisibleRect(privateBounds))) return true
+        }
+        return false
+    }
+
     // Leave protection in place through the last private frame, even when
     // onPause tears down immersive mode before Android takes its snapshot.
-    private fun privateFrame() = privateViews.any { it.isShown }
     private val restorePreview = Runnable {
         if (resumed && unlocked && !privateFrame()) protectRecents(false)
     }
@@ -485,7 +496,11 @@ class Agenda : Surfaces() {
         setContentView(navigation)
         navigation.viewTreeObserver.addOnPreDrawListener {
             if (privateFrame()) {
+                val entering = !recentsProtected
                 protectRecents(true)
+                // A newly visible note must wait for the legacy window
+                // flag to reach WindowManager before drawing its first pixel.
+                if (entering && Build.VERSION.SDK_INT < 33) return@addOnPreDrawListener false
             } else if (recentsProtected && resumed && unlocked) {
                 navigation.postOnAnimation(restorePreview)
             }

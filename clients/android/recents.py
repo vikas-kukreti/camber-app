@@ -40,9 +40,13 @@ def overview(name, control):
     prev = tree(name+"-before")
     w,h=u.device.window_size()
     shell("am","start","-W","-a","android.settings.SETTINGS")
-    time.sleep(1.4)
+    time.sleep(2)
     shell("input","keyevent","KEYCODE_APP_SWITCH")
-    time.sleep(.9)
+    time.sleep(2)
+    if api==36 and not u.device(packageName="com.google.android.apps.nexuslauncher",descriptionContains="Camber").exists(timeout=3):
+        if u.device.app_current()["package"]=="com.android.settings":
+            shell("input","keyevent","KEYCODE_APP_SWITCH")
+            time.sleep(2)
     capture(name+"-settings")
     nodes=tree(name+"-settings")
     def centered(nodes):
@@ -51,7 +55,7 @@ def overview(name, control):
             x,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
             if x<w*.5<r: return True
     if not centered(nodes):
-        shell("input","swipe",int(w*.16),int(h*.53),int(w*.88),int(h*.53),430)
+        shell("input","swipe",int(w*.16),int(h*.53),int(w*.78),int(h*.53),550)
     time.sleep(.65)
     capture(name+"-recent")
     nodes=tree(name+"-recent")
@@ -70,7 +74,7 @@ def overview(name, control):
                 return int(mm)*60+int(ss)
     if seconds(prev) is not None:
         print("Clocks",seconds(prev),seconds(curr),flush=True)
-        if any(n.get("content-desc")=="Resume" for n in prev):
+        if any(n.get("content-desc")=="Resume" or n.get("content-desc","").startswith("Paused") for n in prev):
             assert seconds(prev)==seconds(curr)
         else: assert 0<seconds(curr)<seconds(prev)
 try:
@@ -108,23 +112,41 @@ try:
     tap("Back to plan")
     tap("Open Inbox")
     overview("08-inbox","Expand timer")
-    menu("Settings.*")
-    tap_setting("Sync devices")
-    find("Pairing token")
-    tap(r"https://sync\.example\.com")
-    type_title("https://sample.example.org")
-    shell("input","keyevent","BACK")
-    time.sleep(1)
-    overview("09-sync","Pairing token")
-    shell("input","keyevent","BACK")
-    time.sleep(1)
-    if u.device(text="Pairing token").exists: shell("input","keyevent","BACK")
-    tap("Discard")
-    tap("Back")
-    overview("10-after-sync","Expand timer")
+    try:
+        menu("Settings.*")
+        tap_setting("Sync devices")
+        find("Pairing token")
+        tap(r"https://sync\.example\.com")
+        type_title("https://sample.example.org")
+        shell("input","keyevent","BACK")
+        time.sleep(1)
+        overview("09-sync","Pairing token")
+        shell("input","keyevent","BACK")
+        time.sleep(1)
+        if u.device(text="Pairing token").exists: shell("input","keyevent","BACK")
+        tap("Discard")
+        tap("Back")
+        overview("10-after-sync","Expand timer")
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        capture("sync-failed")
+        tree("sync-failed")
     seed(True)
     find("Sample private note")
     overview("11-note","Start Water the plants")
+    for _ in range(2):
+        shell("input","swipe",w//2,int(h*.7),w//2,int(h*.2),380)
+        time.sleep(.85)
+    overview("11a-offscreen-note","More options")
+    tap("Open Inbox")
+    overview("11b-inbox-note","Open Today")
+    tap("Open Today")
+    for _ in range(3):
+        shell("input","swipe",w//2,int(h*.22),w//2,int(h*.74),350)
+        time.sleep(.85)
+    find("Sample private note")
+    overview("11c-note-back","Start Water the plants")
     tap("Start Water the plants")
     find("Complete step: Sample private step")
     find("Focusing")
@@ -133,6 +155,7 @@ try:
     overview("13-compact-note","Expand timer")
     if api==34:
         locked_timer()
+    assert not (out/"sync-failed.png").exists()
 except Exception:
     capture("failure")
     tree("failure")
