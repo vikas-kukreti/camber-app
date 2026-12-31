@@ -1225,9 +1225,16 @@
             await waitFor { ClockRenderProbe.page == .day }
         }
         func scrollView(in target: NSWindow) -> NSScrollView? {
+            guard let root = target.contentView else { return nil }
+            // SwiftUI can fade the mounted plan without changing its native view alpha.
+            // Only the expanded timer's viewport extends over the sidebar rail.
+            let focus = target === window && expanded.wrappedValue
+            let rail = NSPoint(x: root.bounds.minX + Design.railWidth / 2, y: root.bounds.midY)
             func find(_ view: NSView) -> NSScrollView? {
-                guard !view.isHiddenOrHasHiddenAncestor else { return nil }
+                guard !view.isHiddenOrHasHiddenAncestor, view.alphaValue > 0,
+                      (view.layer?.opacity ?? 1) > 0 else { return nil }
                 if let scroll = view as? NSScrollView, scroll.bounds.width > 350,
+                   !focus || scroll.visibleRect.contains(scroll.convert(rail, from: root)),
                    let document = scroll.documentView,
                    document.bounds.height + scroll.contentInsets.top + scroll.contentInsets.bottom > scroll.contentView.bounds.height {
                     return scroll
@@ -1237,7 +1244,7 @@
                 }
                 return nil
             }
-            return target.contentView.flatMap(find)
+            return find(root)
         }
         // Offset an already visible row by points to put a play control
         // across the edge. ScrollViewReader only aligns whole rows.
@@ -2257,11 +2264,7 @@
                 window.setContentSize(NSSize(width: 700, height: 480))
                 await capturePlan("sidebar-reflow-min", .darkAqua, settle: 220)
                 checkSidebar(size: .accessibility5, badge: "999+", stacked: true)
-                for cycle in 1...5 {
-                    await enlargedCapturePrompts()
-                    print("Enlarged capture cycle", cycle)
-                }
-                exit(0)
+                await enlargedCapturePrompts()
                 ClockRenderProbe.navigation.send(.sidebar(count: 123, size: .large))
                 // Exercise the longest default duration at the first pane
                 // width that includes the split button's text.
