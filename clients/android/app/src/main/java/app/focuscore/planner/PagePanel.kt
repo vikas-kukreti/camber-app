@@ -57,6 +57,7 @@ internal class PagePanel(
         host.dp(72) + 4 * host.sp(Design.metadata) else host.dp(52)
     override val headerBottom get() = head.measuredHeight
     override val footerTop get() = height - foot.measuredHeight
+    override val bottomInset get() = foot.paddingBottom - bottomSpace
 
     init {
         header.removeView(viewport)
