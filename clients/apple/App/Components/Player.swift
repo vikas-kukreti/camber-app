@@ -91,30 +91,26 @@ struct DesktopPhaseLabel: View {
 enum PlayerSize {
     case standard, compact, stacked
 
-    var titleSize: CGFloat { self == .compact ? 16 : Design.taskTitle }
+    static let clockSize: CGFloat = 20
 
     init(width: CGFloat) {
-        if width < Design.playerCompactWidth { self = .stacked }
-        else if width < Design.playerWrapWidth { self = .compact }
-        else { self = .standard }
+        self = width < Design.playerWrapWidth ? .compact : .standard
     }
 }
 
-// A long task can truncate, but the readout and verbs must fit. Query their
+// A long task can truncate, but the readout and icons must fit. Query their
 // intrinsic widths before allocating spare space. One layout keeps keyboard
 // focus and the same clock alive even if larger text forces an extra line.
 struct PlayerRow: Layout {
-    let size: PlayerSize
-    private var gap: CGFloat { size == .compact ? 4 : Design.controlGap }
-
     private func frames(width: CGFloat, subviews: Subviews) -> (CGRect, CGRect) {
         let readout = subviews[0], actions = subviews[1]
         // A flexible button can accept a zero proposal even when its clock
         // overflows. Measure the reserved phase and digits independently.
         let minimum = subviews[2].sizeThatFits(.unspecified)
         let buttons = actions.sizeThatFits(.unspecified)
+        let gap = Design.groupActionGap
         let room = width - gap - buttons.width
-        if size == .stacked || room < minimum.width {
+        if room < minimum.width {
             let proposal = ProposedViewSize(width: width, height: nil)
             let top = readout.sizeThatFits(proposal)
             let lower = actions.sizeThatFits(proposal)
@@ -143,43 +139,54 @@ struct PlayerRow: Layout {
     }
 }
 
-// Reserve the widest verb for each position. Every phase shares the same
-// width, so updating the primary verb cannot move the adjacent button.
+// Reveal the verb at its natural size as its share of the capsule grows.
+private struct VerbReveal: Layout {
+    let fraction: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(.unspecified)
+        return CGSize(width: size.width * fraction, height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: .unspecified)
+    }
+}
+
 struct TimerActionLabel: View {
     let session: Session
     let primary: Bool
-    let size: PlayerSize
-    var opening: CGFloat? = nil
+    let opening: CGFloat
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let expanded = size == .stacked
         let title = primary ? session.toggleLabel : session.finishLabel
-        let amount = opening ?? 0
-        let spacing: CGFloat = expanded ? 7 : size == .compact ? 4 : 6
-        let inset: CGFloat = expanded ? 12 : size == .compact ? 7 : 10
-        let height = expanded ? Design.mobileTarget : Design.controlTarget
-        HStack(spacing: spacing + (7 - spacing) * amount) {
+        let height = Design.desktopTarget + (Design.mobileTarget - Design.desktopTarget) * opening
+        HStack(spacing: 7 * opening) {
             TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
-            ZStack {
-                if primary {
-                    Text(Design.pauseTimer).hidden()
-                    Text(Design.resumeTimer).hidden()
-                } else {
-                    Text(Design.finishTask).hidden()
-                    Text(Design.skipBreak).hidden()
-                    Text(Design.endSession).hidden()
-                }
-                Text(title)
-            }.fixedSize()
+            if opening > 0 {
+                VerbReveal(fraction: opening) {
+                    // Reserve the longest expanded verb across phase changes.
+                    ZStack {
+                        if primary {
+                            Text(Design.pauseTimer).hidden()
+                            Text(Design.resumeTimer).hidden()
+                        } else {
+                            Text(Design.finishTask).hidden()
+                            Text(Design.skipBreak).hidden()
+                            Text(Design.endSession).hidden()
+                        }
+                        Text(title)
+                    }.fixedSize()
+                }.clipped().opacity(Double(opening))
+            }
         }
         .transaction { $0.animation = nil }
         .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-        .padding(.horizontal, inset + (12 - inset) * amount)
-        .frame(maxWidth: .infinity, minHeight: height + (Design.mobileTarget - height) * amount)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: opening == 0 ? Design.desktopTarget : .infinity, minHeight: height)
         .transportCapsule(primary: primary, scheme: scheme)
-        .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 }
 
@@ -194,23 +201,23 @@ struct TimerActions: View {
         AdaptiveRow(spacing: fullscreen ? 10 : size == .compact ? 6 : Design.controlGap,
                     alignment: .center, measureFit: true) {
             Button(action: toggle) {
-                TimerActionLabel(session: session, primary: true, size: size)
+                TimerActionLabel(session: session, primary: true, opening: fullscreen ? 1 : 0)
                     .playerPart(.pause, full: fullscreen)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         if !fullscreen { ClockRenderProbe.pauseFrame = $0 }
                     }
                     #endif
-            }
+            }.accessibilityLabel(session.toggleLabel).help(session.toggleLabel)
             Button(action: finish) {
-                TimerActionLabel(session: session, primary: false, size: size)
+                TimerActionLabel(session: session, primary: false, opening: fullscreen ? 1 : 0)
                     .playerPart(.finish, full: fullscreen)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         if !fullscreen { ClockRenderProbe.finishFrame = $0 }
                     }
                     #endif
-            }.help(session.resting || session.task.isEmpty ? session.finishLabel : "Complete the task and end focus")
+            }.accessibilityLabel(session.finishLabel).help(session.finishLabel)
         }.buttonStyle(Press())
     }
 }

@@ -97,7 +97,7 @@
                 EmptyView()
             } else {
                 notice.padding(11).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Design.selection(scheme), in: RoundedRectangle(cornerRadius: Design.dayRadius))
+                    .planMaterial(Design.selection(scheme), in: RoundedRectangle(cornerRadius: Design.dayRadius), tint: 0.55)
                     .padding(.bottom, 6)
             }
         }

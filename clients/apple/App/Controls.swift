@@ -646,7 +646,7 @@ struct TimerCard: View {
         return NextStep(title: step.title) { store.act("step", task, session: session) }
     }
     private var clockFont: Font {
-        typeSize.formFont(.custom("GoogleSans-Regular", fixedSize: 18), size: 18)
+        typeSize.formFont(.custom("GoogleSans-Regular", fixedSize: PlayerSize.clockSize), size: PlayerSize.clockSize)
     }
 
     private func digits(_ remaining: TimeInterval) -> some View {
@@ -729,7 +729,7 @@ struct TimerCard: View {
                     .onChange(of: phase, initial: true) { _, value in ClockRenderProbe.stripPhase = value }
                     #endif
                 Text(session.stripTitle(in: store))
-                    .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(size.titleSize)))
+                    .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(Design.taskTitle)))
                     .foregroundStyle(Design.ink(scheme)).lineLimit(1)
                     .playerPart(.title, full: false)
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -737,28 +737,23 @@ struct TimerCard: View {
         }
     }
     private var strip: some View {
-        PlayerRow(size: size) {
+        PlayerRow {
             Button { expand?() } label: {
-                HStack(spacing: size == .compact ? 4 : 6) {
-                    Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
-                        .foregroundStyle(signal).frame(width: size == .compact ? 20 : 24).accessibilityHidden(true)
-                        .playerPart(.chevron, full: false)
-                    VStack(alignment: .leading, spacing: 2) {
-                        compactTime.foregroundStyle(signal)
-                            #if FOCUS_SMOKE_TEST
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                                ClockRenderProbe.stripTime = $0
-                            }
-                            #endif
-                        progress
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    compactTime.foregroundStyle(signal)
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            ClockRenderProbe.stripTime = $0
+                        }
+                        #endif
+                    progress
+                }.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                     .multilineTextAlignment(.leading).contentShape(Rectangle())
             }.accessibilityHint(Design.expandTimer).help("\(Design.expandTimer) · \(session.displayTitle)")
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 TimerActions(session: session, size: size, toggle: { store.togglePause(session) },
                              finish: session.finishAction(store, task: task))
-                    .fixedSize(horizontal: false, vertical: true)
+                    .fixedSize()
                 TimerTools(store: store, session: session, edit: edit, add: add).foregroundStyle(signal)
                     .playerPart(.more, full: false)
                     #if FOCUS_SMOKE_TEST
@@ -767,10 +762,9 @@ struct TimerCard: View {
                     }
                     #endif
             }
-            reservedTime.padding(.leading, size == .compact ? 24 : 30)
-                .allowsHitTesting(false)
+            reservedTime.allowsHitTesting(false)
         }.buttonStyle(Press())
-            .padding(.leading, 8).padding(.trailing, 6)
+            .padding(.leading, Design.groupInset).padding(.trailing, Design.controlGap)
             .padding(.vertical, 8)
     }
     var body: some View {
@@ -1178,8 +1172,8 @@ struct TaskRow: View {
             .frame(minHeight: featured ? (small ? 88 : 110) : nil)
             #endif
             .modifier(GroupedRowSurface(first: first, last: last, hovered: hovered, selected: selected, featured: featured))
-            #if os(macOS)
-            .macScrollFragment(rowID: task.id)
+            #if os(macOS) && FOCUS_SMOKE_TEST
+            .background { MacRowProbe(id: task.id).accessibilityHidden(true) }
             #endif
             .contextMenu {
                 Button(preview ? Design.viewTask : Design.editTask, systemImage: "pencil", action: edit)

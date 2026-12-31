@@ -10,7 +10,24 @@ extension Session {
     }
 }
 
-// Only the two lightweight fades and the moving face read frame updates.
+// Leave only the sidebar open to the desktop. As the plan fades out,
+// fill that same area so the expanding player always has a full canvas.
+struct MacPlanCanvas: View {
+    let motion: PlayerMotion
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        GeometryReader { window in
+            HStack(spacing: 0) {
+                Design.canvas(scheme).opacity(Double(min(1, motion.fraction * 2)))
+                    .frame(width: DesktopLayout(width: window.size.width).sidebar)
+                Design.canvas(scheme)
+            }
+        }.ignoresSafeArea()
+    }
+}
+
+// Only the lightweight fades and the moving face read frame updates.
 // The document stays mounted, preserving its native scroll and any draft.
 struct MacPlanLayer: ViewModifier {
     let motion: PlayerMotion
@@ -76,8 +93,15 @@ private struct MacPlayerPath {
     var readout: CGRect? { move(.digits, horizontal: spread, vertical: lift) }
     var rail: CGRect? { move(.progress, horizontal: spread, vertical: lift) }
 
+    // If the expanded buttons stack, separate the circles before widening.
+    var stackedActions: Bool {
+        guard let pause = frame(.pause, full: true), let finish = frame(.finish, full: true) else { return false }
+        return finish.minY >= pause.maxY
+    }
+    var buttonSpread: CGFloat { stackedActions ? max(0, (spread - 0.6) / 0.4) : spread }
+
     func button(_ part: PlayerPart) -> CGRect? {
-        move(part, horizontal: spread, vertical: spread)
+        move(part, horizontal: buttonSpread, vertical: stackedActions ? min(1, spread / 0.6) : spread)
     }
 }
 
@@ -94,7 +118,7 @@ struct MacPlayerOverlay: View {
         motion.viewport.height < 400 && motion.viewport.width >= 540 && !typeSize.isAccessibilitySize
     }
 
-    @ViewBuilder private func labels(_ path: MacPlayerPath, size: PlayerSize) -> some View {
+    @ViewBuilder private func labels(_ path: MacPlayerPath) -> some View {
         let p = path.p
         if let phase = path.move(.phase, horizontal: path.spread, vertical: path.textLift) {
             ZStack {
@@ -113,7 +137,7 @@ struct MacPlayerOverlay: View {
         if let title = path.move(.title, horizontal: path.spread, vertical: path.textLift),
            let end = path.frame(.title, full: true) {
             let compact = session.stripTitle(in: store)
-            let pointSize = typeSize.desktopPointSize(size.titleSize)
+            let pointSize = typeSize.desktopPointSize(Design.taskTitle)
             let fullSize = typeSize.desktopPointSize(wide ? 21 : Design.timerTitle)
             let wrapped = end.height > fullSize * 1.6
             let change = wrapped || compact != session.displayTitle
@@ -140,7 +164,7 @@ struct MacPlayerOverlay: View {
 
     private func reading(_ path: MacPlayerPath, remaining: TimeInterval) -> some View {
         let s = path.spread
-        let base = typeSize.desktopPointSize(18)
+        let base = typeSize.desktopPointSize(PlayerSize.clockSize)
         return ZStack {
             if let digits = path.readout {
                 Text(verbatim: TimerStyle.clockText(session.seconds(remaining)))
@@ -157,12 +181,10 @@ struct MacPlayerOverlay: View {
         }
     }
 
-    @ViewBuilder private func face(_ path: MacPlayerPath, compact: CGRect) -> some View {
-        let size = PlayerSize(width: compact.width)
+    @ViewBuilder private func face(_ path: MacPlayerPath) -> some View {
         if let surface = path.move(.surface, horizontal: path.p, vertical: path.textLift) {
             let card = PlayerSurface(style: session.style, opening: path.p)
-            // The moving card has left the blurred footer. Shield the digits
-            // from unfiltered row text while the surrounding plan fades.
+            // Shield the digits as the moving card's material fades.
             card.opacity(Double(max(0, 1 - 1.6 * path.p)))
                 .background {
                     let shield = min(1, path.p * 22, max(0, (0.7 - path.p) * 5))
@@ -170,20 +192,15 @@ struct MacPlayerOverlay: View {
                 }
                 .inPlayer(surface)
         }
-        labels(path, size: size)
+        labels(path)
         if !store.hideTime {
             SessionTime(session: session, end: store.plan.clockEnd(session)) { reading(path, remaining: $0) }
         }
         ForEach([PlayerPart.pause, .finish], id: \.self) { part in
             if let frame = path.button(part) {
-                TimerActionLabel(session: session, primary: part == .pause, size: size, opening: path.spread)
+                TimerActionLabel(session: session, primary: part == .pause, opening: path.buttonSpread)
                     .environment(\.layoutDirection, direction).inPlayer(frame)
             }
-        }
-        if let chevron = path.frame(.chevron, full: false) {
-            Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
-                .foregroundStyle(signal).opacity(Double(max(0, 1 - 5 * path.p)))
-                .inPlayer(chevron.offsetBy(dx: 0, dy: -80 * path.p))
         }
         if let menu = path.frame(.more, full: false) {
             OverflowIcon().foregroundStyle(signal).opacity(Double(max(0, 1 - 5 * path.p)))
@@ -194,9 +211,9 @@ struct MacPlayerOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             let path = MacPlayerPath(geometry: geometry, anchors: anchors, p: motion.fraction)
-            if let compact = path.frame(.surface, full: false) {
+            if path.frame(.surface, full: false) != nil {
                 ZStack {
-                    face(path, compact: compact)
+                    face(path)
                 }.frame(width: geometry.size.width, height: geometry.size.height)
                     .foregroundStyle(Design.ink(scheme))
                     .environment(\.layoutDirection, .leftToRight)

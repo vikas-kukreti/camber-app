@@ -24,6 +24,7 @@ struct PlannerApp: App {
         @State private var menuVisible = true
         #if FOCUS_SMOKE_TEST
         @State private var planTypeSize = DynamicTypeSize.large
+        @State private var transparency = PlanTransparency.system
         #endif
     #endif
 
@@ -40,6 +41,8 @@ struct PlannerApp: App {
                     #if FOCUS_SMOKE_TEST
                     // Agenda itself reads the environment to lay out its toolbar.
                     .dynamicTypeSize(planTypeSize)
+                    .environment(\.planTransparency, transparency)
+                    .onReceive(ClockRenderProbe.transparency) { transparency = $0 }
                     .onReceive(ClockRenderProbe.navigation) { action in
                         if case .sidebar(_, let size) = action { planTypeSize = size }
                     }
@@ -102,7 +105,7 @@ struct PlannerApp: App {
                         }
                     }
                 }
-            // Native menu tracking consumes the dismissing click, including on the wallpaper.
+            // macOS handles menu dismissal and decides whether a wallpaper click reveals the desktop.
             MenuBarExtra(isInserted: $menuVisible) {
                 QuickPlan(store: store)
             } label: {
@@ -1433,8 +1436,14 @@ struct Agenda: View {
         }
         // Keep narrow timer content centered on a window-sized canvas.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Design.canvas(scheme).ignoresSafeArea() }
         #if os(macOS)
+            .background {
+                if store.plan.serial != 0 && (store.plan.breakPrompt == nil || !showBreakPrompt) {
+                    MacPlanCanvas(motion: player)
+                } else {
+                    Design.canvas(scheme).ignoresSafeArea()
+                }
+            }
             .overlayPreferenceValue(PlayerBounds.self) { anchors in
                 if player.moving, let session = store.plan.session, store.plan.breakPrompt == nil {
                     MacPlayerOverlay(store: store, session: session, motion: player, anchors: anchors)
@@ -1445,6 +1454,7 @@ struct Agenda: View {
                                     !suggestions && editing == nil && store.timerSheet == nil && !store.choosingDuration))
             .environment(player)
         #else
+            .background { Design.canvas(scheme).ignoresSafeArea() }
             .overlayPreferenceValue(PlayerBounds.self) { anchors in
                 if player.moving, !reduceMotion, let session = store.plan.session, store.plan.breakPrompt == nil {
                     PlayerOverlay(store: store, session: session, task: timerTask(session), motion: player, anchors: anchors)
@@ -1684,7 +1694,7 @@ struct Agenda: View {
                 TimerCard(store: store, session: session, viewport: viewport)
                     .frame(maxWidth: .infinity)
                     .onChange(of: viewport, initial: true) { _, size in player.viewport = size }
-                    .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
+                    .background { MacScrollDocument().frame(width: 1, height: 1) }
                     .onGeometryChange(for: Bool.self) { proxy in
                         proxy.frame(in: .scrollView).minY >= -1
                     } action: { timerAtTop = $0 }
@@ -1879,7 +1889,7 @@ struct Agenda: View {
                     Label(task.resumeNote, systemImage: "note.text").labelStyle(ControlLabelStyle())
                         .font(Design.detailLabel).lineLimit(2).foregroundStyle(Design.ink(scheme))
                         .padding(.horizontal, 16).frame(minHeight: Design.desktopTarget)
-                        .floatingCapsule()
+                        .floatingCapsule().background { MacBarMaterial().clipShape(Capsule()) }
                 }.buttonStyle(Press()).help(Design.editResumeNote)
                     .accessibilityLabel("\(Design.resumeNote): \(task.resumeNote)")
                     .accessibilityHint(Design.editResumeNote)
@@ -1892,12 +1902,12 @@ struct Agenda: View {
                         .playerPart(.surface, full: false)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                             player.compact = frame
+                            #if FOCUS_SMOKE_TEST
+                            ClockRenderProbe.playerFrame = frame
+                            #endif
                         }
                         .environment(\.liveTimerFace, !player.showingExpanded && !player.moving)
                         .opacity(player.moving || player.showingExpanded ? 0 : 1)
-                        #if FOCUS_SMOKE_TEST
-                        .onGeometryChange(for: CGSize.self) { $0.size } action: { ClockRenderProbe.player = $0 }
-                        #endif
                         #else
                         .playerPart(.surface, full: false)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -2928,7 +2938,7 @@ struct Agenda: View {
                         .frame(maxWidth: .infinity, alignment: width == nil ? .center : .leading)
                         #if os(macOS)
                         .background {
-                            MacScrollDocument(active: active && !settings, revision: store.plan.serial).frame(width: 1, height: 1)
+                            MacScrollDocument(active: active && !settings).frame(width: 1, height: 1)
                         }
                         #endif
                         .id("top")
