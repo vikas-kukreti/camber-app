@@ -35,9 +35,16 @@ import SwiftUI
             Group {
                 if opaque {
                     Design.canvas(scheme)
+                } else if header {
+                    // The Mac material maps black and white to roughly 32 and
+                    // 222. Restore those endpoints before the single canvas
+                    // tint, keeping the same live filter even at scroll zero.
+                    Rectangle().fill(.ultraThinMaterial)
+                        .contrast(1.36)
+                        .overlay { BarCanvas(header: true) }
                 } else {
                     Rectangle().fill(.ultraThinMaterial)
-                        .overlay { BarCanvas(header: header) }
+                        .overlay { BarCanvas() }
                 }
             }.allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -147,6 +154,7 @@ struct FloatingPlanSurface: View {
         // Reserve a known control height before the first measurement so
         // newly mounted timer anchors start at their actual positions.
         var minimumHeaderHeight: CGFloat = 0
+        var reservesFooter = false
         @ViewBuilder let header: () -> Header
         @ViewBuilder let footer: () -> Footer
         @ViewBuilder let pages: (CGSize) -> Pages
@@ -160,7 +168,9 @@ struct FloatingPlanSurface: View {
             GeometryReader { safe in
                 let top = max(minimumHeaderHeight, self.top)
                 let above = safe.safeAreaInsets.top + top
-                let below = safe.safeAreaInsets.bottom + bottom
+                // A sheet stops at its action row. The keyboard and home
+                // inset already constrain this geometry; don't add them twice.
+                let below = reservesFooter ? 0 : safe.safeAreaInsets.bottom + bottom
                 let visible = CGSize(width: safe.size.width, height: max(0, safe.size.height - top - bottom))
                 pages(visible)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -169,7 +179,8 @@ struct FloatingPlanSurface: View {
                     .contentMargins(.bottom, below, for: .scrollContent)
                     .contentMargins(.top, above, for: .scrollIndicators)
                     .contentMargins(.bottom, below, for: .scrollIndicators)
-                    .ignoresSafeArea(.all, edges: .vertical)
+                    .padding(.bottom, reservesFooter ? bottom : 0)
+                    .ignoresSafeArea(.all, edges: reservesFooter ? .top : .vertical)
             }
             .background { Design.canvas(scheme).ignoresSafeArea(.container, edges: .vertical) }
             .overlay {
@@ -250,6 +261,11 @@ struct FloatingPlanSurface: View {
             reader.changed = { if atTop != $0 { atTop = $0 } }
         }
     }
+
+    struct SheetViewportHeight: PreferenceKey {
+        static let defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    }
 #endif
 
 // Sheets reserve space for their own controls, independently of the plan.
@@ -257,6 +273,9 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
     var horizontal: CGFloat = 20
     var vertical: CGFloat = 20
     var spacing: CGFloat = 8
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
     @ViewBuilder let header: () -> Header
     @ViewBuilder let footer: () -> Footer
     @ViewBuilder let content: () -> Content
@@ -266,16 +285,20 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
             GeometryReader { safe in
                 // With a landscape keyboard there may be room for only one
                 // fixed bar. Keep the focused field mounted as actions move.
-                let short = safe.size.height < 4 * Design.mobileTarget + 2 * vertical
+                let hasActions = Footer.self != EmptyView.self
+                let rows: CGFloat = hasActions && typeSize.isAccessibilitySize ? 6 : 4
+                let short = safe.size.height < rows * Design.mobileTarget + 2 * vertical
                 let inset = short ? min(vertical, 6) : vertical
-                let pinned = !short && Footer.self != EmptyView.self
-                ScrollStage {
+                let pinned = !short && hasActions
+                // Even when actions move into the scroll view, its bottom
+                // edge stays above the keyboard for native focus scrolling.
+                ScrollStage(reservesFooter: hasActions) {
                     header().padding(.horizontal, horizontal).padding(.top, inset).padding(.bottom, spacing)
                 } footer: {
                     if pinned {
                         footer().padding(.horizontal, horizontal).padding(.top, spacing).padding(.bottom, inset)
                     }
-                } pages: { _ in
+                } pages: { visible in
                     ScrollView {
                         VStack(spacing: spacing) {
                             content()
@@ -284,21 +307,26 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
+                    .preference(key: SheetViewportHeight.self, value: visible.height)
                 }
             }
         #else
-            MacScrollStage {
+            // A sheet footer owns the entire action row, including the gaps.
+            // Leave the planner's floating controls on their full-height stage.
+            MacScrollStage(reservesFooter: Footer.self != EmptyView.self) {
                 header().padding(.horizontal, horizontal).padding(.top, vertical).padding(.bottom, spacing)
+                    .sheetFrame("header")
             } footer: {
                 if Footer.self != EmptyView.self {
                     footer().padding(.horizontal, horizontal).padding(.top, spacing).padding(.bottom, vertical)
+                        .sheetFrame("footer")
                 }
             } pages: { _ in
                 ScrollView {
                     content().padding(.horizontal, horizontal)
                         .padding(.bottom, Footer.self == EmptyView.self ? vertical : spacing)
                         .background { MacScrollDocument().frame(width: 1, height: 1) }
-                }.scrollBounceBehavior(.basedOnSize)
+                }.scrollBounceBehavior(.basedOnSize).sheetFrame("viewport")
             }
         #endif
     }
