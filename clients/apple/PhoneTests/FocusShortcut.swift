@@ -697,13 +697,21 @@ final class FocusShortcutTests: XCTestCase {
     @MainActor
     private func checkCompactNavigation(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
         let paused = readout.firstMatch.label
+        let inbox = app.buttons["Open Inbox"]
         for (destination, previous) in [("Today", "Upcoming"), ("Upcoming", "Today")] {
             let name = "\(prefix)-09-compact-\(destination)"
             let label = "Open \(destination)"
             button(app, label).tap()
             let selected = enabledButtons(app, label).matching(NSPredicate(format: "isSelected == YES"))
             let prior = app.buttons["Open \(previous)"]
-            guard settledTarget(selected) != nil,
+            // Selection changes before the dock finishes moving. XCTest can
+            // fail an isHittable query during that resize. Wait for the old
+            // tab to reach the same idle width as Inbox before probing hits.
+            guard waitUntil({
+                guard prior.exists, inbox.exists else { return false }
+                let idleWidth = inbox.frame.width
+                return idleWidth >= 47 && abs(prior.frame.width - idleWidth) <= 1
+            }), settledTarget(selected) != nil,
                   prior.exists, !prior.isSelected,
                   waitUntil({ app.buttons["Previous week"].exists == (destination == "Upcoming") }),
                   !app.buttons["Back to plan"].exists,

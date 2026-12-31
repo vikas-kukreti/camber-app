@@ -12,29 +12,37 @@ final class ResumeNoteUITests: XCTestCase {
         if enlarged { app.launchArguments.append("-enlarged") }
         app.launch()
 
-        func wait(_ message: String, line: UInt = #line, until ready: () -> Bool) {
-            let end = ProcessInfo.processInfo.systemUptime + 10
+        func wait(_ message: String, timeout: TimeInterval = 10, line: UInt = #line, until ready: () -> Bool) {
+            let end = ProcessInfo.processInfo.systemUptime + timeout
             repeat {
                 if ready() { return }
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
             } while ProcessInfo.processInfo.systemUptime < end
             XCTFail(message, line: line)
         }
-        func button(_ name: String) -> XCUIElement {
-            let matches = app.buttons.matching(NSPredicate(format: "label == %@ AND isEnabled == YES", name))
+        func button(_ name: String, menuItem: Bool = false, line: UInt = #line) -> XCUIElement {
+            // Native menu commands can expose a menu item or its text label.
+            // Keep the exact name, enabled state and stable hit target checks.
+            let elements = menuItem ? app.descendants(matching: .any) : app.buttons
+            let matches = elements.matching(NSPredicate(format: "label == %@ AND isEnabled == YES", name))
             var previous: CGRect?
-            wait("Missing \(name)") {
-                let candidate = matches.firstMatch
-                guard candidate.exists, candidate.isHittable else { previous = nil; return false }
+            var target: XCUIElement?
+            wait("Missing \(name)", timeout: menuItem ? 20 : 10, line: line) {
+                guard let candidate = matches.allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+                    previous = nil
+                    return false
+                }
                 let frame = candidate.frame
                 defer { previous = frame }
-                return !frame.isEmpty && frame == previous
+                guard !frame.isEmpty, frame == previous else { return false }
+                target = candidate
+                return true
             }
-            return matches.firstMatch
+            return target ?? matches.firstMatch
         }
         func open(_ action: String) -> XCUIElement {
             button("Timer options").tap()
-            button(action).tap()
+            button(action, menuItem: true).tap()
             let note = app.textViews["Resume note"]
             wait("Missing note editor") { note.exists && note.isHittable }
             return note
@@ -91,12 +99,23 @@ final class ResumeNoteUITests: XCTestCase {
         let restart = app.buttons["Start \(title)"]
         wait("The session did not end") { restart.exists && !app.buttons["Timer options"].exists }
         XCTAssertTrue(app.buttons["Complete \(title)"].exists)
-        // At enlarged type the whole saved note appears above the play button.
-        if enlarged && !restart.isHittable {
-            let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -155)))
+        // The notice temporarily covers the list and changes its scroll range.
+        // Start each drag inside the list, clear of both floating controls.
+        let notice = app.staticTexts["Session ended. Task left open."]
+        let capture = app.otherElements["capture.entry"]
+        wait("Plan did not settle after ending focus") { capture.exists && !notice.exists }
+        for _ in 0..<4 {
+            let bottom = capture.frame.minY
+            let overflow = restart.frame.maxY - bottom
+            if overflow <= 1 && restart.isHittable { break }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: bottom - app.frame.minY - 24))
+            let distance = min(200, max(80, overflow + 16))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -distance)))
         }
-        button("Start \(title)").tap()
+        let play = button("Start \(title)")
+        XCTAssertLessThanOrEqual(play.frame.maxY, capture.frame.minY + 1)
+        play.tap()
         _ = button("Back to plan")
         XCTAssertEqual(open("Edit resume note").value as? String, revised)
     }

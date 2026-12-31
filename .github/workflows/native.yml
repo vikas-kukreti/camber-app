@@ -27,11 +27,20 @@ jobs:
           (cd clients/apple && xcodegen generate --spec shortcut-tests.yml)
           xcrun simctl bootstatus "$device" -b
           xcrun simctl ui "$device" content_size large
-          sed -i '' '/\\.frame(width: ProcessInfo.processInfo.environment.*TEST_IMMERSIVE/s/width: .*nil, height:/width: nil, height:/' clients/apple/App/Planner.swift
+          sed -i '' '/\.frame(width: ProcessInfo.processInfo.environment.*TEST_IMMERSIVE/s/width: .*nil, height:/width: nil, height:/' clients/apple/App/Planner.swift
           cat duration.swift.txt >> clients/apple/PhoneTests/FocusShortcut.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("clients/apple/PhoneTests/ResumeNoteUITests.swift")
+          src = path.read_text()
+          src = src.replace('        app.launch()', '        app.launch()\n        func snap(_ step: String) {\n            let image = XCTAttachment(screenshot: app.screenshot())\n            image.name = (enlarged ? "enlarged-" : "regular-") + step\n            image.lifetime = .keepAlways\n            add(image)\n            let tree = XCTAttachment(string: app.debugDescription)\n            tree.name = image.name! + "-tree"\n            tree.lifetime = .keepAlways\n            add(tree)\n        }')
+          for key,anchor in [('editing','button("Save").tap()'),('restored','restored.typeText("7")'),('revised','button("Save & end session").tap()'),('stopped','button("Start '+chr(92)+'(title)").tap()'+chr(10)+'        _ = button("Back to plan")'+chr(10)+'        XCTAssertEqual(open')]:
+              src=src.replace('        '+anchor, '        snap("note-'+key+'")'+chr(10)+'        '+anchor)
+          path.write_text(src)
+          PY
           xcodebuild -quiet -project clients/apple/ShortcutTests.xcodeproj -scheme Phone -configuration Release \
             -destination "platform=iOS Simulator,id=$device" -derivedDataPath clients/apple/build \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult -only-testing:PhoneShortcutTests/FocusShortcutTests/testLiveKeyboardAndDuration -only-testing:PhoneShortcutTests/ResumeNoteUITests/testSessionActions test
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -resultBundlePath shortcuts.xcresult -only-testing:PhoneShortcutTests/FocusShortcutTests/testLiveKeyboardAndDuration -only-testing:PhoneShortcutTests/ResumeNoteUITests test
       - name: Verify and export interactions
         if: always()
         run: |
