@@ -31,6 +31,7 @@
   "metrics": {
     "dayTitle": 34,
     "pageTitle": 30,
+    "desktopHeadingSize": 24,
     "emptyTitle": 28,
     "summaryTitle": 20,
     "sectionTitle": 16,
@@ -86,7 +87,7 @@
       "playerWrapWidth": 520
     },
     "sidebar": {
-      "railWidth": 106,
+      "railWidth": 80,
       "sidebarWidth": 187,
       "sidebarMediumWidth": 221,
       "sidebarWideWidth": 240,

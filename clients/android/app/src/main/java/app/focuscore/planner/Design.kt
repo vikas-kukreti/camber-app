@@ -31,6 +31,7 @@ object Design {
     fun danger(dark: Boolean) = if (dark) 0xffFFB4AB.toInt() else 0xffA23425.toInt()
     const val dayTitle = 34
     const val pageTitle = 30
+    const val desktopHeadingSize = 24
     const val emptyTitle = 28
     const val summaryTitle = 20
     const val sectionTitle = 16
@@ -75,7 +76,7 @@ object Design {
     const val immersiveInset = 24
     const val playerCompactWidth = 472
     const val playerWrapWidth = 520
-    const val railWidth = 106
+    const val railWidth = 80
     const val sidebarWidth = 187
     const val sidebarMediumWidth = 221
     const val sidebarWideWidth = 240
