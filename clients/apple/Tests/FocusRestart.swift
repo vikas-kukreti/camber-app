@@ -58,7 +58,7 @@
         enum Navigation {
             case choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
-            case editor(Item?), enlargeDuration
+            case editor(Item?, enlarged: Bool = false), enlargeDuration
             case sidebar(count: Int?, size: DynamicTypeSize)
         }
         static let navigation = PassthroughSubject<Navigation, Never>()
@@ -87,6 +87,11 @@
         static var longSuggestionTitle = CGRect.zero
         static var longSuggestionMove = CGRect.zero
         static var composerFrames = [String: CGRect]()
+        static var sheetFrames = [String: CGRect]()
+        static var editorTask: Item?
+        static var editorDuration = ""
+        static var editorCanSave = false
+        static var editorTypingMinutes = false
         static var capturePrompt: CGRect { composerFrames["prompt"] ?? .zero }
         static var captureField: CGRect { composerFrames["name"] ?? .zero }
         static var composerPanel: MacComposer.Panel?
@@ -273,6 +278,7 @@
     // and in the clear ten-point gap over it.
     private struct EdgeSample {
         let header, shiftedHeader, greenPeak, sharpestStep, playerRed: Int
+        let sidebarError, canvasError: Int
         let gapSignal, playerSignal: Double
         let peakX, shiftedPeak, shiftedX, shiftedStep: Int
         let gapStep, playerStep, settingsStep, headingStep: Int
@@ -304,6 +310,10 @@
             self.lowerY = lowerY
             header = distance(right - 215, lowerY)
             shiftedHeader = distance(right - 215, 9)
+            // Sample the quiet sidebar and the padding above the toolbar controls.
+            let dock = dark ? [17, 17, 18] : [250, 250, 250]
+            sidebarError = (0...2).map { abs(channel(12, bottom / 2, $0) - dock[$0]) }.max()!
+            canvasError = (0...2).map { abs(channel(right - 215, 9, $0) - (dark ? 0 : 255)) }.max()!
             let gap = max(2, bottom - max(20, Int(playerFooter.rounded())) + 5)
             let gapRows = (gap - 2)...(gap + 2)
             // Stay below the top outline but above the player's own text.
@@ -607,6 +617,7 @@
         plan.continueTask = "inbox"
         precondition(plan.nextChoices(today: today).first?.id == "inbox")
         plan.intervals = true
+        precondition(plan.breakPreview(25) == "5 min break" && plan.breakPreview(60) == "2 × 5 min breaks")
         precondition(plan.focusPreview(60) == "60 min focus + 2 × 5 min breaks")
         precondition(plan.focusPreview(1440) == "1440 min focus + 48 × 5 min breaks")
         precondition(plan.focusPreview(60, skipBreaks: true) == "60 min focus · No break")
@@ -725,6 +736,11 @@
                       "input", ClockRenderProbe.composerField as Any, "date label", ClockRenderProbe.composerDateLabel,
                       "estimate", ClockRenderProbe.composerEstimate as Any, "task", ClockRenderProbe.composerTask as Any,
                       "frames", ClockRenderProbe.composerFrames)
+                if let sheet = NSApp.mainWindow?.attachedSheet {
+                    print("Sheet:", sheet.frame, "responder:", sheet.firstResponder as Any,
+                          "fields:", ClockRenderProbe.sheetFrames, "estimate:", ClockRenderProbe.editorDuration,
+                          "typing:", ClockRenderProbe.editorTypingMinutes, "can save:", ClockRenderProbe.editorCanSave)
+                }
                 for window in NSApp.windows {
                     print(type(of: window), window.title, window.isVisible, window.isMiniaturized, window.isKeyWindow)
                 }
@@ -1227,6 +1243,7 @@
                 if ratio < 4.5 { contrastVerified = false }
             }
             if !sheet && (name.hasPrefix("scroll-") || name.hasPrefix("idle-") || inbox || name == "capture-dark" || name.hasPrefix("settings-scroll-")
+                || name == "settings-light" || name == "settings-dark"
                 || name.hasSuffix("-transition") || name == "active-sole-dark" || name == "active-paused" || name == "active-resumed") {
                 let sample = withExtendedLifetime(context) {
                     EdgeSample(pixels, width: width, height: height, window: target.frame.size, dark: dark,
@@ -1503,18 +1520,18 @@
             return hit.enclosingScrollView == nil && !(hit is NSScrollView)
         }
 
-        func sendKey(_ text: String, _ code: UInt16, flags: NSEvent.ModifierFlags = []) {
+        func sendKey(_ text: String, _ code: UInt16, flags: NSEvent.ModifierFlags = [], in target: NSWindow? = nil) {
             NSApp.sendEvent(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+                windowNumber: (target ?? window).windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
                 isARepeat: false, keyCode: code)!)
         }
         func sendEscape() { sendKey("\u{1b}", 53) }
         // Queue release before mouseDown so AppKit can track the actual button.
-        func click(_ point: NSPoint) {
+        func click(_ point: NSPoint, in target: NSWindow? = nil) {
             func mouse(_ type: NSEvent.EventType) -> NSEvent {
                 NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: (target ?? window).windowNumber,
                                    context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
             }
             let down = mouse(.leftMouseDown)
@@ -1724,6 +1741,158 @@
             store.notice = nil
         }
 
+        func sheetFrame(_ name: String) -> CGRect {
+            guard let frame = ClockRenderProbe.sheetFrames[name], !frame.isEmpty else {
+                preconditionFailure("Missing sheet control: \(name)")
+            }
+            return frame
+        }
+        func clickSheet(_ name: String) {
+            let frame = sheetFrame(name)
+            let point = NSPoint(x: frame.midX, y: sheetFrame("footer").maxY - frame.midY)
+            print("Sheet click:", name, point)
+            click(point, in: window.attachedSheet!)
+        }
+        // A content margin alone still passes an end-of-list clearance test.
+        // Check the viewport itself, including at intermediate scroll offsets.
+        func checkSheet(_ controls: [String] = [], pinned: CGRect? = nil) {
+            let header = sheetFrame("header"), footer = sheetFrame("footer"), viewport = sheetFrame("viewport")
+            print("Sheet geometry:", header, viewport, footer, "visible controls:", controls)
+            precondition(header.maxY < viewport.maxY && abs(viewport.maxY - footer.minY) <= 1)
+            precondition(footer.height >= Design.desktopTarget && (pinned == nil || pinned == footer))
+            for (index, key) in controls.enumerated() {
+                let frame = sheetFrame(key)
+                print("Sheet field:", key, frame)
+                precondition(frame.minY >= header.maxY - 1 && viewport.insetBy(dx: -1, dy: -1).contains(frame))
+                precondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
+                for other in controls.dropFirst(index + 1) {
+                    precondition(frame.intersection(sheetFrame(other)).isEmpty, "\(key) overlaps \(other)")
+                }
+            }
+        }
+        func checkEditor(_ task: Item) async -> Item {
+            let fields = ["name", "details", "Date", "Time", "Repeat", "estimate-0", "estimate-15",
+                          "estimate-25", "estimate-45", "estimate-60", "estimate-custom"]
+            let startedOnAdd = ClockRenderProbe.addFocused
+            ClockRenderProbe.sheetFrames.removeAll()
+            ClockRenderProbe.navigation.send(.editor(task))
+            await capturePlan("editor-dark", .darkAqua, settle: 450, sheet: true)
+            let sheet = window.attachedSheet!
+            let footer = sheetFrame("footer")
+            checkSheet(fields)
+            precondition(ClockRenderProbe.sheetFrames["minutes"] == nil)
+            for key in ["delete", "cancel", "save"] {
+                let frame = sheetFrame(key)
+                precondition(frame.height >= Design.desktopTarget && footer.contains(frame))
+            }
+            precondition(sheetFrame("delete").maxX < sheetFrame("cancel").minX &&
+                         sheetFrame("cancel").maxX < sheetFrame("save").minX)
+            if let editor = sheet.firstResponder as? NSTextView, editor.string == task.title {
+                precondition(editor.selectedRange().length == 0, "Opening an existing task selected its name")
+            }
+            await capturePlan("editor-light", .aqua, settle: 220, sheet: true)
+            checkSheet(fields, pinned: footer)
+            clickSheet("Time")
+            await waitFor { ClockRenderProbe.editorTask?.minute == 540 && ClockRenderProbe.sheetFrames["clearTime"] != nil }
+            await capturePlan("editor-timed", .darkAqua, settle: 280, sheet: true)
+            checkSheet(fields, pinned: footer)
+            precondition(sheetFrame("Time").contains(sheetFrame("clearTime")))
+            clickSheet("clearTime")
+            await waitFor { ClockRenderProbe.editorTask?.minute == nil }
+            precondition(ClockRenderProbe.editorTask?.repeat == "daily" && ClockRenderProbe.editorTask?.day == task.day)
+            clickSheet("estimate-0")
+            await waitFor { ClockRenderProbe.editorDuration.isEmpty && ClockRenderProbe.editorCanSave }
+            clickSheet("estimate-custom")
+            await waitFor { ClockRenderProbe.editorTypingMinutes && sheet.firstResponder is NSTextView }
+            sendKey("\u{19}", 48, flags: .shift, in: sheet)
+            await waitFor { !ClockRenderProbe.editorTypingMinutes && sheet.isKeyWindow }
+            sendKey("\t", 48, in: sheet)
+            await waitFor { ClockRenderProbe.editorTypingMinutes && sheet.firstResponder is NSTextView }
+            let input = sheet.firstResponder as! NSTextView
+            for value in ["0", "1.5", "abc", "1441", "1440", "1", "37"] {
+                input.insertText(value, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+                await waitFor { ClockRenderProbe.editorDuration == value }
+                let valid = ["1440", "1", "37"].contains(value)
+                print("Editor validation:", value, ClockRenderProbe.editorCanSave)
+                precondition(ClockRenderProbe.editorCanSave == valid)
+                if value == "1441" {
+                    await capturePlan("editor-estimate-invalid", .aqua, settle: 180, sheet: true)
+                    checkSheet(fields + ["minutes"], pinned: footer)
+                    precondition(sheetFrame("estimateError").maxY < footer.minY)
+                }
+            }
+            sendKey("\u{1b}", 53, in: sheet)
+            await waitFor { sheet.attachedSheet?.isKeyWindow == true }
+            let prompt = sheet.attachedSheet!
+            func findKeepEditing(_ root: NSView) -> NSButton? {
+                if let button = root as? NSButton, button.title == Design.keepEditing { return button }
+                return root.subviews.lazy.compactMap(findKeepEditing).first
+            }
+            guard let keep = findKeepEditing(prompt.contentView!) else { preconditionFailure("No Keep editing action") }
+            keep.performClick(nil)
+            await waitFor { sheet.attachedSheet == nil && sheet.isKeyWindow }
+            precondition(ClockRenderProbe.editorDuration == "37" && ClockRenderProbe.editorCanSave)
+            clickSheet("save")
+            await waitFor { window.attachedSheet == nil && window.isKeyWindow }
+            let saved = store.plan.tasks.first { $0.id == task.id }!
+            precondition(saved.minutes == 37 && saved.minute == nil && saved.repeat == "daily")
+
+            ClockRenderProbe.sheetFrames.removeAll()
+            ClockRenderProbe.navigation.send(.editor(saved))
+            await capturePlan("editor-custom", .darkAqua, settle: 400, sheet: true)
+            checkSheet(fields + ["minutes"])
+            precondition(ClockRenderProbe.editorDuration == "37")
+            clickSheet("minutes")
+            await waitFor { ClockRenderProbe.editorTypingMinutes && window.attachedSheet?.firstResponder is NSTextView }
+            let reopened = window.attachedSheet!.firstResponder as! NSTextView
+            reopened.selectAll(nil)
+            reopened.deleteBackward(nil)
+            await waitFor { ClockRenderProbe.editorDuration.isEmpty && ClockRenderProbe.editorCanSave }
+            clickSheet("estimate-60")
+            await waitFor { ClockRenderProbe.editorDuration == "60" }
+            clickSheet("save")
+            await waitFor { window.attachedSheet == nil && window.isKeyWindow }
+            let restored = store.plan.tasks.first { $0.id == task.id }!
+            precondition(restored.minutes == task.minutes && restored.title == task.title && restored.day == task.day)
+            if startedOnAdd { await waitFor { ClockRenderProbe.addFocused } }
+            return restored
+        }
+        func checkEditorOverflow(_ task: Item, enlarged: Bool) async {
+            var detailed = task
+            detailed.notes = "Review the induction step.\nCheck the boundary conditions."
+            detailed.resumeNote = "Start with the second example"
+            detailed.subtasks = [Subtask(title: "Read the proof", done: true), Subtask(title: "Work through the examples")]
+            detailed.minute = 575
+            ClockRenderProbe.sheetFrames.removeAll()
+            ClockRenderProbe.navigation.send(.editor(detailed, enlarged: enlarged))
+            let prefix = enlarged ? "editor-enlarged" : "editor-min"
+            await capturePlan(prefix, .darkAqua, settle: 400, sheet: true)
+            let sheet = window.attachedSheet!
+            let footer = sheetFrame("footer")
+            print("Editor parent and sheet:", window.frame, sheet.frame)
+            precondition(sheet.screen!.visibleFrame.contains(sheet.frame))
+            checkSheet(["name", "details", "notes"])
+            precondition(scrollBy(enlarged ? 295 : 110, in: sheet))
+            await capturePlan(prefix + "-middle", .darkAqua, settle: 150, sheet: true)
+            checkSheet(pinned: footer)
+            precondition(scrollBy(2000, in: sheet))
+            await capturePlan(prefix + "-end", .aqua, settle: 200, sheet: true)
+            checkSheet(["Repeat", "estimate-0", "estimate-custom"], pinned: footer)
+            if !enlarged {
+                precondition(scrollBy(-2000, in: sheet))
+                await waitFor { sheetFrame("name").minY >= sheetFrame("header").maxY - 1 }
+                clickSheet("notes")
+                await waitFor { (sheet.firstResponder as? NSTextView)?.isFieldEditor == false }
+                let editor = sheet.firstResponder as! NSTextView
+                editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+                sendKey("\r", 36, in: sheet)
+                await waitFor { ClockRenderProbe.editorTask?.notes == detailed.notes + "\n" }
+                precondition(sheet.isKeyWindow && store.plan.tasks.contains(task))
+            }
+            ClockRenderProbe.navigation.send(.editor(nil))
+            await waitFor { window.attachedSheet == nil && window.isKeyWindow }
+        }
+
         // Exercise the real window and engine after the restart assertions.
         // Keep the extra captures in this shorter process, inside its existing
         // timeout. Use actual app content and composited layers throughout.
@@ -1762,31 +1931,47 @@
             ClockRenderProbe.transparency.send(.transparent)
             await capturePlan("idle-clear-dark", .darkAqua)
             await capturePlan("idle-clear-light", .aqua)
-            let task = store.plan.tasks.first { $0.title == title }!
-            ClockRenderProbe.navigation.send(.editor(task))
-            await capturePlan("editor-dark", .darkAqua, settle: 450, sheet: true)
-            await capturePlan("editor-light", .aqua, sheet: true)
-            if scrollBy(105, in: window.attachedSheet) {
-                await capturePlan("editor-scroll-dark", .darkAqua, sheet: true)
-                await capturePlan("editor-scroll-light", .aqua, sheet: true)
-            }
-            ClockRenderProbe.navigation.send(.editor(nil))
-            await waitFor { window.attachedSheet == nil }
+            let task = await checkEditor(store.plan.tasks.first { $0.title == title }!)
+            window.setContentSize(NSSize(width: 560, height: 480))
+            await checkEditorOverflow(task, enlarged: false)
+            await checkEditorOverflow(task, enlarged: true)
+            window.setContentSize(NSSize(width: 735, height: 628))
+            ClockRenderProbe.sheetFrames.removeAll()
             store.choosingDuration = true
             await capturePlan("focus-controls", .aqua, settle: 460, sheet: true)
             await capturePlan("focus-controls-dark", .darkAqua, sheet: true)
             let standardPreview = ClockRenderProbe.durationPreview
             precondition(standardPreview.height > 0 && standardPreview.maxY < ClockRenderProbe.durationStart.minY)
+            checkSheet()
             ClockRenderProbe.navigation.send(.enlargeDuration)
             await capturePlan("focus-controls-enlarged", .darkAqua, sheet: true)
+            let fixed = sheetFrame("footer")
+            checkSheet()
+            precondition(scrollBy(100, in: window.attachedSheet))
+            await capturePlan("focus-controls-enlarged-middle", .darkAqua, settle: 150, sheet: true)
+            checkSheet(pinned: fixed)
             precondition(scrollBy(1000, in: window.attachedSheet), "Enlarged duration form must scroll")
             await capturePlan("focus-controls-enlarged-end", .aqua, sheet: true)
+            checkSheet(pinned: fixed)
             let largePreview = ClockRenderProbe.durationPreview
             print("Duration preview:", standardPreview, "→", largePreview)
             precondition(largePreview.height > 2.5 * standardPreview.height && largePreview.minY > 0)
             precondition(largePreview.height <= 4.25 * standardPreview.height && largePreview.width < 320,
                          "Expected one centered line for focus and one for all 48 breaks")
             precondition(largePreview.maxY < ClockRenderProbe.durationStart.minY)
+            let durationSheet = window.attachedSheet!
+            precondition(scrollBy(-1000, in: durationSheet))
+            await waitFor { sheetFrame("focusMinutes").minY > sheetFrame("header").maxY }
+            clickSheet("focusMinutes")
+            await waitFor { durationSheet.firstResponder is NSTextView }
+            let dial = durationSheet.firstResponder as! NSTextView
+            precondition(dial.string == "1440")
+            dial.insertText("1441", replacementRange: NSRange(location: 0, length: 4))
+            await waitFor { ClockRenderProbe.sheetFrames["focusError"] != nil }
+            precondition(scrollBy(1000, in: durationSheet))
+            await capturePlan("focus-controls-enlarged-invalid", .darkAqua, settle: 210, sheet: true)
+            checkSheet(pinned: fixed)
+            precondition(sheetFrame("focusError").maxY < fixed.minY && store.plan.session == nil)
             store.choosingDuration = false
             await waitFor { window.attachedSheet == nil }
             // Show the hours field in the compact clock while the saved
@@ -2137,7 +2322,9 @@
                 let solid = samplesByName["idle-opaque-\(scheme)"]!
                 let settingsEdge = samplesByName["settings-scroll-\(scheme)"]!
                 let dark = scheme == "dark"
-                let clearCanvas = max(solid.header, solid.greenPeak) <= 2 && empty.header < 64
+                let idle = [empty, samplesByName["idle-long-\(scheme)"]!, samplesByName["settings-\(scheme)"]!]
+                let clearCanvas = max(solid.header, solid.greenPeak) <= 2 && empty.header <= 2 &&
+                    (idle + [solid]).allSatisfy { $0.canvasError <= 1 && $0.sidebarError <= 2 }
                 let ratio = Double(live.greenPeak) / Double(max(1, unshaded.greenPeak))
                 let timerPlain = samplesByName["scroll-unshaded-\(scheme)"]!
                 let timerTint = samplesByName["scroll-tinted-\(scheme)"]!
@@ -2991,8 +3178,9 @@
             var task = Item(title: "DSA", day: start.day, minutes: 60, repeat: "daily")
             task.notes = "  Review\ncomplexity  "
             task.subtasks = [Subtask(title: " Read ", done: true), Subtask(title: "Practice"), Subtask()]
+            task.minute = 555
             task.moveToInbox()
-            precondition(task.repeat == "none" && task.day.isEmpty)
+            precondition(task.repeat == "none" && task.day.isEmpty && task.minute == nil)
             task.setRepeat("daily", defaultDay: start.day)
             store.save(task) {}
             await waitFor { store.plan.tasks.count == 2 }
