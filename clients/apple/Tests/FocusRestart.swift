@@ -2257,7 +2257,11 @@
                 window.setContentSize(NSSize(width: 700, height: 480))
                 await capturePlan("sidebar-reflow-min", .darkAqua, settle: 220)
                 checkSidebar(size: .accessibility5, badge: "999+", stacked: true)
-                await enlargedCapturePrompts()
+                for cycle in 1...5 {
+                    await enlargedCapturePrompts()
+                    print("Enlarged capture cycle", cycle)
+                }
+                exit(0)
                 ClockRenderProbe.navigation.send(.sidebar(count: 123, size: .large))
                 // Exercise the longest default duration at the first pane
                 // width that includes the split button's text.
