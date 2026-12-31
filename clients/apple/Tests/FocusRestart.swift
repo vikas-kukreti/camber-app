@@ -2192,20 +2192,6 @@
             verifyCondition(backdropsReady, "Live strips did not finish updating their appearance")
             verifyCondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
-        if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-            let tomorrow = UpcomingCalendar.tomorrow()
-            let sample = Item(title: "Review drawings",day: tomorrow.day,minutes: 30,repeat: "daily")
-            store.save(sample) {}
-            await waitFor { store.plan.tasks.count == 1 }
-            store.notice = nil
-            window.setContentSize(NSSize(width: 740, height: 628))
-            destination.wrappedValue = .upcoming
-            await capturePlan("upcoming-filled", .aqua, settle: 480)
-            let choices = store.upcoming().visible(completedExpanded: false)
-            await checkGroupReturn(choices[2].projectedDay!, task: store.plan.tasks[0].id)
-            print("Isolated group return finished")
-            exit(0)
-        }
         if !restarting {
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
