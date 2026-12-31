@@ -128,9 +128,9 @@ class PlanDockTest {
                                     assertEquals(0, word.layout.getEllipsisCount(0))
                                     assertEquals(message, 1, word.lineCount)
                                     assertEquals(message, word.length(), word.layout.getLineEnd(0))
-                                    assertTrue(message, tab.left + minOf(icon.x, word.x) >= frame.left - .01f)
-                                    assertTrue(message, tab.left + maxOf(icon.x + icon.width, word.x + word.width)
-                                        <= frame.right + .01f)
+                                    val left = tab.left + minOf(icon.x, word.x)
+                                    val right = tab.left + maxOf(icon.x + icon.width, word.x + word.width)
+                                    assertTrue(message, left >= frame.left - .01f && right <= frame.right + .01f)
                                 }
                                 if (i == owner.ordinal && (step == 0 || step == 100))
                                     assertEquals(message, 1f, word.alpha, 0f)

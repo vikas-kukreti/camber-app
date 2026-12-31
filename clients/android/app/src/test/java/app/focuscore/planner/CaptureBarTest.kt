@@ -54,7 +54,10 @@ class CaptureBarTest {
             assertEquals(value.isEmpty(), timer.visibility == View.VISIBLE)
             assertEquals(value, bar.drafts.getString("").orEmpty())
         }
-        assertTrue(send.requestFocusFromTouch())
+        // A detached bar has no ViewRootImpl to leave touch mode on Tab.
+        assertTrue(send.isFocusable)
+        send.isFocusableInTouchMode = true
+        assertTrue(send.requestFocus())
         assertNull(entry.foreground)
         assertTrue(send.foreground != null)
     }
