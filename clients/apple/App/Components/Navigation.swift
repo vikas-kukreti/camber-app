@@ -56,6 +56,8 @@ enum SidebarPresentation {
     static let suggestions = "Suggestions"
     static let tracking: CGFloat = -0.5
     static let iconWidth: CGFloat = 22
+    // Keep the hit region, hover fill and keyboard ring inside both insets.
+    static let railTileWidth = min(52, Design.railWidth - 2 * Design.railInset)
 
     init(width: CGFloat, typeSize: DynamicTypeSize) {
         if width == Design.railWidth { self = .rail; return }
@@ -77,7 +79,7 @@ enum SidebarPresentation {
 }
 
 // Suggestions shares the destination columns and focus ring without taking
-// selection. Keep the entire rail row clickable around the tile.
+// selection. On the rail, the button and its visible tile share bounds.
 struct SidebarButton: View {
     let item: NavigationItem
     let presentation: SidebarPresentation
@@ -92,7 +94,7 @@ struct SidebarButton: View {
     private var focused: Bool { focus.wrappedValue == item.title }
 
     private var tile: RoundedRectangle { RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous) }
-    private var tileWidth: CGFloat? { presentation == .rail ? 52 : nil }
+    private var tileWidth: CGFloat? { presentation == .rail ? SidebarPresentation.railTileWidth : nil }
 
     private var title: some View {
         Text(item.title)
@@ -126,6 +128,11 @@ struct SidebarButton: View {
         switch presentation {
         case .rail:
             icon
+                #if FOCUS_SMOKE_TEST
+                .anchorPreference(key: SidebarAnchors.self, value: .bounds) {
+                    [SidebarAnchors(presentation: presentation, part: .icon(item.title), bounds: $0)]
+                }
+                #endif
         case .inline:
             HStack(spacing: Design.sidebarIconGap) {
                 icon
@@ -153,7 +160,7 @@ struct SidebarButton: View {
         Button(action: action) {
             label
             .foregroundStyle(selected == true ? accent : Design.muted(scheme))
-            .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
+            .frame(minWidth: tileWidth, maxWidth: tileWidth ?? .infinity, minHeight: Design.desktopTarget)
             .background {
                 if selected == true {
                     tile.fill(accent.opacity(0.13)).frame(width: tileWidth)

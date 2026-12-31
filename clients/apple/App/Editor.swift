@@ -696,7 +696,8 @@ struct Preferences: View {
     let syncFirst: Bool
     #if os(macOS)
         @Binding var exitRequest: SettingsExit?
-        let width: CGFloat
+        let layout: DesktopLayout
+        @Environment(\.isEnabled) private var enabled
     #endif
     @State private var atTop = true
     private enum Discard { case reset, back }
@@ -749,11 +750,24 @@ struct Preferences: View {
             #else
                 ScrollView {
                     settingsForm
+                        .disabled(!enabled || saving)
+                        .frame(width: layout.content)
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            ClockRenderProbe.settingsForm = $0
+                        }
+                        #endif
+                        // Share the header's physical inset. Centering in the
+                        // clip view moves the form by half a legacy scroller.
+                        .padding(.leading, layout.contentLeading - layout.sidebar)
                         .padding(.top, 4).padding(.bottom, 20)
-                        .frame(maxWidth: width)
-                        .frame(maxWidth: .infinity)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                         .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
                 }
+                // Keep AppKit's scroll bar mounted while the timer lifts.
+                // The form inherits the actual command gate above, and the
+                // inactive plan already blocks hit testing and accessibility.
+                .environment(\.isEnabled, true)
                 .onChange(of: exitRequest) { _, request in
                     guard request != nil else { return }
                     if saving { exitRequest = nil } else { back() }

@@ -7,7 +7,7 @@
     // Resolve the whole sidebar in one layout pass. A disappearing inline
     // label can still report a frame after its stacked replacement appeared.
     struct SidebarAnchors: PreferenceKey {
-        enum Part { case row(String), label(String), badge(String) }
+        enum Part { case row(String), icon(String), label(String), badge(String) }
         let presentation: SidebarPresentation
         let part: Part
         let bounds: Anchor<CGRect>
@@ -22,7 +22,9 @@
         let presentation: SidebarPresentation
         let typeSize: DynamicTypeSize
         let width: CGFloat
+        let bottom: CGFloat
         var rows = [String: CGRect]()
+        var icons = [String: CGRect]()
         var labels = [String: CGRect]()
         var badge = CGRect.zero
         var count: String?
@@ -32,11 +34,14 @@
             self.presentation = presentation
             self.typeSize = typeSize
             width = proxy.size.width
-            let origin = proxy.frame(in: .global).origin
+            let frame = proxy.frame(in: .global)
+            bottom = frame.maxY
+            let origin = frame.origin
             for anchor in anchors where anchor.presentation == presentation {
                 let frame = proxy[anchor.bounds].offsetBy(dx: origin.x, dy: origin.y)
                 switch anchor.part {
                 case .row(let title): rows[title] = frame
+                case .icon(let title): icons[title] = frame
                 case .label(let title): labels[title] = frame
                 case .badge(let value): count = value; badge = frame
                 }
@@ -65,10 +70,12 @@
         static var travel: CGFloat = 0
         static var moving = false
         static var flight = [CGRect]()
-        static var playerFooterHeight: CGFloat = 0
+        static var playerFooter = CGRect.zero
+        static var playerFooterHeight: CGFloat { playerFooter.height }
         static var dateFrame = CGRect.zero
         static var titleFrame = CGRect.zero
         static var commandFrame = CGRect.zero
+        static var settingsForm = CGRect.zero
         static var headerHeight: CGFloat = 0
         static var addButton = CGRect.zero
         static var dateButton = CGRect.zero
@@ -458,8 +465,9 @@
             precondition(centers.first == CGPoint(x: bounds.midX, y: bounds.midY))
             precondition(ImmersivePlacement(step: 9).center(in: bounds, size: size) == centers.first)
         }
-        for (width, sidebar, content) in [(560, 106, 422), (609, 106, 471), (610, 106, 472), (658, 106, 520),
-                                          (699, 106, 561), (700, 187, 473), (735, 187, 508), (740, 187, 513),
+        for (width, sidebar, content) in [(560, 80, 448), (583, 80, 471), (584, 80, 472),
+                                          (631, 80, 519), (632, 80, 520), (691, 80, 579), (692, 80, 580),
+                                          (699, 80, 587), (700, 187, 473), (735, 187, 508), (740, 187, 513),
                                           (746, 187, 519), (747, 187, 520), (899, 187, 672), (900, 221, 623),
                                           (1099, 221, 822), (1100, 240, 796), (1440, 240, 840)] {
             let layout = DesktopLayout(width: CGFloat(width))
@@ -708,6 +716,25 @@
             }
             for (previous, next) in zip(rows, rows.dropFirst()) {
                 precondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
+            }
+            if expected == .rail {
+                precondition(sidebar.width == 80 && sidebar.labels.isEmpty && sidebar.badge.isEmpty)
+                precondition(sidebar.icons.count == titles.count)
+                for (title, row) in zip(titles, rows) {
+                    guard let icon = sidebar.icons[title] else { preconditionFailure("Missing rail icon: \(title)") }
+                    precondition(abs(row.midX - sidebar.width / 2) <= 1 && row.width == 48)
+                    precondition(row.minX == Design.railInset && row.maxX == sidebar.width - Design.railInset)
+                    precondition(row.contains(icon))
+                    precondition(abs(icon.midX - row.midX) <= 1 && abs(icon.midY - row.midY) <= 1)
+                }
+                // Both frames are in window points, measured up from the bottom.
+                let topOfFirstButton = sidebar.bottom - rows[0].minY
+                for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                    guard let button = window.standardWindowButton(kind) else { preconditionFailure("Missing window control") }
+                    let rect = button.convert(button.bounds, to: nil)
+                    precondition(!rect.isEmpty && rect.minX >= 0 && rect.maxX <= sidebar.width - 1)
+                    precondition(rect.minY > topOfFirstButton)
+                }
             }
             if let badge {
                 let labels = sidebar.labels
@@ -1073,6 +1100,7 @@
                 NotificationCenter.default.post(name: .newTaskRequest, object: nil)
                 await waitFor { ClockRenderProbe.captureLabel == label && ClockRenderProbe.captureFocused }
                 await capturePlan("prompt-enlarged-\(name)", dark ? .darkAqua : .aqua, settle: 280)
+                checkSidebar(size: .accessibility5)
                 let field = ClockRenderProbe.captureField
                 let text = ClockRenderProbe.capturePrompt
                 print("Enlarged capture:", label, text, "field:", field)
@@ -1172,6 +1200,14 @@
             let down = mouse(.leftMouseDown)
             NSApp.postEvent(mouse(.leftMouseUp), atStart: true)
             NSApp.sendEvent(down)
+        }
+        func playerClickPoint() -> NSPoint {
+            let time = ClockRenderProbe.stripTime
+            let footer = ClockRenderProbe.playerFooter
+            precondition(!time.isEmpty && footer.contains(time))
+            // SwiftUI's global origin can exclude the title bar. Use the
+            // physical bottom edge shared by the footer and AppKit instead.
+            return NSPoint(x: time.midX, y: footer.maxY - time.midY)
         }
         func checkInboxEntry() async {
             let frame = headerFrame(ClockRenderProbe.capturePrompt)
@@ -1308,7 +1344,14 @@
             await capturePlan("active-sole-light", .aqua)
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("active-min", .darkAqua)
-            precondition(ClockRenderProbe.player.width < Design.playerCompactWidth && ClockRenderProbe.player.height > strip.height)
+            precondition(ClockRenderProbe.player.width == 448 && ClockRenderProbe.player.height > strip.height)
+            let stackedPlayer = ClockRenderProbe.player
+            click(playerClickPoint())
+            await waitFor { expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 1 }
+            await capturePlan("active-min-expanded", .darkAqua)
+            sendEscape()
+            await waitFor { !expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
+            precondition(ClockRenderProbe.player == stackedPlayer && store.plan.session?.id == session.id)
             window.setContentSize(NSSize(width: 1120, height: 660))
             await capturePlan("active-wide", .aqua)
             window.setContentSize(NSSize(width: 735, height: 628))
@@ -1373,6 +1416,30 @@
             checkCommandPosition()
             precondition(store.plan.session?.id == session.id)
             checkAnchor()
+            // Compare the document and the native clip while the plan is
+            // disabled. A legacy scroller used to shift Settings by 8 pt.
+            func checkSettingsLift() async {
+                let scroll = scrollView(in: window)!
+                let clip = scroll.contentView.bounds
+                let form = ClockRenderProbe.settingsForm
+                let layout = DesktopLayout(width: window.frame.width)
+                let legacy = scroll.scrollerStyle == .legacy && scroll.hasVerticalScroller
+                precondition(abs(form.minX - layout.contentLeading) <= 1 && form.width == layout.content)
+                func checkStationary() {
+                    precondition(ClockRenderProbe.settingsForm == form && scroll.contentView.bounds == clip)
+                    if legacy {
+                        precondition(scroll.hasVerticalScroller && scroll.verticalScroller?.isHidden == false)
+                    }
+                }
+                ClockRenderProbe.navigation.send(.lift(0.05))
+                await capturePlan("settings-lift-5-\(Int(window.frame.width))", .darkAqua, settle: 180)
+                precondition(abs(ClockRenderProbe.travel - 0.05) < 0.001)
+                checkStationary()
+                ClockRenderProbe.navigation.send(.lift(0))
+                await waitFor { !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
+                checkStationary()
+            }
+            await checkSettingsLift()
             // Hold each offset through a complete reversal, including the
             // centered switch (223 pt) and stale document from the sweep (255 pt).
             for (delta, name) in [(245, "settings-scroll"), (-22, "settings-scroll-switch"),
@@ -1388,7 +1455,7 @@
             }
             let settingsClip = scrollView(in: window)!.contentView
             let settingsOffset = settingsClip.bounds.origin
-            click(NSPoint(x: ClockRenderProbe.stripTime.midX, y: 43))
+            click(playerClickPoint())
             await waitFor { expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 1 }
             await capturePlan("settings-timer-expanded", .aqua)
             sendEscape()
@@ -1397,9 +1464,14 @@
             precondition(settings.wrappedValue && ClockRenderProbe.selectedTab == "Settings")
             precondition(store.plan.session?.id == session.id && settingsClip.bounds.origin == settingsOffset)
             checkAnchor()
+            window.setContentSize(NSSize(width: 960, height: 677))
+            await capturePlan("settings-wide", .darkAqua)
+            await checkSettingsLift()
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("settings-rail", .darkAqua)
             precondition(ClockRenderProbe.selectedTab == "Settings" && ClockRenderProbe.sidebar?.presentation == .rail)
+            checkSidebar()
+            await checkSettingsLift()
             window.setContentSize(NSSize(width: 735, height: 628))
             await waitFor { ClockRenderProbe.sidebar?.width == Design.sidebarWidth }
             click(NSPoint(x: Design.sidebarWidth / 2, y: window.frame.height - 66))
@@ -1665,17 +1737,25 @@
             await capturePlan("hour-520", .darkAqua, settle: 480)
             precondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: Design.playerWrapWidth, height: strip.height))
             ClockRenderProbe.navigation.send(.draft(draft))
-            for width in [610, 699, 700, 735, 740, 746, 747, 899, 900, 1099, 1100, 1200] {
+            for width in [560, 583, 584, 631, 632, 699, 700, 735, 740, 746, 747, 899, 900, 1099, 1100, 1200] {
                 window.setContentSize(NSSize(width: CGFloat(width), height: 628))
                 await capturePlan("hour-window-\(width)", width.isMultiple(of: 2) ? .aqua : .darkAqua)
                 let layout = DesktopLayout(width: window.frame.width)
                 let buttons = [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]
                 print("Hour at", width, "player:", ClockRenderProbe.player, "actions:", buttons)
                 precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
-                precondition(ClockRenderProbe.player == CGSize(width: layout.content, height: strip.height))
+                let time = ClockRenderProbe.stripTime
+                precondition(ClockRenderProbe.player.width == layout.content && !time.isEmpty)
+                precondition(buttons.allSatisfy { !$0.intersects(time) && $0.minX >= layout.contentLeading &&
+                    $0.maxX <= layout.contentTrailing })
                 precondition(buttons.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget })
                 precondition(buttons[0].maxX <= buttons[1].minX && buttons[1].maxX <= buttons[2].minX)
-                precondition(abs(buttons[2].maxX - (layout.contentTrailing - 6)) <= 1)
+                if layout.content < Design.playerCompactWidth {
+                    precondition(ClockRenderProbe.player.height > strip.height && buttons.allSatisfy { $0.minY >= time.maxY })
+                } else {
+                    precondition(ClockRenderProbe.player.height == strip.height && time.maxX <= buttons[0].minX)
+                    precondition(abs(buttons[2].maxX - (layout.contentTrailing - 6)) <= 1)
+                }
                 checkSidebar()
             }
             let longTask = store.plan.tasks.first { $0.title.hasPrefix("Read a chapter about") }!
@@ -1845,7 +1925,7 @@
             // Exercise the real click, reverse via Escape, then click to
             // resume before reaching the strip. Slow only this display link.
             ClockRenderProbe.slowTravel = true
-            let point = NSPoint(x: ClockRenderProbe.stripTime.midX, y: 43)
+            let point = playerClickPoint()
             click(point)
             await waitFor { expanded.wrappedValue && ClockRenderProbe.travel >= 0.4 }
             await capturePlan("click-opening", .darkAqua, settle: 20)
@@ -1984,10 +2064,17 @@
             store.notice = nil
             ClockRenderProbe.transparency.send(.transparent)
             window.makeKeyAndOrderFront(nil)
-            for (w,h) in [(560,480), (735,628), (960,700)] {
+            for (w,h) in [(560,480), (699,628), (700,628), (735,628), (960,700)] {
                 window.setContentSize(NSSize(width:CGFloat(w),height:CGFloat(h)))
                 await capturePlan("preview-today-\(w)", .aqua)
                 await capturePlan("preview-dark-\(w)", .darkAqua)
+                if w == 560 {
+                    ClockRenderProbe.requestSidebarFocus.send(Destination.day.rawValue)
+                    ClockRenderProbe.previewSidebarHover.send(Destination.inbox.rawValue)
+                    await capturePlan("rail-focus", .aqua)
+                    ClockRenderProbe.previewSidebarHover.send(nil)
+                    ClockRenderProbe.requestSidebarFocus.send(nil)
+                }
                 destination.wrappedValue = .upcoming
                 await capturePlan("preview-upcoming-\(w)", .aqua)
                 await capturePlan("preview-dark-upcoming-\(w)", .darkAqua)
@@ -2013,12 +2100,17 @@
             NotificationCenter.default.post(name:.settingsRequest,object:nil)
             await capturePlan("preview-settings", .aqua)
             await capturePlan("preview-settings-dark", .darkAqua)
+            for n in [0,5,25,50,25,5,0] {
+                ClockRenderProbe.navigation.send(.lift(CGFloat(n) / 100))
+                await capturePlan("preview-settings-motion-\(n)", .aqua, settle: 130)
+            }
             click(NSPoint(x: Design.sidebarWidth / 2, y: window.frame.height - 72))
             await capturePlan("preview-after-settings", .aqua)
-            for (w,h) in [(960,700),(560,480),(735,628)] {
+            for (w,h) in [(583,580),(584,580),(631,580),(632,580),(699,628),(700,628),(960,700),(560,480),(735,628)] {
                 let appearance:NSAppearance.Name = w == 735 ? .darkAqua : .aqua
                 window.setContentSize(NSSize(width:CGFloat(w),height:CGFloat(h)))
                 await capturePlan("preview-start-\(w)",appearance)
+                if ![960,560,735].contains(w) { continue }
                 for n in [5, 12, 23, 33, 45, 50, 61, 75, 82, 94, 99, 50, 0] {
                     ClockRenderProbe.navigation.send(.lift(CGFloat(n) / 100))
                     await capturePlan("preview-lift-\(w)-\(n)",appearance,settle:100)
@@ -2086,6 +2178,12 @@
                 // width that includes the split button's text.
                 let previousMinutes = store.preferredMinutes
                 store.preferredMinutes = 90
+                for width in [691, 692] {
+                    window.setContentSize(NSSize(width: CGFloat(width), height: 628))
+                    await capturePlan("sidebar-duration-\(width)", width == 691 ? .darkAqua : .aqua)
+                    checkSidebar()
+                    precondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
+                }
                 window.setContentSize(NSSize(width: Design.sidebarWidth + 40 + 580, height: 660))
                 await capturePlan("sidebar-long-duration", .aqua)
                 store.preferredMinutes = previousMinutes

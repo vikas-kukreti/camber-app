@@ -130,7 +130,7 @@ enum Design {
     static let immersiveInset: CGFloat = 24
     static let playerCompactWidth: CGFloat = 472
     static let playerWrapWidth: CGFloat = 520
-    static let railWidth: CGFloat = 106
+    static let railWidth: CGFloat = 80
     static let sidebarWidth: CGFloat = 187
     static let sidebarMediumWidth: CGFloat = 221
     static let sidebarWideWidth: CGFloat = 240

@@ -489,6 +489,23 @@ private struct PlayerLayer: ViewModifier {
     }
 }
 
+// A mounted ScrollView can expose its document even when the enclosing
+// ScrollViewReader is hidden. Keep the document and its focus bindings alive,
+// but remove its children from accessibility while the picker or day is open.
+private struct UpcomingDocument: ViewModifier {
+    let overview: Bool
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if overview {
+            content.accessibilityElement(children: active ? .contain : .ignore)
+                .accessibilityHidden(!active)
+        } else {
+            content
+        }
+    }
+}
+
 private struct CaptureFades: EnvironmentKey {
     static let defaultValue = CaptureFades()
     var text: Double = 1
@@ -2428,7 +2445,7 @@ struct Agenda: View {
             .help("Sync: \(status). Open sync settings")
     }
 
-    private func calendar(detail: Date?, active: Bool) -> some View {
+    private func calendar(detail: Date?, active: Bool, visibleHeight: CGFloat = .infinity) -> some View {
         let anchor = upcoming.anchor
         let pull = detail == nil ? overviewPull : detailPull
         let repeats = store.occurrences(on: anchor.day).busy
@@ -2474,7 +2491,7 @@ struct Agenda: View {
         }
         #if os(iOS)
             .background {
-                CalendarPan(pull: active && !capturing ? pull : nil, reduced: reduceMotion) { dx in
+                CalendarPan(pull: active && !capturing ? pull : nil, reduced: reduceMotion, visibleHeight: visibleHeight) { dx in
                     browse((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
                 }
             }
@@ -2564,8 +2581,8 @@ struct Agenda: View {
                                 planActions(width: layout.content).padding(.top, 10)
                                     .padding(.bottom, short ? 10 : 16)
                                     #if FOCUS_SMOKE_TEST
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                                        ClockRenderProbe.playerFooterHeight = $0
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                        ClockRenderProbe.playerFooter = $0
                                     }
                                     #endif
                             }
@@ -2579,7 +2596,7 @@ struct Agenda: View {
                             if settings {
                                 Preferences(store: store, url: store.plan.url, presented: Binding(
                                     get: { settings }, set: { if !$0 { leaveSettings(settingsExit ?? .previous) } }
-                                ), syncFirst: showSyncFirst, exitRequest: $settingsExit, width: layout.content)
+                                ), syncFirst: showSyncFirst, exitRequest: $settingsExit, layout: layout)
                             }
                         }
                     }
@@ -2792,9 +2809,13 @@ struct Agenda: View {
         #if os(macOS)
             let spacing: CGFloat = page == .upcoming ? 4 : short ? 8 : 12
             let maxWidth = Design.workspaceWidth
+            let contextFirst = false
         #else
             let spacing: CGFloat = 0
             let maxWidth = Design.desktopWidth
+            // At enlarged sizes the dock and player can leave too little room
+            // below the week. Use the selected date as the page title.
+            let contextFirst = phone && narrow && typeSize.isAccessibilitySize
         #endif
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
@@ -2803,7 +2824,9 @@ struct Agenda: View {
                         #if os(iOS)
                             if typeSize.isAccessibilitySize {
                                 Group {
-                                    if page == .day && inlineToday {
+                                    if let detail, contextFirst {
+                                        dayHeading(detail)
+                                    } else if page == .day && inlineToday {
                                         todayDate.fixedSize(horizontal: false, vertical: true)
                                     } else {
                                         mobileTitle(page, available: maxWidth)
@@ -2815,12 +2838,12 @@ struct Agenda: View {
                         if detail != nil || picker {
                             #if os(iOS)
                             MeasuredSlot(mounted: !expanded || player.moving) {
-                                calendar(detail: detail, active: active)
+                                calendar(detail: detail, active: active, visibleHeight: height)
                             }
                             #else
                             calendar(detail: detail, active: active)
                             #endif
-                            if let detail {
+                            if let detail, !contextFirst {
                                 dayHeading(detail)
                                     #if FOCUS_SMOKE_TEST
                                         .onAppear { ClockRenderProbe.detailDay = detail.day }
@@ -2871,8 +2894,13 @@ struct Agenda: View {
                             MoveKeyframe(8)
                             CubicKeyframe(CGFloat.zero, duration: Double(Design.arrivalMs) / 1000)
                         }
+                        #if os(iOS)
+                        .modifier(UpcomingDocument(overview: page == .upcoming && detail == nil && !picker,
+                                                   active: active))
+                        #endif
                 }
                 #if os(iOS)
+                    .accessibilityHidden(!active)
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: sections.finished && store.plan.session == nil) { _, finished in
                         if phone && page == .day {
