@@ -17,11 +17,12 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 
 /** Draw inside the row so the hairline follows its motion and never consumes layout space. */
 internal class TaskSeparator(host: Surfaces, private val row: ViewGroup, private val title: TextView) : Drawable() {
-    private val paint = Paint(0).apply { color = Design.taskSeparator(host.dark) }
+    private val paint = Paint(0).apply { color = Design.divider(host.dark) }
     private val end = host.dp(Design.groupInset)
     private val slot = Rect()
 
@@ -48,6 +49,26 @@ internal fun ViewGroup.bindTaskSeparator(host: Surfaces, title: TextView, last: 
 internal fun Surfaces.taskRowHeight(details: Boolean) = dp(if (details) 66 else 58)
 
 internal fun Surfaces.featuredSurface() = shape(Design.featuredField(dark), Design.bannerRadius)
+
+/** At enlarged sizes the first line of the name anchors the check, even
+ * when Up next wraps above it or the actions stack beside it. */
+internal fun Surfaces.taskLine(title: TextView): LinearLayout {
+    if (resources.configuration.fontScale <= 1.3f) return row()
+    return object : LinearLayout(this) {
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            isBaselineAligned = false
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            super.onLayout(changed, l, t, r, b)
+            val check = getChildAt(0)
+            val center = (title.parent as View).top + title.top + title.layout.getLineBottom(0) / 2
+            val top = (center - check.height / 2).coerceIn(0, height - check.height)
+            check.offsetTopAndBottom(top - check.top)
+        }
+    }
+}
 
 @android.annotation.SuppressLint("ViewConstructor")
 internal class CompletionButton(host: Surfaces, title: String, done: Boolean, action: () -> Unit) : FrameLayout(host) {
@@ -85,13 +106,13 @@ internal fun Surfaces.taskBody(title: String, preview: Boolean, dense: Boolean, 
 
 /** Keep scheduling separate from play. At large type, give the title the width
  * of the second target by placing the two actions in one trailing column. */
-internal fun Surfaces.inboxActions(title: String, target: String, play: ImageButton, schedule: () -> Unit) =
+internal fun Surfaces.scheduleActions(title: String, target: String?, play: ImageButton, schedule: () -> Unit) =
     row().apply {
-        val name = "Schedule $title for $target"
+        val name = if (target == null) "${Design.moveToToday}: $title" else "Schedule $title for $target"
         val config = resources.configuration
         val stack = config.screenWidthDp < 400 && config.fontScale > 1.3f
         if (stack) orientation = android.widget.LinearLayout.VERTICAL
-        if (config.screenWidthDp >= 390 && config.fontScale <= 1.15f) {
+        if (target != null && config.screenWidthDp >= 390 && config.fontScale <= 1.15f) {
             add(textButton(target, action = schedule).apply {
                 textSize = Design.metadata.toFloat()
                 describe(name)
@@ -123,7 +144,8 @@ internal fun Surfaces.bindTaskPlay(
 ) {
     val primary = timing != null
     val large = primary && !compactHeight
-    val size = if (large && !dense) 72 else if (large) 60 else Design.mobileTarget
+    val targetHeight = if (large && !dense) 72 else if (large) 60 else Design.mobileTarget
+    val targetWidth = minOf(targetHeight, Design.mobileTarget + 2 * Design.controlGap)
     val face = when {
         !primary -> 36
         compactHeight -> 40
@@ -140,11 +162,14 @@ internal fun Surfaces.bindTaskPlay(
         shape = GradientDrawable.OVAL
         setColor(if (primary) Design.featuredSignal(dark) else Design.taskPlay(dark))
     }
-    play.background = InsetDrawable(oval, dp((size - face) / 2))
+    val dx = dp((targetWidth - face) / 2)
+    val dy = dp((targetHeight - face) / 2)
+    play.background = InsetDrawable(oval, dx, dy, dx, dy)
     play.scaleType = ImageView.ScaleType.FIT_CENTER
-    play.pad((size - if (large && !dense) 24 else 20) / 2)
+    val glyph = if (large && !dense) 24 else 20
+    play.pad((targetWidth - glyph) / 2, (targetHeight - glyph) / 2)
     play.layoutParams = play.layoutParams.apply {
-        width = dp(size)
-        height = dp(size)
+        width = dp(targetWidth)
+        height = dp(targetHeight)
     }
 }

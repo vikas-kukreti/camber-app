@@ -22,40 +22,14 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Keep the date together, giving the action its own line only if even the
- * date without its weekday would be split beside it. */
-internal fun Surfaces.selectedDateRow(day: LocalDate, currentYear: Int, clear: () -> Unit): LinearLayout {
-    val weekday = day.format(DateTimeFormatter.ofPattern("EEE,"))
-    val date = day.format(DateTimeFormatter.ofPattern(if (day.year == currentYear) "MMM d" else "MMM d, uuuu"))
-    val stamp = PairedCaption(this, ink, Design.sectionTitle).apply {
+/** The selection is a heading, separate from the currently browsed range. */
+internal fun Surfaces.selectedDateRow(day: LocalDate, today: LocalDate): TextView {
+    val weekday = if (day == today.plusDays(1)) "Tomorrow," else day.format(DateTimeFormatter.ofPattern("EEE,"))
+    val date = day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "MMM d" else "MMM d, uuuu"))
+    return PairedCaption(this, ink, Design.sectionTitle).apply {
         bind(weekday, " ", date)
         contentDescription = "$weekday $date"
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-    }
-    val action = textButton("All upcoming", action = clear).apply { pad(4, 0) }
-    return object : LinearLayout(this) {
-        init {
-            gravity = Gravity.CENTER_VERTICAL
-            isBaselineAligned = false
-            add(stamp, 1f)
-            add(action)
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            action.measure(free, free)
-            val stack = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED &&
-                action.measuredWidth + stamp.paint.measureText(date) > MeasureSpec.getSize(widthMeasureSpec)
-            if (stack != (orientation == VERTICAL)) {
-                orientation = if (stack) VERTICAL else HORIZONTAL
-                (stamp.layoutParams as LayoutParams).apply {
-                    width = if (stack) -1 else 0
-                    weight = if (stack) 0f else 1f
-                }
-                (action.layoutParams as LayoutParams).gravity = if (stack) Gravity.END else Gravity.CENTER_VERTICAL
-            }
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
     }
 }
 

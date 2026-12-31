@@ -81,12 +81,9 @@ class Agenda : Surfaces() {
     // Browsing another week never changes which day receives a draft.
     private var calendarPage: LocalDate? = null
     private val anchor get() = calendarPage ?: app.selectedDate ?: LocalDate.now().plusDays(1)
-    private var overviewScroll = 0
-    private var overviewFocus: Any? = null
-    private var choosingDate = false
     private data class Origin(
         val tab: PlanTab, val scroll: Int, val date: LocalDate?, val page: LocalDate?,
-        val choosingDate: Boolean, val month: Boolean,
+        val month: Boolean,
     )
     private var origin: Origin? = null
     private var monthOpen = false
@@ -115,7 +112,6 @@ class Agenda : Surfaces() {
         val inboxCount: Int,
         val busy: Set<String>,
         val page: LocalDate?,
-        val detail: Boolean,
     )
 
     private data class ListLayout(
@@ -166,14 +162,10 @@ class Agenda : Surfaces() {
                 if (destination == PlanTab.Day && Updates.enabled(this@Agenda)) {
                     add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                 }
-                val body = when (destination) {
-                    PlanTab.Day, PlanTab.Inbox -> day.list
-                    PlanTab.Upcoming -> upcoming.body
-                    PlanTab.Progress -> plan.progress.value.body
-                }
-                add(body.apply { pad(Design.mobileGutter, 0) }, 1f)
+                val body = if (destination == PlanTab.Progress) plan.progress.value.body else day.list
+                add(body.apply { pad(Design.mobileGutter, 0) }, if (destination == PlanTab.Upcoming) 0f else 1f)
                 if (destination == PlanTab.Upcoming) {
-                    add(day.list.apply { pad(Design.mobileGutter, 0); visibility = View.GONE }, 1f)
+                    add(upcoming.body.apply { pad(Design.mobileGutter, 0) })
                 }
             })
         }
@@ -434,11 +426,6 @@ class Agenda : Surfaces() {
             if (shared) plan.player.animate().cancel()
             if (shared) plan.player.translationY = 0f
             plan.player.alpha = if (shared) 0f else 1f
-            // Retire the whole toolbar, including Search and More, with the
-            // dock before the timer header appears. Keep the list measured.
-            val controls = if (showingTimer) (1f - 3f * visible).coerceAtLeast(0f) else 1f
-            plan.bar.alpha = controls
-            plan.dock.alpha = controls
             focusPanel.place(if (shared) visible else 1f)
             if (visible < 1f && (startBounds != null || shared)) {
                 outline.collapsed = 1f - visible
@@ -488,13 +475,10 @@ class Agenda : Surfaces() {
         if (saved != null) app.selectedDate = saved.getString("date")?.let(LocalDate::parse)
         monthOpen = saved?.getBoolean("monthOpen") == true
         calendarPage = saved?.getString("calendarPage")?.let(LocalDate::parse)
-        overviewScroll = saved?.getInt("overviewScroll") ?: 0
-        choosingDate = saved?.getBoolean("choosingDate") == true
-        if (choosingDate || saved?.getBoolean("returnToDateAction") == true) overviewFocus = Design.chooseDate
         origin = saved?.getString("origin")?.let {
             Origin(PlanTab.valueOf(it), saved.getInt("originScroll"),
                 saved.getString("originDate")?.let(LocalDate::parse), saved.getString("originPage")?.let(LocalDate::parse),
-                saved.getBoolean("originChoosing"), saved.getBoolean("originMonth"))
+                saved.getBoolean("originMonth"))
         }
         expanded = saved?.getBoolean("immersive") ?: false
         restoreImmersive = lastNonConfigurationInstance as? ImmersiveSession
@@ -583,7 +567,7 @@ class Agenda : Surfaces() {
             tabs = { if (top === pages && !expanded && backTab() != null) plan.pager else null },
             backTab = { backTab() ?: PlanTab.Day },
             preview = { if (currentPage == null) previewPlan() },
-            openCalendar = { if (top === pages && !expanded && tab == PlanTab.Upcoming && monthOpen && !choosingDate) plan.scroll.strip else null },
+            openCalendar = { if (top === pages && !expanded && tab == PlanTab.Upcoming && monthOpen) plan.scroll.strip else null },
             clearPreview = { if (currentPage == null) clearPreview() },
             commit = ::back,
         )
@@ -674,15 +658,11 @@ class Agenda : Surfaces() {
         out.putString("date", app.selectedDate?.toString())
         out.putBoolean("monthOpen", monthOpen)
         out.putString("calendarPage", calendarPage?.toString())
-        out.putInt("overviewScroll", overviewScroll)
-        out.putBoolean("choosingDate", choosingDate)
-        out.putBoolean("returnToDateAction", overviewFocus == Design.chooseDate)
         origin?.let {
             out.putString("origin", it.tab.name)
             out.putInt("originScroll", it.scroll)
             out.putString("originDate", it.date?.toString())
             out.putString("originPage", it.page?.toString())
-            out.putBoolean("originChoosing", it.choosingDate)
             out.putBoolean("originMonth", it.month)
         }
         out.putBoolean("immersive", expanded && !lifting && !focusSlide.closing)
@@ -751,7 +731,7 @@ class Agenda : Surfaces() {
 
     internal fun canInstallUpdate(fromSettings: Boolean): Boolean {
         val state = app.view ?: return false
-        if (tab == PlanTab.Upcoming && (choosingDate || monthOpen) && top === pages) return false
+        if (tab == PlanTab.Upcoming && monthOpen && top === pages) return false
         if (!resumed || leaving || isFinishing || isDestroyed || isChangingConfigurations ||
             !hasWindowFocus() || !unlocked || touching || app.pendingCommands != 0 ||
             !state.isNull("session") || !state.isNull("breakPrompt") || startingTask != null ||
@@ -791,9 +771,8 @@ class Agenda : Surfaces() {
     }
 
     private fun backTab(): PlanTab? = when {
-        tab == PlanTab.Upcoming && (choosingDate || monthOpen) -> null
+        tab == PlanTab.Upcoming && monthOpen -> null
         origin != null -> origin?.tab?.takeUnless { it == tab }
-        tab == PlanTab.Upcoming && app.selectedDate != null -> null
         tab != PlanTab.Day -> PlanTab.Day
         else -> null
     }
@@ -807,8 +786,6 @@ class Agenda : Surfaces() {
         }
         if (expanded) {
             leavePage()
-        } else if (tab == PlanTab.Upcoming && choosingDate) {
-            allUpcoming()
         } else if (tab == PlanTab.Upcoming && monthOpen) {
             plan.scroll.strip?.settle(false)
             plan.scroll.scrollTo(0, 0)
@@ -818,12 +795,11 @@ class Agenda : Surfaces() {
             plan.capture.blur()
             app.selectedDate = previous.date
             calendarPage = previous.page
-            choosingDate = previous.choosingDate
             monthOpen = previous.month
+            if (previous.tab == PlanTab.Upcoming) plan.pane(previous.tab).header = null
             tab = previous.tab
             restoreScroll(previous.scroll)
-        } else if (tab == PlanTab.Upcoming && app.selectedDate != null) allUpcoming()
-        else if (tab != PlanTab.Day) showTab(PlanTab.Day)
+        } else if (tab != PlanTab.Day) showTab(PlanTab.Day)
         else moveTaskToBack(true)
     }
 
@@ -875,10 +851,6 @@ class Agenda : Surfaces() {
                 keyCode == KeyEvent.KEYCODE_N -> addTask()
                 keyCode == KeyEvent.KEYCODE_M && event.isShiftPressed -> {
                     if (tab != PlanTab.Upcoming) showTab(PlanTab.Upcoming)
-                    if (app.selectedDate == null && !choosingDate) {
-                        openDatePicker()
-                        return true
-                    }
                     plan.scroll.scrollTo(0, 0)
                     plan.scroll.strip?.settle(!monthOpen)
                 }
@@ -1016,8 +988,6 @@ class Agenda : Surfaces() {
         PlanFrame(this, plan.pager, plan.bar, plan.undo, plan.actions, plan.player, plan.dock).apply {
             plannerInsets({ plan.capture.field.hasFocus() }) { left, top, right, bottom ->
                 applyInsets(left, top, right, bottom)
-                // Adding the timer layer redispatches insets during the first drag.
-                if (showingTimer) plan.dock.alpha = plan.bar.alpha
             }
         }
 
@@ -1043,7 +1013,7 @@ class Agenda : Surfaces() {
         if (tab == destination) {
             plan.pager.reset()
             plan.pendingScroll = null
-            if (tab == PlanTab.Upcoming && (app.selectedDate != null || choosingDate)) allUpcoming()
+            if (tab == PlanTab.Upcoming) showDate(null)
             else plan.scroll.smoothScrollTo(0, 0)
             updateBack()
             return
@@ -1063,35 +1033,7 @@ class Agenda : Surfaces() {
         plan.scroll.requestLayout()
     }
 
-    private fun openDatePicker() {
-        plan.capture.blur()
-        overviewScroll = plan.current.position
-        overviewFocus = Design.chooseDate
-        choosingDate = true
-        calendarPage = null
-        monthOpen = true
-        restoreScroll(0)
-        if (!plan.scroll.isInTouchMode) plan.scroll.strip?.focusSelection()
-    }
-
-    private fun allUpcoming() {
-        origin = null
-        plan.capture.blur()
-        app.selectedDate = null
-        choosingDate = false
-        calendarPage = null
-        monthOpen = false
-        undo.visibility = View.GONE
-        restoreScroll(overviewScroll)
-        overviewFocus?.let { tag ->
-            val target = plan.current.upcoming.body.findViewWithTag<View>(tag)
-                ?: plan.current.toolbar.findViewWithTag<View>(Design.chooseDate)
-            if (!plan.scroll.isInTouchMode) target?.requestFocus()
-        }
-        overviewFocus = null
-    }
-
-    private fun location() = Origin(tab, plan.current.position, app.selectedDate, calendarPage, choosingDate, monthOpen)
+    private fun location() = Origin(tab, plan.current.position, app.selectedDate, calendarPage, monthOpen)
 
     internal fun select(value: LocalDate) {
         val source = if (tab == PlanTab.Progress) location() else null
@@ -1102,31 +1044,27 @@ class Agenda : Surfaces() {
         }
     }
 
-    private fun showDate(value: LocalDate) {
-        val previous = app.selectedDate
+    private fun showDate(selection: LocalDate?) {
+        // A re-tap on Upcoming resumes following tomorrow across midnight.
+        val value = selection ?: LocalDate.now().plusDays(1)
+        val previous = dateFor(PlanTab.Upcoming)
         val sameTab = tab == PlanTab.Upcoming
         if (previous == value && anchor == value) {
             // The cached header survives reselection, so collapse its live grid too.
             plan.pane(PlanTab.Upcoming).scroll.strip?.settle(false)
         }
-        if (previous == null && !choosingDate) {
-            val pane = plan.pane(PlanTab.Upcoming)
-            overviewScroll = pane.position
-            overviewFocus = pane.upcoming.body.findFocus()?.tag
-        }
-        choosingDate = false
         plan.capture.blur()
         tab = PlanTab.Upcoming
         folded = true
         collapsedFinishedDay = null
-        app.selectedDate = value
-        calendarPage = value
+        app.selectedDate = selection
+        calendarPage = null
         monthOpen = false
         undo.visibility = View.GONE
         restoreScroll(0)
         if (sameTab && value != previous) plan.current.day.list.apply {
             animate().cancel()
-            val direction = if ((previous == null || value > previous) == (layoutDirection == View.LAYOUT_DIRECTION_LTR)) 1 else -1
+            val direction = if ((value > previous) == (layoutDirection == View.LAYOUT_DIRECTION_LTR)) 1 else -1
             translationX = if (ValueAnimator.areAnimatorsEnabled()) direction * dp(12).toFloat() else 0f
             if (translationX != 0f) animate().translationX(0f).setDuration(Design.arrivalMs.toLong())
                 .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
@@ -1255,12 +1193,12 @@ class Agenda : Surfaces() {
 
     // Use the compact phone treatment for the shared, stationary tab header.
     private val headingSize get() = minOf(Design.dayTitle, 32)
-    private fun heading(title: String, minimumSize: Int = Design.metadata) = label(title, headingSize).apply {
+    private fun heading(title: String, size: Int = headingSize) = label(title, size).apply {
         paint.isFakeBoldText = true
         letterSpacing = -.025f
         gravity = Gravity.START or Gravity.CENTER_VERTICAL
         maxLines = 1
-        setAutoSizeTextTypeUniformWithConfiguration(minimumSize, headingSize, 1, TypedValue.COMPLEX_UNIT_SP)
+        setAutoSizeTextTypeUniformWithConfiguration(Design.metadata, size, 1, TypedValue.COMPLEX_UNIT_SP)
         ellipsize = TextUtils.TruncateAt.END
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
@@ -1280,15 +1218,14 @@ class Agenda : Surfaces() {
         val today = LocalDate.now()
         val dayTab = destination == PlanTab.Day
         val upcoming = destination == PlanTab.Upcoming
-        val showCalendar = upcoming && (choosingDate || app.selectedDate != null)
         val busy = mutableSetOf<String>()
         var count = 0
         for (task in all) {
             if (task.getBoolean("done")) continue
             val day = task.getString("day")
-            if (day.isEmpty()) count++ else if (showCalendar) busy.add(day)
+            if (day.isEmpty()) count++ else if (upcoming) busy.add(day)
         }
-        if (showCalendar) {
+        if (upcoming) {
             val series = all.filter { !it.getBoolean("done") && it.getString("repeat") != "none" }
             if (series.isNotEmpty()) {
                 val dots = Engine.run(command("occurrences").put("day", anchor.toString())
@@ -1305,8 +1242,7 @@ class Agenda : Surfaces() {
                 plan.warning.text = warning
             }
         }
-        val header = Header(destination, value, today, count, busy, if (showCalendar) anchor else null,
-            upcoming && app.selectedDate != null)
+        val header = Header(destination, value, today, count, busy, if (upcoming) anchor else null)
         if (surface.header == header) return
         val previous = surface.header
         surface.header = header
@@ -1324,14 +1260,11 @@ class Agenda : Surfaces() {
         headingArea.setPaddingRelative(dp(Design.mobileGutter), 0, 0, 0)
         if (!dayTab) {
             surface.scroll.strip = null
-            val dateAction = upcoming && app.selectedDate == null
             toolbar.add(row().apply {
                 if (compactHeight) square(pageBack(::back), Design.mobileTarget)
                 add(textRow().apply {
                     val counted = destination == PlanTab.Inbox && count > 0
-                    // Leave all three toolbar targets intact at 320dp and 2× text.
-                    val minimum = if (dateAction) 12 else Design.metadata
-                    addView(heading(destination.title, minimum).apply {
+                    addView(heading(destination.title, Design.pageTitle).apply {
                         if (counted) {
                             // Leave room for the count even with a large font or a Back button.
                             val reserved = Design.mobileTarget * (if (compactHeight) 3 else 2) +
@@ -1347,14 +1280,8 @@ class Agenda : Surfaces() {
                         }, 1f, 10)
                     }
                 }, 1f)
-                if (dateAction) {
-                    val button = if (choosingDate) iconButton(R.drawable.clear, "Cancel", action = ::allUpcoming)
-                        else iconButton(R.drawable.calendar, Design.chooseDate, action = ::openDatePicker)
-                    button.tag = Design.chooseDate
-                    square(button, Design.mobileTarget)
-                }
             })
-            if (showCalendar) calendarHeader(surface, busy, restoreDayFocus)
+            if (upcoming) calendarHeader(surface, busy, restoreDayFocus)
             return
         }
         (surface.goal.parent as? ViewGroup)?.removeView(surface.goal)
@@ -1387,8 +1314,13 @@ class Agenda : Surfaces() {
         val mode = textButton(caption, ink) {
             surface.scroll.strip?.settle(!monthOpen)
         }.apply {
+            textSize = Design.sectionTitle.toFloat()
+            val room = resources.configuration.screenWidthDp - 2 * (Design.mobileGutter + Design.mobileTarget)
+            if (paint.measureText(caption) + dp(Design.mobileIcon + 4) > dp(room)) {
+                text = page.format(DateTimeFormatter.ofPattern("MMM uuuu"))
+            }
             setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, arrow, null)
-            compoundDrawablePadding = dp(4)
+            compoundDrawablePadding = dp(2)
             gravity = Gravity.CENTER_VERTICAL or Gravity.START
             pad(0, 0)
         }
@@ -1403,14 +1335,14 @@ class Agenda : Surfaces() {
         }
         describe(monthOpen)
         headingArea.add(row().apply {
-            add(mode, 1f)
+            add(column().apply { addView(mode, LinearLayout.LayoutParams(-2, -2)) }, 1f)
             square(previous, Design.mobileTarget)
             square(next, Design.mobileTarget)
         }, endGap = Design.mobileGutter)
         val calendar = WeekStrip(this, page, busy, monthOpen, {
             monthOpen = it
             describe(it)
-        }, app.selectedDate, { date ->
+        }, dateFor(PlanTab.Upcoming), { date ->
             val focus = headingArea.findFocus()
             calendarPage = date.takeUnless { it == dateFor(PlanTab.Upcoming) }
             draw()
@@ -1422,9 +1354,8 @@ class Agenda : Surfaces() {
         next.tag = "calendar-next"
         surface.scroll.strip = calendar
         headingArea.add(calendar, endGap = Design.mobileGutter)
-        app.selectedDate?.let { day ->
-            headingArea.add(selectedDateRow(day, LocalDate.now().year, ::allUpcoming), gap = 8, endGap = Design.mobileGutter)
-        }
+        headingArea.add(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()),
+            gap = 6, endGap = Design.mobileGutter)
         if (restoreDayFocus) calendar.focusSelection()
     }
 
@@ -1650,22 +1581,11 @@ class Agenda : Surfaces() {
 
     private fun renderPane(surface: Pane, state: JSONObject, value: LocalDate, animate: Boolean) {
         val destination = surface.destination
-        if (destination == PlanTab.Upcoming) {
-            val overview = app.selectedDate == null
-            surface.day.list.visibility = if (overview) View.GONE else View.VISIBLE
-            surface.upcoming.body.visibility = if (overview && !choosingDate) View.VISIBLE else View.GONE
-        }
-        if (destination == PlanTab.Day || destination == PlanTab.Inbox ||
-            destination == PlanTab.Upcoming && app.selectedDate != null) {
-            renderDay(surface, state, destination == PlanTab.Inbox, value, animate)
+        if (destination == PlanTab.Progress) {
+            header(surface, destination, state, value, state.tasks())
+            plan.progress.value.bind()
         } else {
-            val all = state.tasks()
-            header(surface, destination, state, value, all)
-            if (destination == PlanTab.Upcoming) {
-                if (choosingDate) return
-                val active = state.optJSONObject("session")?.takeUnless { it.getBoolean("resting") }
-                surface.upcoming.bind(all, active?.optString("task")?.takeIf { it.isNotEmpty() })
-            } else plan.progress.value.bind()
+            renderDay(surface, state, destination == PlanTab.Inbox, value, animate)
         }
     }
 
@@ -1681,6 +1601,10 @@ class Agenda : Surfaces() {
         val day = if (inbox) "" else value.toString()
         val all = state.tasks()
         val planning = surface.destination == PlanTab.Upcoming
+        if (planning) {
+            val active = s?.takeUnless { it.getBoolean("resting") }?.optString("task")?.takeIf { it.isNotEmpty() }
+            surface.upcoming.bind(all, active, after = value)
+        }
         val series = if (!planning) emptyList()
             else all.filter { !it.getBoolean("done") && it.getString("repeat") != "none" }
         val repeats =
@@ -1753,7 +1677,7 @@ class Agenda : Surfaces() {
         val empty = !inbox && items.isEmpty() && (s == null || planning)
         if (empty) {
             collapsedFinishedDay = null
-            content.list.gravity = Gravity.CENTER_VERTICAL
+            content.list.gravity = if (planning) Gravity.TOP else Gravity.CENTER_VERTICAL
             val key = value to (log?.optLong("total") ?: 0L)
             if (content.emptyState == key) {
                 content.list.findViewWithTag<TextView>("day-start")?.text = startLabel()
@@ -1765,13 +1689,10 @@ class Agenda : Surfaces() {
             content.rowCache.clear()
             content.list.removeAllViews()
             if (planning) {
-                val date = value.format(DateTimeFormatter.ofPattern("MMM d"))
-                content.list.add(label("Nothing planned for $date", Design.taskTitle, muted).apply {
-                    gravity = Gravity.CENTER
-                }, gap = 16)
+                content.list.add(label("No tasks scheduled", Design.metadata, muted), gap = 8)
                 if (key.second > 0) content.list.add(label(
                     "Focused ${android.text.format.DateUtils.formatElapsedTime(key.second / 1000)}",
-                    Design.metadata, muted).apply { gravity = Gravity.CENTER }, gap = 6)
+                    Design.metadata, muted), gap = 6)
             } else content.list.add(dayState(saved = key.second), gap = if (compactHeight) 0 else 16)
         } else {
             content.emptyState = null
@@ -2004,7 +1925,11 @@ class Agenda : Surfaces() {
                             addView(Space(this@Agenda), LinearLayout.LayoutParams(0, 1, 1f))
                             square(
                                 symbol(R.drawable.chevron, muted).apply {
-                                    rotation = if (collapsed) -90f else 0f
+                                    rotation = when {
+                                        !collapsed -> 0f
+                                        resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL -> 90f
+                                        else -> -90f
+                                    }
                                 },
                                 Design.mobileIcon,
                             )
@@ -2019,7 +1944,7 @@ class Agenda : Surfaces() {
                             }
                         }
                     },
-                    gap = if (dense) 2 else if (completed) 8 else 22,
+                    gap = if (planning && list.childCount == 0) 8 else if (dense) 2 else if (completed) 8 else 22,
                 )
             if (completed && collapsed) continue
             val group = surface.sections.getOrPut(heading) { column().apply { clipChildren = false } }
@@ -2050,6 +1975,7 @@ class Agenda : Surfaces() {
             }
             if (rebuild) list.add(group, gap = when {
                 completed -> 0
+                planning && list.childCount == 0 -> 0
                 heading == Design.overdue -> if (dense) 6 else 8
                 active != null && list.childCount == 0 -> 8
                 compactHeight -> 4
@@ -2104,7 +2030,6 @@ class Agenda : Surfaces() {
             if (play == null) return
             val dense = denseRows
             val inset = if (dense) (if (feature) 5 else 1) else if (feature) 10 else 4
-            view.setPaddingRelative(dp(4), dp(inset), dp(inset), dp(inset))
             // A cached row can gain or lose Up next when a timer starts or a
             // suggestion changes. Restore every foreground on the same views.
             if (primary != (previous?.mode != null)) {
@@ -2138,6 +2063,10 @@ class Agenda : Surfaces() {
                 metadata.visibility = if (metadata.text.isBlank()) View.GONE else View.VISIBLE
             }
             bindTaskPlay(play, title.text, switching, if (primary) timing else null, dense)
+            // Keep the play axis 32dp from the end, independent of the
+            // featured touch target and vertical density.
+            val end = dp(Design.mobileTarget / 2 + Design.controlGap) - play.layoutParams.width / 2
+            view.setPaddingRelative(dp(4), dp(inset), end, dp(inset))
         }
     }
 
@@ -2157,7 +2086,7 @@ class Agenda : Surfaces() {
         }
         var metadata: TextView? = null
         val work = if (worked) label("", Design.metadata, Design.taskDetail(dark)) else null
-        val view = row().apply {
+        val view = taskLine(titleLabel).apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
             val archived = t.getString("id").startsWith("history:")
@@ -2207,15 +2136,6 @@ class Agenda : Surfaces() {
                 1f,
                 gap = 4,
             )
-            if (overdue) {
-                square(iconButton(R.drawable.schedule, "${Design.moveToToday}: $title", fg = accent) {
-                    app.scheduleToday(t) { restore ->
-                        if (app.listener === observe) notice(Design.movedToToday, "Undo") {
-                            app.send(restore)
-                        }
-                    }
-                }, Design.mobileTarget)
-            }
             if (preview)
                 add(textButton(Design.viewTask, action = ::viewSeries).apply {
                     contentDescription = "${Design.viewTask}: $title"
@@ -2224,10 +2144,17 @@ class Agenda : Surfaces() {
             else if (!done) {
                 val start = taskPlayButton({ startFocus(t) }) { quickDuration(taskId = t.getString("id"), opener = it) }
                 play = start
-                if (inbox) {
-                    val target = if (selected == LocalDate.now()) "Today"
+                if (inbox || overdue) {
+                    val target = if (overdue) null else if (selected == LocalDate.now()) "Today"
                         else selected.format(DateTimeFormatter.ofPattern("MMM d"))
-                    add(inboxActions(title, target, start) { schedule(t, selected) }, gap = 4)
+                    add(scheduleActions(title, target, start) {
+                        if (inbox) schedule(t, selected)
+                        else app.scheduleToday(t) { restore ->
+                            if (app.listener === observe) notice(Design.movedToToday, "Undo") {
+                                app.send(restore)
+                            }
+                        }
+                    }, gap = 4)
                 } else square(start, Design.mobileTarget, 4)
             }
         }
@@ -2240,7 +2167,7 @@ class Agenda : Surfaces() {
         val brief = summary.split(" · ").mapNotNull {
             when {
                 it == "Anytime" || it == "Notes" -> null
-                focusMinutes == null || it != "$estimate min" -> it
+                focusMinutes == null || it != durationText(estimate) -> it
                 focusMinutes == estimate -> null
                 else -> "$it planned"
             }
