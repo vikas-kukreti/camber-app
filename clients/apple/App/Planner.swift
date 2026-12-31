@@ -2783,6 +2783,9 @@ struct Agenda: View {
         } else if let index, key.key == .space || key.key == .return {
             let choice = choices[index]
             let task = choice.task
+            #if os(iOS)
+            if phone && destination == .day && store.undoingCompletion[task.id] == task.version { return .handled }
+            #endif
             if let day = choice.projectedDay ?? (previews.contains(task.id) ? task.day : nil) {
                 if let date = Date.localDay.date(from: day) { choose(date) }
             } else if key.key == .space { toggle(task) }
@@ -2809,7 +2812,8 @@ struct Agenda: View {
                                        log: DayLog, height: CGFloat, compact: Bool) -> some View {
         #if os(iOS)
         if phone && destination == .day {
-            TodayList(sections: sections, animate: destination == self.destination && !expanded && !reduceMotion
+            let today = store.plan.session == nil ? sections.previewingUndo(store.undoingCompletion) : sections
+            TodayList(sections: today, animate: destination == self.destination && !expanded && !reduceMotion
                       && store.plan.session == nil) { visible in
                 taskGroups(destination, visible, detail: detail, log: log, height: height, compact: compact)
             }
@@ -2912,6 +2916,9 @@ struct Agenda: View {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 let minutes = featured ? store.startLength(task) : nil
+                #if os(iOS)
+                let undoing = phone && destination == .day && store.undoingCompletion[task.id] == task.version
+                #endif
                 TaskRow(
                     task: task, preview: preview, overdue: overdue,
                     schedule: destination == .inbox ? "Today" : nil,
@@ -2941,6 +2948,7 @@ struct Agenda: View {
                     }, active: active
                 )
                 #if os(iOS)
+                .disabled(undoing).allowsHitTesting(!undoing).accessibilityHidden(undoing)
                 .modifier(RowMove(id: preview ? "preview:\(upcoming.selected ?? ""):\(task.id)" : task.id))
                 #endif
                 .id(task.agendaRowID)

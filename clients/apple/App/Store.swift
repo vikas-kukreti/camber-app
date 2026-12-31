@@ -410,6 +410,10 @@ final class Store: ObservableObject {
         var completed = false
     }
     @Published var notice: Notice?
+    #if os(iOS)
+    // Presentation only. The engine still owns completion and task versions.
+    @Published private(set) var undoingCompletion: [String: String] = [:]
+    #endif
     private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
     private var wasBackgrounded = false
     private var pathMonitor: NWPathMonitor?
@@ -715,6 +719,22 @@ final class Store: ObservableObject {
 
     func undoNotice(_ value: Notice, returnedToInbox: @escaping () -> Void = {}) {
         guard notice?.id == value.id, let task = value.undo else { return }
+        #if os(iOS)
+        if value.completed, task.done, task.repeat == "none", task.day == Date.now.day {
+            // Reverse Today on the tap, before the command queue or the plan
+            // observer responds. A rejected command must retire the preview too.
+            guard !pendingControls.contains("row:" + task.id) else { return }
+            undoingCompletion[task.id] = task.version
+            notice = nil
+            send("done", ["target": task.id, "version": task.version], success: {
+                self.undoingCompletion[task.id] = nil
+            }, failure: { message in
+                self.undoingCompletion[task.id] = nil
+                self.error = message
+            })
+            return
+        }
+        #endif
         notice = nil
         if value.completed {
             act(task.repeat == "none" ? "done" : "undoRepeat", task)
