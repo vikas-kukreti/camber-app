@@ -513,6 +513,8 @@ internal fun Agenda.formPage(
         )
     }
     page.install(content, focus)
+    // Sync credentials, task details and thoughts stay in the app.
+    if (save != null) page.addOnAttachStateChangeListener(privateContent)
     page.show()
     return page
 }

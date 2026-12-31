@@ -89,9 +89,10 @@ internal class WeekStrip(
     private var paging: ValueAnimator? = null
     private var pageFraction = 0f
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val chooseDate = with(host) {
-        textButton("Choose date", action = ::showDateList).apply {
-            leading(R.drawable.calendar, accent)
+    private val listAction: TextView = with(host) {
+        textButton("Show dates as a list", action = ::showDateList).apply {
+            leading(R.drawable.date_list, accent)
+            breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
             visibility = GONE
         }
     }
@@ -119,19 +120,26 @@ internal class WeekStrip(
         grid.addView(week(weekStart))
         viewport.addView(grid, FrameLayout.LayoutParams(-1, rowHeight * 6))
         addView(viewport, LayoutParams(-1, rowHeight))
-        addView(chooseDate, LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        addView(listAction, LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         if (open) reveal(1f)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Seven overlapping TouchDelegates would make boundary taps ambiguous.
         // Offer the same dates as full-width rows when each cell gets less than 48dp.
-        chooseDate.visibility = if (MeasureSpec.getSize(widthMeasureSpec) < 7 * rowHeight) VISIBLE else GONE
+        listAction.visibility = if (MeasureSpec.getSize(widthMeasureSpec) < 7 * rowHeight) VISIBLE else GONE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
     private fun showDateList() {
-        val sheet = ActionSheet(host, "Choose date")
+        val sheet = ActionSheet(host, Design.chooseDate)
+        // The page stack restores the original keyboard and TalkBack focus.
+        // A touch opener may have had no keyboard focus before a key dismissal.
+        val closed = sheet.onClosed
+        sheet.onClosed = {
+            closed()
+            if (listAction.isShown && !isInTouchMode && !listAction.isFocused) listAction.requestFocus()
+        }
         val start = if (expanded) first else weekStart
         repeat(if (expanded) 42 else 7) { index ->
             val day = start.plusDays(index.toLong())

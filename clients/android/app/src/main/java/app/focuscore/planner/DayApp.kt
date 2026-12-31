@@ -72,6 +72,8 @@ class DayApp : Application() {
     internal val quiet by lazy { QuietFocus(this) }
     internal val syncRecovery by lazy { SyncRecovery(this) }
     private val io = Executors.newSingleThreadExecutor()
+    internal var pendingCommands = 0
+        private set
     var view: JSONObject? = null
     var listener: ((JSONObject) -> Unit)? = null
     internal var lockListener: ((JSONObject) -> Unit)? = null
@@ -156,9 +158,11 @@ class DayApp : Application() {
     // The observer can publish a later edit before the command callback runs.
     // Only the version returned by our own write can authorize its Undo.
     internal fun sendResult(cmd: JSONObject, failure: (String) -> Unit = ::message, success: (JSONObject) -> Unit) {
+        pendingCommands++
         io.execute {
             val result = Engine.run(cmd)
             main.post {
+                pendingCommands--
                 if (result.has("error")) {
                     failure(result.getString("error"))
                 } else {

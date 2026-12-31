@@ -15,7 +15,10 @@ class ComponentTests(unittest.TestCase):
     def test_sidebar_widths_and_player_clearance(self):
         m = design.component_metrics(self.spec)
         sizes = ("railWidth", "sidebarWidth", "sidebarMediumWidth", "sidebarWideWidth")
-        self.assertEqual([m[k] for k in sizes], [106, 187, 221, 240])
+        self.assertEqual([m[k] for k in sizes], [80, 187, 221, 240])
+        self.assertGreaterEqual(m["railWidth"] - 2 * m["railInset"], m["desktopTarget"])
+        # The icon rail leaves 448 units for tasks at the minimum Mac width.
+        self.assertEqual(560 - m["railWidth"] - 2 * 16, 448)
         # Switching from icons to labels should still leave room for the
         # one-line player. The labelled pane has a 20-unit gutter per side.
         pane = m["sidebarThreshold"] - m["sidebarWidth"] - 2 * 20
@@ -25,6 +28,7 @@ class ComponentTests(unittest.TestCase):
     def test_invalid_layouts_are_rejected(self):
         for family, key, value in [
             ("backdrop", "barCanvasPercent", 100),
+            ("backdrop", "headerCanvasPercent", 100),
             ("sidebar", "railInset", 40),
             ("sidebar", "sidebarMediumWidth", 170),
             ("sidebar", "sidebarItemGap", -1),
@@ -45,8 +49,14 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(choices["breakPresets"], [0, 5, 10])
 
     def test_bar_canvas_layer(self):
-        self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 50)
+        self.assertEqual(self.spec["components"]["backdrop"]["headerCanvasPercent"], 50)
+        self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 25)
         self.assertEqual(self.spec["palette"]["canvas"], ["#FFFFFF", "#000000"])
+
+    def test_desktop_toolbar_type(self):
+        sizes = self.spec["metrics"]
+        self.assertEqual((sizes["desktopHeadingSize"], sizes["metadata"]), (24, 14))
+        self.assertLess(sizes["desktopHeadingSize"], sizes["pageTitle"])
 
     def test_immersive_timer_positions(self):
         focus = self.spec["focus"]

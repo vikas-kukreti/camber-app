@@ -6,6 +6,8 @@ import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
 import org.json.JSONObject
@@ -64,6 +66,98 @@ class ComponentsTest {
                 assertEquals("Up next · 25m", upNext.text.toString())
                 assertEquals("Dec 27, 2026 – Jan 2, 2027", range.text.toString())
                 assertEquals(1, range.lineCount)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun upcomingHeadingWrapsTheWholeNewYearDateAndKeepsOneTarget() {
+        val original = RuntimeEnvironment.getFontScale()
+        val tomorrow = LocalDate.of(2027, 1, 1)
+        val task = JSONObject().put("id", "read").put("version", "1").put("title", "Read a chapter")
+            .put("day", tomorrow.toString()).put("done", false).put("repeat", "none").put("minutes", 0)
+        try {
+            for (scale in listOf(1f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                var opened: LocalDate? = null
+                val list = UpcomingList(host) { date, id ->
+                    assertEquals(null, id)
+                    opened = date
+                }
+                list.bind(listOf(task), today = tomorrow.minusDays(1))
+                val row = list.body.findViewWithTag<LinearLayout>("tomorrow")
+                val label = row.getChildAt(0) as TextView
+                val chevron = row.getChildAt(1) as ImageView
+                for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                    list.body.layoutDirection = direction
+                    for (width in listOf(320, 480, 320)) {
+                        val slot = host.dp(width - 2 * Design.mobileGutter)
+                        list.body.place(slot)
+                        val dateLine = if (width == 320 && scale == 2f) 1 else 0
+                        val layout = label.layout
+                        assertEquals(dateLine + 1, label.lineCount)
+                        assertEquals(dateLine, layout.getLineForOffset(label.text.indexOf("Jan")))
+                        assertEquals(dateLine, layout.getLineForOffset(label.length() - 1))
+                        assertEquals(0, layout.getEllipsisCount(dateLine))
+                        assertTrue(layout.getLineMax(dateLine) <= layout.width + 1)
+                        assertTrue(layout.height <= label.height && label.bottom <= row.height)
+                        assertEquals(slot, row.width)
+                        assertTrue(row.height >= host.dp(Design.mobileTarget))
+                        assertTrue(row.isClickable && row.isFocusable && row.isAccessibilityHeading)
+                        assertEquals(Button::class.java.name, row.createAccessibilityNodeInfo().className)
+                        assertEquals("Open Tomorrow, Jan 1, 2027, 1 task", row.contentDescription)
+                        assertEquals(host.dp(Design.mobileIcon), chevron.width)
+                        assertTrue(chevron.drawable != null && !chevron.isClickable && !chevron.isFocusable)
+                        assertTrue(chevron.left >= label.right || chevron.right <= label.left)
+                        assertTrue(kotlin.math.abs(chevron.top + chevron.bottom - row.height) <= 1)
+                    }
+                }
+                row.performClick()
+                assertEquals(tomorrow, opened)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun dateListActionWrapsBelowTheGridUntilEachDayHasAFullTarget() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            for (scale in listOf(1f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                for (open in listOf(false, true)) {
+                    val strip = WeekStrip(host, LocalDate.of(2027, 1, 1), emptySet(), open, {}, null, {}) {}
+                    val button = strip.getChildAt(strip.childCount - 1) as TextView
+                    for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                        strip.layoutDirection = direction
+                        strip.place(host.dp(320 - 2 * Design.mobileGutter))
+                        assertEquals(View.VISIBLE, button.visibility)
+                        assertEquals("Show dates as a list", button.text.toString())
+                        assertEquals(Button::class.java.name, button.createAccessibilityNodeInfo().className)
+                        assertTrue(button.isClickable && button.isFocusable)
+                        assertTrue(button.width >= host.dp(48) && button.height >= host.dp(48))
+                        assertTrue(button.top >= strip.getChildAt(1).bottom && button.bottom <= strip.height)
+                        assertEquals(host.dp(Design.mobileIcon), button.compoundDrawablesRelative[0]!!.intrinsicWidth)
+                        assertEquals(if (scale == 2f) 2 else 1, button.lineCount)
+                        assertEquals(button.length(), button.layout.getLineEnd(button.lineCount - 1))
+                        assertTrue(button.layout.height <= button.height - button.paddingTop - button.paddingBottom)
+                        for (line in 0 until button.lineCount) {
+                            assertEquals(0, button.layout.getEllipsisCount(line))
+                            assertTrue(button.layout.getLineMax(line) <= button.layout.width + 1)
+                        }
+                        strip.place(7 * host.dp(Design.mobileTarget))
+                        assertEquals(View.GONE, button.visibility)
+                    }
+                }
             }
         } finally {
             RuntimeEnvironment.setFontScale(original)

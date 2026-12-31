@@ -35,6 +35,9 @@ class LockedTimer : Surfaces() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // This activity shares Agenda's task but owns the keyguard window.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (Build.VERSION.SDK_INT < 27) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         // Android may not dispatch another inset event after pause or resume
