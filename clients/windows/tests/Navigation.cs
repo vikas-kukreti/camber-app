@@ -3,6 +3,7 @@
 #:include ../Design.cs
 #:include ../FocusPlan.cs
 #:include ../TaskContent.cs
+#:include ../ComposerSchedule.cs
 #:include ../Components/WorkspaceLayout.cs
 #:include ../Components/ImmersiveLayout.cs
 
@@ -52,6 +53,21 @@ Check(TaskContent.CaptureSubtasks("  Review  \r\n \r\nReply\n").SequenceEqual(
     [new Subtask("Review", false), new Subtask("Reply", false)]), "Composer preserves one unchecked step per nonempty line");
 Check(TaskContent.CaptureSubtasks(string.Concat(Enumerable.Repeat("Item\r\n", 65))).Length > TaskContent.MaxSubtasks,
     "Retain all entered steps for validation instead of truncating them");
+Check(ComposerSchedule.Read("", "25", "none").Preview == "", "An estimate alone keeps the resting card compact");
+var briefing = ComposerSchedule.Read("09:00", "", "daily");
+Check(briefing.Minute == 540 && briefing.Preview == "09:00 · Daily", "Preview a parsed recurring task");
+Check(ComposerSchedule.Read("9:00", "15", "daily").Preview == "09:00–09:15 · Daily",
+    "Preview edits using the same clock and estimate used to save");
+Check(ComposerSchedule.Read("", "", "weekdays").Preview == "Weekdays", "Repeat without a time");
+Check(ComposerSchedule.Read("00:00", "", "none").Preview == "00:00", "Midnight is a time");
+Check(ComposerSchedule.Read("23:50", "25", "weekly").Preview == "23:50–00:15 next day · Weekly",
+    "Preview an overnight interval");
+Check(ComposerSchedule.Read("09:30", "1440", "none").Preview == "09:30–09:30 next day",
+    "Allow a full-day estimate");
+Check(ComposerSchedule.Read("25:30", "", "none").InvalidTime &&
+    ComposerSchedule.Read("09:00:12", "", "none").InvalidTime, "Reject invalid times and seconds that would be lost");
+foreach (var invalid in new[] { "0", "-1", "1441", "1.5", "abc" })
+    Check(ComposerSchedule.Read("09:00", invalid, "none").Minutes < 0, "Block invalid estimates");
 Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
 Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
 foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),

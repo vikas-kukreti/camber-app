@@ -38,9 +38,9 @@ p.write_text(t[:t.index('    static bool SystemDark')] + '''    internal static 
 ''' + t[t.index('    internal static bool Dark'):].replace('static double ReadScale() =>','internal static double fixtureScale=1; static double ReadScale()=>fixtureScale; static double SystemScale()=>'))
 p=src/'PlanBackdrop.cs'
 t=p.read_text()
-p.write_text((t[:t.index('            accelerated = RenderCapability')]+'''            accelerated = true;
-            enabled = !fixtureOpaque && !SystemParameters.HighContrast;
-'''+t[t.index('            SidebarMaterial(enabled);'):]).replace('Action? refreshBackdrop;', 'bool fixtureOpaque; Action? refreshBackdrop;'))
+p.write_text((t[:t.index('            accelerated = RenderCapability')]+'''            accelerated = !fixtureSoftware;
+            enabled = accelerated && !fixtureOpaque && !SystemParameters.HighContrast;
+'''+t[t.index('            SidebarMaterial(enabled);'):]).replace('Action? refreshBackdrop;', 'bool fixtureOpaque,fixtureSoftware; Action? refreshBackdrop;'))
 for name in ['Program.cs','SlideWindow.cs','TimerTransition.cs','Components/Layout.cs','Components/Navigation.cs','ImmersiveWindow.cs']:
     p=src/name
     p.write_text(p.read_text().replace('SystemParameters.ClientAreaAnimation','Planner.Components.Theme.fixtureMotion'))

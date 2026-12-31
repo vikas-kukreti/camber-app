@@ -254,7 +254,15 @@
                 foreach(var c in tint)c.Opacity=c==tint[0] ? .5 : .25;
                 fixtureOpaque=true;ApplyAppearance();await Task.Delay(100);
                 Check(tint.All(c=>!c.IsVisible)&&CaptureFill.Opacity==1,"opaque");Snap(key+"-opaque");
-                fixtureOpaque=false;ApplyAppearance();await Task.Delay(120);
+                fixtureOpaque=false;
+                if(key.StartsWith("player-notice")){
+                    fixtureSoftware=true;ApplyAppearance();await Task.Delay(150);
+                    var raw=(VisualBrush)((Border)clips[1].Children[0]).Background;
+                    Log($"Software {key}: tier {RenderCapability.Tier>>16} raw={raw.Visual!=null} controls={playerField.Opacity} {NoticeFill.Opacity}");
+                    Check(raw.Visual!=null&&playerField.Opacity==1&&NoticeFill.Opacity==1&&tint.All(c=>!c.IsVisible),"software projection");
+                    Snap(key+"-software");fixtureSoftware=false;
+                }
+                ApplyAppearance();await Task.Delay(120);
                 Check(tint.All(c=>c.IsVisible)&&CaptureFill.Opacity==.6,"restore");Snap(key+"-restored");
                 foreach(var tx in labels)
                     Log($"  {ContentText(tx)} {Box(tx)} {tx.Foreground}");
@@ -290,6 +298,12 @@
             var newTask=state!["tasks"]!.AsArray().OfType<JsonNode>().Single(v=>v["title"]!.ToString()=="Review the launch plan");
             Check(newTask["subtasks"]!.AsArray().Count==2&&(int)newTask["minutes"]! ==45&&newTask["notes"]!.ToString()=="Notes for review","saved draft fields");
             DismissNotice();
+            KeyStroke(0x4e,true);await Task.Delay(250);
+            Check(capturePanel.IsVisible&&captureTitle.IsKeyboardFocused,"Ctrl+N");
+            captureTitle.Text="Read the briefing at 9am daily";await Task.Delay(170);
+            LogComposer("schedule");
+            Check(captureTime.Text=="09:00"&&captureRepeat.SelectedValue?.ToString()=="daily"&&captureCard.ActualHeight>114,"preview schedule");
+            captureTitle.Clear();Escape();await Task.Delay(120);
             await Resize(564,1,490);Click(addTask!);await Task.Delay(250);LogComposer("narrow");
             await Resize(564,2.25,650);await Task.Delay(140);LogComposer("enlarged");
             Click(ActionNamed("Details"));await Task.Delay(240);LogComposer("enlarged-details");

@@ -75,7 +75,9 @@ sealed partial class Agenda
             {
                 bool overlaps = bar == top ? scroll.VerticalOffset > 0 :
                     scroll.VerticalOffset < scroll.ScrollableHeight;
-                if (!accelerated || (!enabled && bar == top) || !overlaps || clip.ActualHeight == 0 || !content.IsVisible ||
+                // The bottom gaps use a plain VisualBrush even on tier zero.
+                // Only the header has no visible list when blur is disabled.
+                if ((!enabled && bar == top) || !overlaps || clip.ActualHeight == 0 || !content.IsVisible ||
                     VisualTreeHelper.GetParent(content) is not UIElement host)
                 {
                     brush.Visual = null;

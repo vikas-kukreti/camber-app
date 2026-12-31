@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -33,6 +34,7 @@ sealed partial class Agenda
     readonly DatePicker capturePicker = new();
     readonly ComboBox captureRepeat = new();
     readonly TextBox captureTime = new(), captureMinutes = new(), captureNotes = new(), captureSteps = new();
+    readonly TextBlock captureSchedule = Text("", Design.Metadata, Muted);
     readonly TextBlock captureError = Text("", Design.Metadata, Danger);
     readonly Dictionary<CaptureOption, (ComposerChip Chip, StackPanel Panel)> captureOptions = new();
     readonly Dictionary<int, ComposerChip> minuteChips = new();
@@ -74,6 +76,11 @@ sealed partial class Agenda
         form.Children.Add(ComposerTitle(captureTitle, () => QuickAdd(false)));
         var options = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
         form.Children.Add(options);
+        captureSchedule.Visibility = Visibility.Collapsed;
+        captureSchedule.Margin = new Thickness(0, 0, 7, 0);
+        AutomationProperties.SetAutomationId(captureSchedule, "composerSchedule");
+        AutomationProperties.SetLiveSetting(captureSchedule, AutomationLiveSetting.Polite);
+        form.Children.Add(captureSchedule);
         AutomationProperties.SetLiveSetting(captureError, AutomationLiveSetting.Assertive);
         captureError.Visibility = Visibility.Collapsed;
         form.Children.Add(captureError);
@@ -263,13 +270,16 @@ sealed partial class Agenda
         else if (option == CaptureOption.Details) captureNotes.Focus();
     }
 
+    ComposerSchedule CurrentSchedule() => ComposerSchedule.Read(captureTime.Text, captureMinutes.Text,
+        captureRepeat.SelectedValue?.ToString() ?? "none");
+
     void RefreshChips()
     {
         var day = capturePicker.SelectedDate;
         var label = day == null ? Design.Inbox : day == DateTime.Today ? "Today" :
             day == DateTime.Today.AddDays(1) ? "Tomorrow" : day.Value.ToString("MMM d, yyyy");
-        var minutes = int.TryParse(captureMinutes.Text, out var n) && n is >= 1 and <= 1440 ? n :
-            string.IsNullOrWhiteSpace(captureMinutes.Text) ? 0 : -1;
+        var schedule = CurrentSchedule();
+        var minutes = schedule.Minutes;
         foreach (var (name, chip) in dayChips) chip.Update(label == name);
         foreach (var (value, chip) in minuteChips) chip.Update(minutes == value);
         foreach (var (key, value) in captureOptions)
@@ -282,6 +292,14 @@ sealed partial class Agenda
             };
             value.Chip.Update(activeOption == key, text, activeOption == key ? "Expanded" : "Collapsed");
         }
+        var preview = schedule.Preview;
+        if (captureSchedule.Text == preview) return;
+        captureSchedule.Text = preview;
+        captureSchedule.Visibility = preview.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetItemStatus(captureTitle, preview);
+        AutomationProperties.SetHelpText(captureOptions[CaptureOption.Date].Chip, preview);
+        if (captureSchedule.IsVisible && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(captureSchedule)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     void LoadCapture(Draft draft)
@@ -371,19 +389,12 @@ sealed partial class Agenda
             return;
         }
         var date = capturePicker.SelectedDate;
-        var start = captureTime.Text.Trim();
-        int? minute = null;
-        if (start.Length > 0)
-        {
-            if (!TimeOnly.TryParse(start, out var time))
-            { CaptureInvalid(captureTime, "Enter a start time like 09:30.", CaptureOption.Date); return; }
-            minute = time.Hour * 60 + time.Minute;
-        }
-        if (!date.HasValue && (minute.HasValue || captureRepeat.SelectedIndex > 0))
+        var (minute, minutes, repeat, invalidTime) = CurrentSchedule();
+        if (invalidTime)
+        { CaptureInvalid(captureTime, "Enter a start time like 09:30.", CaptureOption.Date); return; }
+        if (!date.HasValue && (minute.HasValue || repeat != "none"))
         { CaptureInvalid(capturePicker, "Choose a date for a time or repeat.", CaptureOption.Date); return; }
-        int minutes = 0;
-        if (!string.IsNullOrWhiteSpace(captureMinutes.Text) &&
-            (!int.TryParse(captureMinutes.Text, out minutes) || minutes is < 1 or > 1440))
+        if (minutes < 0)
         { CaptureInvalid(captureMinutes, Design.DurationRange, CaptureOption.Estimate); return; }
         var notes = TaskContent.CleanNotes(captureNotes.Text);
         if (TaskContent.NotesTooLong(notes))
@@ -397,7 +408,7 @@ sealed partial class Agenda
             $"“{title}” will be scheduled for {date:D}.", Design.AddTask, Design.KeepEditing))
         { SetOption(CaptureOption.Date); capturePicker.Focus(); return; }
         var destination = date.HasValue ? DayKey(date.Value) : "";
-        var task = new { title, day = destination, minute, minutes, repeat = captureRepeat.SelectedValue ?? "none", notes, subtasks };
+        var task = new { title, day = destination, minute, minutes, repeat, notes, subtasks };
         adding = true;
         captureCard.IsEnabled = false;
         JsonNode result;
