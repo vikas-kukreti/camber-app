@@ -163,6 +163,52 @@ class ComponentsTest {
     }
 
     @Test
+    @Config(application = android.app.Application::class, qualifiers = "w320dp-h700dp-night-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enlargedMetadataWrapsAtPhrasesAndPreservesTheSpokenDateAndColor() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            val host = Robolectric.buildActivity(Agenda::class.java).get()
+            val spoken = "Overdue · Dec 30, 2026 · 1 hr · Daily"
+            val summary = android.text.SpannableString("Yesterday · 1 hr · Daily").apply {
+                setSpan(android.text.style.ForegroundColorSpan(host.danger), 0, "Yesterday".length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val metadata = TaskMetadata(host).apply { contentDescription = spoken }
+            val slot = host.column().apply { addView(metadata, LinearLayout.LayoutParams(-1, -2)) }
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                slot.layoutDirection = direction
+                metadata.bind(summary)
+                for (width in listOf(164, 420, 164)) {
+                    slot.place(host.dp(width))
+                    val expected = if (width == 164) "Yesterday\n1 hr · Daily" else summary.toString()
+                    assertEquals(expected, metadata.text.toString())
+                    assertEquals(expected.lines().size, metadata.lineCount)
+                    assertEquals(spoken, metadata.contentDescription)
+                    val styled = metadata.text as android.text.Spanned
+                    val span = styled.getSpans(0, styled.length, android.text.style.ForegroundColorSpan::class.java).single()
+                    assertEquals(host.danger, span.foregroundColor)
+                    assertEquals("Yesterday".length, styled.getSpanEnd(span))
+                    assertTrue(metadata.layout.height <= metadata.height)
+                }
+                metadata.bind("1 hr 45 min planned · Daily")
+                slot.place(host.dp(116))
+                val layout = metadata.layout
+                val lines = (0 until layout.lineCount).map { line ->
+                    assertEquals(0, layout.getEllipsisCount(line))
+                    assertTrue(layout.getLineMax(line) <= layout.width + 1)
+                    metadata.text.substring(layout.getLineStart(line), layout.getLineEnd(line)).trim().replace('\u00a0', ' ')
+                }
+                assertTrue(lines.any { "1 hr" in it } && lines.any { "45 min" in it })
+                assertTrue(lines.none { it.startsWith('·') || it.endsWith('·') })
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
     @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun featuredTaskHistoryWrapsAsAWholeAndKeepsBothAccessibleReadings() {

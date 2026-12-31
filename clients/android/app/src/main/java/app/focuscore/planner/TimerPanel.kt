@@ -240,6 +240,8 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         }
         travel.measure()
         var detailOffset = 0f
+        var actionTop = Float.POSITIVE_INFINITY
+        var expandedActionTop = Float.POSITIVE_INFINITY
         for (key in parts) {
             val target = findViewWithTag<View>(key) ?: continue
             val source = player.findViewWithTag<View>(key) ?: continue
@@ -256,6 +258,14 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
             if (key == TimerAction.Finish) cy -= travel.lift
             val stretch = if (key is TimerAction) travel.spread else travel.readout
             val cx = mix(a.exactCenterX() + dx, b.exactCenterX(), stretch)
+            if (key is TimerAction) {
+                // The stacked controls separate before they widen. Use their actual
+                // moving tops, even when the expanded footer scrolls off screen.
+                val h = if (target is SymbolButton) mix(source.height.toFloat(), target.height.toFloat(), stretch)
+                    else target.height.toFloat()
+                actionTop = minOf(actionTop, cy - h * .5f)
+                expandedActionTop = minOf(expandedActionTop, b.top.toFloat())
+            }
             if (target is SymbolButton) {
                 canvas.button(source, target, cx, cy, stretch)
                 continue
@@ -322,8 +332,18 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
             collectDetails(this)
             for (detail in details) {
                 bounds(this, detail, b)
-                val enter = range(.55f, .45f)
-                val offset = if (detail.tag == "session-header") -host.dp(8) * (1f - enter) else detailOffset
+                var enter = range(.55f, .45f)
+                val header = detail.tag == "session-header"
+                val offset = if (header) -host.dp(8) * (1f - enter) else detailOffset
+                // Fade each whole caption only once it clears the controls. Limit the
+                // fade distance to the final gap so even short layouts settle fully.
+                // In landscape the controls can sit beside the caption instead.
+                val finalGap = expandedActionTop - b.bottom
+                val gap = host.dp(Design.controlGap).toFloat()
+                if (!header && finalGap > gap) {
+                    val fade = minOf(host.dp(24).toFloat(), finalGap - gap)
+                    enter *= smooth((actionTop - (b.bottom + offset) - gap) / fade)
+                }
                 canvas.part(detail, b.left.toFloat(), b.top + offset, 1f, 1f, enter * detail.alpha)
             }
             details.clear()

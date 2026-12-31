@@ -2028,7 +2028,7 @@ class Agenda : Surfaces() {
 
     private inner class TaskRow(
         val view: ViewGroup, val task: JSONObject, val title: TextView, val caption: PairedCaption,
-        val play: ImageButton?, val work: TextView?, val metadata: TextView?,
+        val play: ImageButton?, val work: TextView?, val metadata: TaskMetadata?,
         val completion: CompletionButton?, val resume: TextView?,
     ) {
         private var style: RowStyle? = null
@@ -2102,25 +2102,26 @@ class Agenda : Surfaces() {
             setPadding(0, 0, 0, dp(if (compactHeight) 2 else 4))
             visibility = View.GONE
         }
-        var metadata: TextView? = null
+        var metadata: TaskMetadata? = null
         val work = if (worked) label("", Design.metadata, Design.taskDetail(dark)) else null
         val view = taskLine(titleLabel).apply {
             tag = t.getString("id")
             val done = t.getBoolean("done")
             val archived = t.getString("id").startsWith("history:")
-            fun viewSeries() = select(LocalDate.parse(t.getString("day")))
+            val overdue = !inbox && !done && !preview && t.getString("day") < selected.toString()
+            val details = if (done) "" else taskDetails(t, overdue, preview)
             pad(4, 4)
-            val toggle = if (preview)
-                iconButton(R.drawable.repeat, "View next open $title", fg = muted, action = ::viewSeries)
-            else CompletionButton(this@Agenda, title, done) {
+            val toggle = if (preview) {
+                contentDescription = "View next open task: $title, $details"
+                actionTarget(radius = Design.rowOuter) { select(LocalDate.parse(t.getString("day"))) }
+                symbol(R.drawable.repeat, muted).apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }
+            } else CompletionButton(this@Agenda, title, done) {
                 if (done) confirmReopen(t) else complete(t)
             }.also { completion = it }
             square(toggle, Design.mobileTarget)
-            val overdue = !inbox && !done && !preview && t.getString("day") < selected.toString()
             add(
                 taskBody(title, preview, denseRows) {
-                    if (preview) viewSeries()
-                    else if (!archived) edit(t)
+                    if (!archived) edit(t)
                     else series(t)?.let { edit(it) } ?: notice("This series is no longer available.")
                 }.apply {
                     add(caption)
@@ -2142,14 +2143,12 @@ class Agenda : Surfaces() {
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                         }, gap = 4)
-                        val info = label("", Design.metadata, Design.taskDetail(dark))
-                        info.showDetails(taskDetails(t, overdue, preview), t, overdueOn = if (overdue) selected else null,
-                            commonRepeat = commonRepeat)
+                        val info = TaskMetadata(this@Agenda)
+                        info.showDetails(details, t, overdueOn = if (overdue) selected else null, commonRepeat = commonRepeat)
+                        if (preview) info.contentDescription = null
                         if (info.text.isNotBlank()) {
                             metadata = info
                             add(if (work == null) info else TaskHistory(this@Agenda, info, work), gap = 4)
-                        } else if (preview) {
-                            contentDescription = "$title, ${info.contentDescription}"
                         }
                     }
                     if (work != null && metadata == null) add(work, gap = 4)
@@ -2157,10 +2156,9 @@ class Agenda : Surfaces() {
                 1f,
                 gap = 4,
             )
-            if (preview)
-                square(navigationButton("${Design.viewTask}: $title", forward = true, tint = muted,
-                    action = ::viewSeries), Design.mobileTarget, 4)
-            else if (!done) {
+            if (preview) {
+                square(disclosure().apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }, Design.mobileTarget, 4)
+            } else if (!done) {
                 val start = taskPlayButton({ startFocus(t) }) { quickDuration(taskId = t.getString("id"), opener = it) }
                 play = start
                 if (inbox || overdue) {
@@ -2180,8 +2178,8 @@ class Agenda : Surfaces() {
         return TaskRow(view, t, titleLabel, caption, play, work, metadata, completion, resume)
     }
 
-    private fun TextView.showDetails(summary: String, task: JSONObject, focusMinutes: Int? = null,
-                                     overdueOn: LocalDate? = null, commonRepeat: String? = null) {
+    private fun TaskMetadata.showDetails(summary: String, task: JSONObject, focusMinutes: Int? = null,
+                                         overdueOn: LocalDate? = null, commonRepeat: String? = null) {
         val estimate = task.optInt("minutes")
         val brief = summary.split(" · ").mapNotNull {
             when {
@@ -2195,7 +2193,7 @@ class Agenda : Surfaces() {
         contentDescription = if (overdueOn == null) summary else "${Design.overdue} · $summary"
         val hasNotes = task.optString("notes").isNotBlank()
         if (overdueOn == null && !hasNotes) {
-            text = brief
+            bind(brief)
             return
         }
         val line = SpannableStringBuilder(brief)
@@ -2218,7 +2216,7 @@ class Agenda : Surfaces() {
             line.append("\uFFFC")
             line.setSpan(ImageSpan(note, align), line.length - 1, line.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        text = line
+        bind(line)
     }
 
     private fun requestReminderAlerts(state: JSONObject) {
