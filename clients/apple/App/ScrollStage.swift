@@ -40,7 +40,7 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
             content.background {
-                if opaque || contrast == .increased {
+                if opaque || contrast == .increased || ProcessInfo.processInfo.environment["OPAQUE"] == "1" {
                     shape.fill(color)
                 } else {
                     shape.fill(.thinMaterial)
@@ -75,7 +75,7 @@ struct FloatingPlanSurface: View {
     #else
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
-    private var solid: Bool { opaque || contrast == .increased }
+    private var solid: Bool { opaque || contrast == .increased || ProcessInfo.processInfo.environment["OPAQUE"] == "1" }
     #endif
 
     var body: some View {
@@ -143,7 +143,7 @@ struct FloatingPlanSurface: View {
         }
 
         @ViewBuilder private var backdrop: some View {
-            if opaque || contrast == .increased {
+            if opaque || contrast == .increased || ProcessInfo.processInfo.environment["OPAQUE"] == "1" {
                 Design.canvas(scheme)
             } else {
                 // SwiftUI's live material shifts the canvas to ~32/255 or
@@ -156,7 +156,7 @@ struct FloatingPlanSurface: View {
                     .saturation(0.55)
                     .brightness(scheme == .dark ? shift - 0.125 : 0.04 - shift)
                     .contrast(gain)
-                    .overlay { BarCanvas() }
+                    .overlay { if ProcessInfo.processInfo.environment["CLEAR"] != "1" { BarCanvas() } }
             }
         }
 

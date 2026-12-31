@@ -110,7 +110,9 @@ struct PlannerApp: App {
                     .frame(width: ProcessInfo.processInfo.environment["TEST_IMMERSIVE"] == nil ? 320 : nil, height: enlarged ? 568 : nil)
                     .dynamicTypeSize(enlarged ? .accessibility3 : .large)
                 #else
+                let narrow = ProcessInfo.processInfo.environment["NARROW"] == "1"
                 MobileAgenda(store: store)
+                    .frame(width: narrow ? 320 : nil, height: narrow ? 568 : nil)
                     .task { await PreviewUpdates.check() }
                 #endif
             }.onChange(of: phase) { _, newPhase in
@@ -885,7 +887,7 @@ struct Agenda: View {
     #endif
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let reduceMotion = ProcessInfo.processInfo.environment["FIXTURE"] == "reduced"
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var upcoming = UpcomingCalendar()
     @State private var overviewPull = CalendarPull()
@@ -1469,6 +1471,164 @@ struct Agenda: View {
 
     private var plan: some View {
         planLayers
+
+        .task {
+            let key = ProcessInfo.processInfo.environment["FIXTURE"] ?? "today"
+            if key == "seed" {
+                let today = Date.now
+                let late = Calendar.current.date(byAdding: .day, value: -1, to: today)!
+                let next = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+                store.save(Item(title: "Write the project brief", day: today.day, minutes: 25)) {}
+                store.save(Item(title: "Review the proposal", day: late.day, minutes: 30)) {}
+                store.save(Item(title: "Team meeting", day: today.day, minute: 720, minutes: 45)) {}
+                store.save(Item(title: "Read a chapter", day: today.day, repeat: "daily")) {}
+                store.save(Item(title: "Plan the workshop", day: next.day)) {}
+                store.save(Item(title: "Book train tickets")) {}
+                store.send("goal", ["minutes":60])
+                for name in ["Water the plants", "Book tickets", "Call the print shop", "Check the mail", "Go for a walk", "Organize photos", "Pack for the weekend", "Pick up groceries", "Plan the team workshop", "Plan tomorrow", "Read the proposal", "Send a note", "Walk the dog", "Look at the designs", "Finish the report", "Make dinner", "Schedule the review", "Read a book", "Budget for next week", "Update board", "Lunch", "Clean the desk"] {
+                    store.save(Item(title: name, day: today.day)) {
+                        if name == "Clean the desk" && store.plan.tasks.count >= 28 {
+                            try! Data("seeded".utf8).write(to: URL.documentsDirectory.appendingPathComponent("ready"))
+                        }
+                    }
+                }
+            } else if key == "progress" || key == "filtered" { destination = .progress }
+            else if key == "upcoming" { destination = .upcoming }
+            else if key == "detail" { choose(UpcomingCalendar.tomorrow()) }
+            else if key == "month" { destination = .upcoming; overviewPull.toggle(reduced: true) }
+            else if key == "inbox" { destination = .inbox }
+            else if ["swipe","jump","reverse","jumpStart","jumpEnd","cancel"].contains(key) {
+                try? await Task.sleep(for: .milliseconds(1300))
+                tabDrag.begin()
+                let amount: CGFloat = key == "jumpStart" ? 0.20 : (key == "jump" || key == "swipe" ? 0.50 : 0.80)
+                tabDrag.drag(to: key == "swipe" ? .inbox : .progress, fraction: amount)
+                if key == "reverse" || key == "cancel" {
+                    tabDrag.begin()
+                    tabDrag.drag(by: -0.60)
+                    precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
+                    if key == "cancel" { tabDrag.settle(.day, animated: true) }
+                }
+            } else if ["lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
+                destination = .upcoming
+                try? await Task.sleep(for: .milliseconds(1300))
+                if let id = store.plan.session?.id {
+                    player.begin(id)
+                    let span = player.compact.minY - player.canvas.minY
+                    if key == "lower" { player.drag(up: span * 0.85) }
+                    let samples: [String: CGFloat] = ["initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
+                    player.drag(up: span * (samples[key] ?? 0.50))
+                }
+            } else if key == "scrolled" || key == "opaque" || key == "header" || key.hasPrefix("today-") {
+                if !key.hasPrefix("today-") { destination = .upcoming }
+                try? await Task.sleep(for: .milliseconds(1300))
+                func scroll(_ view: UIView) {
+                    if let list = view as? UIScrollView, list.contentSize.height > list.bounds.height {
+                        if key == "today-end" {
+                            list.setContentOffset(CGPoint(x: 0, y: max(0, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)), animated: false)
+                            return
+                        }
+                        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + (key == "today-more" ? 218 : key == "today-half" ? 179 : key == "today-edge" ? 75 : key == "header" ? 300 : 65)), animated: false)
+                    }
+                    for subview in view.subviews { scroll(subview) }
+                }
+                for attempt in 0..<(key == "today-end" ? 3 : 1) {
+                    if attempt > 0 { try? await Task.sleep(for: .milliseconds(280)) }
+                    for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+                    for window in scene.windows { scroll(window) } }
+                }
+            } else if key == "keyboard" {
+                try? await Task.sleep(for: .milliseconds(1100))
+                capturing = true
+            } else if key == "start" {
+                if let item = store.plan.tasks.first(where: { $0.title == "Write the project brief" }) {
+                    store.start(item)
+                }
+            } else if key == "route-tabs" {
+                try? await Task.sleep(for: .milliseconds(6000))
+                destination = .progress
+                try? await Task.sleep(for: .milliseconds(750))
+                destination = .day
+                try? await Task.sleep(for: .milliseconds(750))
+                tabDrag.begin()
+                for i in 1...21 {
+                    tabDrag.drag(to: .progress, fraction: CGFloat(i) / 25)
+                    try? await Task.sleep(for: .milliseconds(52))
+                }
+                let previous = tabDrag.frame[.progress]
+                tabDrag.begin()
+                precondition(abs(previous - tabDrag.frame[.progress]) < 0.001)
+                for i in 1...18 {
+                    tabDrag.drag(by: -CGFloat(i) / 25)
+                    try? await Task.sleep(for: .milliseconds(52))
+                }
+                tabDrag.settle(.day, animated: true)
+            } else if key == "route-player" {
+                destination = .upcoming
+                try? await Task.sleep(for: .milliseconds(2000))
+                if let id = store.plan.session?.id {
+                    let span = player.compact.minY - player.canvas.minY
+                    precondition(span > 0)
+                    for target in [80, 8, 100, 0] {
+                        let initial = player.fraction
+                        player.begin(id)
+                        precondition(player.fraction == initial)
+                        let points = Int((initial * 100).rounded())
+                        let step = points < target ? 4 : -4
+                        for next in stride(from: points + step, through: target, by: step) {
+                            player.drag(up: span * (CGFloat(next) / 100 - initial))
+                            try? await Task.sleep(for: .milliseconds(48))
+                        }
+                        precondition(abs(player.fraction - CGFloat(target) / 100) < 0.005)
+                        if target == 100 {
+                            player.settle(open: true, reduced: false)
+                            expanded = true
+                            try? await Task.sleep(for: .milliseconds(750))
+                        }
+                    }
+                    player.settle(open: false, reduced: false)
+                    expanded = false
+                }
+            } else if key == "playback" {
+                try? await Task.sleep(for: .milliseconds(1800))
+                if let session = store.plan.session {
+                    for open in [false, true] {
+                        if open {
+                            player.settle(open: true, reduced: false)
+                            expanded = true
+                            try? await Task.sleep(for: .milliseconds(900))
+                        }
+                        for (cmd, delay) in [("pause", 750), ("resume", 750), ("pause", 110), ("resume", 900)] {
+                            store.send(cmd, ["target":session.id])
+                            try? await Task.sleep(for: .milliseconds(delay))
+                        }
+                    }
+                    player.settle(open: false, reduced: false)
+                    expanded = false
+                }
+            } else if key == "resume" {
+                if let session = store.plan.session { store.send("resume", ["target":session.id]) }
+                try? await Task.sleep(for: .milliseconds(1100))
+                player.settle(open: true, reduced: reduceMotion)
+                expanded = true
+            } else if key == "phase" {
+                try? await Task.sleep(for: .milliseconds(1300))
+                if let session = store.plan.session { store.send("pause", ["target":session.id]) }
+            } else if key == "full" || key == "pause" || key == "reduced" {
+                if key == "pause", let session = store.plan.session {
+                    store.send("pause", ["target":session.id])
+                }
+                try? await Task.sleep(for: .milliseconds(1300))
+                player.settle(open: true, reduced: reduceMotion)
+                expanded = true
+                if key == "reduced" { precondition(reduceMotion && !player.moving && player.fraction == 1) }
+            } else if key == "stop", let session = store.plan.session {
+                store.stop(session)
+            } else if key == "finish" {
+                for task in store.plan.tasks where !task.day.isEmpty && task.day <= Date.now.day && !task.done {
+                    store.act("done", task)
+                }
+            }
+        }
         .onChange(of: destination) { _, page in
             closeCapture()
             highlighted = nil

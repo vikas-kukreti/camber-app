@@ -120,7 +120,7 @@ enum Design {
     static let timerTitle: CGFloat = 28
     static let timerDigits: CGFloat = 60
     static let phaseLabel: CGFloat = 16
-    static let barCanvasPercent: CGFloat = 50
+    static let barCanvasPercent: CGFloat = 25
     static let actionLabelSize: CGFloat = 15
     static let groupInset: CGFloat = 16
     static let groupVerticalInset: CGFloat = 12
