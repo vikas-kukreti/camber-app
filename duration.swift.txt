@@ -1,0 +1,33 @@
+
+extension FocusShortcutTests {
+    @MainActor
+    func testLiveKeyboardAndDuration() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        button(app, "Focus duration", timeout: 12).tap()
+        button(app, "Choose task or duration…").tap()
+        let input = app.textFields["Focus minutes"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        let start = app.buttons["Start focus"]
+        XCTAssertTrue(start.isEnabled)
+        capture(app, "regular-duration-before")
+        input.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        let delete = XCUIKeyboardKey.delete.rawValue
+        input.typeText(delete + delete + "1441")
+        let range = app.staticTexts["Enter 1 to 1,440 whole minutes."]
+        XCTAssertTrue(waitUntil { range.exists && !start.isEnabled })
+        capture(app, "regular-duration-invalid")
+        XCTAssertLessThanOrEqual(input.frame.maxY, range.frame.minY)
+        XCTAssertLessThanOrEqual(range.frame.maxY, start.frame.minY)
+        XCTAssertLessThanOrEqual(start.frame.maxY, keyboard.frame.minY + 1)
+        input.typeText(delete + "0")
+        XCTAssertTrue(waitUntil { start.isEnabled && !range.exists && input.value as? String == "1440" })
+        capture(app, "regular-duration-corrected")
+        button(app, "Cancel").tap()
+        _ = button(app, "Focus duration")
+        XCTAssertFalse(app.buttons["Pause"].exists)
+    }
+}
