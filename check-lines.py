@@ -12,7 +12,7 @@ def start():
     shell("am","start","-W","-n",package+"/app.focuscore.planner.Agenda")
     find("Open Upcoming")
     time.sleep(.65)
-def seed(daily=True,long=False):
+def seed(daily=True,long=False,stretch=False):
     shell("pm","clear",package)
     shell("pm","grant",package,"android.permission.POST_NOTIFICATIONS")
     now=date.fromisoformat(shell("date","+%F"))
@@ -22,6 +22,8 @@ def seed(daily=True,long=False):
         tasks[id]=dict(id=id,title=name,day=(now+timedelta(days=delta)).isoformat() if delta!=None else "",repeat=repeat,minutes=minutes,version="1")
     put("Review presentation slides",11,25)
     put("Book tickets",76)
+    if stretch:
+        for i in range(18):put(f"Read chapter {i + 1:02d}")
     for name in ["Visit the library","Write project brief","Water the plants","Finish the report","Book train tickets","Check the mail","Get groceries","Lunch with Sam"] if long else []:
         put(name)
     if long:
