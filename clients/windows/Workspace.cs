@@ -246,7 +246,8 @@ sealed partial class Agenda
             var minimum = Design.DesktopTarget;
             var titleWidth = WidestLabel(today ? Design.DayTitle : back == null ? Design.PageTitle : Design.EmptyTitle, title) + 16;
             var reserve = actions.Children.Count * minimum + (focus == null ? 0 : minimum + Design.ControlGap + 2);
-            bool stack = width < titleWidth + reserve + (back == null ? 0 : minimum);
+            double dateWidth = today ? WidestLabel(Design.Metadata, "\u2003" + selected.ToString("MMM\u00a0d")) : 0;
+            bool stack = width < titleWidth + dateWidth + reserve + (back == null ? 0 : minimum);
             Grid.SetRow(actions, stack ? 1 : 0);
             Grid.SetColumn(actions, stack ? 0 : row.ColumnDefinitions.Count - 1);
             Grid.SetColumnSpan(actions, stack ? row.ColumnDefinitions.Count : 1);
@@ -261,10 +262,9 @@ sealed partial class Agenda
                 action.Padding = new Thickness(show ? 10 : 0, 0, show ? 10 : 0, 0);
             }
             // Keep the current date visible even in the rail layout.
-            double dateWidth = today && !stack ? WidestLabel(Design.Metadata, "\u2003" + selected.ToString("MMM\u00a0d")) : 0;
-            spare -= dateWidth;
+            if (!stack) spare -= dateWidth;
             if (addTask != null && addLabel != null) Label(addTask, addLabel);
-            spare += dateWidth;
+            if (!stack) spare += dateWidth;
             if (today)
             {
                 double room = stack ? width - titleWidth : spare;

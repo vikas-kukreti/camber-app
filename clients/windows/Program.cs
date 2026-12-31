@@ -66,7 +66,7 @@ sealed partial class Agenda : Window
     readonly StackPanel rows = new();
     readonly StackPanel header = new();
     bool inboxFolded = true;
-    readonly TextBlock clock = Text("", 21);
+    TextBlock clock = Text("", 21);
     Button? expandTimer;
     TextBlock? largeClock;
     readonly Border player = new();
@@ -481,7 +481,7 @@ sealed partial class Agenda : Window
                 overlay.Child = TimerCard(session, true, upcoming);
         }
         TimerVisibility();
-        if (change && plannerVisible && session != null) Appear(timerRow);
+        if (change && plannerVisible && session != null && travel == null) Appear(timerRow);
         return true;
     }
     static void Chime(string name) => _ = Task.Run(() =>
@@ -571,6 +571,7 @@ sealed partial class Agenda : Window
     }
     void UpdateClock()
     {
+        travel?.InvalidateVisual();
         tickProgress?.Invoke();
         if (plannerVisible) updateFocusTime?.Invoke();
         if (session == null) return;
@@ -707,8 +708,11 @@ sealed partial class Agenda : Window
         if (!expanded)
         {
             var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
-            var fitPhase = ClockLine(clock, signal, Phase(s), hideTime, out var status);
+            clock = SingleLine("", 21, signal);
+            System.Windows.Documents.Typography.SetNumeralAlignment(clock, FontNumeralAlignment.Tabular);
+            clock.Visibility = hideTime ? Visibility.Collapsed : Visibility.Visible;
             var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var status = PhaseLabel(details, signal, Phase(s));
             // A full interval description can crowd the task out of a
             // one-line preview. Keep it in the tooltip and expanded view.
             var description = upcoming == null ? SessionTitle(s) : $"{Design.NextUp} · {upcoming}";
@@ -756,10 +760,10 @@ sealed partial class Agenda : Window
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
-            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more, fitPhase));
+            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more));
             var surface = Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
             compactParts = new(surface, status, task, hideTime ? null : clock, timed ? track : null, toggle, finish,
-                [grip, more, .. card.Children.OfType<Button>()]);
+                [grip, more], Note: card.Children.OfType<Button>().FirstOrDefault());
             return surface;
         }
         var layout = new DockPanel { Background = Paper };
@@ -906,6 +910,7 @@ sealed partial class Agenda : Window
         if (state == null) return;
         needsDraw = false;
         updateFocusTime = null;
+        compactParts = null;
         expandTimer = null;
         miniProgress = null;
         taskButtons.Clear();

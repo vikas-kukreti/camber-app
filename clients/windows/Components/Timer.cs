@@ -170,7 +170,7 @@ static partial class UI
     }
 
     internal static Grid PlayerStrip(TextBlock clock, FrameworkElement grip, StackPanel details, Button expand,
-        Button toggle, Button finish, Button more, Action<double, int>? fitPhase = null)
+        Button toggle, Button finish, Button more)
     {
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             Children = { toggle, finish } };
@@ -223,11 +223,6 @@ static partial class UI
             Grid.SetColumnSpan(actions, stacked ? 3 : 1);
             actions.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
             actions.Margin = new Thickness(0, stacked ? 2 : 0, 0, stacked ? 5 : 0);
-            // Adapt only the phase to the space left by the existing layout.
-            // Preparation must never change the transport breakpoints.
-            fitPhase?.Invoke(width - more.MinWidth - more.Margin.Right - (stacked ? 0 : toggle.MinWidth + finish.MinWidth)
-                - expand.Margin.Left - expand.Padding.Left - 6 - (wideClock ? 0 : Design.MobileIcon)
-                - clock.Margin.Left - clock.Margin.Right, compactClock ? 18 : 21);
         }
         Measure();
         OnTypeChange(strip, Measure);
@@ -235,16 +230,10 @@ static partial class UI
         return strip;
     }
 
-    internal static Action<double, int>? ClockLine(TextBlock display, Brush signal, string phase, bool hidden, out TextBlock label)
+    internal static TextBlock PhaseLabel(StackPanel details, Brush signal, string phase)
     {
-        if (display.Parent is Panel old) old.Children.Remove(display);
-        display.Foreground = signal;
-        display.TextWrapping = TextWrapping.NoWrap;
-        Typography.SetNumeralAlignment(display, FontNumeralAlignment.Tabular);
-        display.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
-        label = SingleLine(phase, Design.Metadata, signal);
-        var caption = label;
-        if (CompactPreparation(phase) is not { } compact) return null;
+        var caption = SingleLine(phase, Design.Metadata, signal);
+        if (CompactPreparation(phase) is not { } compact) return caption;
 
         var pause = Glyph(Symbol.Pause, signal, Design.Metadata);
         pause.Margin = new Thickness(-2, 0, 0, -2);
@@ -252,7 +241,7 @@ static partial class UI
         bool shortened = false;
         void Fit()
         {
-            var shorten = caption.Parent is StackPanel panel && panel.ActualWidth < WidestLabel(Design.Metadata, phase);
+            var shorten = details.ActualWidth < WidestLabel(Design.Metadata, phase);
             if (shorten == shortened) return;
             shortened = shorten;
             caption.Inlines.Clear();
@@ -260,8 +249,9 @@ static partial class UI
             caption.Inlines.Add(shorten ? compact : phase);
             AutomationProperties.SetName(caption, phase);
         }
-        caption.SizeChanged += (_, _) => Fit();
-        return (_, _) => Fit();
+        details.SizeChanged += (_, _) => Fit();
+        OnTypeChange(details, Fit);
+        return caption;
     }
 
     internal static Grid ElapsedBar(Brush signal, bool visible, out ScaleTransform? progress)

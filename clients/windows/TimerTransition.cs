@@ -25,7 +25,7 @@ sealed partial class Agenda
     TimerParts? compactParts, expandedParts;
     sealed record TimerParts(FrameworkElement Surface, TextBlock Phase, TextBlock Topic,
         FrameworkElement? Clock, Grid? Strip, Button Primary, Button Finish, FrameworkElement[] Extras,
-        StackPanel? Summary = null, StackPanel? Secondary = null, TextBlock? Timing = null);
+        StackPanel? Summary = null, StackPanel? Secondary = null, TextBlock? Timing = null, Button? Note = null);
 
     void Expand()
     {
@@ -50,13 +50,23 @@ sealed partial class Agenda
                 if (node is ButtonBase or ScrollBar or ScrollViewer { VerticalOffset: > 0 }) return;
             origin = e.GetPosition(stage);
         };
+        page.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (!SystemParameters.ClientAreaAnimation && origin is Point start)
+            {
+                var delta = e.GetPosition(stage) - start;
+                if (delta.Y > Math.Max(Math.Abs(delta.X), .23 * stage.ActualHeight)) CollapseTimer();
+            }
+            origin = null;
+        };
         page.PreviewMouseMove += (_, e) =>
         {
-            if (origin is not Point start || e.LeftButton != MouseButtonState.Pressed || travel != null) return;
+            if (origin is not Point start || e.LeftButton != MouseButtonState.Pressed || travel != null ||
+                !SystemParameters.ClientAreaAnimation) return;
             var delta = e.GetPosition(stage) - start;
             if (delta.Length < SystemParameters.MinimumVerticalDragDistance) return;
             origin = null;
-            if (delta.Y <= Math.Abs(delta.X) || !SystemParameters.ClientAreaAnimation) return;
+            if (delta.Y <= Math.Abs(delta.X)) return;
             BeginTravel(false);
             travel?.Drag(start);
         };
@@ -124,7 +134,7 @@ sealed partial class Agenda
         }
     }
 
-    // A short-lived, noninteractive drawing layer. VisualBrush reads native
+    // A short-lived drawing layer. VisualBrush reads native
     // glyphs and live clock content; no time reading is cached as a bitmap.
     sealed class TimerFrame(Agenda owner) : FrameworkElement
     {
@@ -189,7 +199,7 @@ sealed partial class Agenda
                 .TransformBounds(new Rect(element.RenderSize));
             static Rect Between(Rect a, Rect b, double horizontal, double vertical, double size) =>
                 new(Mix(a.X, b.X, horizontal), Mix(a.Y, b.Y, vertical), Mix(a.Width, b.Width, size), Mix(a.Height, b.Height, size));
-            void Paint(FrameworkElement element, Rect target, double opacity = 1)
+            void Paint(FrameworkElement element, Rect target, double opacity = 1, Brush? tint = null)
             {
                 if (opacity <= 0 || !element.IsVisible || target.IsEmpty || element.ActualWidth <= 0 || element.ActualHeight <= 0) return;
                 var ink = VisualTreeHelper.GetDescendantBounds(element);
@@ -197,8 +207,10 @@ sealed partial class Agenda
                 var sx = target.Width / element.ActualWidth;
                 var sy = target.Height / element.ActualHeight;
                 dc.PushOpacity(opacity);
-                dc.DrawRectangle(new VisualBrush(element) { AutoLayoutContent = false }, null,
-                    new Rect(target.X + ink.X * sx, target.Y + ink.Y * sy, ink.Width * sx, ink.Height * sy));
+                var brush = new VisualBrush(element) { AutoLayoutContent = false };
+                if (tint != null) dc.PushOpacityMask(brush);
+                dc.DrawRectangle(tint ?? brush, null, new Rect(target.X + ink.X * sx, target.Y + ink.Y * sy, ink.Width * sx, ink.Height * sy));
+                if (tint != null) dc.Pop();
                 dc.Pop();
             }
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
@@ -215,11 +227,13 @@ sealed partial class Agenda
             dc.PushOpacity(1 - t);
             dc.DrawRoundedRectangle(owner.phaseField, null, surface, radius, radius);
             dc.Pop();
-            foreach (var element in small.Extras)
+            var departure = Math.Max(0, 1 - 6 * t);
+            foreach (var element in small.Extras) Paint(element, Bounds(element), departure);
+            if (small.Note is { } note)
             {
-                var box = Bounds(element);
-                if (element is Button && element != small.Extras[1]) box.Y += surface.Y - Bounds(small.Surface).Y;
-                Paint(element, box, Math.Max(0, 1 - 6 * t));
+                var box = Bounds(note);
+                box.Y += surface.Y - Bounds(small.Surface).Y;
+                Paint(note, box, departure);
             }
             foreach (var element in big.Extras) Paint(element, Bounds(element), Math.Max(0, 3 * t - 2));
 
@@ -257,7 +271,11 @@ sealed partial class Agenda
             }
             dc.Pop();
             if (small.Clock is { } clock && big.Clock is { } digits)
-                Paint(digits, Between(Bounds(clock), Bounds(digits), spread, t, spread));
+            {
+                var signal = owner.phaseInk.Color;
+                var tint = new SolidColorBrush(signal + (Ink.Color - signal) * (float)t);
+                Paint(digits, Between(Bounds(clock), Bounds(digits), spread, t, spread), tint: tint);
+            }
             if (small.Strip is { } strip && big.Strip is { } bar)
             {
                 var rail = Between(Bounds(strip), Bounds(bar), widen, t, widen);

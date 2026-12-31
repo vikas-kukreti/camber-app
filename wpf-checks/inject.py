@@ -8,7 +8,7 @@ t=prog.read_text().replace('ThemeMode = ThemeMode.System','ThemeMode = Environme
 t=t.replace('using (var owner = new Mutex', '''AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.ExceptionObject.ToString());Environment.Exit(2);};
         using (var owner = new Mutex''')
 t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
-        WindowStartupLocation=WindowStartupLocation.Manual; Top=Left=20; ShowInTaskbar=false;
+        WindowStartupLocation=WindowStartupLocation.Manual; Top=Left=20; Width=800;Height=700; ShowInTaskbar=false;
         Application.Current.DispatcherUnhandledException+=(_,e)=>{File.AppendAllText("trace.txt",e.Exception.ToString());Environment.Exit(2);};
         Loaded+=async (_,_)=>{
             fixtureOpaque=false;shell.Width=1100; shell.Height=680; Content=new Canvas{Children={shell}};
@@ -25,6 +25,10 @@ t=t[:t.index('        var file = Path.Combine(Environment.GetFolderPath')] + '''
     static extern bool ContrastInfo(uint action,uint size,ref CheckContrast value,uint flags);
     [DllImport("user32.dll",EntryPoint="keybd_event")]
     static extern void NativeKey(byte vk,byte scan,uint flags,UIntPtr extra);
+    [DllImport("user32.dll",EntryPoint="mouse_event")]
+    static extern void NativeMouse(uint flags,int x,int y,uint data,UIntPtr extra);
+    [DllImport("user32.dll")]
+    static extern bool SetCursorPos(int x,int y);
 ''' + t[t.index('    void NotifyUpdate'):]
 prog.write_text(t)
 p=src/'Components/Theme.cs'

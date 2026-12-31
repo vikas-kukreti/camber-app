@@ -61,7 +61,7 @@
                 if(shift)NativeKey(0x10,0,2,UIntPtr.Zero);
                 if(ctrl)NativeKey(0x11,0,2,UIntPtr.Zero);
             }
-            Activate();settingsItem.Focus();KeyStroke(0x33,true);await Task.Delay(270);
+            Activate();SetCursorPos(6,6);settingsItem.Focus();KeyStroke(0x33,true);await Task.Delay(270);
             Log($"Ctrl+3 selected {page} active={IsActive}");
             Check(location.Overview,"Ctrl+3 opens Upcoming");
             if(!location.Overview)Navigate(Page.Upcoming);
@@ -171,6 +171,41 @@
                 FinishTravel(false);
             }
             await Motion("wide");
+            await Resize(740,1,610);
+            async Task Pointer(FrameworkElement el){
+                var p=el.PointToScreen(new Point(el.ActualWidth/2,el.ActualHeight/2));
+                SetCursorPos((int)p.X,(int)p.Y);await Task.Delay(190);
+                NativeMouse(2,0,0,0,UIntPtr.Zero);await Task.Delay(40);NativeMouse(4,0,0,0,UIntPtr.Zero);
+            }
+            await Pointer(expandTimer!);await Task.Delay(115);Snap("native-pointer");Log($"Native pointer travel fraction={travel?.Position}");
+            await Task.Delay(330);Check(overlay!=null,"native pointer opens");Snap("native-pointer-end");
+            if(overlay!=null){
+                var eye=All(overlay).OfType<Button>().Single(b=>Name(b)==Design.ImmersiveMode);
+                eye.Focus();KeyStroke(0x0D);await Task.Delay(420);Check(immersive!=null,"eye enters immersive");
+                if(immersive!=null){Snap("immersive",immersive);KeyStroke(0x1B);await Task.Delay(400);}
+                Check(immersive==null&&eye.IsKeyboardFocused,"Escape eye restoration");Snap("eye-focused");
+                await Pointer(backToPlan!);await Task.Delay(180);Snap("native-pointer-collapse");await Task.Delay(300);
+                Check(overlay==null,"native pointer restores");
+                if(overlay!=null)FinishTravel(false);
+            }
+            Click(expandTimer!);await Task.Delay(440);
+            async Task DragTo(int distance){
+                var p=stage.PointToScreen(new Point(370,200+distance));
+                SetCursorPos((int)p.X,(int)p.Y);await Task.Delay(85);
+            }
+            await DragTo(0);NativeMouse(2,0,0,0,UIntPtr.Zero);await Task.Delay(80);
+            await DragTo(180);Snap("drag-down");var down=travel?.Position;
+            await DragTo(77);Snap("drag-reverse");var reverse=travel?.Position;
+            NativeMouse(4,0,0,0,UIntPtr.Zero);await Task.Delay(390);
+            Log($"Drag fractions {down} -> {reverse}");
+            Check(down is >.67 and <.73&&reverse is >.84 and <.91&&travel==null&&overlay!=null,"interactive reversal");
+            if(overlay!=null)FinishTravel(false);
+            SetCursorPos(6,6);
+            var initialRect=Box(compactParts!.Primary);
+            foreach(var dest in new[]{Page.Progress,Page.Inbox,Page.Upcoming,Page.Today}){
+                Navigate(dest);await Task.Delay(160);Check(Box(compactParts!.Primary)==initialRect,"Pause anchored "+dest);
+            }
+            Settings();await Task.Delay(160);Check(Box(compactParts!.Primary)==initialRect,"Pause anchored Settings");Escape();
             await Resize(740);
             PhaseFixture(3600);await Task.Delay(300);await Motion("paused");
             await Resize(564,1.5,620);await Motion("stacked");
@@ -189,6 +224,15 @@
             fixtureMotion=true;Click(expandTimer!);await Task.Delay(100);ToggleTime();await Task.Delay(110);Snap("privacy");
             Check(largeClock?.Text==""&&expandedParts?.Strip==null,"immediate privacy");
             await Task.Delay(280);Escape();await Task.Delay(390);ToggleTime();
+            PhaseFixture(1200,paused:false,rest:true);await Task.Delay(285);
+            Click(expandTimer!);await Task.Delay(160);Snap("break-travel");await Task.Delay(365);Snap("break-expanded");
+            Escape();await Task.Delay(410);PhaseFixture(1200,paused:false,count:true);await Task.Delay(340);
+            Check(compactParts?.Strip==null,"count up omits strip");
+            Click(expandTimer!);await Task.Delay(145);Snap("count-travel");
+            var replacement=state!.DeepClone();replacement["serial"]=(long)state["serial"]!+1;
+            replacement["session"]!["id"]="hosted-replacement";replacement["session"]!["title"]="Second timer";
+            Accept(replacement);await Task.Delay(420);Snap("replacement");
+            Check(overlay==null&&travel==null&&plan.IsVisible&&Name(expandTimer!).Contains("Second timer"),"replacement cancelled transition");
             Navigate(Page.Upcoming);await Task.Delay(230);Snap("upcoming");
             Navigate(Page.Progress);await Task.Delay(230);Snap("progress");Navigate(Page.Inbox);await Task.Delay(230);Snap("inbox");
             Log($"COMPLETED failures={failures}");
