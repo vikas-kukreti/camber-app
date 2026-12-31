@@ -27,6 +27,8 @@ import java.time.format.DateTimeFormatter
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val installPermissionRequest = 720
+
 internal fun JSONObject.syncWarning(): String = when (optString("status")) {
     "Offline" -> "Offline · Check sync"
     "Check token" -> "Sync paused · Check token"
@@ -66,6 +68,7 @@ class Agenda : Surfaces() {
                     if (resumed) coverTimer()
                     return
                 }
+                if (intent.action == Intent.ACTION_TIME_TICK && resumed) Updates.check(context, tick = true)
                 if (intent.action == Intent.ACTION_TIME_TICK &&
                     (expanded || app.view?.isNull("session") != true || tab != PlanTab.Day || selected != LocalDate.now())) return
                 draw()
@@ -315,6 +318,7 @@ class Agenda : Surfaces() {
         systemBars()
         page.onClosed()
         updateBack()
+        scheduleUpdate()
         if (incoming != null) navigation.post { deliverCapture() }
     }
 
@@ -399,7 +403,10 @@ class Agenda : Surfaces() {
             }
         }
     }
-    private val dismissUndo = Runnable { undo.visibility = View.GONE }
+    private val dismissUndo = Runnable {
+        undo.visibility = View.GONE
+        scheduleUpdate()
+    }
     private var draft: (() -> Bundle?)? = null
     private var pending: Bundle? = null
 
@@ -451,6 +458,7 @@ class Agenda : Surfaces() {
         saved?.getBundle("inline")?.let { plan.capture.drafts = it }
         incoming = if (saved == null) captureIntent(intent) else saved.getString("incoming")
         pendingJot = saved?.getBundle("jot")
+        permissionBuild = saved?.getInt("permissionBuild") ?: 0
         pages.addView(plan.root)
         navigation.addView(pages)
         setContentView(navigation)
@@ -613,6 +621,7 @@ class Agenda : Surfaces() {
         out.putBoolean("folded", folded)
         out.putString("collapsedFinishedDay", collapsedFinishedDay)
         out.putBundle("inline", plan.capture.drafts)
+        out.putInt("permissionBuild", permissionBuild)
         out.putString("incoming", incoming)
         out.putBundle("jot", jotDraft?.invoke() ?: pendingJot)
         out.putBundle("draft", draft?.invoke() ?: pending)
@@ -624,12 +633,79 @@ class Agenda : Surfaces() {
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touching = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                touching = false
+                scheduleUpdate()
+            }
+        }
         val page = currentPage
         if (page != null) {
             if (page.closing || (event.actionMasked == MotionEvent.ACTION_DOWN &&
                     (event.x < page.x || event.x >= page.x + page.width))) return true
         } else if (expanded && focusSlide.closing && !showingTimer) return true
         return super.dispatchTouchEvent(event)
+    }
+
+    private var touching = false
+    private var permissionBuild = 0
+    private var grantedBuild = 0
+    private var readyUpdate: Updates.Status.Ready? = null
+    private val updateChanged: (Updates.Status) -> Unit = {
+        readyUpdate = it as? Updates.Status.Ready
+        scheduleUpdate()
+    }
+    private val offerUpdate = Runnable {
+        val ready = readyUpdate ?: return@Runnable
+        val granted = grantedBuild == ready.build
+        if (canInstallUpdate(ready.manual || granted)) {
+            grantedBuild = 0
+            Updates.install(this, ready, explicit = granted)
+        }
+    }
+
+    private fun scheduleUpdate() {
+        app.main.removeCallbacks(offerUpdate)
+        val ready = readyUpdate ?: return
+        if (!resumed || touching || !ready.allowed) return
+        val granted = grantedBuild == ready.build
+        if (granted || !ready.offered) app.main.postDelayed(offerUpdate, if (granted) 0L else 1800L)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        scheduleUpdate()
+    }
+
+    internal fun canInstallUpdate(fromSettings: Boolean): Boolean {
+        val state = app.view ?: return false
+        if (!resumed || leaving || isFinishing || isDestroyed || isChangingConfigurations ||
+            !hasWindowFocus() || !unlocked || touching || app.pendingCommands != 0 ||
+            !state.isNull("session") || !state.isNull("breakPrompt") || startingTask != null ||
+            expanded || lifting || plan.pager.childCount != 1 || undo.visibility == View.VISIBLE ||
+            !plan.capture.drafts.isEmpty || plan.capture.field.hasFocus() || incoming != null ||
+            pending != null || pendingJot != null || currentFocus is EditText) return false
+        if (Build.VERSION.SDK_INT >= 30 && navigation.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true)
+            return false
+        return top === pages || fromSettings && top === settings && settings?.slide?.inFlight == false &&
+            settings?.closing == false && top.translationX == 0f
+    }
+
+    internal fun requestInstallPermission(build: Int) {
+        val intent = Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            android.net.Uri.parse("package:$packageName"))
+        startActivityForResult(intent, installPermissionRequest)
+        permissionBuild = build
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == installPermissionRequest) {
+            grantedBuild = if (packageManager.canRequestPackageInstalls()) permissionBuild else 0
+            permissionBuild = 0
+            scheduleUpdate()
+        }
     }
 
     private fun backTab(): PlanTab? = when {
@@ -795,6 +871,7 @@ class Agenda : Surfaces() {
             app.reminders.update(it)
             if (immersiveTimer == null && settings == null && unlocked) requestReminderAlerts(it)
         }
+        if (Updates.enabled(this)) Updates.observe(updateChanged)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -803,10 +880,16 @@ class Agenda : Surfaces() {
         if (app.listener === observe) app.agendaFocused = hasFocus
         if (hasFocus) getSystemService(android.app.NotificationManager::class.java).cancel(2)
         if (hasFocus) settings?.refreshNotifications()
+        scheduleUpdate()
     }
 
     override fun onPause() {
         resumed = false
+        touching = false
+        grantedBuild = 0
+        Updates.remove(updateChanged)
+        readyUpdate = null
+        app.main.removeCallbacks(offerUpdate)
         interruptedTimer = immersiveTimer?.session?.takeIf { !leaving && unlocked }
         exitImmersive()
         coverTimer()
@@ -1387,6 +1470,7 @@ class Agenda : Surfaces() {
             Suggestions(this).show()
         }
         deliverCapture()
+        scheduleUpdate()
     }
 
     private fun renderPlan(
