@@ -68,6 +68,8 @@
         static var playerFooterHeight: CGFloat = 0
         static var dateFrame = CGRect.zero
         static var titleFrame = CGRect.zero
+        static var commandFrame = CGRect.zero
+        static var headerHeight: CGFloat = 0
         static var addButton = CGRect.zero
         static var dateButton = CGRect.zero
         static var selectedTab = ""
@@ -145,10 +147,11 @@
         let columns: Int
         let rows: Int
 
-        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, frame: CGRect) {
+        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, frame: CGRect, headerHeight: CGFloat) {
             var samples = [Double]()
             let columns = Int(frame.width), rows = Int(frame.height)
-            precondition(columns > 0 && rows > 0 && frame.minX >= 0 && frame.minY >= 0 && frame.maxX <= 735 && frame.maxY <= 66)
+            precondition(columns > 0 && rows > 0 && frame.minX >= 0 && frame.minY >= 0 &&
+                         frame.maxX <= 735 && frame.maxY <= headerHeight && headerHeight < 628)
             self.columns = columns
             self.rows = rows
             for y in Int(frame.minY)..<(Int(frame.minY) + rows) {
@@ -243,8 +246,10 @@
         let footerSignal: Double
         let peakX, shiftedPeak, shiftedX, shiftedStep: Int
         let footerStep, settingsStep, headingStep: Int
+        let lowerY: Int
 
-        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, window: CGSize, dark: Bool, playerFooter: CGFloat) {
+        init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, window: CGSize, dark: Bool,
+             heading: CGRect, headerHeight: CGFloat, playerFooter: CGFloat) {
             // Settings and all four destinations share the command row.
             let layout = DesktopLayout(width: window.width)
             let left = Int(layout.contentLeading), right = Int(layout.contentTrailing)
@@ -263,7 +268,11 @@
                 }
                 return step
             }
-            header = distance(right - 215, 55)
+            // Stay in the padding below the command targets and date.
+            let lowerY = Int(headerHeight.rounded()) - 6
+            precondition(lowerY >= 10 && lowerY + 3 < bottom)
+            self.lowerY = lowerY
+            header = distance(right - 215, lowerY)
             // Sample the clear ten-point gap directly above the measured
             // player. Average across the row to avoid single-pixel rounding
             // and low signal in the whitespace between task labels.
@@ -277,7 +286,7 @@
             footerSignal = Double(total) / Double(xs.count * ys.count)
             footer = Int(footerSignal.rounded())
             playerRed = channel(left + 25, min(bottom - 1, gap + 18), 0)
-            featuredField = distance(right - 215, 59)
+            featuredField = distance(right - 215, lowerY + 3)
             // The featured play circle moves from below Search to above it.
             // A sharp circle has a steep edge; a solid bar has no peak.
             func signal(_ y: Int) -> (peak: Int, x: Int, step: Int) {
@@ -291,7 +300,7 @@
                 }
                 return (peak - base, position, step)
             }
-            let lower = signal(59), upper = signal(9)
+            let lower = signal(lowerY), upper = signal(9)
             greenPeak = lower.peak
             peakX = lower.x
             sharpestStep = lower.step
@@ -301,8 +310,8 @@
             // Row text under the player and Settings heading must diffuse;
             // foreground Today text above the filter must remain sharp.
             footerStep = contrast((left + 40)...(left + 214), ys)
-            settingsStep = contrast((left + 150)...(right - 75), 54...61)
-            headingStep = contrast((left + 9)...(left + 72), 20...44)
+            settingsStep = contrast((left + 150)...(right - 75), (lowerY - 3)...(lowerY + 3))
+            headingStep = contrast(Int(heading.minX)...Int(heading.maxX), Int(heading.minY)...Int(heading.maxY))
         }
     }
 
@@ -467,6 +476,7 @@
         precondition(Design.presets == [15, 25, 45, 60] && Design.focusPresets == [5, 15, 25, 45])
         precondition(Design.breakPresets == [0, 5, 10])
         precondition(Design.headerCanvasPercent == 50 && Design.barCanvasPercent == 25)
+        precondition(Design.desktopHeadingSize == 24 && Design.metadata == 14)
         let today = "2026-12-13"
         var plan = Plan()
         precondition(!plan.intervals && plan.goal == 0)
@@ -902,7 +912,9 @@
             }
             if shifted || name.hasPrefix("idle-half-green-") || name.hasPrefix("idle-opaque-") {
                 let frame = headerFrame(ClockRenderProbe.dateFrame)
-                datesByName[name] = withExtendedLifetime(context) { DatePatch(pixels, width: width, height: height, frame: frame) }
+                datesByName[name] = withExtendedLifetime(context) {
+                    DatePatch(pixels, width: width, height: height, frame: frame, headerHeight: ClockRenderProbe.headerHeight)
+                }
             }
             let inbox = name.hasPrefix("inbox-opaque-") || name.hasPrefix("inbox-live-")
             if back || inbox || name == "capture-dark" {
@@ -923,18 +935,44 @@
                 ClockRenderProbe.inspectBackdrops(in: target, name: name)
                 let sample = withExtendedLifetime(context) {
                     EdgeSample(pixels, width: width, height: height, window: target.frame.size, dark: dark,
+                               heading: headerFrame(ClockRenderProbe.titleFrame), headerHeight: ClockRenderProbe.headerHeight,
                                playerFooter: ClockRenderProbe.playerFooterHeight)
                 }
                 print("Composite \(name):", sample)
                 samplesByName[name] = sample
                 if back && !(3..<128).contains(sample.header) { backdropsReady = false }
             }
-            if name == "today" || name == "sidebar-compact" || name == "sidebar-wide" {
+            if name == "today" || name.hasPrefix("sidebar-") || name.hasPrefix("prompt-enlarged-") ||
+                ["active-inbox", "active-upcoming", "active-progress", "settings-rail", "settings-enlarged"].contains(name) {
+                let pane = DesktopLayout(width: window.frame.width).content
+                let title = ClockRenderProbe.titleFrame
+                let commands = ClockRenderProbe.commandFrame
+                var parts = [title, commands]
+                if ClockRenderProbe.selectedTab == Destination.day.rawValue {
+                    let date = ClockRenderProbe.dateFrame
+                    precondition(abs(title.minX - date.minX) <= 1 && abs(date.minY - title.maxY - 2) <= 1)
+                    precondition(date.height < title.height && date.maxY <= ClockRenderProbe.headerHeight - 7)
+                    parts.append(date)
+                }
+                print("Header \(name):", parts, "available:", pane)
+                for (index, frame) in parts.enumerated() {
+                    precondition(!frame.isEmpty && frame.minX >= -1 && frame.maxX <= pane + 1 &&
+                                 frame.minY >= 0 && frame.maxY <= ClockRenderProbe.headerHeight)
+                    precondition(!parts.dropFirst(index + 1).contains { $0.intersects(frame) })
+                }
+                if name == "sidebar-compact" || name == "sidebar-narrow" {
+                    precondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
+                    precondition(title.width >= 58 && title.width < 70)
+                }
+            }
+            if name == "today" || name == "sidebar-compact" || name == "sidebar-narrow" || name == "sidebar-wide" {
                 let layout = DesktopLayout(width: window.frame.width)
                 let x = Int((layout.contentLeading + 24) * CGFloat(width) / window.frame.width)
                 let heading = headerFrame(ClockRenderProbe.titleFrame)
+                let block = ClockRenderProbe.titleFrame.union(ClockRenderProbe.dateFrame)
+                precondition(abs(block.midY - ClockRenderProbe.commandFrame.midY) <= 1)
                 let firstInk = withExtendedLifetime(context) {
-                    (0..<66).first { y in
+                    (Int(heading.minY)..<Int(heading.maxY)).first { y in
                         let start = y * height / Int(window.frame.height) * width
                         let scale = CGFloat(width) / window.frame.width
                         return (Int(heading.minX * scale)..<Int(heading.maxX * scale)).contains { column in
@@ -951,7 +989,7 @@
                     }
                 }
                 print("First row in \(name):", firstRow as Any, "heading ink:", firstInk as Any, "toolbar:", heading)
-                precondition((18...25).contains(firstInk ?? 0) && (68...80).contains(firstRow ?? 0))
+                precondition((18...24).contains(firstInk ?? 0) && (68...80).contains(firstRow ?? 0))
                 precondition(ClockRenderProbe.titleFrame.maxX < ClockRenderProbe.addButton.minX)
                 precondition(ClockRenderProbe.addButton.height >= Design.desktopTarget)
                 precondition(!ClockRenderProbe.inlineEntry)
@@ -1110,7 +1148,7 @@
             guard let root = window.contentView else { return false }
             let layout = DesktopLayout(width: window.frame.width)
             let x = layout.contentTrailing - (footer ? 34 : 43)
-            let y: CGFloat = footer ? window.frame.height - ClockRenderProbe.playerFooterHeight + 5 : 59
+            let y: CGFloat = footer ? window.frame.height - ClockRenderProbe.playerFooterHeight + 5 : ClockRenderProbe.headerHeight - 6
             let point = NSPoint(x: x, y: window.frame.height - y)
             let local = root.superview?.convert(point, from: nil) ?? point
             guard let hit = root.hitTest(local) else { return false }
@@ -1312,11 +1350,18 @@
                 print("Player \(name) red: \(from) → \(red) → \(to)")
                 if !(running < red && red < paused && 9 < red && red < 30) { phasesVerified = false }
             }
+            let todayCommands = ClockRenderProbe.commandFrame
+            func checkCommandPosition() {
+                let frame = ClockRenderProbe.commandFrame
+                precondition(abs(frame.maxX - todayCommands.maxX) <= 1 && abs(frame.midY - todayCommands.midY) <= 1)
+                precondition(frame.height >= Design.desktopTarget)
+            }
             for page in [Destination.inbox, .upcoming, .progress] {
                 destination.wrappedValue = page
                 await capturePlan("active-\(page.rawValue.lowercased())", .darkAqua)
                 precondition(store.plan.session?.id == session.id)
                 precondition(!ClockRenderProbe.inlineEntry)
+                checkCommandPosition()
                 checkAnchor()
             }
             NotificationCenter.default.post(name: .settingsRequest, object: nil)
@@ -1325,6 +1370,7 @@
             await capturePlan("settings-dark", .darkAqua)
             precondition(ClockRenderProbe.selectedTab == "Settings" && window.attachedSheet == nil)
             precondition(!ClockRenderProbe.inlineEntry)
+            checkCommandPosition()
             precondition(store.plan.session?.id == session.id)
             checkAnchor()
             // Hold each offset through a complete reversal, including the
@@ -1480,7 +1526,7 @@
             ClockRenderProbe.scroll.send("top")
             await capturePlan("idle-long-dark", .darkAqua)
             await capturePlan("idle-long-light", .aqua)
-            if !scrollBy(48) {
+            if !scrollBy(50) {
                 print("Native offset unavailable; using row alignment")
                 ClockRenderProbe.scroll.send(rows[0].id)
             }
@@ -1503,7 +1549,7 @@
             await capturePlan("idle-opaque-light", .aqua)
             if !protectedAtPlay(footer: false) { edgesVerified = false }
             ClockRenderProbe.transparency.send(.transparent)
-            if !scrollBy(50) { ClockRenderProbe.scroll.send(rows[2].id) }
+            if !scrollBy(ClockRenderProbe.headerHeight - 6 - 9) { ClockRenderProbe.scroll.send(rows[2].id) }
             await capturePlan("idle-under-header-dark", .darkAqua, settle: 220)
             let shiftedOffset = stationary.bounds.origin
             await capturePlan("idle-under-header-light", .aqua)
@@ -1557,7 +1603,7 @@
                     let play = peak > 15 && (662...690).contains(x) && peak > other + 10 && step < 12
                     let fields = (3..<100).contains(sample.header) && (3..<100).contains(timer.footer)
                     let date = datesByName[name]!.contrast(reference: reference, dark: dark)
-                    print("Live \(name): y=\(moved ? 9 : 59) peak=\(peak) x=\(x) step=\(step) other=\(other) fields=\(fields) date=\(date)")
+                    print("Live \(name): y=\(moved ? 9 : sample.lowerY) peak=\(peak) x=\(x) step=\(step) other=\(other) fields=\(fields) date=\(date)")
                     if !play || !fields || timerTint.footerStep >= 12 || sample.headingStep <= 70 { edgesVerified = false }
                     if date < 4.5 { contrastVerified = false }
                 }
@@ -1939,12 +1985,17 @@
             ClockRenderProbe.transparency.send(.transparent)
             window.makeKeyAndOrderFront(nil)
             for (w,h) in [(560,480), (735,628), (960,700)] {
-                window.setContentSize(NSSize(width:w,height:h))
+                window.setContentSize(NSSize(width:CGFloat(w),height:CGFloat(h)))
                 await capturePlan("preview-today-\(w)", .aqua)
                 await capturePlan("preview-dark-\(w)", .darkAqua)
                 destination.wrappedValue = .upcoming
                 await capturePlan("preview-upcoming-\(w)", .aqua)
                 await capturePlan("preview-dark-upcoming-\(w)", .darkAqua)
+                let picker = headerFrame(ClockRenderProbe.dateButton)
+                click(NSPoint(x: picker.midX, y: window.frame.height - picker.midY))
+                await capturePlan("preview-choose-\(w)", .aqua)
+                click(NSPoint(x: picker.midX, y: window.frame.height - picker.midY))
+                await capturePlan("preview-cancel-\(w)", .aqua)
                 destination.wrappedValue = .day
             }
             await capturePlan("preview-planner", .aqua)
@@ -1962,18 +2013,18 @@
             NotificationCenter.default.post(name:.settingsRequest,object:nil)
             await capturePlan("preview-settings", .aqua)
             await capturePlan("preview-settings-dark", .darkAqua)
-            sendEscape()
+            click(NSPoint(x: Design.sidebarWidth / 2, y: window.frame.height - 72))
             await capturePlan("preview-after-settings", .aqua)
             for (w,h) in [(960,700),(560,480),(735,628)] {
                 let appearance:NSAppearance.Name = w == 735 ? .darkAqua : .aqua
-                window.setContentSize(NSSize(width:w,height:h))
+                window.setContentSize(NSSize(width:CGFloat(w),height:CGFloat(h)))
                 await capturePlan("preview-start-\(w)",appearance)
                 for n in [5, 12, 23, 33, 45, 50, 61, 75, 82, 94, 99, 50, 0] {
                     ClockRenderProbe.navigation.send(.lift(CGFloat(n) / 100))
                     await capturePlan("preview-lift-\(w)-\(n)",appearance,settle:100)
                     print("Flight", w, n, ClockRenderProbe.flight)
                 }
-                let trigger = NSPoint(x:ClockRenderProbe.stripTime.midX, y:43)
+                let trigger = NSPoint(x:ClockRenderProbe.stripTime.midX, y:window.frame.height - ClockRenderProbe.stripTime.midY)
                 click(trigger)
                 await capturePlan("preview-click-\(w)",appearance,settle:110)
                 print("Click",w, ClockRenderProbe.travel, ClockRenderProbe.moving)
@@ -2031,6 +2082,13 @@
                 checkSidebar(size: .accessibility5, badge: "999+", stacked: true)
                 await enlargedCapturePrompts()
                 ClockRenderProbe.navigation.send(.sidebar(count: 123, size: .large))
+                // Exercise the longest default duration at the first pane
+                // width that includes the split button's text.
+                let previousMinutes = store.preferredMinutes
+                store.preferredMinutes = 90
+                window.setContentSize(NSSize(width: Design.sidebarWidth + 40 + 580, height: 660))
+                await capturePlan("sidebar-long-duration", .aqua)
+                store.preferredMinutes = previousMinutes
                 window.setContentSize(NSSize(width: 900, height: 660))
                 await capturePlan("sidebar-medium", .darkAqua)
                 checkSidebar(badge: "123")
