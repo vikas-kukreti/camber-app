@@ -1,8 +1,11 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using Planner.Components;
 using static Planner.Components.UI;
 
@@ -106,14 +109,45 @@ sealed partial class Agenda
         ShowLocation();
     }
 
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct FrameMargins { public int Left, Right, Top, Bottom; }
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref FrameMargins margins);
+
+    void SidebarMaterial(bool enabled)
+    {
+        // System theme normally does this at SourceInitialized. Re-establish
+        // the frame and clear color even if the target was previously opaque.
+        const int systemBackdropType = 38; // DWMWA_SYSTEMBACKDROP_TYPE
+        int mica = 2; // DWMSBT_MAINWINDOW
+        var glass = new FrameMargins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        bool available = false;
+        if (enabled && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) &&
+            PresentationSource.FromVisual(this) is HwndSource { CompositionTarget: { } target } source &&
+            DwmSetWindowAttribute(source.Handle, systemBackdropType, ref mica, sizeof(int)) == 0 &&
+            DwmExtendFrameIntoClientArea(source.Handle, ref glass) == 0)
+        {
+            target.BackgroundColor = Colors.Transparent;
+            available = true;
+        }
+        Background = stage.Background = available ? Brushes.Transparent : Theme.Paper;
+        sidebar.Background = available ? Brushes.Transparent : Theme.Surface;
+    }
+
     Grid Workspace(StackPanel content)
     {
         BuildCapture();
         var topBar = new StackPanel { Children = { header, capturePanel, SyncRecovery() } };
         var bottomBar = new StackPanel { Children = { notice, player } };
         var pane = ReadingColumn(viewport, topBar, viewport, bottomBar);
+        // Route the wheel in the gaps to the pane, never to a projected row.
+        pane.Background = Brushes.Transparent;
         var shell = ReadingRow(pane, sidebar, pane);
-        ScrollBackdrop(pane, viewport, content, topBar, bottomBar);
+        ScrollBackdrop(pane, content, topBar, bottomBar);
         topBar.MaxWidth = viewport.MaxWidth = bottomBar.MaxWidth = Design.WorkspaceWidth;
         foreach (var (target, path) in new[] {
             (Page.Today, Symbol.Sun), (Page.Inbox, Symbol.Inbox), (Page.Upcoming, Symbol.Calendar),
@@ -146,6 +180,13 @@ sealed partial class Agenda
         viewport.SizeChanged += (_, _) => arrangePlan?.Invoke();
         Theme.OnTypeChange(shell, () => arrangePlan?.Invoke());
         plan = shell;
+        // Keep the content canvas opaque even while the whole plan fades
+        // during timer expansion. Only the sidebar reveals the HWND material.
+        var canvas = new Border { Background = Theme.Paper, IsHitTestVisible = false };
+        void FitCanvas() => canvas.Margin = new Thickness(pane.TranslatePoint(new Point(), shell).X, 0, 0, 0);
+        pane.SizeChanged += (_, _) => FitCanvas();
+        shell.SizeChanged += (_, _) => FitCanvas();
+        stage.Children.Add(canvas);
         stage.Children.Add(plan);
         return stage;
     }

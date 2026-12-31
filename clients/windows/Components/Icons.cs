@@ -38,7 +38,7 @@ static partial class UI
 
     internal static IconPath Glyph(string symbol, Brush color, double size = 21) => new()
     {
-        Data = Geometry.Parse(symbol), Stroke = color, Fill = symbol is Symbol.Play or Symbol.Skip or Symbol.Stop ? color : null,
+        Data = Geometry.Parse(symbol), Stroke = color, Fill = symbol is Symbol.Play or Symbol.Skip ? color : null,
         StrokeThickness = symbol switch { Symbol.More => 2.2, Symbol.Pause => 2.4, _ => 1.4 },
         StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
         Width = 24, Height = 24, LayoutTransform = new ScaleTransform(size / 24, size / 24),

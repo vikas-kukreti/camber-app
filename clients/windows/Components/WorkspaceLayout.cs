@@ -14,12 +14,11 @@ readonly record struct WorkspaceLayout(int Sidebar, int Gutter)
         _ => new(Design.SidebarWideWidth, Design.DesktopGutter)
     };
 
-    internal static PlayerLayout PlayerAt(double columnWidth) => columnWidth switch
-    {
-        < Design.PlayerCompactWidth => PlayerLayout.Stacked,
-        < Design.PlayerWrapWidth => PlayerLayout.Compact,
-        _ => PlayerLayout.Standard
-    };
+    // The Action template has three units of transparent hit area per side.
+    internal const int TransportTarget = Design.DesktopTarget + 6;
+    internal static PlayerLayout PlayerAt(double columnWidth, double textWidth) =>
+        columnWidth < 3 * TransportTarget + 40 + textWidth ? PlayerLayout.Stacked :
+        columnWidth < Design.PlayerWrapWidth ? PlayerLayout.Compact : PlayerLayout.Standard;
 }
 
 enum PlayerLayout { Stacked, Compact, Standard }

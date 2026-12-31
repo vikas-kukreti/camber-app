@@ -20,7 +20,7 @@ sealed partial class Agenda
 {
     readonly ScrollViewer viewport = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Border scene = new();
-    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Secondary,
+    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = NoticeFill,
         BorderBrush = Edge, BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3),
         Margin = new Thickness(0, 6, 0, 0) };

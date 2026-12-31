@@ -44,7 +44,8 @@ static class Theme
     internal static readonly SolidColorBrush ImmersiveTopic = Swatch(Design.ImmersiveTopic),
         ImmersiveDigits = Swatch(Design.ImmersiveDigits);
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
-    internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge);
+    internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge),
+        NoticeFill = Swatch(Design.Selection);
 
     internal static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
 

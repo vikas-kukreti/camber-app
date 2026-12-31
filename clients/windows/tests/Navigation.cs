@@ -16,9 +16,9 @@ static void Check(bool ok, string scenario)
 
 foreach (var (width, sidebar, gutter, player) in new[]
 {
-    (564, 80, 16, PlayerLayout.Stacked),
-    (580, 80, 16, PlayerLayout.Stacked),
-    (583, 80, 16, PlayerLayout.Stacked),
+    (564, 80, 16, PlayerLayout.Compact),
+    (580, 80, 16, PlayerLayout.Compact),
+    (583, 80, 16, PlayerLayout.Compact),
     (584, 80, 16, PlayerLayout.Compact),
     (610, 80, 16, PlayerLayout.Compact),
     (631, 80, 16, PlayerLayout.Compact),
@@ -38,9 +38,11 @@ foreach (var (width, sidebar, gutter, player) in new[]
     var layout = WorkspaceLayout.At(width);
     Check(layout.Sidebar == sidebar && layout.Gutter == gutter, $"Sidebar at {width}");
     Check(layout.Compact == (width < 700) && layout.Inset == (width < 700 ? 16 : 12), $"Inset at {width}");
-    Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter) == player, $"Player at {width}");
+    Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter, 200) == player, $"Player at {width}");
 }
-Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
+Check(WorkspaceLayout.TransportTarget - 6 == Design.DesktopTarget, "44-unit circular player controls");
+Check(WorkspaceLayout.PlayerAt(452, 262) == PlayerLayout.Compact &&
+    WorkspaceLayout.PlayerAt(452, 263) == PlayerLayout.Stacked, "Wrap only when enlarged text needs the space");
 Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,
     "Keep full rail targets clear of the trailing border");
 Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");

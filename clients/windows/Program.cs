@@ -621,7 +621,7 @@ sealed partial class Agenda : Window
     }
     // The plan and expanded timer share the phase brushes. Reversing a
     // transition starts at the displayed color even after a control rebuild.
-    readonly SolidColorBrush phaseInk = new(), phaseField = new();
+    readonly SolidColorBrush phaseInk = new(), phaseField = new(), playerField = new();
     void UpdateSessionColors(bool animate)
     {
         if (session is not { } s) return;
@@ -641,6 +641,7 @@ sealed partial class Agenda : Window
         }
         Set(phaseInk, ink.Color);
         Set(phaseField, fill.Color);
+        Set(playerField, fill.Color);
     }
 
     // Updates can reorder tasks or replace timer controls. Keep focus on the
@@ -707,7 +708,6 @@ sealed partial class Agenda : Window
         var privacy = new MenuAction(TimeAction, ToggleTime, Symbol.Clock);
         if (!expanded)
         {
-            var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
             clock = SingleLine("", 21, signal);
             System.Windows.Documents.Typography.SetNumeralAlignment(clock, FontNumeralAlignment.Tabular);
             clock.Visibility = hideTime ? Visibility.Collapsed : Visibility.Visible;
@@ -722,7 +722,7 @@ sealed partial class Agenda : Window
             details.Children.Add(status);
             details.Children.Add(task);
             var track = ElapsedBar(signal, timed, out miniProgress);
-            var expand = expandTimer = RowButton(PlayerDetails(clock, grip, details, track), Expand);
+            var expand = expandTimer = RowButton(PlayerDetails(clock, details, track), Expand);
             expand.Foreground = signal;
             Track(expand, "expand");
             expand.ToolTip = $"{Design.ExpandTimer}: {description}";
@@ -760,10 +760,10 @@ sealed partial class Agenda : Window
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
-            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more));
-            var surface = Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
+            card.Children.Add(PlayerStrip(clock, expand, toggle, finish, more));
+            var surface = Card(card, playerField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
             compactParts = new(surface, status, task, hideTime ? null : clock, timed ? track : null, toggle, finish,
-                [grip, more], Note: card.Children.OfType<Button>().FirstOrDefault());
+                [more], Note: card.Children.OfType<Button>().FirstOrDefault());
             return surface;
         }
         var layout = new DockPanel { Background = Paper };

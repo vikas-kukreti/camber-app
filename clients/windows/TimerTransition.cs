@@ -224,7 +224,8 @@ sealed partial class Agenda
             surface.Height += (lift - t) * (Bounds(small.Surface).Y - Bounds(big.Surface).Y);
             var radius = Design.CardRadius * (1 - t);
             dc.DrawRoundedRectangle(Paper, null, surface, radius, radius);
-            dc.PushOpacity(1 - t);
+            // Start at the compact tint; the phase brush itself stays opaque.
+            dc.PushOpacity((1 - t) * Mix(owner.playerField.Opacity, 1, Math.Min(1, t * 6)));
             dc.DrawRoundedRectangle(owner.phaseField, null, surface, radius, radius);
             dc.Pop();
             var departure = Math.Max(0, 1 - 6 * t);
@@ -303,8 +304,26 @@ sealed partial class Agenda
                 var rectangle = Between(Bounds(a), Bounds(b), widen, t * t, widen);
                 rectangle.Inflate(-3, -3);
                 dc.DrawRoundedRectangle(b.Background, null, rectangle, 26, 26);
-                var iconLabel = (FrameworkElement)b.Content;
-                Paint(iconLabel, Between(Bounds((FrameworkElement)a.Content), Bounds(iconLabel), widen, t * t, widen));
+                if (a.BorderThickness.Left > 0)
+                {
+                    dc.PushOpacity(1 - widen);
+                    dc.DrawRoundedRectangle(null, new Pen(a.BorderBrush, a.BorderThickness.Left), rectangle, 26, 26);
+                    dc.Pop();
+                }
+                // The expanded SymbolButton contains a glyph and a verb.
+                // Move the glyph at its own size and reveal the unscaled verb
+                // beside it as the circle widens into a capsule.
+                var pair = (StackPanel)b.Content;
+                var icon = (FrameworkElement)pair.Children[0];
+                var label = (TextBlock)pair.Children[1];
+                var end = Bounds(icon);
+                var current = Between(Bounds((FrameworkElement)a.Content), end, widen, t * t, widen);
+                Paint(icon, current);
+                var text = Bounds(label);
+                text.Offset(current.X - end.X, current.Y - end.Y);
+                dc.PushClip(new RectangleGeometry(rectangle, 26, 26));
+                Paint(label, text, Math.Clamp((widen - .35) / .65, 0, 1));
+                dc.Pop();
             }
             Transport(small.Primary, big.Primary);
             Transport(small.Finish, big.Finish);
