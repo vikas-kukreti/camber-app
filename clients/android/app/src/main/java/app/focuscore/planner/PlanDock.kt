@@ -24,7 +24,7 @@ internal class PlanDock(
         alpha = 34
     }
     private val tint = ArgbEvaluator()
-    private val gap = host.dp(3)
+    private val gap = host.dp(5) / 2
     private val target = host.dp(Design.mobileTarget)
     private val compactInset = host.dp(4)
     private val regularInset = host.dp(10)

@@ -459,7 +459,10 @@ class AgendaTest {
                 val headings = render(overdue, current)
                 assertEquals(listOf("Overdue · 1", "Today"), headings.map { it.text.toString() })
                 val heading = headings.last()
-                assertTrue(!heading.isClickable && heading.paint.isFakeBoldText)
+                assertFalse(heading.isClickable)
+                // Legacy Robolectric Paint does not implement setFakeBoldText.
+                assertEquals(host.ink, heading.currentTextColor)
+                assertEquals(host.sp(Design.sectionTitle), heading.textSize.toInt())
                 assertEquals(host.dp(18), (heading.layoutParams as ViewGroup.MarginLayoutParams).topMargin)
                 val list = heading.parent as ViewGroup
                 val index = list.indexOfChild(heading)
@@ -567,6 +570,9 @@ class AgendaTest {
         assertTrue(laterPreview.tree().filterIsInstance<TextView>().any { it.text.endsWith("15 min · Daily") })
         laterPreview.performClick()
         assertEquals(preview, opened)
+        schedule.bind(tasks + task("Meeting", tomorrow.plusDays(1)))
+        assertTrue(list.findViewWithTag<View>(preview).tree().filterIsInstance<TextView>()
+            .any { it.text.endsWith("15 min · Daily preview") })
         schedule.bind(tasks)
         assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up") != null)
         schedule.bind(tasks, after = tomorrow)
