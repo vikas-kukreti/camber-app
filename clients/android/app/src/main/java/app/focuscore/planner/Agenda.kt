@@ -270,6 +270,37 @@ class Agenda : Surfaces() {
     private val top get() = navigation.getChildAt(navigation.childCount - 1)
     internal val currentPage get() = top as? PlannerPage
 
+    // Track the actual private surfaces, including a form under a nested sheet
+    // and both players during a drag. Do not scan the whole plan on every tick.
+    private val privateViews = mutableSetOf<View>()
+    internal val privateContent = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {
+            privateViews.add(view)
+            protectRecents(true)
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {
+            privateViews.remove(view)
+        }
+    }
+    internal var recentsProtected = false
+        private set
+
+    private fun protectRecents(protect: Boolean) {
+        if (recentsProtected == protect) return
+        recentsProtected = protect
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!protect)
+        else if (protect) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    // Leave protection in place through the last private frame, even when
+    // onPause tears down immersive mode before Android takes its snapshot.
+    private fun privateFrame() = privateViews.any { it.isShown }
+    private val restorePreview = Runnable {
+        if (resumed && unlocked && !privateFrame()) protectRecents(false)
+    }
+
     private fun View.accessibilityFocus(): View? {
         if (isAccessibilityFocused) return this
         if (this is ViewGroup) for (i in 0 until childCount) {
@@ -440,8 +471,6 @@ class Agenda : Surfaces() {
         }
         expanded = saved?.getBoolean("immersive") ?: false
         restoreImmersive = lastNonConfigurationInstance as? ImmersiveSession
-        // Keep the planner and its private timer title out of task snapshots.
-        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         if (saved == null) requestedTimer = intent.getStringExtra("showTimer")
         if (saved == null) app.selectedDate = null
         suggestAnytime = saved == null && intent.getBooleanExtra("anytime", false)
@@ -454,6 +483,14 @@ class Agenda : Surfaces() {
         pages.addView(plan.root)
         navigation.addView(pages)
         setContentView(navigation)
+        navigation.viewTreeObserver.addOnPreDrawListener {
+            if (privateFrame()) {
+                protectRecents(true)
+            } else if (recentsProtected && resumed && unlocked) {
+                navigation.postOnAnimation(restorePreview)
+            }
+            true
+        }
         if (Build.VERSION.SDK_INT >= 30) {
             @Suppress("DEPRECATION")
             window.setDecorFitsSystemWindows(false)
@@ -565,6 +602,7 @@ class Agenda : Surfaces() {
         val timer = ImmersiveTimer(this, target, ::exitImmersive)
         timer.bind(state, current)
         immersiveTimer = timer
+        timer.addOnAttachStateChangeListener(privateContent)
         pages.visibility = View.INVISIBLE
         navigation.addView(timer)
         timer.requestFocus()
@@ -769,6 +807,7 @@ class Agenda : Surfaces() {
     // A background service, remote session or notification never launches a window.
     private fun coverTimer() {
         if (unlocked) return
+        protectRecents(true)
         exitImmersive()
         val id = lastSession ?: return
         if (covering || leaving || isFinishing || isChangingConfigurations || isInMultiWindowMode ||
@@ -785,6 +824,8 @@ class Agenda : Surfaces() {
         interruptedTimer = null
         restoreImmersive?.let(::enterImmersive)
         restoreImmersive = null
+        if (!unlocked) protectRecents(true)
+        else if (recentsProtected) navigation.invalidate()
         // Hiding the lock-screen timer can briefly resume and pause this
         // activity behind the keyguard. Don't launch the timer again there.
         if (!getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
@@ -799,6 +840,8 @@ class Agenda : Surfaces() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!unlocked) protectRecents(true)
+        else if (hasFocus && recentsProtected) navigation.invalidate()
         if (hasFocus && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) covering = false
         if (app.listener === observe) app.agendaFocused = hasFocus
         if (hasFocus) getSystemService(android.app.NotificationManager::class.java).cancel(2)
@@ -1226,13 +1269,6 @@ class Agenda : Surfaces() {
         presentation?.let { timer ->
             if (s == null || !unlocked || !timer.session.follows(s)) exitImmersive()
             else timer.bind(state, s)
-        }
-        if (Build.VERSION.SDK_INT < 33) {
-            // Older releases have no dedicated Recents opt-out.
-            val secure = WindowManager.LayoutParams.FLAG_SECURE
-            val isSecure = window.attributes.flags and secure != 0
-            if (s != null && !isSecure) window.addFlags(secure)
-            if (s == null && isSecure) window.clearFlags(secure)
         }
         if (requestedTimer != null && requestedTimer == s?.getString("id") && draft == null)
             expanded = true
@@ -1984,6 +2020,7 @@ class Agenda : Surfaces() {
                     if (!done) {
                         val note = t.optString("resumeNote")
                         if (note.isNotBlank() && !preview) add(label(note, Design.metadata, muted).apply {
+                            addOnAttachStateChangeListener(privateContent)
                             resume = this
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END

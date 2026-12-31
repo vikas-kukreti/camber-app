@@ -1399,6 +1399,7 @@ class AgendaTest {
             until { label("Pairing token") != null }
             val form = host.currentPage!!
             val fields = form.tree().filterIsInstance<EditText>().toList()
+            assertTrue(host.recentsProtected)
             assertEquals("https://sync.example.org", fields[0].text.toString())
             assertTrue(fields[1].text.isEmpty())
             assertTrue(fields.none { it.isSaveEnabled })
@@ -1414,6 +1415,10 @@ class AgendaTest {
             form.fieldAction!!.performClick()
             assertTrue(label("The pairing token must be at least 24 characters.") != null)
             assertEquals("Check token", app.view!!.getString("status"))
+            assertTrue(host.recentsProtected)
+            form.dismiss()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+            assertFalse(host.recentsProtected)
         } finally {
             shadowOf(manager).setNotificationsEnabled(enabled)
             app.view = saved
@@ -1698,6 +1703,63 @@ class AgendaTest {
             app.view = original
             controller.pause().stop().destroy()
             RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(sdk = [32, 34], qualifiers = "w390dp-h774dp-mdpi")
+    fun recentsProtectionFollowsTheVisibleTimerAndSurvivesInterruption() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val main = shadowOf(Looper.getMainLooper())
+        val guard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
+        fun checkProtection(expected: Boolean) {
+            main.idleFor(Duration.ofMillis(500))
+            assertEquals(expected, host.recentsProtected)
+            val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+            assertEquals(expected && android.os.Build.VERSION.SDK_INT < 33, host.window.attributes.flags and secure != 0)
+        }
+        until { app.view != null && host.window.decorView.tree().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        val now = System.currentTimeMillis()
+        val session = JSONObject().put("task", "").put("title", "Pomodoro").put("id", "first")
+            .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
+        fun publish() {
+            val state = JSONObject(original.toString()).put("session", JSONObject(session.toString()))
+            app.view = state
+            app.listener!!(state)
+        }
+        try {
+            checkProtection(false)
+            publish()
+            checkProtection(false)
+            session.put("pause", now)
+            publish()
+            checkProtection(false)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            publish()
+            checkProtection(true)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            publish()
+            checkProtection(false)
+            host.enterImmersive("first")
+            checkProtection(true)
+            controller.pause()
+            checkProtection(true)
+            controller.resume()
+            checkProtection(false)
+            guard.setKeyguardLocked(true)
+            host.onWindowFocusChanged(false)
+            checkProtection(true)
+            guard.setKeyguardLocked(false)
+            host.onWindowFocusChanged(true)
+            checkProtection(false)
+        } finally {
+            guard.setKeyguardLocked(false)
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            app.view = original
+            controller.pause().stop().destroy()
         }
     }
 
