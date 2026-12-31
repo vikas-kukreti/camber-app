@@ -1170,9 +1170,13 @@ def calendar_pull(predictive=False):
         assert not any(node.get("text") in ("Show week", "Show month") for node in tree.iter("node"))
         hint = "Show month" if count == 7 else "Show week"
         assert any(node.get("content-desc", "").endswith(", " + hint) for node in tree.iter("node")), name
+        # Across New Year the selected-date heading also includes a year.
+        # Only the calendar cells expose the button role.
         days = [node for node in tree.iter("node")
-                if re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
+                if node.get("package") == package and node.get("class") == "android.widget.Button"
+                and re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
         assert len(days) == count, (name, len(days))
+        assert all(node.get("clickable") == "true" for node in days), name
         chosen, = [node for node in days if node.get("selected") == "true"]
         bounds = [int(v) for v in re.findall(r"\d+", chosen.get("bounds"))]
         # The selected date always uses the standard green action color.
@@ -1208,7 +1212,8 @@ def calendar_pull(predictive=False):
         width = int(shell("wm", "size").split()[-1].split("x")[0])
         shell("input", "swipe", 3 * width // 4, y, width // 4, y, 350)
         find(date_label(8))
-        assert not device(descriptionMatches=r"\w+, \w+ \d+, \d{4}", selected=True).exists
+        assert not device(className="android.widget.Button", descriptionMatches=r"\w+, \w+ \d+, \d{4}",
+                          selected=True).exists
         tap(date_label(8))
         future = check("date-future", 7)
         assert future[0] != chosen and future[1][1::2] == bounds[1::2]
