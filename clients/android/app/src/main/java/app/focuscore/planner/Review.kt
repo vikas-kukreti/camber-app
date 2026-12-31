@@ -103,8 +103,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         val estimate = task.getInt("minutes").takeIf { it > 0 }?.let(::durationText)
         val preview = date.toString() != task.getString("day")
         val details = listOfNotNull(time, estimate, task.repeatLabel(preview && mixed)).joinToString(" · ")
-        val labels = DetailRow(host, Design.mobileTaskTitle, gap = 3).apply {
-            detail.setTextColor(Design.taskDetail(dark))
+        val labels = DetailRow(host, Design.mobileTaskTitle, gap = 3, detail = TaskMetadata(host)).apply {
             bind(title, details)
             titleLabel.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             detail.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

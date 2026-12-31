@@ -624,7 +624,7 @@ def check_gesture_backdrop():
     # and dock. Sample left of the system gesture handle, at two scroll offsets.
     timer = find("Expand timer")
     tap("Open Upcoming")
-    find("View next open Idle deadline")
+    find(".*Idle deadline.*Daily preview.*", ("content-desc",), role="android.widget.Button")
     later = find("Open .*: Idle deadline")
     width, height = device.window_size()
     _, top, _, bottom = find("Open Progress")
@@ -1533,10 +1533,46 @@ def inbox_details():
     find("Complete Plan summer trip")
 
 
+def check_repeat_preview():
+    """The repeat, title and disclosure share a single accessible row action."""
+    pattern = ".*Plan summer trip.*45 min.*Weekly preview.*"
+    row = find(pattern, ("content-desc",), role="android.widget.Button")
+    tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
+    left, top, right, bottom = row
+    targets = []
+    for node in tree.iter("node"):
+        if node.get("package") != package or node.get("clickable") != "true":
+            continue
+        x, y, r, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        if left <= x < r <= right and top <= y < b <= bottom:
+            targets.append(node)
+    assert len(targets) == 1 and targets[0].get("focusable") == "true", row
+    scale = int(shell("wm", "density").split()[-1]) / 160
+    capture("09-repeat-preview")
+    with Image.open(out / "09-repeat-preview.png") as screen:
+        assert left == screen.width - right == round(18 * scale), row
+        assert abs(bottom - top - 66 * scale) <= 2, row
+        image = screen.crop(row).convert("RGB")
+    # Check separate ink for the repeat symbol, title and disclosure without
+    # relying on decorative children being present in the accessibility tree.
+    field = (246, 246, 247)
+    inset = round(4 * scale)
+    edge = inset + round(48 * scale)
+    mid = image.height // 2
+    assert image.getpixel((inset * 2, mid)) == field
+    ink = image.convert("L").point(lambda c: 255 if c < 180 else 0)
+    icon = ink.crop((0, 0, edge, image.height)).getbbox()
+    title = ink.crop((edge, 0, image.width - edge, mid)).getbbox()
+    arrow = ink.crop((image.width - edge, 0, image.width, image.height)).getbbox()
+    assert icon and title and arrow and title[0] >= 3 * scale, (icon, title, arrow)
+    assert edge + title[0] - icon[2] >= 8 * scale, (icon, title)
+    shell("input", "tap", right - round(28 * scale), top + mid)
+
+
 def check_task_group(name, tasks, *, night=False, featured=None):
     """Check a complete group or a visible suffix ending at its last task."""
     tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
-    actions = {verb + task: task for task in tasks for verb in ("Complete ", "View next open ")}
+    actions = {"Complete " + task: task for task in tasks}
     rows = {actions[child.get("content-desc")]: row for row in tree.iter("node") for child in row
             if child.get("content-desc") in actions}
     assert rows.keys() == set(tasks), (name, rows.keys(), tasks)
@@ -2074,17 +2110,8 @@ def scenario():
     if not device(description=date_label(7)).exists:
         tap("Next week")
     tap(date_label(7))
-    repeat = find("View next open Plan summer trip")
-    find(".*Weekly preview.*")
     find("Add to .*", role="android.widget.ImageButton")
-    title = find("Plan summer trip", ("text",))
-    assert title[0] - repeat[2] >= 6, (repeat, title)
-    capture("09-repeat-preview")
-    check_task_group("09-repeat-preview", ("Plan summer trip",))
-    with Image.open(out / "09-repeat-preview.png") as image:
-        icon = image.crop(repeat)
-        assert icon.convert("RGB").getpixel((icon.width // 8, icon.height // 2)) == (246, 246, 247)
-    tap("View task: Plan summer trip")
+    check_repeat_preview()
     find("Complete Plan summer trip")
     tap("Plan summer trip")
     find("Repeat: Weekly")

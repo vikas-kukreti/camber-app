@@ -187,7 +187,7 @@ try:
     find("Focusing")
     tap("Pause")
     tap("Back to plan")
-    lift("large-lift",[5,12,25,50,75,96,-50,-25])
+    lift("large-lift",[5,12,25,50,65,70,75,79,82,85,88,91,94,96,98,99,-96,-88,-82,-75,-50,-25])
     tap("Open Upcoming")
     snap("large-week")
     tap(".*, Show month")
@@ -197,6 +197,7 @@ try:
     snap("large-scroll")
     shell("input","swipe",320,start_y,320,310,300)
     snap("large-end")
+    find("Expand timer")
 except Exception:
     snap("failure")
     (out/"crash.txt").write_text(shell("logcat","-b","crash","-d"))

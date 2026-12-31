@@ -70,12 +70,12 @@ internal fun Surfaces.resultList() = ListView(this).apply {
 @android.annotation.SuppressLint("ViewConstructor")
 internal class DetailRow(
     host: Surfaces, titleSize: Int = Design.taskTitle, lines: Int = 3, gap: Int = 4,
+    val detail: TextView = host.label("", Design.metadata, host.muted),
 ) : LinearLayout(host) {
     val titleLabel = host.label("", titleSize).apply {
         maxLines = lines
         ellipsize = TextUtils.TruncateAt.END
     }
-    val detail = host.label("", Design.metadata, host.muted)
 
     init {
         orientation = VERTICAL
@@ -87,7 +87,7 @@ internal class DetailRow(
 
     fun bind(name: String, description: String) {
         titleLabel.text = name
-        detail.text = description
+        if (detail is TaskMetadata) detail.bind(description) else detail.text = description
         detail.visibility = if (description.isEmpty()) GONE else VISIBLE
     }
 }
