@@ -8,7 +8,6 @@ jobs:
     timeout-minutes: 42
     env:
       SDK: macosx
-      TEST_IMMERSIVE_DISPLAY: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -19,6 +18,14 @@ jobs:
           echo '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  xcodegen.zip' | shasum -a 256 -c -
           unzip -q xcodegen.zip
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Configure standard appearance on the disposable runner
+        run: |
+          system_profiler SPDisplaysDataType
+          defaults read com.apple.universalaccess reduceTransparency || true
+          defaults read com.apple.universalaccess increaseContrast || true
+          defaults write com.apple.universalaccess reduceTransparency -bool false || true
+          defaults write com.apple.universalaccess increaseContrast -bool false || true
+          swift -e 'import AppKit; let w = NSWorkspace.shared; print("Reduce transparency:", w.accessibilityDisplayShouldReduceTransparency, "increased contrast:", w.accessibilityDisplayShouldIncreaseContrast)'
       - name: Typecheck dismissal comparison
         run: swiftc -typecheck clients/apple/Diagnostics/MenuDismissal.swift
       - name: Build native window fixture
