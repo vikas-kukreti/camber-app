@@ -92,7 +92,7 @@ internal class WeekStrip(
     private val listAction: TextView = with(host) {
         textButton("Show dates as a list", action = ::showDateList).apply {
             leading(R.drawable.date_list, accent)
-            breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+            if (Build.VERSION.SDK_INT >= 29) breakStrategy = android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED
             visibility = GONE
         }
     }
