@@ -2416,8 +2416,23 @@
             precondition(ClockRenderProbe.secondaryTargets == secondary)
             checkSecondaryActions(Design.editResumeNote)
             ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .accessibility5))
-            await waitFor { ClockRenderProbe.fullActions.height > pinned.height + Design.desktopTarget }
-            _ = scrollBy(1000)
+            // The taller footer changes the native clip after the SwiftUI
+            // controls reflow. Scroll to the new end only after both settle.
+            await waitFor {
+                let actions = ClockRenderProbe.fullActions
+                guard actions.height > pinned.height + Design.desktopTarget,
+                      let scroll = scrollView(in: window) else { return false }
+                let bottom = window.frame.height - scroll.convert(scroll.bounds, to: nil).minY
+                guard bottom <= actions.minY - 15 else { return false }
+                let clip = scroll.contentView
+                let end = edgeOffset(scroll, top: false)
+                if abs(clip.bounds.minY - end.y) > 1 {
+                    clip.scroll(to: end)
+                    scroll.reflectScrolledClipView(clip)
+                    return false
+                }
+                return ClockRenderProbe.fullDetail.maxY <= bottom - 12
+            }
             await capturePlan("expanded-enlarged-note-stacked", .darkAqua, settle: 280)
             checkSecondaryActions(Design.editResumeNote, stacked: true)
             let stackedEdge = checkPinnedViewport(ClockRenderProbe.fullActions)
