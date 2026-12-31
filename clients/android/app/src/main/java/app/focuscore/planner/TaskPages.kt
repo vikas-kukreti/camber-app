@@ -52,7 +52,7 @@ fun Agenda.taskDetails(task: JSONObject, showDay: Boolean, preview: Boolean = fa
         parts += if (minutes == 0L) clockText(start)
             else "${clockText(start)}–${clockText(start.plusMinutes(minutes))}$suffix"
     }
-    if (minutes > 0) parts += "$minutes min"
+    if (minutes > 0) parts += durationText(minutes.toInt())
     task.repeatLabel(preview)?.let(parts::add)
     task.optJSONArray("subtasks")?.takeIf { it.length() > 0 }?.let { steps ->
         val done = (0 until steps.length()).count { steps.getJSONObject(it).optBoolean("done") }
@@ -167,8 +167,8 @@ internal fun Agenda.quickDuration(
         input.setText((old.coerceIn(1, 1440) + by).coerceIn(1, 1440).toString())
         input.selectAll()
     }
-    val less = iconButton(R.drawable.minus, "Subtract 5 minutes", paper, ink) { adjust(-5) }.apply { focusPress() }
-    val more = iconButton(R.drawable.add, "Add 5 minutes", paper, ink) { adjust(5) }.apply { focusPress() }
+    val less = iconButton(R.drawable.minus, "Subtract 5 minutes", Design.focusField(dark), accent) { adjust(-5) }.apply { focusPress() }
+    val more = iconButton(R.drawable.add, "Add 5 minutes", Design.focusField(dark), accent) { adjust(5) }.apply { focusPress() }
     val enlarged = resources.configuration.run { fontScale > 1.3f && screenWidthDp < 500 }
     val presets = PresetGroup(this, Design.focusDuration, Design.focusPresets, label = { "$it min" }) { length ->
         input.setText(length.toString())

@@ -440,6 +440,37 @@ abstract class Surfaces : Activity() {
     }
 }
 
+/** Reserve symmetric room around a form title, regardless of the verbs
+ * on each side. A long title gets its own line above the same actions. */
+internal fun Surfaces.formHeader(name: String, cancel: View, submit: View?) = object : FrameLayout(this) {
+    private val heading = label(name, Design.taskTitle).apply {
+        gravity = Gravity.CENTER
+        paint.isFakeBoldText = true
+        if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+    }
+    private val actions = row().apply {
+        add(cancel)
+        add(Space(context), 1f)
+        if (submit != null) add(submit)
+    }
+
+    init {
+        pad(Design.mobileGutter, 0)
+        addView(heading, LayoutParams(-2, -2, Gravity.CENTER))
+        addView(actions, LayoutParams(-1, -2, Gravity.CENTER))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        measureChild(actions, widthMeasureSpec, heightMeasureSpec)
+        measureChild(heading, widthMeasureSpec, heightMeasureSpec)
+        val side = maxOf(cancel.measuredWidth, submit?.measuredWidth ?: 0) + dp(Design.controlGap)
+        val stack = heading.measuredWidth + 2 * side > actions.measuredWidth
+        (actions.layoutParams as LayoutParams).topMargin = if (stack) heading.measuredHeight else 0
+        (heading.layoutParams as LayoutParams).gravity = if (stack) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
 /** Save stays in the header while the form scrolls above the keyboard. */
 internal fun Agenda.formPage(
     name: String,
@@ -485,20 +516,8 @@ internal fun Agenda.formPage(
         // Leave room for a full input row above a landscape keyboard.
         pad(0, if (!modal) headerInset else if (compactHeight) 4 else 14)
         if (modal) {
-            val stacked = resources.configuration.run {
-                (screenWidthDp < 500 && fontScale > 1.3f) || (screenWidthDp < 350 && name == timeEstimate)
-            }
-            if (stacked) add(label(name, Design.summaryTitle).apply { pad(Design.mobileGutter, 0) })
-            add(row().apply {
-                pad(Design.mobileGutter, 0)
-                add(textButton("Cancel", muted, page::cancel).apply { pad(3, 5) })
-                if (stacked) add(Space(this@formPage), 1f)
-                else add(label(name, Design.taskTitle).apply {
-                    gravity = Gravity.CENTER
-                    paint.isFakeBoldText = true
-                }, 1f)
-                if (done != null) add(done)
-            })
+            val cancel = textButton("Cancel", muted, page::cancel).apply { pad(3, 5) }
+            add(formHeader(name, cancel, done))
         } else add(pageHeader(name, done, page::cancel))
         // Leave submission errors visible with the keyboard open.
         if (error != null) add(error.apply { pad(Design.mobileGutter, 0) }, gap = 6)
