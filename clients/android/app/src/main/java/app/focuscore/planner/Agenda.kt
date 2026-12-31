@@ -748,7 +748,7 @@ class Agenda : Surfaces() {
 
     internal fun canInstallUpdate(fromSettings: Boolean): Boolean {
         val state = app.view ?: return false
-        if (tab == PlanTab.Upcoming && choosingDate && top === pages) return false
+        if (tab == PlanTab.Upcoming && (choosingDate || monthOpen) && top === pages) return false
         if (!resumed || leaving || isFinishing || isDestroyed || isChangingConfigurations ||
             !hasWindowFocus() || !unlocked || touching || app.pendingCommands != 0 ||
             !state.isNull("session") || !state.isNull("breakPrompt") || startingTask != null ||

@@ -6,6 +6,8 @@ import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
 import org.json.JSONObject
@@ -64,6 +66,59 @@ class ComponentsTest {
                 assertEquals("Up next · 25m", upNext.text.toString())
                 assertEquals("Dec 27, 2026 – Jan 2, 2027", range.text.toString())
                 assertEquals(1, range.lineCount)
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun upcomingHeadingWrapsTheWholeNewYearDateAndKeepsOneTarget() {
+        val original = RuntimeEnvironment.getFontScale()
+        val tomorrow = LocalDate.of(2027, 1, 1)
+        val task = JSONObject().put("id", "read").put("version", "1").put("title", "Read a chapter")
+            .put("day", tomorrow.toString()).put("done", false).put("repeat", "none").put("minutes", 0)
+        try {
+            for (scale in listOf(1f, 2f)) {
+                RuntimeEnvironment.setFontScale(scale)
+                val host = Robolectric.buildActivity(Agenda::class.java).get()
+                var opened: LocalDate? = null
+                val list = UpcomingList(host) { date, id ->
+                    assertEquals(null, id)
+                    opened = date
+                }
+                list.bind(listOf(task), today = tomorrow.minusDays(1))
+                val row = list.body.findViewWithTag<LinearLayout>("tomorrow")
+                val label = row.getChildAt(0) as TextView
+                val chevron = row.getChildAt(1) as ImageView
+                for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                    list.body.layoutDirection = direction
+                    for (width in listOf(320, 480, 320)) {
+                        val slot = host.dp(width - 2 * Design.mobileGutter)
+                        list.body.place(slot)
+                        val dateLine = if (width == 320 && scale == 2f) 1 else 0
+                        val layout = label.layout
+                        assertEquals(dateLine + 1, label.lineCount)
+                        assertEquals(dateLine, layout.getLineForOffset(label.text.indexOf("Jan")))
+                        assertEquals(dateLine, layout.getLineForOffset(label.length() - 1))
+                        assertEquals(0, layout.getEllipsisCount(dateLine))
+                        assertTrue(layout.getLineMax(dateLine) <= layout.width + 1)
+                        assertTrue(layout.height <= label.height && label.bottom <= row.height)
+                        assertEquals(slot, row.width)
+                        assertTrue(row.height >= host.dp(Design.mobileTarget))
+                        assertTrue(row.isClickable && row.isFocusable && row.isAccessibilityHeading)
+                        assertEquals(Button::class.java.name, row.createAccessibilityNodeInfo().className)
+                        assertEquals("Open Tomorrow, Jan 1, 2027, 1 task", row.contentDescription)
+                        assertEquals(host.dp(Design.mobileIcon), chevron.width)
+                        assertTrue(chevron.drawable != null && !chevron.isClickable && !chevron.isFocusable)
+                        assertTrue(chevron.left >= label.right || chevron.right <= label.left)
+                        assertTrue(kotlin.math.abs(chevron.top + chevron.bottom - row.height) <= 1)
+                    }
+                }
+                row.performClick()
+                assertEquals(tomorrow, opened)
             }
         } finally {
             RuntimeEnvironment.setFontScale(original)

@@ -1500,11 +1500,20 @@ class AgendaTest {
             root.menu("Upcoming")
             root.tree().single { it.contentDescription == Design.chooseDate }.requestFocusFromTouch()
             assertTrue(host.canInstallUpdate(fromSettings = false))
-            val binding = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M, 0,
-                KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
-            assertTrue(host.onKeyShortcut(binding.keyCode, binding))
-            main.idleFor(Duration.ofMillis(400))
-            val strip = root.tree().filterIsInstance<WeekStrip>().single()
+            fun calendar() = root.tree().filterIsInstance<WeekStrip>().single()
+            fun monthShortcut() {
+                val binding = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M, 0,
+                    KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
+                assertTrue(host.onKeyShortcut(binding.keyCode, binding))
+                main.idleFor(Duration.ofMillis(400))
+            }
+            fun escape() {
+                val key = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
+                assertTrue(host.onKeyUp(key.keyCode, key))
+                main.idleFor(Duration.ofMillis(400))
+            }
+            monthShortcut()
+            val strip = calendar()
             assertTrue(strip.expanded)
             assertFalse(host.canInstallUpdate(fromSettings = false))
             val scroll = root.tree().filterIsInstance<CalendarScroll>().single()
@@ -1513,10 +1522,43 @@ class AgendaTest {
             val end = IntArray(2).also { last.getLocationOnScreen(it) }[1] + last.height
             val top = IntArray(2).also { scroll.getLocationOnScreen(it) }[1]
             assertTrue(end <= top + scroll.height - scroll.getChildAt(0).paddingBottom)
-            val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
-            assertTrue(host.onKeyUp(escape.keyCode, escape))
+            escape()
             assertTrue(root.tree().none { it is WeekStrip })
             assertTrue(root.tree().any { it.contentDescription == Design.chooseDate })
+            assertTrue(host.canInstallUpdate(fromSettings = false))
+
+            // A collapsed picker is still choosing a date. Selecting a cell ends that interaction.
+            root.openDatePicker()
+            monthShortcut()
+            assertFalse(calendar().expanded)
+            assertNull(host.app.selectedDate)
+            assertFalse(host.canInstallUpdate(fromSettings = false))
+            val day = LocalDate.now().plusDays(1)
+            val label = day.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
+            calendar().tree().single { it.isShown && it.contentDescription == label }.performClick()
+            main.idleFor(Duration.ofMillis(400))
+            assertEquals(day, host.app.selectedDate)
+            assertFalse(calendar().expanded)
+            assertTrue(host.canInstallUpdate(fromSettings = false))
+
+            // Reopening the month keeps the selected agenda, even after browsing past the idle delay.
+            monthShortcut()
+            assertTrue(calendar().expanded)
+            assertFalse(host.canInstallUpdate(fromSettings = false))
+            root.tree().single { it.contentDescription == "Next month" }.performClick()
+            main.idleFor(Duration.ofSeconds(2))
+            val next = day.plusMonths(1).format(java.time.format.DateTimeFormatter.ofPattern("MMMM uuuu"))
+            assertTrue(root.tree().any { it.isShown && it.contentDescription == "$next, ${Design.showWeek}" })
+            assertTrue(calendar().expanded)
+            assertEquals(day, host.app.selectedDate)
+            assertFalse(host.canInstallUpdate(fromSettings = false))
+            escape()
+            assertFalse(calendar().expanded)
+            assertEquals(day, host.app.selectedDate)
+            assertTrue(host.canInstallUpdate(fromSettings = false))
+            escape()
+            assertNull(host.app.selectedDate)
+            assertTrue(root.tree().none { it is WeekStrip })
             assertTrue(host.canInstallUpdate(fromSettings = false))
         } finally {
             controller.pause().stop().destroy()
