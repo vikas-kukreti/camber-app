@@ -36,12 +36,19 @@ import SwiftUI
                 if opaque {
                     Design.canvas(scheme)
                 } else if header {
-                    // The Mac material maps black and white to roughly 32 and
-                    // 222. Restore those endpoints before the single canvas
-                    // tint, keeping the same live filter even at scroll zero.
-                    Rectangle().fill(.ultraThinMaterial)
-                        .contrast(1.36)
-                        .overlay { BarCanvas(header: true) }
+                    // Keep the blur local to the row passing under the header.
+                    // Expand the material's compressed range around the canvas
+                    // endpoint before tinting, including the first scroll pixel.
+                    let gain = 4.0
+                    let shift = 0.5 - 0.5 / gain - 0.13
+                    GeometryReader { area in
+                        Rectangle().fill(.ultraThinMaterial)
+                            .frame(width: area.size.width * 2, height: area.size.height * 2)
+                            .scaleEffect(0.5, anchor: .topLeading)
+                            .brightness(scheme == .dark ? shift : -shift)
+                            .contrast(gain)
+                    }
+                    .overlay { BarCanvas(header: true) }
                 } else {
                     Rectangle().fill(.ultraThinMaterial)
                         .overlay { BarCanvas() }
@@ -261,10 +268,6 @@ struct FloatingPlanSurface: View {
             reader.changed = { if atTop != $0 { atTop = $0 } }
         }
     }
-    struct SheetViewportHeight: PreferenceKey {
-        static let defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-    }
 #endif
 
 // Sheets reserve space for their own controls, independently of the plan.
@@ -273,6 +276,7 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
     var vertical: CGFloat = 20
     var spacing: CGFloat = 8
     #if os(iOS)
+    var viewportHeight: Binding<CGFloat>?
     @Environment(\.dynamicTypeSize) private var typeSize
     #endif
     @ViewBuilder let header: () -> Header
@@ -289,7 +293,9 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                 let short = safe.size.height < rows * Design.mobileTarget + 2 * vertical
                 let inset = short ? min(vertical, 6) : vertical
                 let pinned = !short && hasActions
-                ScrollStage(reservesFooter: pinned) {
+                // Even when actions move into the scroll view, its bottom
+                // edge stays above the keyboard for native focus scrolling.
+                ScrollStage(reservesFooter: hasActions) {
                     header().padding(.horizontal, horizontal).padding(.top, inset).padding(.bottom, spacing)
                 } footer: {
                     if pinned {
@@ -304,7 +310,11 @@ struct ScrollSheet<Header: View, Footer: View, Content: View>: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .scrollDismissesKeyboard(.interactively)
-                    .preference(key: SheetViewportHeight.self, value: visible.height)
+                    // Use the stage's measurement directly. A preference
+                    // from the scroll view can be reset by the bar overlays.
+                    .onChange(of: visible.height, initial: true) { _, height in
+                        viewportHeight?.wrappedValue = height
+                    }
                 }
             }
         #else

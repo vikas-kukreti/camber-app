@@ -48,8 +48,8 @@ jobs:
             xcrun simctl ui "$device" content_size "${size/320/large}"
             for mode in light dark; do
               xcrun simctl ui "$device" appearance "$mode"
-              keys="duration keyboard correct correct-end note note-top note-mid note-end edit"
-              if [[ "$size" == accessibility-320 ]]; then keys="keyboard correct-end note"; fi
+               keys="duration keyboard correct correct-end note note-top note-mid note-end edit"
+               if [[ "$size" == accessibility-320 ]]; then keys="keyboard correct-end note note-end"; fi
               for key in $keys; do
                 SIMCTL_CHILD_SNAP="$mode-$size-$key" capture "$key" "$mode-$size-$key"
               done

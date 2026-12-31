@@ -79,6 +79,7 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertLessThanOrEqual(plus.maxX, text.minX + 1)
         XCTAssertEqual(plus.width, 48, accuracy: 1)
         XCTAssertEqual(plus.height, 48, accuracy: 1)
+        XCTAssertEqual(plus.midX - entry.minX, 28, accuracy: 1)
         XCTAssertLessThanOrEqual(abs(plus.midX - app.frame.midX) + plus.width / 2, 161)
         return entry
     }
@@ -99,7 +100,7 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(frame.height, 48, accuracy: 1)
             XCTAssertLessThanOrEqual(abs(frame.midX - center) + frame.width / 2, 161)
         }
-        XCTAssertLessThanOrEqual(entry.maxX, start.minX)
+        XCTAssertEqual(start.minX - entry.maxX, 8, accuracy: 1)
         XCTAssertEqual(start.maxX, duration.minX, accuracy: 1)
         XCTAssertEqual(start.midY, duration.midY, accuracy: 1)
         XCTAssertEqual(entry.midY, start.midY, accuracy: 1)
@@ -288,6 +289,43 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    func testUpcomingNewYearSpillover() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        button(app, "Open Upcoming", timeout: 10).tap()
+        let calendar = Calendar.current
+        let today = Date.now
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+        let january = calendar.dateInterval(of: .year, for: today)!.end
+        let december = calendar.date(byAdding: .month, value: -1, to: january)!
+        let start = calendar.dateInterval(of: .month, for: tomorrow)!.start
+        let months = calendar.dateComponents([.month], from: start, to: december).month!
+        button(app, tomorrow.formatted(.dateTime.month(.wide).year())).tap()
+        // On December 31 the initial page is already January. Go back one
+        // month so the tap always exercises December's six-week grid.
+        for _ in 0..<abs(months) {
+            button(app, months < 0 ? "Previous month" : "Next month").tap()
+        }
+        let heading = button(app, december.formatted(.dateTime.month(.wide).year()))
+        XCTAssertEqual(heading.value as? String, "Month")
+        XCTAssertTrue(app.textFields["Add to tomorrow"].exists)
+        let day = january.formatted(date: .complete, time: .omitted)
+        let target = app.buttons[day]
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        if target.frame.maxY > app.otherElements["capture.entry"].frame.minY { scrollContent(app) }
+        button(app, day).tap()
+        _ = button(app, "Next week")
+        XCTAssertTrue(button(app, day).isSelected)
+        XCTAssertEqual(enabledButtons(app, day).count, 1)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", day)).count, 1)
+        _ = button(app, january.formatted(.dateTime.month(.wide).year()))
+        // Explicit selection names the date and year even when it's tomorrow.
+        _ = checkEntry(app, field: "Add to \(january.formatted(.dateTime.month().day().year()))")
+        capture(app, "320pt-upcoming-new-year")
+    }
+
+    @MainActor
     func testUpcomingGroupOpensOneDay() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -367,8 +405,9 @@ final class FocusShortcutTests: XCTestCase {
         checkToday("02-added")
         let plus = button(app, "Add task with details")
         XCTAssertEqual(complete.frame.midX, plus.frame.midX, accuracy: 1)
-        let play = button(app, "Start \(title)")
-        XCTAssertEqual(plus.frame.midX + play.frame.midX, 2 * app.frame.midX - 4, accuracy: 1)
+        let play = app.buttons["Start \(title)"].frame
+        XCTAssertEqual(play.midX, app.frame.midX + 160 - 18 - 32, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(min(play.width, play.height), 47)
         complete.tap()
         let undo = button(app, "Undo", timeout: 10)
         XCTAssertGreaterThanOrEqual(undo.frame.height, 47)
@@ -658,13 +697,21 @@ final class FocusShortcutTests: XCTestCase {
     @MainActor
     private func checkCompactNavigation(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
         let paused = readout.firstMatch.label
+        let inbox = app.buttons["Open Inbox"]
         for (destination, previous) in [("Today", "Upcoming"), ("Upcoming", "Today")] {
             let name = "\(prefix)-09-compact-\(destination)"
             let label = "Open \(destination)"
             button(app, label).tap()
             let selected = enabledButtons(app, label).matching(NSPredicate(format: "isSelected == YES"))
             let prior = app.buttons["Open \(previous)"]
-            guard settledTarget(selected) != nil,
+            // Selection changes before the dock finishes moving. XCTest can
+            // fail an isHittable query during that resize. Wait for the old
+            // tab to reach the same idle width as Inbox before probing hits.
+            guard waitUntil({
+                guard prior.exists, inbox.exists else { return false }
+                let idleWidth = inbox.frame.width
+                return idleWidth >= 47 && abs(prior.frame.width - idleWidth) <= 1
+            }), settledTarget(selected) != nil,
                   prior.exists, !prior.isSelected,
                   waitUntil({ app.buttons["Previous week"].exists == (destination == "Upcoming") }),
                   !app.buttons["Back to plan"].exists,

@@ -938,7 +938,12 @@ struct Agenda: View {
             if Calendar.current.isDateInToday(date) { openDestination(.day) }
             else { choose(date) }
         } else { openDestination(.inbox) }
-        if destination != prior.page || upcoming.selected != prior.calendar.selected {
+        #if os(iOS)
+        let changed = destination != prior.page || upcoming != prior.calendar || month != detailPull.expanded
+        #else
+        let changed = destination != prior.page || upcoming.selected != prior.calendar.selected
+        #endif
+        if changed {
             returnLocation = prior
             #if os(iOS)
             returnMonth = month
@@ -950,8 +955,13 @@ struct Agenda: View {
         if capturing || capturePresented { closeCapture(); return }
         #if os(macOS)
         if overview && upcoming.choosingDate { allUpcoming(); return }
+        // The desktop picker retains its month state after dismissal. Only
+        // a selected day's visible calendar can consume Back to show a week.
+        let canCollapseMonth = planningDay
+        #else
+        let canCollapseMonth = destination == .upcoming
         #endif
-        if destination == .upcoming && calendarPull.expanded {
+        if canCollapseMonth && calendarPull.expanded {
             calendarRequest += 1
             calendarPull.toggle(reduced: reduceMotion)
         } else if let prior = returnLocation {
@@ -2496,7 +2506,11 @@ struct Agenda: View {
 
     private func calendar(detail: Date?, active: Bool, visibleHeight: CGFloat = .infinity) -> some View {
         let anchor = upcoming.anchor
+        #if os(macOS)
+        let pull = detail == nil ? overviewPull : detailPull
+        #else
         let pull = calendarPull
+        #endif
         let repeats = store.occurrences(on: anchor.day).busy
         let hint = pull.expanded ? Design.showWeek : Design.showMonth
         let previous = pull.expanded ? "Previous month" : "Previous week"
@@ -3030,7 +3044,10 @@ struct Agenda: View {
                     if found == nil { proxy.scrollTo("top", anchor: .top) }
                 }
                 .onChange(of: calendarRequest) { _, _ in
-                    if active && page == .upcoming && found == nil { proxy.scrollTo("top", anchor: .top) }
+                    #if os(iOS)
+                    guard found == nil else { return }
+                    #endif
+                    if active && page == .upcoming { proxy.scrollTo("top", anchor: .top) }
                 }
                 .onChange(of: found, initial: true) { _, task in
                     guard active, let task else { return }
@@ -3187,16 +3204,16 @@ struct Agenda: View {
                              visible: upcoming.selected == nil && !upcoming.choosingDate,
                              open: choose, edit: editTask, session: store.plan.session)
             } else {
-                if phone && detail != nil && empty && sections.completed.isEmpty {
+                if phone && detail != nil && empty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("No tasks scheduled")
+                        if sections.completed.isEmpty { Text("No tasks scheduled") }
                         if log.total > 0 {
                             let duration = log.total < 60_000 ? "<1 min" : Design.durationText(Int(log.total / 60_000))
                             Text("\(duration) focused")
                         }
                     }
                     .font(Design.detailLabel).foregroundStyle(muted)
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                 } else if empty && destination != .inbox && (phone || folded.wrappedValue || sections.completed.isEmpty) {
                     #if os(macOS)
                     let sceneHeight = detail == nil ? max(0, height - (sections.completed.isEmpty ? 16 : 64)) : 0
@@ -3238,7 +3255,8 @@ struct Agenda: View {
                     dayGroup("Anytime", groups.anytime, compact: compact, previews: sections.previews, times: times, log: log)
                 } else if !sections.remaining.isEmpty {
                     rows(destination, sections.remaining, compact: compact, previews: sections.previews, times: times, log: log)
-                        .padding(.top, sections.featured != nil || sections.current != nil || !sections.overdue.isEmpty ? 10 : 0)
+                        .padding(.top, sections.featured != nil || sections.current != nil || !sections.overdue.isEmpty
+                                 ? 10 : phone && detail != nil ? -4 : 0)
                 }
                 if !sections.completed.isEmpty {
                     disclosure("Completed", count: sections.completed.count, expanded: !folded.wrappedValue) {
