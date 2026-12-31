@@ -134,7 +134,8 @@ struct MacComposer: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AccessibilityFocusState private var voiceFocus: Bool
     @FocusState private var field: Field?
-    private enum Field { case notes, steps, minutes }
+    @FocusState private var presetFocus: String?
+    enum Field { case notes, steps, minutes }
     @State private var optionsHeight: CGFloat = 1
     @State private var error = ""
     @State private var review: Item?
@@ -150,6 +151,10 @@ struct MacComposer: View {
     private func submit(again: Bool) {
         guard !blank, !draft.saving else { return }
         if draft.estimate != nil && draft.minutes == nil {
+            #if FOCUS_SMOKE_TEST
+            ClockRenderProbe.rejectedEstimates += 1
+            print("Composer rejected invalid estimate:", draft.estimate as Any)
+            #endif
             panel = .estimate
             field = .minutes
             return
@@ -167,6 +172,10 @@ struct MacComposer: View {
 
     private func save(_ task: Item, again: Bool) {
         guard !draft.saving else { return }
+        #if FOCUS_SMOKE_TEST
+        print("Composer submit: source", draft.source, "day", task.day, "minutes", task.minutes,
+              "notes length", task.notes.count, "steps", task.subtasks.count, "again", again)
+        #endif
         draft.saving = true
         store.save(task, failure: { message in
             draft.saving = false
@@ -215,8 +224,10 @@ struct MacComposer: View {
         }
     }
 
-    private func chip(_ text: String, symbol: String? = nil, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    @ViewBuilder private func chip(_ text: String, symbol: String? = nil, panel: Panel? = nil,
+                                   selected: Bool, action: @escaping () -> Void) -> some View {
+        let hasFocus = panel.map { choiceFocus.wrappedValue == $0 } ?? (presetFocus == text)
+        let button = Button(action: action) {
             HStack(spacing: 6) {
                 if let symbol {
                     Image(systemName: symbol).font(.system(size: 15)).controlSymbol()
@@ -227,8 +238,19 @@ struct MacComposer: View {
                 .frame(minWidth: Design.desktopTarget, minHeight: 30)
                 .foregroundStyle(selected ? signal : muted)
                 .background(selected ? signal.opacity(0.11) : neutral, in: Capsule())
+                .overlay {
+                    if hasFocus {
+                        Capsule().strokeBorder(signal, lineWidth: 2).padding(-3).allowsHitTesting(false)
+                    }
+                }
                 .frame(minHeight: Design.desktopTarget)
+                .contentShape(Rectangle())
         }.accessibilityAddTraits(selected ? .isSelected : [])
+        if let panel {
+            button.keyboardActivation(choiceFocus, equals: panel, action: action)
+        } else {
+            button.focused($presetFocus, equals: text).focusEffectDisabled()
+        }
     }
 
     private func choices(_ item: Item) -> some View {
@@ -242,19 +264,22 @@ struct MacComposer: View {
                     panel = panel == option ? nil : option
                     if panel == nil { focused.wrappedValue = true }
                 }
-                chip(title, symbol: symbol, selected: panel == option, action: toggle)
-                .upcomingFocus(choiceFocus, equals: option, accent: signal, action: toggle)
+                chip(title, symbol: symbol, panel: option, selected: panel == option, action: toggle)
                 .accessibilityLabel(option == .date ? "Date, \(title)" : option == .estimate ? "Estimate, \(duration)" : title)
                 .accessibilityValue(panel == option ? "Expanded" : "Collapsed")
                 .composerFrame(option.rawValue)
             }
         }
+        #if FOCUS_SMOKE_TEST
+        .onChange(of: date, initial: true) { _, value in ClockRenderProbe.composerDateLabel = value }
+        #endif
     }
 
-    private func fieldBox<Content: View>(_ label: String, active: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+    private func fieldBox<Content: View>(_ label: String, active: Bool = false, inset: CGFloat = 8,
+                                         @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).foregroundStyle(muted)
-            content().padding(.horizontal, 8)
+            content().padding(.horizontal, inset)
                 .frame(maxWidth: .infinity, minHeight: Design.desktopTarget, alignment: .leading)
                 .background(neutral, in: RoundedRectangle(cornerRadius: 12))
                 .overlay {
@@ -268,6 +293,7 @@ struct MacComposer: View {
 
     private func schedule(_ item: Item) -> some View {
         let today = Date.now.day
+        let tomorrow = self.tomorrow
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
@@ -280,7 +306,7 @@ struct MacComposer: View {
             layout {
                 fieldBox("Date") {
                     MacDayPicker(selection: Binding(
-                        get: { Date.localDay.date(from: item.day) ?? .now },
+                        get: { Date.localDay.date(from: draft.schedulePreview.day) ?? .now },
                         set: { draft.schedule($0.day) }
                     ), inbox: item.day.isEmpty, clear: { draft.schedule("") })
                 }
@@ -340,28 +366,35 @@ struct MacComposer: View {
             fieldBox("Custom minutes", active: field == .minutes) {
                 TextField("Custom minutes", text: value, prompt: Text("1–1,440"))
                     .textFieldStyle(.plain).focused($field, equals: .minutes)
+                    .accessibilityHint(invalid ? Design.durationRange : "")
                     .onSubmit {
                         if !invalid { panel = nil; focused.wrappedValue = true }
                     }
             }
-            if invalid { Text(Design.durationRange).foregroundStyle(Design.danger(scheme)) }
+            if invalid {
+                Text(Design.durationRange).foregroundStyle(Design.danger(scheme)).composerFrame("estimateError")
+            }
         }
     }
 
     private func multiline(_ label: String, text: Binding<String>, input: Field, lines: Int) -> some View {
-        fieldBox(label, active: field == input) {
+        fieldBox(label, active: field == input, inset: 5) {
             // Use an invisible copy to measure wrapping. The native editor
             // keeps Return, undo and scrolling after the field reaches its cap.
             Text(text.wrappedValue + " ").lineLimit(lines...7).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 5).hidden()
                 .accessibilityHidden(true)
-                .overlay(alignment: .topLeading) {
+                .overlay {
                     TextEditor(text: text).font(font).scrollContentBackground(.hidden)
+                        .scrollIndicators(.never).multilineTextAlignment(.leading)
                         .focused($field, equals: input).accessibilityLabel(label)
-                    if input == .steps && text.wrappedValue.isEmpty {
-                        Text("One step per line").foregroundStyle(muted).padding(.leading, 5)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                    }
+                        .overlay(alignment: .topLeading) {
+                            if input == .steps && text.wrappedValue.isEmpty {
+                                Text("One step per line").foregroundStyle(muted)
+                                    .composerFrame("stepsPrompt").padding(.leading, 5)
+                                    .allowsHitTesting(false).accessibilityHidden(true)
+                            }
+                        }
                 }.padding(.vertical, 10)
         }
     }
@@ -374,6 +407,13 @@ struct MacComposer: View {
             VStack(spacing: 8) {
                 multiline("Notes", text: $draft.notes, input: .notes, lines: 2)
                 multiline("Subtasks", text: $draft.steps, input: .steps, lines: 3)
+            }
+            .task {
+                // Wait until AppKit has installed the editor and finished
+                // handling the mouse-up or key press on the Details chip.
+                await Task.yield()
+                guard !Task.isCancelled, self.panel == .details else { return }
+                field = .notes
             }
         }
     }
@@ -397,17 +437,18 @@ struct MacComposer: View {
                         .padding(.vertical, 9).padding(.trailing, 20)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsHeight = $0 }
                 }.frame(maxHeight: optionsHeight).scrollBounceBehavior(.basedOnSize)
+                    .composerFrame("options")
             }
         }
         .padding(.leading, 20).padding(.top, 13).padding(.bottom, 11)
         .font(font).buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
         .background {
             shape.fill(scheme == .dark ? Design.surface(scheme) : Design.canvas(scheme))
+                .shadow(color: .black.opacity(0.11), radius: 23, y: 14)
                 .onTapGesture { }
                 .accessibilityHidden(true)
         }
         .overlay { shape.strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.11), radius: 23, y: 14)
         .contentShape(shape).disabled(draft.saving)
         .animation(reduced ? nil : Design.arrivalMotion, value: panel)
         .animation(reduced ? nil : Design.arrivalMotion, value: optionsHeight)
@@ -427,6 +468,27 @@ struct MacComposer: View {
                 .padding(.leading, layout.sidebar).padding(.top, top).padding(.bottom, 12)
         }
         .coordinateSpace(name: "composerWindow").ignoresSafeArea()
+        #if FOCUS_SMOKE_TEST
+        .onChange(of: field, initial: true) { _, active in
+            ClockRenderProbe.composerField = active
+            print("Composer input:", active as Any)
+        }
+        .onChange(of: draft.task, initial: true) { _, item in
+            ClockRenderProbe.composerTask = item
+            print("Composer draft: explicit day", draft.day as Any, "effective day", item.day, "minutes", item.minutes,
+                  "notes length", item.notes.count, "steps", item.subtasks.count)
+        }
+        .onChange(of: draft.estimate, initial: true) { _, value in
+            ClockRenderProbe.composerEstimate = value
+            print("Composer estimate:", value as Any, "parsed:", draft.minutes as Any)
+        }
+        .onDisappear {
+            ClockRenderProbe.composerField = nil
+            ClockRenderProbe.composerTask = nil
+            ClockRenderProbe.composerDateLabel = ""
+            ClockRenderProbe.composerEstimate = nil
+        }
+        #endif
         .onAppear {
             focused.wrappedValue = true
             voiceFocus = true

@@ -50,9 +50,8 @@ extension Item {
 extension View {
     // These controls are keyboard return destinations even when the system
     // skips activation-only buttons during keyboard navigation.
-    func upcomingFocus<Value: Hashable>(_ focus: FocusState<Value>.Binding, equals value: Value,
-                                        accent: Color, horizontalOutset: CGFloat = 0,
-                                        action: @escaping () -> Void) -> some View {
+    func keyboardActivation<Value: Hashable>(_ focus: FocusState<Value>.Binding, equals value: Value,
+                                             action: @escaping () -> Void) -> some View {
         focusable(true, interactions: .edit)
             .focused(focus, equals: value)
             .focusEffectDisabled()
@@ -61,6 +60,12 @@ extension View {
                 action()
                 return .handled
             }
+    }
+
+    func upcomingFocus<Value: Hashable>(_ focus: FocusState<Value>.Binding, equals value: Value,
+                                        accent: Color, horizontalOutset: CGFloat = 0,
+                                        action: @escaping () -> Void) -> some View {
+        keyboardActivation(focus, equals: value, action: action)
             .overlay {
                 if focus.wrappedValue == value {
                     RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous)
