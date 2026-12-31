@@ -85,6 +85,7 @@ enum Design {
     }
     static let dayTitle: CGFloat = 34
     static let pageTitle: CGFloat = 30
+    static let desktopHeadingSize: CGFloat = 24
     static let emptyTitle: CGFloat = 28
     static let summaryTitle: CGFloat = 20
     static let sectionTitle: CGFloat = 16

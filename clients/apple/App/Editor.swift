@@ -674,6 +674,14 @@ struct FocusDuration: View {
     }
 }
 
+#if os(macOS)
+// Navigation away from Settings is committed only after the form has
+// checked for unsaved credentials, including keyboard and sidebar requests.
+enum SettingsExit: Equatable {
+    case previous, page(Destination), suggestions, month, search
+}
+#endif
+
 struct Preferences: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -686,6 +694,10 @@ struct Preferences: View {
     @State var url: String
     @Binding var presented: Bool
     let syncFirst: Bool
+    #if os(macOS)
+        @Binding var exitRequest: SettingsExit?
+        let width: CGFloat
+    #endif
     @State private var atTop = true
     private enum Discard { case reset, back }
     @State private var discard: Discard?
@@ -735,23 +747,16 @@ struct Preferences: View {
                     settingsForm.frame(maxWidth: Design.desktopWidth)
                 }
             #else
-                MacScrollStage {
-                    HStack(spacing: 12) {
-                        Text("Settings").font(Design.pageHeading).accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        BackToPlan(action: back).keyboardShortcut(.cancelAction)
-                    }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
-                        .frame(maxWidth: Design.desktopWidth)
-                } footer: { EmptyView() } pages: { _ in
-                    ScrollView {
-                        settingsForm
-                            .onGeometryChange(for: Bool.self) { proxy in
-                                proxy.frame(in: .scrollView).minY >= -1
-                            } action: { atTop = $0 }
-                            .padding(.horizontal, 20).padding(.bottom, 20)
-                            .frame(maxWidth: Design.desktopWidth)
-                            .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
-                    }
+                ScrollView {
+                    settingsForm
+                        .padding(.top, 4).padding(.bottom, 20)
+                        .frame(maxWidth: width)
+                        .frame(maxWidth: .infinity)
+                        .background { MacScrollDocument(revision: store.plan.serial).frame(width: 1, height: 1) }
+                }
+                .onChange(of: exitRequest) { _, request in
+                    guard request != nil else { return }
+                    if saving { exitRequest = nil } else { back() }
                 }
             #endif
         }
@@ -763,12 +768,11 @@ struct Preferences: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background { Design.canvas(scheme).ignoresSafeArea() }
         .foregroundStyle(Design.ink(scheme))
-        .modifier(PagePull(expanded: Binding(get: { presented }, set: { if !$0 { back() } }),
-                           preview: .constant(true), atTop: atTop && input == nil && !saving))
-        .accessibilityAction(.escape, back)
-        #if os(macOS)
-            .onExitCommand { back() }
+        #if os(iOS)
+            .modifier(PagePull(expanded: Binding(get: { presented }, set: { if !$0 { back() } }),
+                               preview: .constant(true), atTop: atTop && input == nil && !saving))
         #endif
+        .accessibilityAction(.escape, back)
         .disabled(saving)
         .alert(Design.discardChanges, isPresented: Binding(
             get: { discard != nil }, set: { if !$0 { discard = nil } }
@@ -780,7 +784,11 @@ struct Preferences: View {
                     token = ""
                 } else { dismiss() }
             }
-            Button(Design.keepEditing, role: .cancel) {}
+            Button(Design.keepEditing, role: .cancel) {
+                #if os(macOS)
+                exitRequest = nil
+                #endif
+            }
         }
     }
 

@@ -545,19 +545,18 @@
         static func liveBackdropsReady(in window: NSWindow, dark: Bool, requireFooter: Bool = true) -> Bool {
             guard let root = window.contentView else { return false }
             let scheme: ColorScheme = dark ? .dark : .light
+            let sidebar = DesktopLayout(width: window.frame.width).sidebar
             func ready(_ bar: MacBackdrop.Backdrop) -> Bool {
-                bar.window === window && bar.live && bar.scheme == scheme && !bar.bounds.isEmpty &&
+                let frame = bar.convert(bar.bounds, to: root)
+                return abs(frame.minX - root.bounds.minX - sidebar) <= 1 && abs(frame.maxX - root.bounds.maxX) <= 1 &&
+                    bar.window === window && bar.live && bar.scheme == scheme && !bar.bounds.isEmpty &&
                     !bar.isHiddenOrHasHiddenAncestor && !bar.needsDisplay && bar.layer?.contents != nil
             }
             func find(_ view: NSView) -> Bool {
                 if let bar = view as? MacBackdrop.Backdrop, let source = bar.source,
                    source.header === bar, source.settled, ready(bar) {
-                    // Settings spans the window and can have a safe-area footer.
-                    // The mounted plan header starts beside the sidebar.
-                    if !requireFooter {
-                        let frame = bar.convert(bar.bounds, to: root)
-                        return abs(frame.minX - root.bounds.minX) <= 1 && abs(frame.maxX - root.bounds.maxX) <= 1
-                    }
+                    // The idle command row has no fixed footer.
+                    if !requireFooter { return true }
                     if let footer = source.footer, ready(footer) { return true }
                 }
                 for child in view.subviews where find(child) { return true }

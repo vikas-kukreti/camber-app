@@ -69,11 +69,15 @@ jobs:
           xcrun simctl ui "$device" content_size accessibility-large
           SIMCTL_CHILD_NARROW=1 capture upcoming narrow-timer
           SIMCTL_CHILD_NARROW=1 capture month narrow-picker
+          SIMCTL_CHILD_NARROW=1 capture month-end narrow-picker-end
           SIMCTL_CHILD_NARROW=1 capture detail narrow-day
+          SIMCTL_CHILD_NARROW=1 capture detail-end narrow-day-end
           xcrun simctl ui "$device" appearance light
           SIMCTL_CHILD_NARROW=1 capture upcoming light-narrow-timer
           SIMCTL_CHILD_NARROW=1 capture month light-narrow-picker
+          SIMCTL_CHILD_NARROW=1 capture month-end light-narrow-picker-end
           SIMCTL_CHILD_NARROW=1 capture detail light-narrow-day
+          SIMCTL_CHILD_NARROW=1 capture detail-end light-narrow-day-end
       - uses: actions/upload-artifact@v7
         if: always()
         with:
