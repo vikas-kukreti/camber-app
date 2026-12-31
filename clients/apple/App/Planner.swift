@@ -2391,10 +2391,11 @@ struct Agenda: View {
 
     private var desktopTitle: some View {
         let date = Date.now
-        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 2) {
             Text(settings ? "Settings" : destination.rawValue)
-                .font(.system(size: typeSize.desktopPointSize(28), weight: .semibold, design: .rounded))
-                .tracking(-0.6).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.system(size: typeSize.desktopPointSize(Design.desktopHeadingSize), weight: .semibold, design: .rounded))
+                .tracking(-0.45).lineLimit(1).fixedSize()
+                .foregroundStyle(Design.ink(scheme))
                 .accessibilityAddTraits(.isHeader)
                 #if FOCUS_SMOKE_TEST
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
@@ -2406,6 +2407,7 @@ struct Agenda: View {
                     Text(date.formatted(.dateTime.weekday(.wide).month(.wide).day())).fixedSize()
                     Text(date.formatted(.dateTime.weekday().month().day())).fixedSize()
                     Text(date.formatted(.dateTime.month().day())).fixedSize()
+                    Text(date.formatted(.dateTime.month(.twoDigits).day(.twoDigits))).fixedSize()
                 }.font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
                     .foregroundStyle(Design.ink(scheme).toward(muted, by: 0.7)).lineLimit(1)
                     #if FOCUS_SMOKE_TEST
@@ -2417,17 +2419,31 @@ struct Agenda: View {
         }
     }
 
+    private func stackedHeader(width: CGFloat) -> Bool {
+        typeSize.isAccessibilitySize || (!settings && width < 480 && backLabel != nil && showSyncRecovery)
+    }
+
     private func desktopCommands(width: CGFloat) -> some View {
         let full = width >= 580 && !typeSize.isAccessibilitySize && !showSyncRecovery && backLabel == nil
+        // The date can shorten under Today before giving up the Add label.
+        // Enlarged commands use their own row and never share it with Back.
+        let stacked = stackedHeader(width: width)
+        let available = width - (backLabel == nil || stacked ? 0 : actionSize)
+            - (showSyncRecovery ? actionSize : 0)
+        let compactAdd = !stacked && store.plan.session == nil && available < 422
         let start = store.preferredMinutes == 0 ? store.timerLabel : "Focus \(store.timerLabel)"
         return HStack(spacing: 0) {
             if !settings && destination != .progress {
                 Button(action: showCapture) {
                     HStack(spacing: 6) {
-                        Image(systemName: "plus").controlSymbol()
-                        Text(Design.addTask)
-                    }.fixedSize().padding(.horizontal, width < 480 ? 8 : 12)
-                        .frame(minHeight: Design.desktopTarget)
+                        if compactAdd {
+                            Image(systemName: "plus").font(shortcutFont).controlSymbol()
+                        } else {
+                            Image(systemName: "plus").controlSymbol()
+                            Text(Design.addTask)
+                        }
+                    }.fixedSize().padding(.horizontal, compactAdd ? 0 : available < 480 ? 8 : 12)
+                        .frame(minWidth: Design.desktopTarget, minHeight: Design.desktopTarget)
                         .foregroundStyle(Design.canvas(scheme))
                         .background { RoundedRectangle(cornerRadius: 10).fill(accent).padding(.vertical, 4) }
                 }
@@ -2473,8 +2489,7 @@ struct Agenda: View {
     }
 
     private func desktopHeader(width: CGFloat) -> some View {
-        let stacked = typeSize.isAccessibilitySize || (!settings && width < 535 &&
-            (backLabel != nil || showSyncRecovery))
+        let stacked = stackedHeader(width: width)
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                              : AnyLayout(HStackLayout(spacing: 8))
         return VStack(spacing: 6) {
@@ -2483,19 +2498,28 @@ struct Agenda: View {
                     if !settings { backButton }
                     desktopTitle
                 }
-                if !stacked { Spacer(minLength: 0) }
+                // Reserve the two-line Today height on every destination so
+                // Search and the command row keep their vertical position.
+                .frame(maxWidth: .infinity, minHeight: typeSize.desktopPointSize(50), alignment: .leading)
                 desktopCommands(width: width)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
+                        ClockRenderProbe.commandFrame = $0
+                    }
+                    #endif
                     .frame(maxWidth: stacked ? .infinity : nil, alignment: .trailing)
-            }.frame(maxWidth: .infinity, minHeight: Design.desktopTarget, alignment: .leading)
+                    .layoutPriority(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
             if capturePresented && !settings && destination != .progress {
                 captureActions(key: captureDay, label: captureLabel, planningDay: planningDay)
                     .transition(reduceMotion ? .identity : .opacity.combined(with: .offset(y: -6)))
             }
         }
-        .frame(maxWidth: width).padding(.top, 12).padding(.bottom, 10)
+        .frame(maxWidth: width).padding(.top, 13).padding(.bottom, 8)
         .animation(motion, value: capturePresented)
         #if FOCUS_SMOKE_TEST
         .coordinateSpace(name: "desktopHeader")
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { ClockRenderProbe.headerHeight = $0 }
         .onChange(of: capturePresented && !settings && destination != .progress, initial: true) { _, open in
             ClockRenderProbe.inlineEntry = open
         }
@@ -2566,7 +2590,7 @@ struct Agenda: View {
             .help("Sync: \(status). Open sync settings")
     }
 
-    private func calendar(detail: Date?, active: Bool) -> some View {
+    private func calendar(detail: Date?, active: Bool, visibleHeight: CGFloat = .infinity) -> some View {
         let anchor = upcoming.anchor
         let pull = detail == nil ? overviewPull : detailPull
         let repeats = store.occurrences(on: anchor.day).busy
@@ -2612,7 +2636,7 @@ struct Agenda: View {
         }
         #if os(iOS)
             .background {
-                CalendarPan(pull: active && !capturing ? pull : nil, reduced: reduceMotion) { dx in
+                CalendarPan(pull: active && !capturing ? pull : nil, reduced: reduceMotion, visibleHeight: visibleHeight) { dx in
                     browse((dx < 0) != (direction == .rightToLeft) ? 1 : -1)
                 }
             }
@@ -2930,9 +2954,13 @@ struct Agenda: View {
         #if os(macOS)
             let spacing: CGFloat = page == .upcoming ? 4 : short ? 8 : 12
             let maxWidth = Design.workspaceWidth
+            let contextFirst = false
         #else
             let spacing: CGFloat = 0
             let maxWidth = Design.desktopWidth
+            // At enlarged sizes the dock and player can leave too little room
+            // below the week. Use the selected date as the page title.
+            let contextFirst = phone && narrow && typeSize.isAccessibilitySize
         #endif
         return ScrollViewReader { proxy in
             VStack(spacing: 0) {
@@ -2941,7 +2969,9 @@ struct Agenda: View {
                         #if os(iOS)
                             if typeSize.isAccessibilitySize {
                                 Group {
-                                    if page == .day && inlineToday {
+                                    if let detail, contextFirst {
+                                        dayHeading(detail)
+                                    } else if page == .day && inlineToday {
                                         todayDate.fixedSize(horizontal: false, vertical: true)
                                     } else {
                                         mobileTitle(page, available: maxWidth)
@@ -2953,12 +2983,12 @@ struct Agenda: View {
                         if detail != nil || picker {
                             #if os(iOS)
                             MeasuredSlot(mounted: !expanded || player.moving) {
-                                calendar(detail: detail, active: active)
+                                calendar(detail: detail, active: active, visibleHeight: height)
                             }
                             #else
                             calendar(detail: detail, active: active)
                             #endif
-                            if let detail {
+                            if let detail, !contextFirst {
                                 dayHeading(detail)
                                     #if FOCUS_SMOKE_TEST
                                         .onAppear { ClockRenderProbe.detailDay = detail.day }
