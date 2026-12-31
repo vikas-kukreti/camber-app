@@ -640,7 +640,7 @@ def check_gesture_backdrop():
         capture(name)
         assert find("Expand timer") == timer
         with Image.open(out / f"{name}.png") as image:
-            band = image.crop((width // 5, sample_top, width * 2 // 5, height)).convert("L")
+            band = image.crop((width // 5, sample_top, width * 3 // 10, height)).convert("L")
             samples.append(band)
             # Rows stay sharp. Even the strongest stroke must approach the
             # canvas as it passes under the gesture handle.
@@ -1541,9 +1541,8 @@ def check_task_group(name, tasks, *, night=False, featured=None):
     def bounds(node):
         return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
 
-    # At rest, API 34 can leave a blue value of 1 beside the line, while
-    # API 36 sometimes reports 26 instead of 27 on it. Allow one RGB level
-    # per channel, with no tolerance in the position or width of the line.
+    # Allow one RGB level for compositor rounding. The position, width
+    # and single physical pixel height must still match exactly.
     def check_pixels(task, box, expected=None):
         actual = image.crop(box)
         if expected is None:
@@ -1553,7 +1552,7 @@ def check_task_group(name, tasks, *, night=False, featured=None):
         assert mismatch is None, (name, task, box, mismatch, delta.getextrema())
 
     canvas = (0, 0, 0) if night else (255, 255, 255)
-    separator = (25, 25, 27) if night else (239, 239, 240)
+    separator = (48, 48, 52) if night else (218, 220, 224)
     with Image.open(out / f"{name}.png") as screen:
         image = screen.convert("RGB")
     previous = None
@@ -1607,10 +1606,16 @@ def check_agenda(name):
         tasks = ("Review design notes", "Water the plants", "Write project brief")
         rows = sorted(((find("Start " + task, role="android.widget.ImageButton"), task)
                        for task in tasks), key=lambda row: row[0][1])
+        plus = find("Add task", role="android.widget.ImageButton")
+        dp = (plus[3] - plus[1]) / 48
+        assert abs((plus[0] + plus[2]) / 2 - title[0] - 28 * dp) <= 2, (name, plus, title)
         duration = "45 min" if rows[0][1] == "Write project brief" else "25 min timer"
         find(r"Up next\s+·\s+" + duration, ("text",))
         check_task_group(name, tasks, night=night, featured=rows[0][1])
         for index, (bounds, task) in enumerate(rows):
+            check = find("Complete " + task)
+            assert abs(sum(check[::2]) - sum(plus[::2])) <= 2, (name, check, plus)
+            assert abs(image.width - title[0] - sum(bounds[::2]) / 2 - 32 * dp) <= 2, (name, bounds)
             play = image.crop(bounds).convert("RGB")
             colors = dict((rgb, n) for n, rgb in play.getcolors(play.width * play.height))
             if index == 0:
@@ -1622,7 +1627,7 @@ def check_agenda(name):
                 # Only the filled circle belongs here, with clear space around it.
                 for x in range(play.width):
                     for y in range(play.height):
-                        if (x - play.width / 2) ** 2 + (y - play.height / 2) ** 2 > (play.width * .37) ** 2:
+                        if (x - play.width / 2) ** 2 + (y - play.height / 2) ** 2 > (play.height * .37) ** 2:
                             r, g, b = play.getpixel((x, y))
                             assert (r, g, b) == field, (name, task, x, y, (r, g, b))
             else:

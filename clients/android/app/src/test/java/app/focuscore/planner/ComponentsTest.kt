@@ -298,7 +298,7 @@ class ComponentsTest {
         heading.place(host.dp(360 - 2 * Design.mobileGutter))
         assertEquals("Tomorrow, Jan 1, 2027", stamp.text.toString())
         assertEquals(1, stamp.lineCount)
-        assertEquals(stamp.text, stamp.contentDescription)
+        assertEquals(stamp.text.toString(), stamp.contentDescription.toString())
     }
 
     @Test

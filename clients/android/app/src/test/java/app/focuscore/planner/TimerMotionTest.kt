@@ -291,6 +291,10 @@ class TimerMotionTest {
                     bitmap.getPixels(output, 0, 360, 0, 0, 360, 780)
                 }
                 val path = mutableMapOf<Float, List<Rect>>()
+                val toggle = panel.findViewWithTag<SymbolButton>(TimerAction.Toggle)
+                val required = toggle.glyph.width + toggle.caption.width +
+                    (toggle.caption.layoutParams as LinearLayout.LayoutParams).marginStart +
+                    toggle.paddingLeft + toggle.paddingRight
                 val samples = listOf(.03f, .12f, .25f, .36f, .4f, .5f, .7f, .99f)
                 for (p in samples + samples.reversed()) {
                     panel.place(p)
@@ -308,6 +312,19 @@ class TimerMotionTest {
                         assertEquals(info, a.exactCenterX(), b.exactCenterX(), 3f)
                     }
                     assertEquals(info, path.getOrPut(p) { frames }, frames)
+                    toggle.glyph.imageAlpha = 0
+                    toggle.caption.alpha = 0f
+                    draw(base)
+                    toggle.glyph.imageAlpha = 255
+                    toggle.caption.alpha = 1f
+                    val contents = changedPixels(pixels, base, 360)
+                    assertFalse(info, contents.isEmpty)
+                    val face = (0 until 360).filter { base[contents.centerY() * 360 + it] == host.accent }
+                    assertTrue(info, face.isNotEmpty())
+                    if (face.size < required - 2) {
+                        assertEquals("centered glyph: $info", (face.first() + face.last() + 1) * .5f,
+                            contents.exactCenterX(), 2f)
+                    }
                 }
             }
         } finally {

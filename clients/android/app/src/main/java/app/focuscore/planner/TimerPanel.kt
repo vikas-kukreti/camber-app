@@ -192,16 +192,19 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         val initial = if (labelled) startIcon.x + startIcon.width * .5f - source.width * .5f else 0f
         val captionWidth = label.width + (label.layoutParams as LayoutParams).marginStart
         val required = icon.width + target.paddingLeft + target.paddingRight + captionWidth
-        val scale = if (labelled) 1f else travel.reveal(source.width - 2f * inset, target.width.toFloat(), required.toFloat())
-        val shift = if (labelled) initial + (offset - initial) * p else offset * scale
+        val reveal = if (labelled) 1f else travel.reveal(source.width - 2f * inset, target.width.toFloat(), required.toFloat())
+        val shift = if (labelled) initial + (offset - initial) * p else offset * reveal
         part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f, 1f)
-        if (scale == 0f) return
+        if (reveal == 0f) return
+        // The trailing half of the capsule is free even when the icon is
+        // centered. Use that space to avoid a tiny first frame of lettering.
+        val scale = (1f + reveal) * .5f
         val endX = label.x + label.width * .5f - target.width * .5f
         val lx = if (labelled) {
             val startX = startLabel.x + startLabel.width * .5f - source.width * .5f
             startX + (endX - startX) * p
-        } else endX * scale + kotlin.math.sign(endX) * icon.width * .5f * (1f - scale)
-        part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, scale * label.alpha)
+        } else endX * reveal + kotlin.math.sign(endX) * (icon.width * .5f + label.width * .25f) * (1f - reveal)
+        part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, reveal * label.alpha)
     }
 
     override fun dispatchDraw(canvas: Canvas) {

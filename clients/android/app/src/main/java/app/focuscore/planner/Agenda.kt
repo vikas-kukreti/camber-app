@@ -163,7 +163,10 @@ class Agenda : Surfaces() {
                     add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                 }
                 val body = if (destination == PlanTab.Progress) plan.progress.value.body else day.list
-                add(body.apply { pad(Design.mobileGutter, 0) }, if (destination == PlanTab.Upcoming) 0f else 1f)
+                // Let the first row's transparent hit padding meet the static
+                // date caption without shrinking the row's action targets.
+                val planning = destination == PlanTab.Upcoming
+                add(body.apply { pad(Design.mobileGutter, 0) }, if (planning) 0f else 1f, gap = if (planning) -6 else 0)
                 if (destination == PlanTab.Upcoming) {
                     add(upcoming.body.apply { pad(Design.mobileGutter, 0) })
                 }
@@ -1257,7 +1260,7 @@ class Agenda : Surfaces() {
         toolbar.removeAllViews()
         toolbar.setPaddingRelative(if (dayTab || !compactHeight) dp(Design.mobileGutter) else 0, 0, 0, 0)
         headingArea.removeAllViews()
-        headingArea.setPaddingRelative(dp(Design.mobileGutter), 0, 0, 0)
+        headingArea.setPaddingRelative(if (upcoming) 0 else dp(Design.mobileGutter), 0, 0, 0)
         if (!dayTab) {
             surface.scroll.strip = null
             toolbar.add(row().apply {
@@ -1334,11 +1337,16 @@ class Agenda : Surfaces() {
             next.describe("Next $range")
         }
         describe(monthOpen)
-        headingArea.add(row().apply {
+        fun addHeader(view: View, inset: Int = Design.mobileGutter, gap: Int = 0) {
+            headingArea.addView(view, LinearLayout.LayoutParams(-1, -2).apply {
+                setMargins(dp(inset), dp(gap), dp(inset), 0)
+            })
+        }
+        addHeader(row().apply {
             add(column().apply { addView(mode, LinearLayout.LayoutParams(-2, -2)) }, 1f)
             square(previous, Design.mobileTarget)
             square(next, Design.mobileTarget)
-        }, endGap = Design.mobileGutter)
+        })
         val calendar = WeekStrip(this, page, busy, monthOpen, {
             monthOpen = it
             describe(it)
@@ -1353,9 +1361,10 @@ class Agenda : Surfaces() {
         previous.tag = "calendar-previous"
         next.tag = "calendar-next"
         surface.scroll.strip = calendar
-        headingArea.add(calendar, endGap = Design.mobileGutter)
-        headingArea.add(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()),
-            gap = 6, endGap = Design.mobileGutter)
+        // Align the outside circles to the text gutter, letting their hit areas
+        // extend into it. Seven full targets fit on a 360dp phone.
+        addHeader(calendar, inset = Design.mobileGutter - (Design.mobileTarget - Design.dayCircle) / 2)
+        addHeader(selectedDateRow(dateFor(PlanTab.Upcoming), LocalDate.now()), gap = 6)
         if (restoreDayFocus) calendar.focusSelection()
     }
 
@@ -1689,7 +1698,7 @@ class Agenda : Surfaces() {
             content.rowCache.clear()
             content.list.removeAllViews()
             if (planning) {
-                content.list.add(label("No tasks scheduled", Design.metadata, muted), gap = 8)
+                content.list.add(label("No tasks scheduled", Design.metadata, muted), gap = 12)
                 if (key.second > 0) content.list.add(label(
                     "Focused ${android.text.format.DateUtils.formatElapsedTime(key.second / 1000)}",
                     Design.metadata, muted), gap = 6)
@@ -1944,7 +1953,7 @@ class Agenda : Surfaces() {
                             }
                         }
                     },
-                    gap = if (planning && list.childCount == 0) 8 else if (dense) 2 else if (completed) 8 else 22,
+                    gap = if (planning && list.childCount == 0) 12 else if (dense) 2 else if (completed) 8 else 22,
                 )
             if (completed && collapsed) continue
             val group = surface.sections.getOrPut(heading) { column().apply { clipChildren = false } }

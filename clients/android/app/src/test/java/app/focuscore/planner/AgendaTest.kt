@@ -390,14 +390,14 @@ class AgendaTest {
         assertEquals("Shared tomorrow", input.text.toString())
         val tomorrow = LocalDate.now().plusDays(1)
         assertTrue(root.tree().none { it.contentDescription == "Plan tomorrow" })
-        root.openDatePicker()
+        root.expandMonth()
         root.tree().filterIsInstance<WeekStrip>().single().page(true)
         assertEquals(Design.addToTomorrow, input.hint)
         assertEquals("Shared tomorrow", input.text.toString())
         tab("Upcoming").selectTab()
         assertEquals("Shared tomorrow", input.text.toString())
         assertEquals(Design.addToTomorrow, input.hint)
-        root.openDatePicker()
+        root.expandMonth()
         root.tree().single { it.contentDescription == tomorrow.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")) }.performClick()
         assertFalse(root.tree().filterIsInstance<WeekStrip>().single().expanded)
         assertEquals("Shared tomorrow", input.text.toString())
@@ -1316,7 +1316,7 @@ class AgendaTest {
                 .single { it.isShown && it.text == "Upcoming" }
             assertEquals(0, title.layout.getEllipsisCount(0))
             assertTrue(root.tree().single { it.contentDescription?.endsWith(", Show month") == true }.width >= host.dp(Design.mobileTarget))
-            root.openDatePicker()
+            root.expandMonth()
             fun calendar() = root.tree().filterIsInstance<WeekStrip>().single()
             fun list(expected: Int): ActionSheet {
                 val strip = calendar()
@@ -1391,7 +1391,7 @@ class AgendaTest {
             host.app.view = state
             host.app.listener!!(state)
             main.idleFor(Duration.ofMillis(400))
-            root.openDatePicker()
+            root.expandMonth()
             val plan = root.tree().filterIsInstance<PlanFrame>().single()
             val player = plan.tree().filterIsInstance<TimerHandle>().single()
             val scroll = plan.tree().filterIsInstance<CalendarScroll>().single()
@@ -1541,12 +1541,12 @@ class AgendaTest {
         tree().first { it.contentDescription?.toString()?.substringBefore(" · ") == item }.navigateBack()
     }
 
-    private fun View.openDatePicker() {
+    private fun View.expandMonth() {
         assertTrue(tree().none { it.contentDescription == Design.chooseDate || it is TextView && it.text == "All upcoming" })
         val action = tree().single { it.contentDescription?.endsWith(", Show month") == true }
         assertTrue(action.isShown && action.isFocusable && action.isClickable)
         val week = tree().filterIsInstance<WeekStrip>().single()
-        assertEquals(7, week.tree().count { it.isShown && it.contentDescription != null })
+        assertEquals(7, week.tree().filterIsInstance<TextView>().count { it.isShown && it.contentDescription != null })
         action.performClick()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
         val strip = tree().filterIsInstance<WeekStrip>().single()
@@ -1603,7 +1603,7 @@ class AgendaTest {
             assertTrue(host.canInstallUpdate(fromSettings = false))
 
             // Closing the month preserves the rolling tomorrow default.
-            root.openDatePicker()
+            root.expandMonth()
             monthShortcut()
             assertFalse(calendar().expanded)
             assertNull(host.app.selectedDate)
@@ -2748,19 +2748,21 @@ class AgendaTest {
     }
 
     @Test
-    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    @Config(qualifiers = "w360dp-h780dp-xhdpi")
     fun monthCollapseFollowsBackAndCanBeReversed() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val root = controller.get().window.decorView
         val main = shadowOf(Looper.getMainLooper())
         until { root.tree().any { it.contentDescription == "Open Upcoming" } }
         root.menu("Upcoming")
-        root.openDatePicker()
+        root.expandMonth()
         val tomorrow = LocalDate.now().plusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
         root.tree().single { it.contentDescription == tomorrow }.performClick()
         main.idleFor(Duration.ofMillis(400))
         val strip = root.tree().filterIsInstance<WeekStrip>().single()
         assertFalse(strip.expanded)
+        assertTrue(strip.width >= controller.get().dp(7 * Design.mobileTarget))
+        assertFalse(strip.tree().filterIsInstance<TextView>().any { it.isShown && it.text == "Show dates as a list" })
         val week = strip.height
         strip.settle(true)
         main.idleFor(Duration.ofMillis(400))
@@ -3073,7 +3075,7 @@ class AgendaTest {
         val target = "Today"
         assertTrue(root.tree().none { it is WeekStrip })
         root.menu("Upcoming")
-        root.openDatePicker()
+        root.expandMonth()
         fun toggleCalendar(action: String) = root.tree().single { it.contentDescription?.endsWith(", $action") == true }.performClick()
         val strip = root.tree().filterIsInstance<WeekStrip>().first()
         assertTrue(strip.isShown && strip.expanded)
