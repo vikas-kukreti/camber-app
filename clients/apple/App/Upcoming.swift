@@ -46,6 +46,30 @@ extension Item {
     }
 }
 
+#if os(macOS)
+extension View {
+    // These controls are keyboard return destinations even when the system
+    // skips activation-only buttons during keyboard navigation.
+    func upcomingFocus<Value: Hashable>(_ focus: FocusState<Value>.Binding, equals value: Value,
+                                        accent: Color, action: @escaping () -> Void) -> some View {
+        focusable(true, interactions: .edit)
+            .focused(focus, equals: value)
+            .focusEffectDisabled()
+            .onKeyPress(keys: [.return, .space], phases: .down) { key in
+                guard focus.wrappedValue == value, key.modifiers.isEmpty else { return .ignored }
+                action()
+                return .handled
+            }
+            .overlay {
+                if focus.wrappedValue == value {
+                    RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous)
+                        .strokeBorder(accent, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
+    }
+}
+#endif
+
 struct UpcomingList: View {
     let days: [UpcomingDay]
     let height: CGFloat
@@ -74,7 +98,16 @@ struct UpcomingList: View {
                 ForEach(days) { day in
                     if let date = Date.localDay.date(from: day.id) {
                         header(date, count: day.rows.count, minutes: day.minutes)
+                            #if os(macOS)
+                            .upcomingFocus($keyboardFocus, equals: day.id, accent: accent) { openGroup(date) }
+                            #if FOCUS_SMOKE_TEST
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                ClockRenderProbe.groupFrames[day.id] = $0
+                            }
+                            #endif
+                            #else
                             .focused($keyboardFocus, equals: day.id)
+                            #endif
                             .accessibilityFocused($voiceFocus, equals: day.id)
                             .padding(.top, day.id == days.first?.id ? 0 : 12)
                         ForEach(day.rows) { row in
@@ -89,12 +122,28 @@ struct UpcomingList: View {
                     }
                 }
             }
+            #if os(macOS)
+            .task(id: visible) {
+                guard visible, let opened else { return }
+                // Let the retained list rejoin the focus chain after the
+                // selected agenda releases it. Leave the scroll offset alone.
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                keyboardFocus = opened
+                voiceFocus = opened
+                self.opened = nil
+            }
+            #if FOCUS_SMOKE_TEST
+            .onChange(of: keyboardFocus, initial: true) { _, id in ClockRenderProbe.groupFocus = id }
+            #endif
+            #else
             .onChange(of: visible) { _, showing in
                 guard showing, let opened else { return }
                 keyboardFocus = opened
                 voiceFocus = opened
                 self.opened = nil
             }
+            #endif
         }
     }
 
@@ -102,6 +151,11 @@ struct UpcomingList: View {
         Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
             ? date.formatted(.dateTime.month(.abbreviated).day())
             : date.formatted(.dateTime.month(.abbreviated).day().year())
+    }
+
+    private func openGroup(_ date: Date) {
+        opened = date.day
+        open(date)
     }
 
     private func header(_ date: Date, count: Int, minutes: Int) -> some View {
@@ -112,7 +166,7 @@ struct UpcomingList: View {
         let planned = count > 1 && minutes > 0 ? Design.plannedDuration(minutes) : ""
         let tasks = count == 1 ? "1 task" : "\(count) tasks"
         let estimate = minutes > 0 ? ", \(Design.durationText(minutes)) planned" : ""
-        return Button { opened = date.day; open(date) } label: {
+        return Button { openGroup(date) } label: {
             HStack(spacing: 8) {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
