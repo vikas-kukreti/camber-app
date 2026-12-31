@@ -44,6 +44,9 @@ final class ResumeNoteUITests: XCTestCase {
             let end = button("Save & end session").frame
             let editor = app.textViews["Resume note"].frame
             XCTAssertFalse(save.intersects(end))
+            // The field surface is 12 pt above the first action. UIKit
+            // may expose just the text view inside its 8 pt padding.
+            XCTAssertLessThanOrEqual(min(save.minY, end.minY) - editor.maxY, 21)
             for frame in [save, end] {
                 XCTAssertLessThanOrEqual(editor.maxY, frame.minY)
                 XCTAssertGreaterThanOrEqual(frame.height, 47)
