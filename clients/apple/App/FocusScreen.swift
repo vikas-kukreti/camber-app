@@ -10,6 +10,7 @@ struct FocusScreen: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.liveTimerFace) private var live
 
     private var wide: Bool { viewport.height < 400 && viewport.width >= 540 && !typeSize.isAccessibilitySize }
     private var signal: Color { session.style.signal(scheme) }
@@ -27,7 +28,7 @@ struct FocusScreen: View {
         let seconds = session.seconds(remaining)
         let label = TimerStyle.clockText(seconds)
         #if FOCUS_SMOKE_TEST
-            let _ = ClockRenderProbe.window(label, expanded: true)
+            let _ = live ? ClockRenderProbe.window(label, expanded: true) : ()
         #endif
         return VStack(spacing: wide ? 4 : 12) {
             Text(verbatim: label)
@@ -36,9 +37,11 @@ struct FocusScreen: View {
                 .lineLimit(1).minimumScaleFactor(0.3)
                 .contentTransition(.identity)
                 .accessibilityLabel(session.timeDescription(seconds))
+                .playerPart(.digits, full: true)
             if !session.countUp {
                 TimerProgress(session: session, remaining: remaining)
                     .frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
+                    .playerPart(.progress, full: true)
                     .padding(.horizontal, 30)
             }
         }
@@ -49,6 +52,7 @@ struct FocusScreen: View {
             Text(phase).font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
                 .foregroundStyle(signal)
                 .contentTransition(.identity)
+                .playerPart(.phase, full: true).opacity(live ? 1 : 0)
                 #if FOCUS_SMOKE_TEST
                 .onChange(of: phase, initial: true) { _, value in ClockRenderProbe.fullPhase = value }
                 #endif
@@ -56,15 +60,23 @@ struct FocusScreen: View {
                 .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(wide ? 21 : Design.timerTitle)))
                 .lineLimit(typeSize.isAccessibilitySize ? nil : 5).fixedSize(horizontal: false, vertical: true)
                 .minimumScaleFactor(typeSize.isAccessibilitySize ? 1 : 0.88)
+                .playerPart(.title, full: true).opacity(live ? 1 : 0)
                 #if FOCUS_SMOKE_TEST
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     ClockRenderProbe.fullTitle = $0
                 }
                 #endif
             if session.resting {
-                if let next = store.breakPreview {
-                    Text("\(Design.nextUp) · \(next)").font(.subheadline).foregroundStyle(Design.muted(scheme))
+                VStack(spacing: 4) {
+                    Text(Design.breakHint)
+                        .font(typeSize.formFont(Design.sectionHeading, size: Design.sectionTitle))
+                    if let next = store.breakPreview {
+                        Text("\(Design.nextUp) · \(next)")
+                            .font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                    }
                 }
+                .foregroundStyle(Design.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 if let task, !task.resumeNote.isEmpty {
                     Button { store.timerSheet = .note(task, session) } label: {
@@ -93,7 +105,7 @@ struct FocusScreen: View {
             }
             if !store.hideTime {
                 SessionTime(session: session, end: store.plan.clockEnd(session)) { clock($0) }
-                    .transition(.identity)
+                    .transition(.identity).opacity(live ? 1 : 0)
                 Text(detail).font(typeSize.formFont(.subheadline, size: Design.metadata))
                     .foregroundStyle(Design.muted(scheme)).transition(.identity)
             }
@@ -122,7 +134,7 @@ struct FocusScreen: View {
         }.frame(maxWidth: wide ? 840 : 570, minHeight: viewport.height)
             .buttonStyle(Press()).foregroundStyle(Design.ink(scheme))
             .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
-            .animation(reduced ? nil : Design.phaseMotion, value: store.hideTime)
+            .animation(nil, value: store.hideTime)
     }
 }
 
@@ -147,11 +159,13 @@ private struct FocusActions: View {
     var wide = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.liveTimerFace) private var live
 
     var body: some View {
         VStack(spacing: 4) {
             TimerActions(session: session, size: .stacked, fullscreen: true,
                          toggle: { store.togglePause(session) }, finish: session.finishAction(store, task: task))
+                .opacity(live ? 1 : 0)
             if !session.resting && !session.task.isEmpty {
                 AdaptiveRow(spacing: 10, alignment: .center, measureFit: true) {
                     if let task {

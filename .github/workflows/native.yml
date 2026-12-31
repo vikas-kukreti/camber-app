@@ -308,8 +308,9 @@ jobs:
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys
           for args in ([], ["--restart"]):
-              # Allow for 130 native captures across the launch and restart passes.
-              subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args], check=True, timeout=150)
+              # Allow for native captures at each window width, including
+              # calendar focus, enlarged text and intermediate player frames.
+              subprocess.run([sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args], check=True, timeout=210)
           PY
       - uses: actions/upload-artifact@v7
         if: always() && matrix.sdk == 'macosx'

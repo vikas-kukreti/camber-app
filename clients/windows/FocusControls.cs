@@ -267,6 +267,7 @@ sealed partial class Agenda
         Rule(body);
         var hide = SettingSwitch("Hide timer digits");
         hide.IsChecked = hideTime;
+        refresh += () => hide.IsChecked = hideTime;
         hide.Checked += (_, _) => { if (!hideTime) ToggleTime(); };
         hide.Unchecked += (_, _) => { if (hideTime) ToggleTime(); };
         body.Children.Add(hide);
@@ -292,7 +293,8 @@ sealed partial class Agenda
         // Limited Access Feature token. Leave Windows settings under user control.
         bool windows11 = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
         string feature = windows11 ? "Do not disturb" : "Focus assist";
-        var open = Btn($"Open Windows {feature} settings", () =>
+        var link = Text($"Open Windows {feature} settings", Design.ActionLabelSize, Accent);
+        var open = Btn(link, () =>
         {
             try
             {
@@ -304,6 +306,7 @@ sealed partial class Agenda
                 ShowProblem("Open Windows Settings → System → " + (windows11 ? "Notifications." : "Focus assist."), feature);
             }
         }, Brushes.Transparent, Accent);
+        AutomationProperties.SetName(open, link.Text);
         open.Padding = new Thickness(0);
         open.HorizontalAlignment = HorizontalAlignment.Left;
         body.Children.Add(open);

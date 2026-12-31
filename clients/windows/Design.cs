@@ -32,6 +32,7 @@ static class Design
     public static string Danger(bool dark) => dark ? "#FFB4AB" : "#A23425";
     public const int DayTitle = 34;
     public const int PageTitle = 30;
+    public const int DesktopHeadingSize = 24;
     public const int EmptyTitle = 28;
     public const int SummaryTitle = 20;
     public const int SectionTitle = 16;
@@ -67,7 +68,8 @@ static class Design
     public const int TimerTitle = 28;
     public const int TimerDigits = 60;
     public const int PhaseLabel = 16;
-    public const int BarCanvasPercent = 50;
+    public const int HeaderCanvasPercent = 50;
+    public const int BarCanvasPercent = 25;
     public const int ActionLabelSize = 15;
     public const int GroupInset = 16;
     public const int GroupVerticalInset = 12;
@@ -75,7 +77,7 @@ static class Design
     public const int ImmersiveInset = 24;
     public const int PlayerCompactWidth = 472;
     public const int PlayerWrapWidth = 520;
-    public const int RailWidth = 106;
+    public const int RailWidth = 80;
     public const int SidebarWidth = 187;
     public const int SidebarMediumWidth = 221;
     public const int SidebarWideWidth = 240;
@@ -100,6 +102,7 @@ static class Design
     public const string OpenFailed = "Couldn’t open your plan.";
     public const string Retry = "Try again";
     public const string AddTask = "Add task";
+    public const string ChooseDate = "Choose date";
     public const string ShowMonth = "Show month";
     public const string ShowWeek = "Show week";
     public const string SearchTasks = "Search open tasks";

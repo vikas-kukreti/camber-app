@@ -75,7 +75,9 @@ sealed class NavigationItem : Button
         label.TextAlignment = stacked ? TextAlignment.Center : TextAlignment.Left;
         count.HorizontalAlignment = HorizontalAlignment.Right;
         count.FontSize = countSize;
-        Width = compact ? 52 : double.NaN;
+        // Center a square selection and its entire focus ring between the
+        // rail insets. Keep the same hit target and peer when labels hide.
+        Width = compact ? Design.DesktopTarget : double.NaN;
         HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
         var vertical = stacked ? 4 : 0;
         Padding = compact ? new Thickness(0) : new Thickness(Design.SidebarInset, vertical, Design.SidebarInset, vertical);

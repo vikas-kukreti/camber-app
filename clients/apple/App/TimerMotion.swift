@@ -1,6 +1,8 @@
-#if os(iOS)
 import QuartzCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // A settle can be caught mid-flight. Keep the displayed fraction, rather than
 // the destination of an implicit animation, as the next gesture's origin.
@@ -34,6 +36,11 @@ struct TimerTravel {
 final class PlayerMotion: NSObject {
     private(set) var fraction: CGFloat = 0
     private(set) var moving = false
+    #if os(macOS)
+    // Keep displaying the origin through the event that requests travel.
+    // `open` is the destination; it may change again before landing.
+    private(set) var showingExpanded = false
+    #endif
     @ObservationIgnored var compact = CGRect.zero
     @ObservationIgnored var compactID: String?
     @ObservationIgnored var canvas = CGRect.zero
@@ -63,15 +70,22 @@ final class PlayerMotion: NSObject {
         link = nil
         tracking = nil
         fraction = open ? 1 : 0
+        #if os(macOS)
+        showingExpanded = open
+        #endif
         moving = false
     }
 
-    func begin(_ id: String) {
+    func begin(_ id: String, reduced: Bool = false) {
         link?.invalidate()
         link = nil
         tracking = id
         travel = path
+        #if os(macOS)
+        moving = !reduced
+        #else
         moving = true
+        #endif
     }
 
     func drag(up: CGFloat) { fraction = travel.fraction(up: up) }
@@ -96,10 +110,22 @@ final class PlayerMotion: NSObject {
         travel = path
         end = target
         let speed = abs(velocity) / travel.distance
+        #if os(macOS)
+        duration = Double(max(0.12, (0.14 + 0.20 * abs(end - fraction)) / (1 + 0.15 * speed)))
+        #if FOCUS_SMOKE_TEST
+        if ClockRenderProbe.slowTravel { duration *= 5 }
+        #endif
+        #else
         duration = Double(max(0.12, (0.16 + 0.20 * abs(end - fraction)) / (1 + 0.15 * speed)))
+        #endif
         slope = velocity * CGFloat(duration) / travel.distance
         start = CACurrentMediaTime()
+        #if os(macOS)
+        guard let screen = NSApp.mainWindow?.screen ?? NSScreen.main else { reset(open: open); return }
+        let display = screen.displayLink(target: self, selector: #selector(tick(_:)))
+        #else
         let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        #endif
         link = display
         display.add(to: .main, forMode: .common)
     }
@@ -148,7 +174,7 @@ struct PlayerGesture: ViewModifier {
                             guard open ? (atTop && delta.height > 0)
                                 : (motion.compact.contains(drag.startLocation) && delta.height < 0) else { return }
                         }
-                        motion.begin(session)
+                        motion.begin(session, reduced: reduced)
                     }
                     guard motion.tracking == session, !reduced else { return }
                     motion.drag(up: -delta.height)
@@ -166,7 +192,11 @@ struct PlayerGesture: ViewModifier {
                 }
             }
             .onChange(of: open) { _, target in
+                #if os(macOS) && FOCUS_SMOKE_TEST
+                motion.settle(open: target, reduced: !enabled || (reduced && !ClockRenderProbe.slowTravel))
+                #else
                 motion.settle(open: target, reduced: reduced || !enabled)
+                #endif
             }
             .onChange(of: session) { _, id in
                 motion.reset(open: id != nil && open)
@@ -216,6 +246,7 @@ extension EnvironmentValues {
     }
 }
 
+#if os(iOS)
 // Keep the dock and heading in place as they fade. Observing the fraction
 // here keeps the compact endpoint and scroll position stable.
 struct PlayerDockFade: ViewModifier {

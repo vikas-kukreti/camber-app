@@ -45,8 +45,6 @@ static class Theme
         ImmersiveDigits = Swatch(Design.ImmersiveDigits);
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
     internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge);
-    // The selected break preset can scroll directly behind Back in narrow windows.
-    internal static readonly SolidColorBrush BackFill = Swatch(Design.Canvas, .84);
 
     internal static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
 

@@ -16,9 +16,14 @@ static void Check(bool ok, string scenario)
 
 foreach (var (width, sidebar, gutter, player) in new[]
 {
-    (580, 106, 16, PlayerLayout.Stacked),
-    (610, 106, 16, PlayerLayout.Compact),
-    (699, 106, 16, PlayerLayout.Standard),
+    (564, 80, 16, PlayerLayout.Stacked),
+    (580, 80, 16, PlayerLayout.Stacked),
+    (583, 80, 16, PlayerLayout.Stacked),
+    (584, 80, 16, PlayerLayout.Compact),
+    (610, 80, 16, PlayerLayout.Compact),
+    (631, 80, 16, PlayerLayout.Compact),
+    (632, 80, 16, PlayerLayout.Standard),
+    (699, 80, 16, PlayerLayout.Standard),
     (700, 187, 20, PlayerLayout.Compact),
     (735, 187, 20, PlayerLayout.Compact),
     (740, 187, 20, PlayerLayout.Compact),
@@ -36,7 +41,11 @@ foreach (var (width, sidebar, gutter, player) in new[]
     Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter) == player, $"Player at {width}");
 }
 Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
-Check(Design.BarCanvasPercent == 50, "Half-opacity canvas above the live bar blur");
+Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,
+    "Keep full rail targets clear of the trailing border");
+Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");
+Check(Design.HeaderCanvasPercent == 50, "50% canvas opacity above the header blur");
+Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
 Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
 foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),
     (420.5, 830.5, 266.5, 333.5), (848d, 472d, 560d, 278d) })
@@ -73,23 +82,45 @@ Check(nav.Current.OffersFocusShortcut, "Today offers focus even with no tasks");
 nav.Navigate(Page.Upcoming, Here());
 Check(nav.Current.OffersFocusShortcut, "Upcoming overview offers focus");
 Check(nav.Current.Overview && !nav.Current.Month && nav.Current.CalendarDate(today) == tomorrow,
-    "Start at tomorrow's week across New Year, without selecting tomorrow");
+    "Upcoming starts on the list across New Year, without selecting tomorrow");
 Check(nav.Current.CalendarDate(tomorrow) == tomorrow.AddDays(1), "Follow midnight while unpaged");
-nav.Browse(-1, today);
-Check(nav.Current.Overview && nav.Current.CalendarDate(today) == tomorrow.AddDays(-7)
-    && nav.Current.CaptureDate(today) == tomorrow, "Week browsing preserves overview and capture");
-nav.Expand(true);
+var overview = Here(420) with { Focus = Design.ChooseDate };
+nav.ChooseDate(overview);
+Check(!nav.Current.Overview && nav.Current.ChoosingDate && nav.Current.Month && nav.Current.Agenda == null
+    && nav.Current.CalendarDate(today) == tomorrow, "Picker starts on tomorrow's month with no selected day");
 nav.Browse(1, today);
-var overview = Here(420);
-nav.Select(today, overview);
+Check(nav.Current.CalendarDate(today) == tomorrow.AddMonths(1) && nav.Current.CaptureDate(today) == tomorrow,
+    "Month paging leaves tomorrow capture intact");
+var picker = Here(91);
+nav.Reveal(past, today, picker);
+Check(nav.Current.Agenda == past && !nav.Current.Month && !nav.Current.ChoosingDate,
+    "A search result opens its own week without inheriting picker expansion");
+Check(nav.Back() == picker && nav.Current.Month && nav.Current.ChoosingDate, "Search returns to the month picker");
+nav.Browse(-1, today);
+nav.Expand(false);
+nav.Browse(-1, today);
+Check(!nav.Current.Overview && nav.Current.ChoosingDate && nav.Current.CalendarDate(today) == tomorrow.AddDays(-7)
+    && nav.Current.CaptureDate(today) == tomorrow, "Picker replaces overview and preserves capture");
+Check(nav.Back(overview: true) == overview, "Cancel restores list position and focus");
+nav.ChooseDate(overview);
+Check(nav.Current.CalendarDate(today) == tomorrow && nav.Current.Month, "Reopen on tomorrow's month");
+Check(nav.Back() == overview, "Escape from the expanded picker restores the list in one step");
+nav.ChooseDate(overview);
+nav.Select(today, Here());
 Check(!nav.Current.OffersFocusShortcut, "Planning a specific date hides focus, even for today");
-Check(nav.Current.Page == Page.Upcoming && nav.Current.Agenda == today && nav.Current.Month,
-    "Today's calendar cell stays inside Upcoming and preserves month mode");
+Check(nav.Current.Page == Page.Upcoming && nav.Current.Agenda == today && !nav.Current.Month && !nav.Current.ChoosingDate,
+    "Choosing a day opens its week in Upcoming");
+nav.Expand(true);
 nav.Select(past, Here());
 nav.Browse(1, today);
 Check(nav.Current.CalendarDate(today) == past.AddMonths(1) && nav.Current.CaptureDate(today) == past,
     "Month browsing leaves the selected past day and capture unchanged");
 Check(nav.Back() == overview, "Back restores the original overview, scroll and focus");
+
+var group = Here(375) with { Focus = tomorrow.ToString("yyyy-MM-dd") };
+nav.Select(tomorrow, group);
+nav.Select(past, Here());
+Check(nav.Back(overview: true) == group, "All upcoming restores the original scrolled group heading");
 
 nav.Select(tomorrow, Here(18));
 var detail = Here(105);

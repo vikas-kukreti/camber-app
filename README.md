@@ -37,10 +37,10 @@ On an empty day, use the start button to focus without a task.
   On Android use the capture widget, long-press the launcher icon or share
   plain text. On Mac, enable **⌥⌘N** in Settings to capture from any app.
 - **Plan ahead.** **Upcoming** groups future tasks by date, with timed tasks first.
-  Use **Add to tomorrow** or select a date from the week above the list.
-  Tap the month heading to expand or collapse the calendar. Browsing weeks
-  or months leaves the destination for new tasks unchanged. Select a date
-  or open a day heading to plan that day. Choose **All upcoming** to return.
+  Open a day heading to plan that day, or use **Choose date** to jump to
+  any date, including one with no tasks. New tasks go to tomorrow in the
+  overview and to the selected date in a day view. Browsing the calendar
+  leaves that destination unchanged. Choose **All upcoming** to return to the list.
   A repeat marked **preview** links to its next open occurrence.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
@@ -142,7 +142,8 @@ on pause, breaks and stop. Your existing Do Not Disturb settings stay in
 place. On Apple devices and Windows, use the system Focus or notification
 settings for quiet time. These preferences are local to each device.
 
-Press **Command-N** on Mac or **Ctrl-N** on Windows to open the task editor.
+For quick entry above the list, press **Command-N** on Mac or **Ctrl-K** on Windows.
+On Windows, **Ctrl-N** opens the full task editor.
 
 ## Zero web wrappers. Just your day in order.
 
@@ -196,8 +197,10 @@ Click **Restart to update** when you're ready, or let Camber install the
 update the next time you quit. In older versions, choose **Camber → Check for Updates…**.
 
 On Windows, choose **Quit** from the tray menu. Closing the window leaves Camber running.
-On Android, follow the download in Settings or on your agenda. When Camber
-finishes verifying the APK, tap **Install update** and confirm in the system installer.
+On Android, Camber downloads and verifies the APK, then opens the Android
+installer when the planner is idle. Confirm the update in Android. The first
+time, you may need to allow installs from Camber in Android settings.
+If you cancel, use **Install update** in Camber’s Settings to try again.
 The iOS preview links to new builds in Settings.
 
 Camber uses a separate database and sync protocol

@@ -66,8 +66,8 @@ extension View {
     }
 }
 
-// Both scroll stages filter the list. Draw the floating controls in front
-// of that single pass, including the moving selection on phones.
+// Desktop already filters the pane. On phones each capsule owns its
+// backdrop so its blur travels and clips with the control itself.
 struct FloatingPlanSurface: View {
     @Environment(\.colorScheme) private var scheme
     #if os(macOS)
@@ -80,12 +80,35 @@ struct FloatingPlanSurface: View {
 
     var body: some View {
         Capsule().fill(Design.surface(scheme).opacity(solid ? 1 : 0.60))
+            #if os(iOS)
+            .background {
+                if !solid { PhoneBackdrop(header: false).clipShape(Capsule()) }
+            }
+            #endif
             .overlay { Capsule().strokeBorder(Design.ink(scheme).opacity(0.05), lineWidth: 1) }
             .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 #if os(iOS)
+    private struct PhoneBackdrop: View {
+        let header: Bool
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            // Undo the compression of thin material around the light/dark
+            // canvas endpoint before compositing the bar's canvas tint.
+            let gain = 3.0
+            let shift = 0.5 - 0.5 / gain
+            Rectangle().fill(.thinMaterial)
+                .saturation(0.55)
+                .brightness(scheme == .dark ? shift - 0.125 : 0.04 - shift)
+                .contrast(gain)
+                .overlay { BarCanvas(header: header) }
+                .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
     private enum ProgressClearance: EnvironmentKey {
         static let defaultValue: CGFloat = 0
     }
@@ -130,6 +153,21 @@ struct FloatingPlanSurface: View {
                     .ignoresSafeArea(.all, edges: .vertical)
             }
             .background { Design.canvas(scheme).ignoresSafeArea(.container, edges: .vertical) }
+            .overlay {
+                if !opaque && contrast != .increased {
+                    // Measure the container inset independently of the keyboard.
+                    // Leave every pixel above the home area unmodified.
+                    GeometryReader { safe in
+                        let canvas = Design.canvas(scheme)
+                        LinearGradient(colors: [canvas.opacity(0), canvas], startPoint: .top, endPoint: .bottom)
+                            .frame(height: safe.safeAreaInsets.bottom)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .ignoresSafeArea(.container, edges: [.horizontal, .bottom])
+                    }
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .top) {
                 bar(header(), edge: .top)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { top = $0 }
@@ -142,33 +180,18 @@ struct FloatingPlanSurface: View {
             }
         }
 
-        @ViewBuilder private var backdrop: some View {
-            if opaque || contrast == .increased {
-                Design.canvas(scheme)
-            } else {
-                // SwiftUI's live material shifts the canvas to ~32/255 or
-                // ~245/255 and retains about a third of the source contrast.
-                // Undo that compression around the corresponding endpoint.
-                // Only the two strips are filtered, never the controls.
-                let gain = 3.0
-                let shift = 0.5 - 0.5 / gain
-                Rectangle().fill(.thinMaterial)
-                    .saturation(0.55)
-                    .brightness(scheme == .dark ? shift - 0.125 : 0.04 - shift)
-                    .contrast(gain)
-                    .overlay { BarCanvas() }
-            }
-        }
-
         private func bar(_ controls: some View, edge: Edge.Set) -> some View {
             VStack(spacing: 0) { controls }
                 .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
                 .background {
-                    // Move only the upper boundary. The bottom still covers
-                    // the home indicator, and scroll insets stay page-local.
-                    backdrop
-                        .padding(.top, edge == .bottom ? captureSpace * (tabDrag?.frame[.progress] ?? 0) : 0)
-                        .ignoresSafeArea(.container, edges: edge.union(.horizontal))
+                    if opaque || contrast == .increased {
+                        Design.canvas(scheme)
+                            .padding(.top, edge == .bottom ? captureSpace * (tabDrag?.frame[.progress] ?? 0) : 0)
+                            .ignoresSafeArea(.container, edges: edge.union(.horizontal))
+                    } else if edge == .top {
+                        PhoneBackdrop(header: true)
+                            .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    }
                 }
         }
     }

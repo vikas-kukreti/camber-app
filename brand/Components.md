@@ -11,12 +11,12 @@ The shared [specification](design.json) generates `Design` for SwiftUI, Android 
 | Navigation | Today, Inbox, Upcoming, Progress in that order. Selection, keyboard focus and hover remain distinguishable. | On phones, one moving selection in a fixed dock. On desktop, a solid sidebar with an icon rail, a trailing Inbox count and bottom utilities. |
 | Actions | A primary action uses the focus accent, a secondary action a quiet surface, a destructive action the danger color. Preserve names and hit areas when showing just the symbol. | Touch targets are at least 48. Desktop targets are at least 44 with keyboard focus, shortcuts and hover feedback. |
 | Task group | The same title and detail columns serve ordinary, active, overdue, repeating, completed and featured tasks. Give each item its own fill. Only the outside corners use the large radius. | Use the phone's 18-unit title and the desktop's 17-unit title. Desktop keeps the running occurrence first on Today. |
-| Capture | The text field takes remaining width. Clock and disclosure have separate targets. Changing destination preserves each draft. | Tap or use the desktop shortcut. A desktop keyboard hint stays at the trailing edge. Keep a draft above the live player. |
-| Player | Reserve both action widths through phase changes. Change the glyph and verb together. Keep focus, break, pause and hidden-time states distinct. | Phones interpolate between two measured layouts. On desktop, use standard, compact or stacked controls according to the available width. |
+| Capture | The text field takes remaining width. Clock and disclosure have separate targets. Changing destination preserves each draft. | On desktop, the toolbar action and keyboard shortcut reveal inline entry above the list. Phones keep capture near the dock. |
+| Player | Reserve both action widths through phase changes. Change the glyph and verb together. Keep focus, break, pause and hidden-time states distinct. Interpolate between measured layouts. | On desktop, use standard, compact or stacked controls according to the available width. Expand inside the existing window. |
 | Immersive timer | Present the current session over pure black. The topic and clock share one position. Move once every `immersiveShiftSeconds` through `immersivePositions`. Never reveal hidden digits. | Hide native chrome for the presentation only. Tap, click, Escape, Back or the accessible exit restores the timer. |
 | Form | Show a label, current value and any validation. Keep the primary action reachable as content grows. Use system pickers and menus. | Desktop supports Tab, Escape, Return and resize. On phones allow scrolling above the keyboard, respecting the bottom safe area. |
 | Presets | `presets` = 15, 25, 45 and 60 minutes for task estimates. `focusPresets` = 5, 15, 25 and 45 minutes for a session. `breakPresets` = Off, 5 and 10 minutes. | Wrap choices when needed. A focus override leaves the estimate unchanged. Keep selection readable by assistive technology. |
-| Backdrop | Within the header and footer blur bounds, draw live blur, then a single `canvas` layer at `barCanvasPercent` (50%), then the controls. Block clicks through the bar. | Use the existing safe-area coverage on phones. On desktop exclude the sidebar. Keep the opaque fallback for high contrast and reduced transparency. |
+| Backdrop | Draw live blur, a single `canvas` layer at `headerCanvasPercent` (50%) for the header or `barCanvasPercent` (25%) for other tinted bars, then sharp controls. Block clicks through controls. | Exclude desktop sidebars. On phones, clip footer material to the floating controls and fade the bottom system inset to canvas. Keep opaque accessibility fallbacks. |
 
 ## Native implementations
 
@@ -34,13 +34,13 @@ For example, [SwiftUI search](../clients/apple/App/Inbox.swift) and [Upcoming](.
 
 ## Sizing and accessibility
 
-Treat type sizes as defaults. Use the platform’s text scaling, native line height and baseline metrics. Keep Today semibold at `dayTitle` (32 in a more compact type treatment), other headings at `pageTitle`, and actions at `actionLabelSize`. Allow the title, metadata, inline validation and action rows to grow independently. A minimum hit area never limits text height.
+Treat type sizes as defaults. Use the platform’s text scaling, native line height and baseline metrics. For the desktop toolbar, use `desktopHeadingSize` semibold and place the date at `metadata` below Today. On phones use `dayTitle` (32 in a compact layout) and `pageTitle`. Set actions at `actionLabelSize`. Allow the title, metadata, inline validation and action rows to grow independently. A minimum hit area never limits text height.
 
 Measure the widest applicable phase, clock and action verbs before placing the task title. At 520 units use regular spacing. Below that, remove surplus gaps. If a 472-unit compact player cannot accommodate the actual content, put the actions on their own line. Keep the phase, digits, verbs and a recognizable title visible. Expose the entire title to assistive technology.
 
 | Interaction | Semantics and recovery |
 | --- | --- |
-| Destination | Expose label, selected state and Inbox count. Keyboard focus is independent of selection. Activating a utility preserves the underlying selection and draft. |
+| Destination | Expose label, selected state and Inbox count. Keyboard focus is independent of selection. Suggestions preserves selection. Desktop Settings takes selection and remembers the prior destination and draft. |
 | Task | Give completion, edit, scheduling and start separate controls named for the task. Read in visual order. Keep the same title column when actions change. An active task can expand its player. A preview opens its real occurrence. A completed task offers reopening. Recompute corners after a move. |
 | Focus | Give Start focus and Focus duration separate names, stops and targets. Disclosure only opens choices. Offer a visible or accessible equivalent to hold, drag or swipe for duration, timer, calendar and dismissal. Cancelling a gesture sends no command. |
 | Timer | Expose phase changes once and read remaining time on request. A tick must not interrupt speech. Remove private time, progress and timing hints from both rendering and accessibility immediately when hidden. |

@@ -188,12 +188,14 @@ final class CalendarPull {
     struct CalendarPan: UIViewRepresentable {
         var pull: CalendarPull?
         let reduced: Bool
+        var visibleHeight: CGFloat = .infinity
         var page: ((CGFloat) -> Void)?
         @Environment(\.tabPan) private var tabPan
 
         final class Anchor: UIView, UIGestureRecognizerDelegate {
             var pull: CalendarPull?
             var reduced = false
+            var visibleHeight: CGFloat = .infinity
             var page: ((CGFloat) -> Void)?
             var tabPan: ((UIPanGestureRecognizer) -> Void)?
             private var horizontal = false
@@ -227,10 +229,12 @@ final class CalendarPull {
                     return onCalendar || (tabPan != nil && abs(velocity.x) > 1.35 * abs(velocity.y))
                 }
                 guard let pull, scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
-                // Let short windows scroll to the final week rather than
-                // intercepting every upward swipe as a request to collapse.
-                if velocity.y < 0 && pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
-                    return false
+                // The native scroll view extends under the player. Check the
+                // measured space between bars too, so a short month viewport
+                // can scroll all the way to its last row.
+                if velocity.y < 0 && pull.expanded {
+                    let bottom = scroll.bounds.maxY - scroll.adjustedContentInset.bottom
+                    if bounds.height > visibleHeight || convert(bounds, to: scroll).maxY > bottom { return false }
                 }
                 if pull.moving { return true }
                 return velocity.y > 0 ? !pull.expanded : pull.expanded
@@ -273,6 +277,7 @@ final class CalendarPull {
         func updateUIView(_ view: Anchor, context: Context) {
             view.pull = pull
             view.reduced = reduced
+            view.visibleHeight = visibleHeight
             view.page = page
             view.tabPan = tabPan
         }
@@ -628,17 +633,10 @@ struct TimerCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.liveTimerFace) private var live
     private var signal: Color { session.style.signal(scheme) }
     private var detail: String { store.hideTime ? "" : store.plan.phaseDetail(session) }
     private var phase: String { session.desktopPhase(hideTime: store.hideTime) }
-    private var compactTitle: String? {
-        guard session.resting else { return session.title }
-        if store.hideTime { return session.breakCaption(hideTime: true, next: store.breakPreview) }
-        // The phase already identifies a break. Keep the full next interval
-        // readable beside the controls at the single-line width threshold.
-        if session.intermediateBreak { return "Next: \(min(30, session.remainingFocus)) min focus" }
-        return session.displayTitle
-    }
     private var task: Item? {
         guard !session.resting, !session.task.isEmpty else { return nil }
         return store.plan.tasks.first { session.isActive($0) }
@@ -655,11 +653,12 @@ struct TimerCard: View {
         let seconds = session.seconds(remaining)
         let label = TimerStyle.clockText(seconds)
         #if FOCUS_SMOKE_TEST
-            let _ = ClockRenderProbe.window(label, expanded: false)
+            let _ = live ? ClockRenderProbe.window(label, expanded: false) : ()
         #endif
         return Text(verbatim: label).monospacedDigit()
             .font(clockFont)
             .lineLimit(1).fixedSize().contentTransition(.identity)
+            .playerPart(.digits, full: false)
             .accessibilityLabel(Text(verbatim: session.timeDescription(seconds)))
             #if FOCUS_SMOKE_TEST
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -669,15 +668,24 @@ struct TimerCard: View {
     }
     @ViewBuilder private var clock: some View {
         if !store.hideTime {
-            SessionTime(session: session, end: store.plan.clockEnd(session)) { digits($0) }
-                .transition(.identity)
+            if live {
+                SessionTime(session: session, end: store.plan.clockEnd(session)) { digits($0) }
+                    .transition(.identity)
+            } else {
+                // Keep only the measured slot while the other face is live.
+                digits(store.menuClock.window.remaining).transition(.identity)
+            }
         }
     }
     @ViewBuilder private var progress: some View {
         if !store.hideTime && !session.countUp {
-            SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
-                TimerProgress(session: session, remaining: remaining).frame(height: 2)
-            }.transition(.identity)
+            Group {
+                if live {
+                    SessionTime(session: session, end: store.plan.clockEnd(session)) { remaining in
+                        TimerProgress(session: session, remaining: remaining)
+                    }
+                } else { Color.clear }
+            }.frame(height: 2).playerPart(.progress, full: false).transition(.identity)
         }
     }
     private var reservedTime: some View {
@@ -705,9 +713,8 @@ struct TimerCard: View {
     private var compactTime: some View {
         let gap: CGFloat = size == .compact ? 5 : Design.controlGap
         let font = typeSize.formFont(Design.detailLabel, size: Design.metadata)
-        return ZStack(alignment: .leading) {
-            reservedTime
-            HStack(alignment: .firstTextBaseline, spacing: gap) {
+        return HStack(spacing: gap) {
+            VStack(alignment: .leading, spacing: 2) {
                 // Reserve space inside the phase column as well as around
                 // the readout, so freezing a break can't move its digits.
                 ZStack(alignment: .leading) {
@@ -715,14 +722,19 @@ struct TimerCard: View {
                         Text(Session.breakPaused).hidden().accessibilityHidden(true)
                     }
                     DesktopPhaseLabel(session: session, showsTime: !store.hideTime)
-                }.foregroundStyle(signal).font(font).lineLimit(1)
+                        .playerPart(.phase, full: false)
+                }.foregroundStyle(signal).font(font).lineLimit(1).fixedSize()
                     .frame(minWidth: 62, alignment: .leading)
                     #if FOCUS_SMOKE_TEST
                     .onChange(of: phase, initial: true) { _, value in ClockRenderProbe.stripPhase = value }
                     #endif
-                clock
-            }
-        }.fixedSize()
+                Text(session.stripTitle(in: store))
+                    .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(size.titleSize)))
+                    .foregroundStyle(Design.ink(scheme)).lineLimit(1)
+                    .playerPart(.title, full: false)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            clock
+        }
     }
     private var strip: some View {
         PlayerRow(size: size) {
@@ -730,6 +742,7 @@ struct TimerCard: View {
                 HStack(spacing: size == .compact ? 4 : 6) {
                     Image(systemName: "chevron.up").font(.system(size: 14)).controlSymbol()
                         .foregroundStyle(signal).frame(width: size == .compact ? 20 : 24).accessibilityHidden(true)
+                        .playerPart(.chevron, full: false)
                     VStack(alignment: .leading, spacing: 2) {
                         compactTime.foregroundStyle(signal)
                             #if FOCUS_SMOKE_TEST
@@ -737,11 +750,6 @@ struct TimerCard: View {
                                 ClockRenderProbe.stripTime = $0
                             }
                             #endif
-                        if let compactTitle {
-                            Text(compactTitle)
-                                .lineLimit(1).font(typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
-                                .accessibilityLabel(compactTitle)
-                        }
                         progress
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
@@ -752,6 +760,7 @@ struct TimerCard: View {
                              finish: session.finishAction(store, task: task))
                     .fixedSize(horizontal: false, vertical: true)
                 TimerTools(store: store, session: session, edit: edit, add: add).foregroundStyle(signal)
+                    .playerPart(.more, full: false)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         ClockRenderProbe.moreFrame = $0
@@ -770,6 +779,7 @@ struct TimerCard: View {
         } else {
             strip.foregroundStyle(Design.ink(scheme))
                 .animation(Design.timerPhaseMotion(reduced: reduced), value: phase)
+                .animation(nil, value: store.hideTime)
         }
     }
 }
@@ -899,7 +909,11 @@ struct TaskRow: View {
     var active: Session?
     @State private var hovered = false
     #if os(macOS)
-    private var titleSize: CGFloat { typeSize.desktopPointSize(21) }
+    private var titleSize: CGFloat { typeSize.desktopPointSize(20) }
+    private var rowHeight: CGFloat {
+        if featured { return 80 }
+        return overdue || !metadata.isEmpty || !task.notes.isEmpty || worked != nil || !task.resumeNote.isEmpty ? 64 : 52
+    }
     #else
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
     #endif
@@ -1149,7 +1163,7 @@ struct TaskRow: View {
             .padding(.leading, 4)
             #if os(macOS)
             .padding(.trailing, active != nil || preview || task.done ? Design.groupInset : 10)
-            .padding(.vertical, Design.groupVerticalInset)
+            .padding(.vertical, featured ? 7 : rowHeight > 52 ? 6 : 2)
             #else
             .padding(.trailing, featured ? (small ? 12 : 18) : 8)
             .padding(.vertical, featured ? 12 : 6)
@@ -1157,7 +1171,12 @@ struct TaskRow: View {
     }
 
     var body: some View {
-        content.frame(minHeight: featured ? (small ? 88 : 110) : nil)
+        content
+            #if os(macOS)
+            .frame(minHeight: rowHeight)
+            #else
+            .frame(minHeight: featured ? (small ? 88 : 110) : nil)
+            #endif
             .modifier(GroupedRowSurface(first: first, last: last, hovered: hovered, selected: selected, featured: featured))
             #if os(macOS)
             .macScrollFragment(rowID: task.id)

@@ -30,8 +30,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
     )
     private var schedule: Schedule? = null
 
-    fun bind(all: List<JSONObject>, activeTask: String? = null): Unit = with(host) {
-        val today = LocalDate.now()
+    fun bind(all: List<JSONObject>, activeTask: String? = null, today: LocalDate = LocalDate.now()): Unit = with(host) {
         val tomorrow = today.plusDays(1)
         val tasks = all.filterNot { it.getBoolean("done") || it.getString("day").isEmpty() }
         // Keep focused rows in place and skip repeat expansion on timer-only updates.
@@ -78,9 +77,10 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 val count = if (list.size == 1) "1 task" else "${list.size} tasks"
                 val total = if (minutes > 0) ", ${durationText(minutes)} planned" else ""
                 contentDescription = "Open $name, $calendarDate, $count$total"
-                // Share a baseline, but let the secondary date wrap at large text sizes.
+                // Let the whole date move below the heading. Keep ordinary spaces in the spoken label.
                 add(label(name, Design.sectionTitle, accent).apply {
-                    text = SpannableString("$name  $calendarDate").apply {
+                    val caption = calendarDate.replace(' ', '\u00a0')
+                    text = SpannableString("$name  $caption").apply {
                         val start = name.length
                         setSpan(ForegroundColorSpan(muted), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                         setSpan(RelativeSizeSpan(Design.metadata.toFloat() / Design.sectionTitle), start, length,

@@ -147,7 +147,7 @@ static partial class UI
     internal static Border TaskRow(int index, int count, FrameworkElement leading, Button edit,
         Button? schedule, FrameworkElement? trailing) =>
         GroupRow(TaskActions(edit, trailing, leading, schedule), index, count,
-            new Thickness(6, 8, trailing is TimerDisclosure ? 6 : 10, 8));
+            new Thickness(6, 4, trailing is TimerDisclosure ? 6 : 10, 4));
 
     internal static Border Card(UIElement content, Brush? fill = null, Thickness? padding = null,
         double radius = Design.CardRadius, Thickness margin = default) => new()
@@ -161,6 +161,28 @@ static partial class UI
         var group = new StackPanel();
         body.Children.Add(Card(group, margin: new Thickness(0, 0, 0, 14)));
         return group;
+    }
+
+    // Keep each setting in reading order when large type needs a second
+    // line for its value. Preserve the input itself and its keyboard focus.
+    internal static Grid SettingRow(FrameworkElement label, FrameworkElement value, double lineWidth)
+    {
+        var row = ReadingRow(label, label, value);
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        void Fit()
+        {
+            bool stacked = row.ActualWidth < TypeSize(lineWidth);
+            Grid.SetColumnSpan(label, stacked ? 2 : 1);
+            Grid.SetColumn(value, stacked ? 0 : 1);
+            Grid.SetRow(value, stacked ? 1 : 0);
+            Grid.SetColumnSpan(value, stacked ? 2 : 1);
+            label.Margin = stacked ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 18, 0);
+            value.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        }
+        row.SizeChanged += (_, e) => { if (e.WidthChanged) Fit(); };
+        OnTypeChange(row, Fit);
+        return row;
     }
 
     internal static StackPanel DetailLabel(string title, string description, out TextBlock detail)

@@ -18,8 +18,33 @@ sealed partial class Agenda
     DateTime captureDate => location.CaptureDate(DateTime.Today);
     readonly NavigationPane sidebar = new();
     Action<int>? updateSidebar;
+    NavigationItem settingsItem = null!;
+    StackPanel? settingsBody;
+    Func<bool>? canLeaveSettings;
+    Action? focusSync;
+    ReturnPoint beforeSettings;
+    Control? settingsOpener;
+    bool inSettings => settingsBody != null;
 
-    ReturnPoint Origin() => new(location, viewport.VerticalOffset, folded, (Keyboard.FocusedElement as Control)?.Tag);
+    // Settings owns its form until navigation succeeds. Keep the agenda
+    // location (including a selected date, month and history) untouched.
+    bool LeaveSettings(bool restore = false)
+    {
+        if (!inSettings) return true;
+        if (canLeaveSettings?.Invoke() == false) return false;
+        settingsBody = null;
+        canLeaveSettings = null;
+        refreshSettings = focusSync = null;
+        refreshSync?.Invoke();
+        var opener = settingsOpener;
+        settingsOpener = null;
+        ShowLocation(beforeSettings with { Focus = restore ? beforeSettings.Focus : null });
+        if (restore && opener?.IsVisible == true) opener.Focus();
+        return true;
+    }
+
+    ReturnPoint Origin() => inSettings ? beforeSettings :
+        new(location, viewport.VerticalOffset, folded, (Keyboard.FocusedElement as Control)?.Tag);
     object? restoreFocus;
     void ShowLocation(ReturnPoint? point = null)
     {
@@ -34,9 +59,17 @@ sealed partial class Agenda
 
     void AllUpcoming() => ShowLocation(navigation.Back(overview: true));
 
+    void ChooseDate()
+    {
+        navigation.ChooseDate(Origin());
+        ShowLocation(new(location, 0, true, "Calendar month"));
+    }
+
     void Back()
     {
-        if (location.Month) toggleMonth?.Invoke();
+        if (inSettings) LeaveSettings(restore: true);
+        else if (location.ChoosingDate) AllUpcoming();
+        else if (location.Month) toggleMonth?.Invoke();
         else if (navigation.CanGoBack) ShowLocation(navigation.Back());
     }
 
@@ -44,18 +77,24 @@ sealed partial class Agenda
     {
         if (location.Agenda == value.Date) return;
         navigation.Select(value, Origin());
-        ShowLocation();
+        // A list heading and a picker cell both lead to the selected day.
+        // Keep the original trigger in history for the return to the list.
+        ShowLocation(new(location, 0, true, value.Date));
     }
 
     void OpenDestination(DateTime? value)
     {
-        navigation.Reveal(value, DateTime.Today, Origin());
+        var origin = Origin();
+        if (!LeaveSettings()) return;
+        navigation.Reveal(value, DateTime.Today, origin);
         ShowLocation();
     }
 
     void Navigate(Page destination)
     {
-        if (destination == Page.Upcoming && location.Agenda != null) { AllUpcoming(); return; }
+        var origin = Origin();
+        if (inSettings && (!LeaveSettings() || destination == page || state?["breakPrompt"] != null)) return;
+        if (destination == Page.Upcoming && (location.Agenda != null || location.ChoosingDate)) { AllUpcoming(); return; }
         if (page == destination && destination != Page.Today) { viewport.ScrollToTop(); return; }
         if (destination == Page.Progress)
         {
@@ -63,13 +102,14 @@ sealed partial class Agenda
             progressDate = inboxOpen || selected > DateTime.Today ? DateTime.Today : selected;
             progressDay = null;
         }
-        navigation.Navigate(destination, Origin());
+        navigation.Navigate(destination, origin);
         ShowLocation();
     }
 
     Grid Workspace(StackPanel content)
     {
-        var topBar = new StackPanel { Children = { header, SyncRecovery() } };
+        BuildCapture();
+        var topBar = new StackPanel { Children = { header, capturePanel, SyncRecovery() } };
         var bottomBar = new StackPanel { Children = { notice, player } };
         var pane = ReadingColumn(viewport, topBar, viewport, bottomBar);
         var shell = ReadingRow(pane, sidebar, pane);
@@ -81,18 +121,23 @@ sealed partial class Agenda
         })
         {
             var item = sidebar.Add(target.ToString(), path, () => Navigate(target));
-            updateSidebar += open => item.Select(page == target, target == Page.Inbox ? open : 0);
+            AutomationProperties.SetAcceleratorKey(item, $"Ctrl+{(int)target + 1}");
+            updateSidebar += open => item.Select(!inSettings && page == target, target == Page.Inbox ? open : 0);
         }
         sidebar.Add("Suggestions", Symbol.Bulb, Suggestions, utility: true, hint: "Suggestions for Today");
-        var settings = sidebar.Add("Settings", Symbol.Settings, Settings, utility: true);
-        settings.ToolTip = "Settings (Ctrl+,)";
-        AutomationProperties.SetAcceleratorKey(settings, "Ctrl+,");
+        settingsItem = sidebar.Add("Settings", Symbol.Settings, Settings, utility: true);
+        updateSidebar += _ =>
+        {
+            settingsItem.Select(inSettings);
+            settingsItem.ToolTip = "Settings (Ctrl+,)";
+        };
+        AutomationProperties.SetAcceleratorKey(settingsItem, "Ctrl+,");
         shell.SizeChanged += (_, e) =>
         {
             var layout = WorkspaceLayout.At(e.NewSize.Width);
             var gutter = layout.Gutter;
             shortPlan = e.NewSize.Height < 600;
-            var top = shortPlan ? 12 : 26;
+            const int top = 12; // Native caption and window controls sit above the client.
             sidebar.Resize(layout, top, shortPlan ? 12 : 18);
             topBar.Margin = new Thickness(gutter, top, gutter, 0);
             viewport.Margin = bottomBar.Margin = new Thickness(gutter, 0, gutter, 0);
@@ -100,6 +145,8 @@ sealed partial class Agenda
         };
         viewport.SizeChanged += (_, _) => arrangePlan?.Invoke();
         Theme.OnTypeChange(shell, () => arrangePlan?.Invoke());
-        return shell;
+        plan = shell;
+        stage.Children.Add(plan);
+        return stage;
     }
 }

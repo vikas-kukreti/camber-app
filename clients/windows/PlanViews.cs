@@ -54,16 +54,21 @@ sealed partial class Agenda
             var total = minutes == 0 || scheduled.Count == 1 ? "" : PlannedDuration(minutes);
             var name = Text(label, Design.SectionTitle, Accent);
             var calendar = Text(stamp, Design.Metadata, Muted);
-            calendar.Margin = new Thickness(9, 0, 6, 0);
-            var head = Btn(ReadingRow(calendar, name, calendar, Text(total, Design.Metadata, Muted), Chevron(false)),
+            // At large text sizes move the whole date below the weekday,
+            // leaving the total and disclosure clear of the focus outline.
+            name.Margin = new Thickness(0, 0, 9, 0);
+            calendar.Margin = new Thickness(0, 0, 6, 0);
+            var dateLabel = new WrapPanel { Children = { name, calendar } };
+            var head = Btn(ReadingRow(dateLabel, dateLabel, Text(total, Design.Metadata, Muted), Chevron(false)),
                 () => SelectDay(date), Paper);
             TrackFocus(head, key);
             head.Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 10, 0, 4);
-            head.Padding = new Thickness(4, 6, 4, 6);
+            head.Padding = new Thickness(10, 7, 8, 7);
             head.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             var count = scheduled.Count == 1 ? "1 task" : $"{scheduled.Count} tasks";
             var estimate = minutes == 0 ? "" : $", {PlannedDuration(minutes)} planned";
             AutomationProperties.SetName(head, $"Open {label}, {stamp}, {count}{estimate}");
+            AutomationProperties.SetHeadingLevel(head, AutomationHeadingLevel.Level2);
             list.Children.Add(head);
             foreach (var (index, task) in scheduled.OrderBy(t => (int?)t["minute"] ?? 1440).Index())
             {
