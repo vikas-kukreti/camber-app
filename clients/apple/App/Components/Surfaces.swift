@@ -148,6 +148,16 @@ struct AdaptiveRow<Content: View>: View {
     }
 }
 
+extension Design {
+    static func detailRowInset(disclosure: Bool) -> CGFloat {
+        #if os(macOS)
+        groupInset
+        #else
+        disclosure ? 12 : 14
+        #endif
+    }
+}
+
 // The trailing accessory can be a disclosure or its own button. The caller
 // owns interaction and identity so lazy lists can address each result.
 struct DetailRow<Content: View, Trailing: View>: View {
@@ -174,16 +184,33 @@ struct DetailRow<Content: View, Trailing: View>: View {
         .padding(.horizontal, Design.groupInset).padding(.vertical, Design.groupVerticalInset)
         #else
         .padding(.vertical, disclosure ? 12 : 4)
-        .padding(.leading, disclosure ? 12 : 14).padding(.trailing, disclosure ? 12 : 8)
+        .padding(.leading, Design.detailRowInset(disclosure: disclosure)).padding(.trailing, disclosure ? 12 : 8)
         .frame(minHeight: Design.controlTarget)
         #endif
     }
 }
 
-// Only ends of a group get outer corners; each item stays a separate row.
+// Draw into the existing gap without sizing the row or its hit region.
+struct TaskSeparator: View {
+    var titleInset: CGFloat = Design.groupInset
+    var gap: CGFloat = Design.rowGap
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle().fill(Design.taskSeparator(scheme), style: FillStyle(antialiased: false))
+            .frame(height: 1 / displayScale)
+            .padding(.leading, titleInset).padding(.trailing, Design.groupInset)
+            .offset(y: gap / 2)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+// Keep the original contours for interaction feedback and Up next.
 struct GroupedRowSurface: ViewModifier {
     let first: Bool
     let last: Bool
+    var titleInset: CGFloat = Design.groupInset
     var hovered = false
     var selected = false
     var featured = false
@@ -195,12 +222,15 @@ struct GroupedRowSurface: ViewModifier {
         let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
                                            bottomTrailingRadius: bottom, topTrailingRadius: top)
         let accent = featured ? Design.featuredSignal(scheme) : Design.focusSignal(scheme)
-        let ordinary = hovered ? Design.selection(scheme) : Design.taskField(scheme)
+        let ordinary = hovered ? Design.selection(scheme) : Color.clear
         content
             .background(featured ? Design.featuredField(scheme) : ordinary, in: shape)
             .overlay {
                 if featured { shape.fill(accent.opacity(hovered ? 0.07 : 0)).allowsHitTesting(false) }
                 if selected { shape.strokeBorder(accent, lineWidth: 2).allowsHitTesting(false) }
+            }
+            .overlay(alignment: .bottom) {
+                if !featured && !last { TaskSeparator(titleInset: titleInset) }
             }
     }
 }

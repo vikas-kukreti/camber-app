@@ -182,6 +182,7 @@ struct PlanSidebar: View {
     let suggest: () -> Void
     let preferences: () -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.opaquePlan) private var opaque
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.controlActiveState) private var windowState
     @Environment(\.isEnabled) private var enabled
@@ -217,7 +218,16 @@ struct PlanSidebar: View {
             .padding(.top, short ? 12 : 22)
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
-            .background(Design.surface(scheme).ignoresSafeArea())
+            .background {
+                if opaque {
+                    Design.surface(scheme).ignoresSafeArea()
+                } else {
+                    MacSidebarMaterial()
+                        .overlay { BarCanvas() }
+                        .ignoresSafeArea(.container, edges: .vertical)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .trailing) {
                 Rectangle().fill(Design.edge(scheme)).frame(width: 1).ignoresSafeArea()
             }

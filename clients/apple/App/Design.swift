@@ -38,6 +38,9 @@ enum Design {
     static func taskField(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 20/255, green: 20/255, blue: 20/255) : Color(red: 246/255, green: 246/255, blue: 247/255)
     }
+    static func taskSeparator(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(red: 25/255, green: 25/255, blue: 27/255) : Color(red: 239/255, green: 239/255, blue: 240/255)
+    }
     static func taskPlay(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(red: 29/255, green: 45/255, blue: 36/255) : Color(red: 225/255, green: 238/255, blue: 230/255)
     }

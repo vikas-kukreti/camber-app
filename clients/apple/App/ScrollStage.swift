@@ -23,6 +23,25 @@ import SwiftUI
             return accessibilityReduceTransparency || colorSchemeContrast == .increased
         }
     }
+
+    // SwiftUI samples the composited content underneath each surface. Apply
+    // the canvas tint once, before the control's own color and outline.
+    struct MacBarMaterial: View {
+        var header = false
+        @Environment(\.opaquePlan) private var opaque
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Group {
+                if opaque {
+                    Design.canvas(scheme)
+                } else {
+                    Rectangle().fill(.ultraThinMaterial)
+                        .overlay { BarCanvas(header: header) }
+                }
+            }.allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
 #endif
 
 private struct PlanMaterial<S: InsettableShape>: ViewModifier {
@@ -49,10 +68,11 @@ private struct PlanMaterial<S: InsettableShape>: ViewModifier {
                 }
             }
         #else
-            // MacScrollStage has already filtered the whole pane, including
-            // the space between the floating surfaces.
             content.background {
                 shape.fill(color.opacity(opaque ? 1 : tint))
+                    .background {
+                        if !opaque { MacBarMaterial().clipShape(shape) }
+                    }
                     .overlay { shape.strokeBorder(Design.edge(scheme).opacity(0.48), lineWidth: 0.75) }
                     .allowsHitTesting(false)
             }
@@ -66,8 +86,7 @@ extension View {
     }
 }
 
-// Desktop already filters the pane. On phones each capsule owns its
-// backdrop so its blur travels and clips with the control itself.
+// The Mac toolbar already provides material under its capsules.
 struct FloatingPlanSurface: View {
     @Environment(\.colorScheme) private var scheme
     #if os(macOS)
