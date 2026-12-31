@@ -15,7 +15,10 @@ class ComponentTests(unittest.TestCase):
     def test_sidebar_widths_and_player_clearance(self):
         m = design.component_metrics(self.spec)
         sizes = ("railWidth", "sidebarWidth", "sidebarMediumWidth", "sidebarWideWidth")
-        self.assertEqual([m[k] for k in sizes], [106, 187, 221, 240])
+        self.assertEqual([m[k] for k in sizes], [80, 187, 221, 240])
+        self.assertGreaterEqual(m["railWidth"] - 2 * m["railInset"], m["desktopTarget"])
+        # The icon rail leaves 448 units for tasks at the minimum Mac width.
+        self.assertEqual(560 - m["railWidth"] - 2 * 16, 448)
         # Switching from icons to labels should still leave room for the
         # one-line player. The labelled pane has a 20-unit gutter per side.
         pane = m["sidebarThreshold"] - m["sidebarWidth"] - 2 * 20

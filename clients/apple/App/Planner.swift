@@ -489,6 +489,23 @@ private struct PlayerLayer: ViewModifier {
     }
 }
 
+// A mounted ScrollView can expose its document even when the enclosing
+// ScrollViewReader is hidden. Keep the document and its focus bindings alive,
+// but remove its children from accessibility while the picker or day is open.
+private struct UpcomingDocument: ViewModifier {
+    let overview: Bool
+    let active: Bool
+
+    func body(content: Content) -> some View {
+        if overview {
+            content.accessibilityElement(children: active ? .contain : .ignore)
+                .accessibilityHidden(!active)
+        } else {
+            content
+        }
+    }
+}
+
 private struct CaptureFades: EnvironmentKey {
     static let defaultValue = CaptureFades()
     var text: Double = 1
@@ -2877,8 +2894,13 @@ struct Agenda: View {
                             MoveKeyframe(8)
                             CubicKeyframe(CGFloat.zero, duration: Double(Design.arrivalMs) / 1000)
                         }
+                        #if os(iOS)
+                        .modifier(UpcomingDocument(overview: page == .upcoming && detail == nil && !picker,
+                                                   active: active))
+                        #endif
                 }
                 #if os(iOS)
+                    .accessibilityHidden(!active)
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: sections.finished && store.plan.session == nil) { _, finished in
                         if phone && page == .day {
