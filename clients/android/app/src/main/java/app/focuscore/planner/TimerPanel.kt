@@ -11,6 +11,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.asin
+import kotlin.math.sin
 
 /** Draw the two measured layouts in a common coordinate space while the card
  * is moving. Neither text layout nor the clock depends on the animation frame. */
@@ -22,13 +24,12 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         private set
     private val a = Rect()
     private val b = Rect()
-    private val phaseBox = Rect()
     private val toggleBox = Rect()
     private val tint = android.animation.ArgbEvaluator()
     private val toggleFace = host.controlFace(host.accent)
     private val finishFace = host.controlFace(host.secondary)
     private val lettering = Paint()
-    private val parts = arrayOf<Any>("session-caption", "session-phase", "session-clock", "session-rail",
+    private val parts = arrayOf<Any>("session-phase", "session-caption", "session-clock", "session-rail",
         TimerAction.Toggle, TimerAction.Finish, TimerAction.Options)
     private val compactOnly = arrayOf<Any>("session-grip", "session-context")
     private val details = mutableListOf<View>()
@@ -76,25 +77,20 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 val start = Color.rgb(overPaper(Color.red(field), Color.red(host.paper)),
                     overPaper(Color.green(field), Color.green(host.paper)),
                     overPaper(Color.blue(field), Color.blue(host.paper)))
-                tint.evaluate((progress * 1.6f).coerceAtMost(1f), start, host.paper) as Int
+                // In dark mode the dimmed plan is also black. Keep the phase
+                // tint visible along the moving edge until it reaches the top.
+                val blend = if (host.dark) progress * progress else (progress * 1.6f).coerceAtMost(1f)
+                tint.evaluate(blend, start, host.paper) as Int
             }
         }
         (background as? ColorDrawable)?.color = color
         invalidate()
     }
 
-    private fun bounds(parent: ViewGroup, item: View, dest: Rect, ink: Boolean = true) {
+    private fun bounds(parent: ViewGroup, item: View, dest: Rect) {
         dest.set(0, 0, item.width, item.height)
         parent.offsetDescendantRectToMyCoords(item, dest)
         dest.offset(item.translationX.toInt(), item.translationY.toInt())
-        // Use the ink's centre for labels that are start-aligned inside a
-        // wider slot. Include every line of a wrapped title.
-        if (ink && item is TextView) item.layout?.let { text ->
-            if (text.lineCount == 0) return@let
-            val x = dest.left + item.compoundPaddingLeft - item.scrollX
-            dest.left = x + (0 until text.lineCount).minOf { text.getLineLeft(it) }.toInt()
-            dest.right = x + (0 until text.lineCount).maxOf { text.getLineRight(it) }.toInt()
-        }
     }
 
     private fun Canvas.part(view: View, x: Float, y: Float, sx: Float, sy: Float, opacity: Float) {
@@ -115,25 +111,66 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         }
     }
 
-    private fun smooth(t: Float) = t * t * (3f - 2f * t)
-
-    /** When the actions start beside the rail, let them pass below it before
-     * their widths converge. A stacked card already has vertical clearance. */
-    private fun horizontalTravel(compactRail: Rect, expandedRail: Rect): Float {
-        val compact = player.findViewWithTag<View>(TimerAction.Toggle) ?: return opening
-        bounds(player, compact, toggleBox)
-        val start = toggleBox.top - compactRail.bottom
-        if (start >= 0) return opening
-        val expanded = findViewWithTag<View>(TimerAction.Toggle) ?: return opening
-        bounds(this, expanded, toggleBox)
-        val end = toggleBox.top - expandedRail.bottom
-        if (end <= 0) return opening // Landscape keeps the controls alongside.
-        val gap = start + (end - start) * opening
-        // Ease the lateral motion back into the drag over the first 40% of
-        // the available clearance. Short and tall windows cross differently.
-        val t = (gap / (.4f * end)).coerceIn(0f, 1f)
-        return opening * smooth(t)
+    private fun smooth(value: Float): Float {
+        val t = value.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
+
+    /** Separate all three action rows before letting the faces grow. Keep the
+     * bottom row on its measured path so it stays inside the lifting card. */
+    private inner class Travel {
+        var readout = 0f
+        var spread = 0f
+        var lift = 0f
+        var turn = 0f
+        var widened = 0f
+
+        fun measure() {
+            readout = opening
+            spread = opening
+            lift = 0f
+            turn = 0f
+            widened = 1f
+            val compact = player.findViewWithTag<View>(TimerAction.Toggle) ?: return
+            val expanded = findViewWithTag<View>(TimerAction.Toggle) ?: return
+            val last = when {
+                findViewWithTag<View>("session-rail") != null -> "session-rail"
+                findViewWithTag<View>("session-clock") != null -> "session-clock"
+                else -> "session-caption"
+            }
+            bounds(player, player.findViewWithTag<View>(last) ?: return, a)
+            bounds(this@TimerPanel, findViewWithTag<View>(last) ?: return, b)
+            val controls = expanded.parent as LinearLayout
+            val step = if (controls.orientation == VERTICAL) compact.height + host.dp(Design.controlGap) else 0
+            bounds(player, compact, toggleBox)
+            val gap = host.dp(6)
+            val start = toggleBox.top - a.bottom - gap
+            bounds(this@TimerPanel, expanded, toggleBox)
+            val room = toggleBox.top - b.bottom - gap
+            val need = (2 * step - start).coerceAtLeast(0).toFloat()
+            val clear = if (room > 0) need / (need + room) else 0f
+            turn = maxOf(if (step > 0) .36f else 0f, clear)
+            if (step > 0) lift = step * (minOf(1f, opening / turn) - opening)
+            widened = turn + .75f * (1f - turn)
+            spread = smooth((opening - turn) / (widened - turn))
+            // In landscape both columns stay beside one another. In portrait
+            // the whole readout shares one axis, even with time hidden.
+            readout = when {
+                room <= 0 -> spread
+                start >= 0 -> opening
+                else -> smooth((opening - turn) / (.55f * (1f - turn)))
+            }
+        }
+
+        fun reveal(start: Float, end: Float, required: Float): Float {
+            // Invert smoothstep to get the first frame that fits the whole
+            // label and its padding, independent of drag speed or direction.
+            val share = ((required - start) / maxOf(1f, end - start)).coerceIn(0f, 1f)
+            val ready = turn + (widened - turn) * (.5f - sin(asin(1f - 2f * share) / 3f))
+            return ((opening - ready) / minOf(.18f, 1f - ready)).coerceIn(0f, 1f)
+        }
+    }
+    private val travel = Travel()
 
     /** Widen the button around a single icon, revealing its label once there
      * is room. Drawing two complete button faces produces overlapping glyphs. */
@@ -154,24 +191,25 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         face.draw(this)
         restoreToCount(faceSave)
         val labelled = startLabel?.visibility == VISIBLE
-        val reveal = ((opening - .4f) / .4f).coerceIn(0f, 1f)
-        // Only the caption scales. Keep the whole glyph and its foreground
-        // even when a pause arrives while the player is being dragged.
+        // Move the icon clear of the whole verb, then fade the measured label
+        // in at native size. The pair settles together within the spare width.
         val offset = icon.x + icon.width * .5f - target.width * .5f
         val initial = if (labelled) startIcon.x + startIcon.width * .5f - source.width * .5f else 0f
-        val room = 2 * x - icon.width - target.paddingLeft - target.paddingRight
         val captionWidth = label.width + (label.layoutParams as LayoutParams).marginStart
-        val scale = if (labelled) 1f else minOf(reveal, room / captionWidth).coerceAtLeast(0f)
-        val shift = if (labelled) initial + (offset - initial) * p else offset * scale
+        val required = icon.width + target.paddingLeft + target.paddingRight + captionWidth
+        val reveal = if (labelled) 1f else travel.reveal(source.width - 2f * inset, target.width.toFloat(), required.toFloat())
+        val opacity = smooth((reveal - .4f) / .6f)
+        val spare = (x - required * .5f).coerceIn(0f, host.dp(5).toFloat())
+        val slide = (if (layoutDirection == LAYOUT_DIRECTION_RTL) -spare else spare) * (1f - opacity)
+        val shift = if (labelled) initial + (offset - initial) * p else (offset + slide) * smooth(reveal / .4f)
         part(icon, cx - icon.width * .5f + shift, cy - icon.height * .5f, 1f, 1f, 1f)
-        val show = ((scale - .3f) / .7f).coerceIn(0f, 1f)
-        if (show == 0f) return
+        if (opacity == 0f) return
         val endX = label.x + label.width * .5f - target.width * .5f
         val lx = if (labelled) {
             val startX = startLabel.x + startLabel.width * .5f - source.width * .5f
             startX + (endX - startX) * p
-        } else endX * scale + kotlin.math.sign(endX) * icon.width * .5f * (1f - scale)
-        part(label, cx + lx - label.width * .5f * scale, cy - label.height * .5f * scale, scale, scale, show * label.alpha)
+        } else endX + slide
+        part(label, cx + lx - label.width * .5f, cy - label.height * .5f, 1f, 1f, opacity * label.alpha)
     }
 
     override fun dispatchDraw(canvas: Canvas) {
@@ -186,65 +224,42 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
         if (p == 0f) return canvas.part(player, dx, 0f, 1f, 1f, 1f)
         for (key in compactOnly) {
             val view = player.findViewWithTag<View>(key) ?: continue
-            bounds(player, view, a, ink = false)
+            bounds(player, view, a)
             val exit = range(0f, if (key == "session-grip") .45f else .30f)
             if (exit >= 1f) continue
             val anchor = when (key) {
                 "session-context" -> findViewWithTag<View>("session-rail") ?: findViewWithTag<View>("session-detail")
                 else -> null
             }
-            if (anchor != null) bounds(this, anchor, b, ink = false)
+            if (anchor != null) bounds(this, anchor, b)
             val top = if (anchor == null) a.top - exit * host.dp(3) else
                 mix(a.top.toFloat(), (b.top - if (key == "session-context") a.height() else 0).toFloat())
             canvas.part(view, dx + a.left, top, 1f, 1f, (1f - exit) * view.alpha)
         }
-        val compactPhase = player.findViewWithTag<TextView>("session-phase")
-        val expanded = findViewWithTag<TextView>("session-phase")
-        var passBeside = !identity.hidden && !host.compactHeight && compactPhase != null && expanded != null &&
-            compactPhase.lineCount == 1 && expanded.lineCount == 1
-        // The compact slot reserves both phase names. Its ink changes on
-        // pause, but the title must keep the same path at a held fraction.
-        if (passBeside) bounds(player, compactPhase, phaseBox, ink = false)
-        val crossing = range(0f, .24f) * (1f - range(.52f, .48f))
-        var phaseShift = 0f
-        var titleTop = 0f
-        var titleBottom = 0f
+        travel.measure()
         var detailOffset = 0f
-        var horizontal = p
         for (key in parts) {
             val target = findViewWithTag<View>(key) ?: continue
             val source = player.findViewWithTag<View>(key) ?: continue
             if (source.height == 0 || target.height == 0 || source.width == 0 || target.width == 0) continue
             bounds(player, source, a)
             bounds(this, target, b)
-            if (key == "session-rail" || key == "session-clock" || key == "session-phase") {
+            if (key == "session-rail" || key == "session-clock" || key == "session-caption") {
                 // Keep the details below the moving rail (or last visible
                 // reading) instead of fading them across the action faces.
                 detailOffset = (a.bottom - b.bottom) * (1f - p)
             }
-            if (key == "session-rail") horizontal = horizontalTravel(a, b)
             var cy = mix(a.exactCenterY(), b.exactCenterY())
-            var stretch = horizontal
-            if (key is TimerAction) {
-                val controls = target.parent as LinearLayout
-                if (controls.orientation == VERTICAL) {
-                    // Give the rows time to separate before widening. Limit
-                    // their early spread so More stays inside the moving card.
-                    val toggle = controls.getChildAt(0)
-                    val row = target.top + target.height * .5f - toggle.top - toggle.height * .5f
-                    val spread = if (key == TimerAction.Options)
-                        minOf(row, target.height + (height - b.bottom).coerceAtLeast(0).toFloat()) else row
-                    cy += spread * p * (1f - p) * (1.5f - .5f * p)
-                    stretch = smooth(((horizontal - .4f) / .6f).coerceIn(0f, 1f))
-                }
-            }
-            var cx = mix(a.exactCenterX() + dx, b.exactCenterX(), stretch)
+            if (key == TimerAction.Toggle) cy -= 2 * travel.lift
+            if (key == TimerAction.Finish) cy -= travel.lift
+            val stretch = if (key is TimerAction) travel.spread else travel.readout
+            val cx = mix(a.exactCenterX() + dx, b.exactCenterX(), stretch)
             if (target is SymbolButton) {
                 canvas.button(source, target, cx, cy, stretch)
                 continue
             }
             if (source is TimerRail && target is TimerRail) {
-                val width = mix(a.width().toFloat(), b.width().toFloat(), horizontal)
+                val width = mix(a.width().toFloat(), b.width().toFloat(), stretch)
                 val height = mix(a.height().toFloat(), b.height().toFloat())
                 val save = canvas.save()
                 canvas.translate(cx - width * .5f, cy - height * .5f)
@@ -258,8 +273,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 canvas.part(target, cx - target.width * .5f, cy - target.height * .5f, 1f, 1f, target.alpha)
                 continue
             }
-            // Leave room for the inline phase to pass beside large digits.
-            val growth = if (target is SessionClock && compactPhase != null) p * smooth(range(0f, .52f)) else p
+            val growth = if (target is SessionClock) p * smooth(range(0f, .52f)) else p
             val size = mix(source.textSize, target.textSize, growth)
             fun singleLine(text: CharSequence, opacity: Float, bold: Float) {
                 if (opacity <= 0f) return
@@ -279,7 +293,6 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 canvas.drawText(text, 0, text.length, cx, baseline, lettering)
             }
             if (target is SessionClock) {
-                cx = mix(a.exactCenterX() + dx, b.exactCenterX(), growth)
                 // One live reading throughout. The preparation clock may use a
                 // shorter format in the card, but never hold a previous tick.
                 val compactFormat = source.text.endsWith('s')
@@ -291,65 +304,22 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 }
                 continue
             }
-            fun draw(view: TextView, parent: ViewGroup, ink: Rect, y: Float, alpha: Float) {
+            fun draw(view: TextView, alpha: Float) {
                 if (alpha <= 0f) return
-                val x = ink.exactCenterX()
-                bounds(parent, view, ink, ink = false)
                 val scale = size / view.textSize
-                canvas.part(view, cx - (x - ink.left) * scale, y - view.height * .5f * scale,
+                canvas.part(view, cx - view.width * .5f * scale, cy - view.height * .5f * scale,
                     scale, scale, alpha * view.alpha)
             }
-            if (key == "session-phase") {
-                // The inline phase travels up the leading side of the title
-                // before centering. Hidden time keeps the original order.
-                val half = mix(source.height * .5f, target.height * .5f)
-                val below = maxOf(cy, titleBottom + half)
-                val above = minOf(cy, titleTop - half)
-                if (identity.hidden) draw(target, this, b, cy, 1f)
-                else if (passBeside && source.text == target.text) {
-                    val x = a.exactCenterX() + dx
-                    cx = x + (b.exactCenterX() - x) * range(.52f, .48f) + phaseShift * crossing
-                    draw(target, this, b, below + (above - below) * range(.24f, .28f), 1f)
-                } else if (p < .35f) {
-                    cx = a.exactCenterX() + dx
-                    draw(source, player, a, below, 1f - range(.05f, .30f))
-                } else draw(target, this, b, above, range(.35f, .30f))
-            } else {
-                val half = mix(source.height * .5f, target.height * .5f)
-                titleTop = cy - half
-                titleBottom = cy + half
-                val rewrap = source.lineCount > 1 || target.lineCount > 1 || source.layout?.getEllipsisCount(0) != 0
-                if (passBeside) {
-                    val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-                    val gap = host.dp(8)
-                    // Only the width at the crossing has to fit beside the phase.
-                    val halfWidth = mix(a.width().toFloat(), b.width().toFloat(), .52f) * .5f
-                    // On narrow cards let the phase use the spare leading
-                    // inset before falling back to a vertical fade-through.
-                    val inset = host.dp(14)
-                    val left = paddingLeft + inset
-                    val right = width - paddingRight - inset
-                    passBeside = !rewrap && phaseBox.width() + gap + 2 * halfWidth <= right - left
-                    if (passBeside) {
-                        val desired = dx + if (rtl) phaseBox.left - gap - halfWidth else phaseBox.right + gap + halfWidth
-                        val edge = desired.coerceIn(left + halfWidth, right - halfWidth)
-                        phaseShift = edge - desired
-                        val clear = if (rtl) minOf(edge, cx) else maxOf(edge, cx)
-                        cx += (clear - cx) * crossing
-                    }
-                }
-                // Use the actual compact face at the start, including its weight
-                // and ellipsis. Never overlay two differently wrapped titles.
-                if (rewrap && p < .17f) draw(source, player, a, cy, 1f - range(.02f, .15f))
-                else if (rewrap) draw(target, this, b, cy, range(.17f, .16f))
-                else singleLine(target.text, target.alpha, 1f - range(.02f, .20f))
-            }
+            val rewrap = source.lineCount > 1 || target.lineCount > 1 || source.layout?.getEllipsisCount(0) != 0
+            if (rewrap && p < .17f) draw(source, 1f - range(.02f, .15f))
+            else if (rewrap) draw(target, range(.17f, .16f))
+            else singleLine(target.text, target.alpha, 1f - range(.02f, .20f))
         }
         if (p > .55f) {
             details.clear()
             collectDetails(this)
             for (detail in details) {
-                bounds(this, detail, b, ink = false)
+                bounds(this, detail, b)
                 val enter = range(.55f, .45f)
                 val offset = if (detail.tag == "session-header") -host.dp(8) * (1f - enter) else detailOffset
                 canvas.part(detail, b.left.toFloat(), b.top + offset, 1f, 1f, enter * detail.alpha)

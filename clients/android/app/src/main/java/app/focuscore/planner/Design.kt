@@ -77,6 +77,8 @@ object Design {
     const val immersiveInset = 24
     const val playerCompactWidth = 472
     const val playerWrapWidth = 520
+    const val sidebarCanvasPercent = 94
+    const val sidebarSurfacePercent = 60
     const val railWidth = 80
     const val sidebarWidth = 187
     const val sidebarMediumWidth = 221

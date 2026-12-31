@@ -222,14 +222,17 @@ class TimerMotionTest {
                 assertEquals("opaque at $percent%", 255, Color.alpha(pixels[0]))
                 val phase = ink("session-phase")
                 val digits = ink("session-clock")
-                assertTrue("phase $phase and clock $digits at $percent%",
-                    phase.right + host.dp(4) <= digits.left || phase.bottom + host.dp(4) <= digits.top)
                 val caption = ink("session-caption")
-                assertFalse("phase $phase and title $caption at $percent%", Rect.intersects(phase, caption))
+                val rail = ink("session-rail")
+                assertTrue("phase $phase, title $caption, clock $digits, rail $rail at $percent%",
+                    phase.bottom < caption.top && caption.bottom < digits.top && digits.bottom < rail.top)
+                for (part in listOf(phase, caption, digits)) {
+                    assertEquals("$part and $rail at $percent%", rail.exactCenterX(), part.exactCenterX(), host.dp(4).toFloat())
+                }
                 assertTrue("title lost full ink at $percent%", (caption.top until caption.bottom).any { y ->
                     (caption.left until caption.right).any { x -> pixels[y * width + x] == host.ink }
                 })
-                assertTrue("rail narrowed at $percent%", ink("session-rail").width() >= host.dp(235))
+                assertTrue("rail narrowed at $percent%", rail.width() >= host.dp(235))
                 val more = ink(TimerAction.Options)
                 val card = Rect()
                 shape.collapsed = 1f - panel.opening
@@ -252,6 +255,104 @@ class TimerMotionTest {
             rect.union(x, y, x + 1, y + 1)
         }
         return rect
+    }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-night-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun shortTaskHasOneReadoutAxisOnLiftAndReturnEvenWithHiddenTime() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val task = JSONObject().put("id", "a").put("title", "DSA")
+        state.getJSONArray("tasks").put(task)
+        session.put("task", "a").put("title", "DSA").put("start", now - 1000).put("end", now + 3_599_000)
+        val bitmap = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pixels = IntArray(360 * 780)
+        val base = IntArray(pixels.size)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            for (hidden in listOf(false, true)) {
+                host.focusPrefs.edit().putBoolean(hideFocusDigits, hidden).apply()
+                val player = TimerHandle(host, {}, { _, _ -> })
+                val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+                player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+                player.measure(exact(360), View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
+                player.layout(0, 0, 360, player.measuredHeight)
+                panel.addView(host.focusScreen(state, session, "DSA") {}.apply {
+                    setPadding(0, host.dp(24), 0, host.dp(24))
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
+                panel.measure(exact(360), exact(780))
+                panel.layout(0, 0, 360, 780)
+                val parts = mutableListOf("session-phase", "session-caption")
+                if (hidden) {
+                    assertNull(panel.findViewWithTag<View>("session-clock"))
+                    assertNull(panel.findViewWithTag<View>("session-rail"))
+                } else parts.addAll(listOf("session-clock", "session-rail"))
+                fun draw(output: IntArray) {
+                    panel.draw(canvas)
+                    bitmap.getPixels(output, 0, 360, 0, 0, 360, 780)
+                }
+                val path = mutableMapOf<Float, List<Rect>>()
+                val toggle = panel.findViewWithTag<SymbolButton>(TimerAction.Toggle)
+                val finish = panel.findViewWithTag<SymbolButton>(TimerAction.Finish)
+                fun verb(button: SymbolButton): Rect {
+                    button.caption.alpha = 0f
+                    draw(base)
+                    button.caption.alpha = 1f
+                    return changedPixels(pixels, base, 360)
+                }
+                panel.place(1f)
+                draw(pixels)
+                assertEquals(host.paper, pixels[0])
+                val verbs = listOf(toggle, finish).associateWith(::verb)
+                val required = toggle.glyph.width + toggle.caption.width +
+                    (toggle.caption.layoutParams as LinearLayout.LayoutParams).marginStart +
+                    toggle.paddingLeft + toggle.paddingRight
+                val samples = listOf(.03f, .12f, .25f, .36f, .4f, .5f, .62f, .7f, .75f, .88f, .96f, .99f)
+                for (p in samples + samples.reversed()) {
+                    panel.place(p)
+                    draw(pixels)
+                    assertTrue("phase tint at $p", Color.green(pixels[0]) > Color.red(pixels[0]))
+                    for ((button, full) in verbs) {
+                        val ink = verb(button)
+                        val name = "${button.caption.text} at $p: $ink vs $full"
+                        if (p >= if (button === toggle) .62f else .75f) assertFalse(name, ink.isEmpty)
+                        if (ink.isEmpty) continue
+                        assertEquals(name, full.width().toFloat(), ink.width().toFloat(), 2f)
+                        assertEquals(name, full.height().toFloat(), ink.height().toFloat(), 2f)
+                    }
+                    val frames = parts.map { part ->
+                        val view = panel.findViewWithTag<View>(part)
+                        view.alpha = 0f
+                        draw(base)
+                        view.alpha = 1f
+                        changedPixels(pixels, base, 360).also { assertFalse("$part at $p", it.isEmpty) }
+                    }
+                    val info = "hidden=$hidden at $p: $frames"
+                    for ((a, b) in frames.zipWithNext()) {
+                        assertTrue(info, a.bottom < b.top)
+                        assertEquals(info, a.exactCenterX(), b.exactCenterX(), 3f)
+                    }
+                    assertEquals(info, path.getOrPut(p) { frames }, frames)
+                    toggle.glyph.imageAlpha = 0
+                    toggle.caption.alpha = 0f
+                    draw(base)
+                    toggle.glyph.imageAlpha = 255
+                    toggle.caption.alpha = 1f
+                    val contents = changedPixels(pixels, base, 360)
+                    assertFalse(info, contents.isEmpty)
+                    val face = (0 until 360).filter { base[contents.centerY() * 360 + it] == host.accent }
+                    assertTrue(info, face.isNotEmpty())
+                    if (face.size < required - 2) {
+                        assertEquals("centered glyph: $info", (face.first() + face.last() + 1) * .5f,
+                            contents.exactCenterX(), 2f)
+                    }
+                }
+            }
+        } finally {
+            host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test @Config(qualifiers = "w329dp-h658dp-420dpi")
@@ -314,8 +415,8 @@ class TimerMotionTest {
                 assertTrue("$slots row height=${row.height}",
                     label.y >= 0 && label.y + label.height <= row.height)
             }
-            assertTrue(slots, phaseSlot.right + host.dp(8) <= clockSlot.left)
-            assertTrue(slots, row.bottom < rail.y && rail.alpha == 1f)
+            assertTrue(slots, phaseSlot.bottom < clockSlot.top)
+            assertTrue(slots, clockSlot.bottom < start.top && rail.alpha == 1f)
             panel.place(opening)
             // Keep the live alpha, clipping and composition of all three parts.
             // Hiding and restoring adjacent TextViews between probes can include
@@ -373,7 +474,10 @@ class TimerMotionTest {
             edge(start.right, end.right, track.right)
             edge(start.bottom, end.bottom, track.bottom)
             assertFalse("phase and digits overlap: $ink", Rect.intersects(label, reading))
-            if (opening == 0f) assertTrue("compact gap: $ink", label.right + host.dp(4) <= reading.left)
+            assertTrue("vertical gap: $ink", label.bottom + host.dp(4) <= reading.top)
+            for (part in listOf(label, reading)) {
+                assertEquals(ink, track.exactCenterX(), part.exactCenterX(), host.dp(4).toFloat())
+            }
             assertTrue("text hits progress: $ink", maxOf(label.bottom, reading.bottom) < track.top)
         }
         try {
@@ -675,7 +779,7 @@ class TimerMotionTest {
             assertEquals(if (paused) Design.resumeTimer else Design.pauseTimer, caption.text.toString())
             assertEquals(session.phase(), phase().text.toString())
             val clock = player.findViewWithTag<SessionClock>("session-clock")
-            assertTrue("live phase touches clock", phase().x + phase().width + host.dp(8) <= clock.x)
+            assertTrue("live phase touches clock", phase().y + phase().height + host.dp(8) <= clock.y)
             assertEquals(1f, icon.alpha, 0f)
             assertEquals(1f, caption.alpha, 0f)
             assertEquals(icon.translationX, caption.translationX, .001f)
