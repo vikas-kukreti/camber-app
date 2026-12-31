@@ -78,6 +78,15 @@ Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,
     "Keep full rail targets clear of the trailing border");
 Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");
 Check(Design.HeaderCanvasPercent == 50, "50% canvas opacity above the header blur");
+Check(WorkspaceLayout.AtScrollEdge(742.9166666666674, 243, 986, -120) &&
+    !WorkspaceLayout.AtScrollEdge(742.9166666666674, 243, 986, 120),
+    "At 225% text, route downward wheel to the card after Subtasks.ScrollToEnd, but keep upward scrolling local");
+Check(WorkspaceLayout.AtScrollEdge(.0833, 243, 986, 120) &&
+    !WorkspaceLayout.AtScrollEdge(742, 243, 986, -120) &&
+    !WorkspaceLayout.AtScrollEdge(1, 243, 986, 120),
+    "Allow fractional rounding at either edge while preserving a full DIP of text scrolling");
+Check(WorkspaceLayout.AtScrollEdge(0, 243, 243, -120) && WorkspaceLayout.AtScrollEdge(0, 243, 243, 120),
+    "A field with no overflow passes both wheel directions to the card");
 Check(TaskContent.CaptureSubtasks("  Review  \r\n \r\nReply\n").SequenceEqual(
     [new Subtask("Review", false), new Subtask("Reply", false)]), "Composer preserves one unchecked step per nonempty line");
 Check(TaskContent.CaptureSubtasks(string.Concat(Enumerable.Repeat("Item\r\n", 65))).Length > TaskContent.MaxSubtasks,

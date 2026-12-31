@@ -163,7 +163,7 @@ sealed partial class Agenda
         foreach (var input in new[] { captureNotes, captureSteps })
             input.PreviewMouseWheel += (_, e) =>
             {
-                if (e.Delta > 0 ? input.VerticalOffset > 0 : input.VerticalOffset + input.ViewportHeight < input.ExtentHeight)
+                if (!WorkspaceLayout.AtScrollEdge(input.VerticalOffset, input.ViewportHeight, input.ExtentHeight, e.Delta))
                     return;
                 e.Handled = true;
                 captureScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)

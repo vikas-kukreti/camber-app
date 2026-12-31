@@ -277,12 +277,18 @@
                 Snap("composer-"+key);
             }
             var firstRows=Box(rows);var firstOffset=viewport.VerticalOffset;
-            Click(addTask!);await Task.Delay(240);
+            await Pointer(addTask!);await Task.Delay(240);
             LogComposer("empty");
             Check(captureTitle.IsKeyboardFocused&&Box(rows)==firstRows&&viewport.VerticalOffset==firstOffset&&!plan.IsEnabled,"add opens floating card");
             Check(captureCard.ActualWidth==504&&captureCard.ActualHeight==114,"composer size "+Box(captureCard));
             captureTitle.Text="Review the launch plan";await Task.Delay(180);
             LogComposer("typed");
+            for(int i=0;i<14;i++){
+                KeyStroke(0x09,shift:i>=7);await Task.Delay(90);
+                Log($"Composer Tab {i} inside={capturePanel.IsKeyboardFocusWithin} active={Keyboard.FocusedElement}");
+                Check(capturePanel.IsKeyboardFocusWithin,"Tab stays in composer");
+            }
+            captureTitle.Focus();
             var titleRect=Box(captureTitle);
             Click(ActionNamed("Estimate"));await Task.Delay(240);LogComposer("estimate");captureMinutes.Text="1441";QuickAdd(false);await Task.Delay(200);LogComposer("error");Check(captureMinutes.IsKeyboardFocused&&captureError.IsVisible,"invalid estimate");captureMinutes.Text="45";
             await Task.Delay(120);LogComposer("corrected");Check(!captureError.IsVisible&&captureTitle.Text=="Review the launch plan"&&Box(captureTitle)==titleRect,"correction");
@@ -295,7 +301,7 @@
             Click(addTask!);await Task.Delay(230);
             Check(captureTitle.Text=="Review the launch plan"&&captureTitle.IsKeyboardFocused,"restore composer");
             var submit=All(capturePanel).OfType<Button>().Single(b=>System.Windows.Automation.AutomationProperties.GetAutomationId(b)=="composerSubmit");
-            Click(submit);await Task.Delay(530);
+            await Pointer(submit);await Task.Delay(530);SetCursorPos(6,6);
             Check(!capturePanel.IsVisible&&state!["tasks"]!.AsArray().OfType<JsonNode>().Count(v=>v["title"]!.ToString()=="Review the launch plan")==1,"submit closes");
             var newTask=state!["tasks"]!.AsArray().OfType<JsonNode>().Single(v=>v["title"]!.ToString()=="Review the launch plan");
             Check(newTask["subtasks"]!.AsArray().Count==2&&(int)newTask["minutes"]! ==45&&newTask["notes"]!.ToString()=="Notes for review","saved draft fields");
@@ -318,6 +324,13 @@
             captureSteps.Focus();captureSteps.Text=string.Join("\r\n",Enumerable.Range(1,9).Select(i=>"Step "+i));
             captureSteps.CaretIndex=captureSteps.Text.Length;captureSteps.ScrollToEnd();captureScroll.ScrollToEnd();await Task.Delay(290);
             LogComposer("enlarged-last");Check(Box(captureSteps).Bottom<=Box(captureCard).Bottom&&captureSteps.IsKeyboardFocused,"last subtask");
+            var lastOffset=captureScroll.VerticalOffset;
+            captureScroll.ScrollToTop();await Task.Delay(180);
+            var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,-120){RoutedEvent=Mouse.PreviewMouseWheelEvent};
+            captureSteps.RaiseEvent(wheel);await Task.Delay(160);
+            Log($"Chained wheel={wheel.Handled} offset={captureScroll.VerticalOffset} of {lastOffset} field={captureSteps.VerticalOffset}+{captureSteps.ViewportHeight} extent={captureSteps.ExtentHeight}");
+            Check(wheel.Handled&&captureScroll.VerticalOffset>0&&lastOffset>0,"wheel reaches form");
+            captureScroll.ScrollToEnd();await Task.Delay(100);
             KeyStroke(0x0D,true);await Task.Delay(510);
             Check(!capturePanel.IsVisible&&state!["tasks"]!.AsArray().OfType<JsonNode>().Any(t=>t["title"]!.ToString()=="Prepare draft"&&t["subtasks"]!.AsArray().Count==9),"large Ctrl+Enter submit");
             DismissNotice();await Resize(1100);

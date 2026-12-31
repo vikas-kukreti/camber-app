@@ -21,6 +21,11 @@ readonly record struct WorkspaceLayout(int Sidebar, int Gutter)
     internal static PlayerLayout PlayerAt(double columnWidth, double textWidth) =>
         columnWidth < 3 * TransportTarget + 40 + textWidth ? PlayerLayout.Stacked :
         columnWidth < Design.PlayerWrapWidth ? PlayerLayout.Compact : PlayerLayout.Standard;
+
+    // WPF rounds the extent and viewport independently of the text offset.
+    // ScrollToEnd can therefore leave a fraction of a DIP with no usable travel.
+    internal static bool AtScrollEdge(double offset, double viewport, double extent, int wheelDelta) =>
+        (wheelDelta > 0 ? offset : extent - viewport - offset) < 1;
 }
 
 enum PlayerLayout { Stacked, Compact, Standard }
