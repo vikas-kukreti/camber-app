@@ -171,16 +171,20 @@ internal enum class TimerAction { Toggle, Finish, Stop, Back, Expand, Add, Immer
 internal const val endKeepingTask = "End session, keep task open"
 internal fun resumeNoteLabel(hasNote: Boolean) = if (hasNote) Design.editResumeNote else Design.addResumeNote
 
-internal fun Surfaces.toggleSession(s: JSONObject) {
-    val op = if (s.isNull("pause")) "pause" else "resume"
-    app.send(command(op).put("target", s.getString("id")))
-}
-
 internal fun Surfaces.pauseButton(s: JSONObject): SymbolButton {
     val running = s.isNull("pause")
     val title = if (running) Design.pauseTimer else Design.resumeTimer
+    // A successful write replaces this button. Ignore queued clicks on the old
+    // verb without delaying the new one or taking keyboard focus away.
+    var submitted = false
     return barButton(title, if (running) R.drawable.pause_solid else R.drawable.play_solid) {
-        toggleSession(s)
+        if (submitted) return@barButton
+        submitted = true
+        val op = if (running) "pause" else "resume"
+        app.send(command(op).put("target", s.getString("id")), failure = {
+            submitted = false
+            app.message(it)
+        })
     }.apply { tag = TimerAction.Toggle }
 }
 

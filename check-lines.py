@@ -12,7 +12,7 @@ def start():
     shell("am","start","-W","-n",package+"/app.focuscore.planner.Agenda")
     find("Open Upcoming")
     time.sleep(.65)
-def seed(daily=True,long=False):
+def seed(daily=True,long=False,stretch=False):
     shell("pm","clear",package)
     shell("pm","grant",package,"android.permission.POST_NOTIFICATIONS")
     now=date.fromisoformat(shell("date","+%F"))
@@ -22,6 +22,8 @@ def seed(daily=True,long=False):
         tasks[id]=dict(id=id,title=name,day=(now+timedelta(days=delta)).isoformat() if delta!=None else "",repeat=repeat,minutes=minutes,version="1")
     put("Review presentation slides",11,25)
     put("Book tickets",76)
+    if stretch:
+        for i in range(18):put(f"Read chapter {i + 1:02d}")
     for name in ["Visit the library","Write project brief","Water the plants","Finish the report","Book train tickets","Check the mail","Get groceries","Lunch with Sam"] if long else []:
         put(name)
     if long:
@@ -138,15 +140,21 @@ def quick(name):
         find("Open Today")
         find("Add task",role="android.widget.ImageButton")
         time.sleep(.9)
+        saved=json.loads(shell("run-as",package,"cat","files/plan.json"))
+        assert any(t['title']=='Hh' for t in saved['board']['tasks'].values()),'Missing saved task'
+        snap('large-after-save')
         for i in range(3):
             shell("input","swipe",288,974,288,330,460)
             snap('large-after-scroll'+str(i))
-            if u.device(description="Complete Hh").exists:break
+            if u.device(description="Complete Hh").exists and find('Complete Hh')[3]<find('Add task')[1]:break
+        assert find('Complete Hh')[3] < find('Add task')[1]
     find("Complete Hh")
     snap(name+"-saved")
 
 def previews():
-    seed()
+    seed(stretch=True)
+    snap("preview-before")
+    assert not u.device(description="Complete System Design").exists
     tap("Open Upcoming")
     label=".*DSA.*Daily preview.*"
     box=find(label,role="android.widget.Button")
@@ -174,11 +182,30 @@ def previews():
     snap('preview-keyboard')
     shell("input","keyevent","ENTER")
     find("Complete DSA")
+    time.sleep(.4)
     snap("preview-activated")
+    def revealed(task,keyboard):
+        tree=ET.fromstring(u.device.dump_hierarchy())
+        target=next(v for v in tree.iter("node") if v.get('class')=='android.widget.Button' and
+            any(n.get('text')==task for n in v.iter('node')))
+        print("revealed",task,target.get("bounds"),target.get("focused"),flush=True)
+        if keyboard:assert target.get("focused")=="true"
+        left,top,right,bottom=find("Complete "+task)
+        assert top>find("Search open tasks")[3] and bottom<find("Add task")[1]
+        y=find(task,("text",))
+        assert y[1]>find("Search open tasks")[3] and y[3]<find("Add task")[1]
+    revealed("DSA",True)
+    shell("input","keyevent","ENTER")
+    find("DSA",role="android.widget.EditText")
+    snap('preview-keyboard-editor')
+    tap('Cancel')
+    find("Complete DSA")
     tap("Open Upcoming")
     tap(".*System Design.*Daily preview.*")
     find("Complete System Design")
+    time.sleep(.4)
     snap("preview-touch")
+    revealed("System Design",False)
     seed(True,True)
     tap("Open Upcoming")
     find("Complete Schedule a demo")
@@ -191,6 +218,23 @@ try:
     size(720,1568,1)
     shell("wm","density",307)
     previews()
+    populate()
+    tap("Open Upcoming")
+    x,t,r,b=find('View next open task: DSA.*')
+    shell('input','tap',x+44,(t+b)//2)
+    find('Complete DSA')
+    time.sleep(.6)
+    snap('overdue-reveal')
+    shell('settings','put','global','animator_duration_scale','0')
+    try:
+        seed(stretch=True)
+        tap('Open Upcoming')
+        x,t,r,b=find('View next open task: System Design.*')
+        shell('input','tap',r-44,(t+b)//2)
+        find('Complete System Design')
+        snap('reduced-reveal')
+        assert find('Complete System Design')[3]<find('Add task')[1]
+    finally:shell('settings','put','global','animator_duration_scale','1')
     size(640,1420,2)
     populate()
     snap("large-idle")
