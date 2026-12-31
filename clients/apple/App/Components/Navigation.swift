@@ -76,8 +76,8 @@ enum SidebarPresentation {
     }
 }
 
-// Utilities share the same columns and keyboard ring as destinations, but
-// never take selection. Keep the entire rail row clickable around the tile.
+// Suggestions shares the destination columns and focus ring without taking
+// selection. Keep the entire rail row clickable around the tile.
 struct SidebarButton: View {
     let item: NavigationItem
     let presentation: SidebarPresentation

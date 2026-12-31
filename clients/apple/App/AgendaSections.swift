@@ -175,6 +175,7 @@ struct PlanSidebar: View {
     let width: CGFloat
     let short: Bool
     let destination: Destination
+    let settings: Bool
     let inboxCount: Int
     let open: (Destination) -> Void
     let showingTool: Bool
@@ -190,10 +191,10 @@ struct PlanSidebar: View {
     @State private var returnFocus: String?
 
     private func row(_ item: NavigationItem, presentation: SidebarPresentation,
-                     page: Destination? = nil, action: @escaping () -> Void) -> some View {
-        SidebarButton(item: item, presentation: presentation, selected: page.map { $0 == destination },
+                     selected: Bool? = nil, action: @escaping () -> Void) -> some View {
+        SidebarButton(item: item, presentation: presentation, selected: selected,
                       selection: selection, focus: $focused) {
-            if page == nil { returnFocus = focused == item.title ? item.title : nil }
+            if selected == nil { returnFocus = focused == item.title ? item.title : nil }
             action()
         }
     }
@@ -204,12 +205,14 @@ struct PlanSidebar: View {
         let presentation = SidebarPresentation(width: width, typeSize: typeSize)
         VStack(spacing: Design.sidebarItemGap) {
             ForEach(Destination.allCases, id: \.self) { item in
-                row(item.navigationItem(inboxCount: inboxCount), presentation: presentation, page: item) { open(item) }
+                row(item.navigationItem(inboxCount: inboxCount), presentation: presentation,
+                    selected: !settings && item == destination) { open(item) }
             }
             Spacer(minLength: Design.sidebarInset)
             row(NavigationItem(title: SidebarPresentation.suggestions, symbol: "lightbulb", hint: "Suggestions for Today"),
                 presentation: presentation, action: suggest)
-            row(NavigationItem(title: "Settings", symbol: "slider.horizontal.3"), presentation: presentation, action: preferences)
+            row(NavigationItem(title: "Settings", symbol: "slider.horizontal.3"), presentation: presentation,
+                selected: settings, action: preferences)
         }.padding(.horizontal, presentation.inset)
             .padding(.top, short ? 12 : 22)
             .padding(.bottom, short ? 8 : 16)
@@ -223,7 +226,7 @@ struct PlanSidebar: View {
             }
             .task(id: canRestore) {
                 // A sheet can still own the key window when its presentation
-                // binding clears. Settings also disables the entire planner.
+                // binding clears.
                 guard canRestore, let returnFocus else { return }
                 await Task.yield()
                 guard !Task.isCancelled, canRestore else { return }
@@ -231,6 +234,9 @@ struct PlanSidebar: View {
                 self.returnFocus = nil
             }
             #if FOCUS_SMOKE_TEST
+            .onChange(of: settings ? "Settings" : destination.rawValue, initial: true) { _, selected in
+                ClockRenderProbe.selectedTab = selected
+            }
             .overlayPreferenceValue(SidebarAnchors.self) { anchors in
                 GeometryReader { proxy in
                     let measurement = SidebarMeasurement(anchors, in: proxy, presentation: presentation, typeSize: typeSize)
@@ -245,7 +251,7 @@ struct PlanSidebar: View {
                 print("Sidebar keyboard focus:", item ?? "none", "key:", windowState == .key, "enabled:", enabled)
             }
             #endif
-            .animation(reduced ? nil : Design.arrivalMotion, value: destination)
+            .animation(reduced ? nil : Design.arrivalMotion, value: settings ? nil : destination)
     }
 }
 #else

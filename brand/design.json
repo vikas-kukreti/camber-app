@@ -69,6 +69,7 @@
   },
   "components": {
     "backdrop": {
+      "headerCanvasPercent": 50,
       "barCanvasPercent": 25
     },
     "action": {

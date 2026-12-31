@@ -529,6 +529,24 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(button(app, day).isSelected, selected)
             XCTAssertLessThanOrEqual(heading.frame.maxX, button(app, "Previous week").frame.minX)
         }
+        func checkPicker(_ anchor: Date) {
+            let month = anchor.formatted(.dateTime.month(.wide).year())
+            let heading = button(app, month)
+            XCTAssertEqual(heading.value as? String, "Month")
+            XCTAssertLessThanOrEqual(heading.frame.maxX, button(app, "Previous month").frame.minX)
+            _ = button(app, "Next month")
+            XCTAssertFalse(app.buttons["Next week"].exists)
+            XCTAssertFalse(app.buttons["All upcoming"].exists)
+            XCTAssertTrue(app.textFields["Add to tomorrow"].exists)
+            let beginning = calendar.dateInterval(of: .month, for: anchor)!.start
+            let first = calendar.dateInterval(of: .weekOfYear, for: beginning)!.start
+            let names = (0..<42).map { offset in
+                calendar.date(byAdding: .day, value: offset, to: first)!.formatted(date: .complete, time: .omitted)
+            }
+            let days = app.buttons.matching(NSPredicate(format: "label IN %@", names as NSArray))
+            XCTAssertEqual(days.count, 42)
+            XCTAssertEqual(days.matching(NSPredicate(format: "isSelected == YES")).count, 0)
+        }
         func select(_ date: Date, stage: String) -> String {
             let day = date.formatted(date: .complete, time: .omitted)
             button(app, day).tap()
@@ -552,15 +570,25 @@ final class FocusShortcutTests: XCTestCase {
         }
         checkOverview()
         button(app, "Choose date").tap()
-        checkCalendar(tomorrow, selected: false)
+        checkPicker(tomorrow)
         XCTAssertFalse(app.staticTexts["No upcoming tasks"].exists)
         capture(app, "\(prefix)-03-upcoming-picker")
+        button(app, "Next month").tap()
+        checkPicker(calendar.date(byAdding: .month, value: 1, to: tomorrow)!)
+        button(app, "Cancel").tap()
+        checkOverview()
+        button(app, "Choose date").tap()
+        checkPicker(tomorrow)
+        button(app, tomorrow.formatted(.dateTime.month(.wide).year())).tap()
+        checkCalendar(tomorrow, selected: false)
         button(app, "Next week").tap()
         checkCalendar(calendar.date(byAdding: .day, value: 7, to: tomorrow)!, selected: false)
         button(app, "Cancel").tap()
         checkOverview()
         button(app, "Choose date").tap()
-        checkCalendar(tomorrow, selected: false)
+        checkPicker(tomorrow)
+        let target = app.buttons[tomorrow.formatted(date: .complete, time: .omitted)]
+        if target.frame.maxY > app.otherElements["capture.entry"].frame.minY { scrollContent(app) }
         var field = select(tomorrow, stage: "04-upcoming-selected-date")
         // Select a spillover day when this week spans two months. The heading
         // follows the selected month; a January prompt also needs the new year.
