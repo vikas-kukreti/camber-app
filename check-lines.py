@@ -89,11 +89,11 @@ def size(w,h,scale):
     time.sleep(1)
 def record(name, sequence):
     path='/sdcard/'+name+'.mp4'
-    recorder=subprocess.Popen(['adb','shell','screenrecord','--bit-rate','6500000','--time-limit','10',path])
+    recorder=subprocess.Popen(['adb','shell','screenrecord','--bit-rate','6500000','--time-limit','18',path])
     try:
         time.sleep(.9)
         shell(sequence)
-        assert recorder.wait(timeout=20)==0
+        assert recorder.wait(timeout=24)==0
         subprocess.run(['adb','pull',path,str(out/(name+'.mp4'))],check=True)
     finally:
         if recorder.poll() is None:recorder.terminate()
@@ -103,18 +103,45 @@ try:
     shell("wm","density",307)
     shell("cmd","uimode","night","yes")
     seed()
+    tap('Start DSA')
+    find('Focusing')
+    tap('Back to plan')
+    find('Pause')
+    for k in ('Upcoming','Inbox.*','Progress','Today'):
+        tap('Open '+k)
+        snap('dock-'+k[:3])
+    def center(label):
+        a,b,c,d=find(label)
+        return f'{(a+c)//2} {(b+d)//2}'
+    first,last=center('Open Today'),center('Open Progress')
+    toggle=center('Pause')
+    shell('settings','put','global','animator_duration_scale','5')
+    record('route-tabs', f'''input tap {last}
+sleep 2.7
+input tap {first}
+sleep 2.7
+input tap {last}
+sleep .5
+input tap {first}
+sleep 2.6
+input tap {toggle}
+sleep 2
+input tap {toggle}''')
+    snap('route-rest')
+    shell('settings','put','global','animator_duration_scale','1')
+    seed()
     a,b,c,d=find('.*',role='android.widget.EditText')
     shell("input","tap",(a+c)//2,(b+d)//2)
     wait_for_keyboard()
     shell('settings','put','global','animator_duration_scale','5')
     record('entry', '''input text H
-sleep 1.5
+sleep 2.4
 input keyevent DEL
-sleep 1.5
+sleep 2.4
 input text H
 sleep .25
 input keyevent DEL
-sleep 1.5
+sleep 2.4
 input text Hh''')
     snap('entry-settled')
     shell('settings','put','global','animator_duration_scale','1')
