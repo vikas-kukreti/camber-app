@@ -897,6 +897,8 @@ struct MoveToToday: View {
 }
 
 struct TaskRow: View {
+    private static let leadingInset: CGFloat = 4
+    static var titleInset: CGFloat { leadingInset + Design.controlTarget + Design.taskGap }
     let task: Item
     let preview: Bool
     let overdue: Bool
@@ -1166,7 +1168,7 @@ struct TaskRow: View {
                 if !task.done { actions }
             }
         }.buttonStyle(Press())
-            .padding(.leading, 4)
+            .padding(.leading, Self.leadingInset)
             #if os(macOS)
             .padding(.trailing, active != nil || preview || task.done ? Design.groupInset : 10)
             .padding(.vertical, featured ? 7 : rowHeight > 52 ? 6 : 2)
@@ -1183,7 +1185,8 @@ struct TaskRow: View {
             #else
             .frame(minHeight: featured ? (small ? 88 : 110) : nil)
             #endif
-            .modifier(GroupedRowSurface(first: first, last: last, hovered: hovered, selected: selected, featured: featured))
+            .modifier(GroupedRowSurface(first: first, last: last, titleInset: Self.titleInset,
+                                        hovered: hovered, selected: selected, featured: featured))
             #if os(macOS) && FOCUS_SMOKE_TEST
             .background { MacRowProbe(id: task.id).accessibilityHidden(true) }
             #endif

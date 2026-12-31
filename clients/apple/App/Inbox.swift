@@ -125,7 +125,8 @@ struct DaySuggestions: View {
                             .accessibilityLabel(start ? "Start focus: \(task.title)" : "Add to Today: \(task.title)")
                             .help(start ? Design.startFocus : "Add to Today")
                     }
-                }.modifier(GroupedRowSurface(first: task.id == tasks.first?.id, last: task.id == tasks.last?.id))
+                }.modifier(GroupedRowSurface(first: task.id == tasks.first?.id, last: task.id == tasks.last?.id,
+                                             titleInset: Design.detailRowInset(disclosure: false)))
             }
         }
     }
@@ -231,6 +232,7 @@ struct TaskSearch: View {
                             }.contentShape(Rectangle())
                         }.buttonStyle(Press()).accessibilityHint("Show in plan")
                             .modifier(GroupedRowSurface(first: task.id == results.first?.id, last: task.id == results.last?.id,
+                                                       titleInset: Design.detailRowInset(disclosure: true),
                                                        selected: selection == task.id))
                             .id(task.id)
                     }
