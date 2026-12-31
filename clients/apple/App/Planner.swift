@@ -1254,7 +1254,13 @@ struct Agenda: View {
             .padding(.horizontal, 16).frame(maxWidth: paneWidth ?? 680, minHeight: 48, alignment: .leading)
             .planMaterial(Design.selection(scheme), in: RoundedRectangle(cornerRadius: Design.cardRadius), tint: 0.55)
             .padding(.horizontal, paneWidth != nil ? 0 : desktop ? 16 : Design.mobileGutter)
+            #if os(iOS)
+            // Reserve the full slot above capture immediately. Only the check
+            // animates; Undo never travels through a different control.
+            .transition(.identity)
+            #else
             .transition(.move(edge: .bottom).combined(with: .opacity))
+            #endif
     }
 
     private var refreshIdleToday: Bool {
@@ -1438,7 +1444,9 @@ struct Agenda: View {
             .onChange(of: openingSession) { _, _ in openMeasuredPlayer() }
         #endif
         .animation(motion, value: store.plan.breakPrompt)
+        #if os(macOS)
         .animation(motion, value: store.notice?.id)
+        #endif
     }
 
     #if os(macOS)
@@ -2797,8 +2805,24 @@ struct Agenda: View {
         }.buttonStyle(Press()).accessibilityLabel(label).accessibilityValue("\(count), \(expanded ? "Expanded" : "Collapsed")")
     }
 
-    private func taskList(_ destination: Destination, _ sections: AgendaSections, detail: Date?,
-                          log: DayLog, height: CGFloat, compact: Bool) -> some View {
+    @ViewBuilder private func taskList(_ destination: Destination, _ sections: AgendaSections, detail: Date?,
+                                       log: DayLog, height: CGFloat, compact: Bool) -> some View {
+        #if os(iOS)
+        if phone && destination == .day {
+            TodayList(sections: sections, animate: destination == self.destination && !expanded && !reduceMotion
+                      && store.plan.session == nil) { visible in
+                taskGroups(destination, visible, detail: detail, log: log, height: height, compact: compact)
+            }
+        } else {
+            taskGroups(destination, sections, detail: detail, log: log, height: height, compact: compact)
+        }
+        #else
+        taskGroups(destination, sections, detail: detail, log: log, height: height, compact: compact)
+        #endif
+    }
+
+    private func taskGroups(_ destination: Destination, _ sections: AgendaSections, detail: Date?,
+                            log: DayLog, height: CGFloat, compact: Bool) -> some View {
         let folded = completedFolded(destination, sections)
         let times = Dictionary(uniqueKeysWithValues: log.entries.map { ($0.task, $0) })
         let timerHere = store.plan.session.map { session in
@@ -2871,7 +2895,6 @@ struct Agenda: View {
             .animation(motion, value: folded.wrappedValue)
             #if os(iOS)
                 .modifier(AgendaMoves(sections: sections, completed: !folded.wrappedValue, enabled: moves))
-                .modifier(DayReplacement(illustrated: phone && destination == .day ? empty : nil, enabled: moves))
             #endif
     }
 

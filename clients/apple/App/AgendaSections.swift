@@ -28,42 +28,94 @@ enum Destination: String, CaseIterable {
         }
     }
 
-    // Both sides use the same clock. Fade the old labels out in the first
-    // half and reveal the new ones in the second, including on reversal.
-    private struct DayFade: ViewModifier, Animatable {
-        let current: Bool
-        var animatableData: Double
+    private struct TodaySnapshot: Equatable {
+        enum Scene: Hashable { case open, tasks, finished }
+        let sections: AgendaSections
+        let animate: Bool
 
-        init(current: Bool) {
-            self.current = current
-            animatableData = current ? 1 : 0
+        var scene: Scene {
+            if !sections.open.isEmpty || !sections.overdue.isEmpty { return .tasks }
+            return sections.completed.isEmpty ? .open : .finished
         }
 
-        func body(content: Content) -> some View {
-            let opacity = max(0, 2 * animatableData - 1)
-            let interactive = current && opacity > 0
-            content.opacity(opacity)
-                .allowsHitTesting(interactive)
-                .accessibilityHidden(!interactive)
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.animate == rhs.animate && lhs.sections.open == rhs.sections.open &&
+                lhs.sections.overdue == rhs.sections.overdue && lhs.sections.completed == rhs.sections.completed
         }
     }
 
-    struct DayReplacement: ViewModifier {
-        let illustrated: Bool?
-        let enabled: Bool
+    // Keep one list mounted. A transition between two SwiftUI subtrees can
+    // retain departing rows and match them to Completed across the heading.
+    struct TodayList<Content: View>: View {
+        let sections: AgendaSections
+        let animate: Bool
+        @ViewBuilder let content: (AgendaSections) -> Content
+        @State private var displayed: TodaySnapshot?
+        @State private var pending: TodaySnapshot?
+        @State private var opacity = 1.0
+        @State private var revision = 0
+        private var fade: Animation { .easeInOut(duration: Double(Design.phaseMs) / 2000) }
 
-        func body(content: Content) -> some View {
-            if let illustrated {
-                // Keep the row namespace inside each scene. Otherwise the
-                // last row flies through All done on its way to Completed.
-                ZStack(alignment: .topLeading) {
-                    content.id(illustrated)
-                        .transition(enabled ? .modifier(active: DayFade(current: false),
-                                                        identity: DayFade(current: true)) : .identity)
+        var body: some View {
+            let live = TodaySnapshot(sections: sections, animate: animate)
+            let previous = displayed ?? live
+            let changing = previous.scene != live.scene
+            let leaving = animate && previous.animate && changing
+            let visible = leaving ? previous : live
+            VStack(spacing: 0) {
+                content(visible.sections)
+                    .id(visible.scene)
+                    .transition(.identity)
+            }
+            .transaction { transaction in
+                if changing || opacity == 0 {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
                 }
-                .animation(enabled ? .linear(duration: Double(Design.phaseMs) / 1000) : nil, value: illustrated)
-            } else {
-                content
+            }
+            .opacity(animate ? opacity : 1)
+            .allowsHitTesting(!leaving)
+            .accessibilityHidden(leaving)
+            .onChange(of: live, initial: true) { _, next in update(next) }
+            .onChange(of: opacity == 0 && pending == nil && !leaving) { _, ready in
+                // Reveal only after the new list has mounted, even if several
+                // updates coalesce into the frame where the old one retired.
+                if ready { withAnimation(animate ? fade : nil) { opacity = 1 } }
+            }
+        }
+
+        private func update(_ next: TodaySnapshot) {
+            guard next.animate, let current = displayed, current.animate, current.scene != next.scene else {
+                // Undo can arrive before the fade finishes. Invalidate that
+                // completion and reverse from the current presentation opacity.
+                revision += 1
+                pending = nil
+                displayed = next
+                if opacity == 0 { withAnimation(next.animate ? fade : nil) { opacity = 1 } }
+                return
+            }
+            if pending != nil {
+                pending = next
+                return
+            }
+            if opacity == 0 {
+                // Another edit landed exactly between removal and reveal.
+                displayed = next
+                return
+            }
+            pending = next
+            revision += 1
+            let ticket = revision
+            withAnimation(fade, completionCriteria: .removed) {
+                opacity = 0
+            } completion: {
+                guard ticket == revision, let latest = pending else { return }
+                var swap = Transaction(animation: nil)
+                swap.disablesAnimations = true
+                withTransaction(swap) {
+                    displayed = latest
+                    pending = nil
+                }
             }
         }
     }
