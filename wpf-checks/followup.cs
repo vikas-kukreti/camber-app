@@ -69,7 +69,6 @@
             Navigate(Page.Upcoming);await Resize(740);Snap("empty-upcoming");
             Check(calendarPanel.Child==null&&location.Overview&&All(rows).OfType<TextBlock>().Any(t=>t.Text=="No upcoming tasks"),"empty overview");
             Navigate(Page.Today);
-            Add("Review proposal at 11:30pm 45m",DayKey(DateTime.Today.AddDays(-1)));
             Add("Prepare an agenda for the design review 45m",Today);
             Add("Collect samples 15m","");
             Add("Confirm venue with the team","");
@@ -103,6 +102,23 @@
             Log($"Ctrl+3 selected {page} active={IsActive}");
             Check(location.Overview,"Ctrl+3 opens Upcoming");
             if(!location.Overview)Navigate(Page.Upcoming);
+            void FocusCheck(string label,object expected){
+                var current=Keyboard.FocusedElement as Button;
+                Log($"{label}: focus={current?.Tag} name={(current==null?"":Name(current))} offset={viewport.VerticalOffset}");
+                Check(current!=null&&current.IsVisible&&Equals(current.Tag,expected),"keyboard focus "+label);
+                if(current==null||!current.IsVisible)return;
+                var edge=(Border)current.Template.FindName("Focus",current);
+                var ring=Box(edge);
+                var target=Box(current);
+                Check(edge.Opacity>=.8&&edge.BorderThickness.Left>=2&&target.Width>=44&&target.Height>=44,"visible focus "+label);
+                if(Equals(expected,"Calendar month")||expected is DateTime){
+                    var inside=expected is DateTime?Box((Grid)current.Content):Box(All(current).OfType<TextBlock>().First());
+                    var gap=new[]{inside.Left-ring.Left,inside.Top-ring.Top,ring.Right-inside.Right,ring.Bottom-inside.Bottom};
+                    Log($"Bounds {label}: target={target} ring={ring} inside={inside} clearance={gap.Min()-edge.BorderThickness.Left}");
+                    Check(gap.Min()-edge.BorderThickness.Left>=3,"clear focus "+label);
+                    Check(All(calendarPanel).OfType<Button>().Where(it=>it.IsVisible).All(it=>it.ActualWidth>=44&&it.ActualHeight>=44),"calendar targets "+label);
+                }
+            }
             foreach(var scale in new[]{1,2.25}){
                 string suffix=scale==1?"":"-225";
                 await Resize(scale==1?1100:564,scale);Snap("overview"+suffix);
@@ -112,21 +128,77 @@
                 Check(location.ChoosingDate&&location.Month&&calendarPanel.Child!=null&&rows.Children.Count==0,"Enter chooses month");
                 if(!location.ChoosingDate){Click(choose);await Task.Delay(200);}
                 Snap("choose"+suffix);
+                FocusCheck("choose"+suffix,"Calendar month");
                 var date=DateTime.Today.AddDays(1);
                 var dayButton=All(calendarPanel).OfType<Button>().Single(b=>Name(b)==date.ToLongDateString());
                 dayButton.Focus();KeyStroke(0x0D);await Task.Delay(270);Snap("selected"+suffix);
+                FocusCheck("selected"+suffix,date);
                 Check(location.Agenda==date&&!location.Month,"calendar Enter restores week");
                 KeyStroke(0x1B);await Task.Delay(240);Snap("back"+suffix);
+                FocusCheck("back"+suffix,Design.ChooseDate);
                 Check(location.Overview&&calendarPanel.Child==null,"Escape to overview");
                 if(!location.Overview)AllUpcoming();
                 KeyStroke(0x4D,true,true);await Task.Delay(380);Snap("month"+suffix);
                 Check(location.ChoosingDate&&location.Month,"Ctrl+Shift+M month");
-                Escape();await Task.Delay(210);
+                KeyStroke(0x1B);await Task.Delay(230);FocusCheck("shortcut-back"+suffix,Design.ChooseDate);
                 Check(location.Overview&&!location.Month,"Escape month to overview");
                 Log($"Upcoming {scale}x keyboard date choose/select/back and month complete at {location}");
             }
+            var tomorrowKey=DayKey(DateTime.Today.AddDays(1));
+            var recurring=ParseCapture("Read the briefing at 9am 15m",tomorrowKey);
+            recurring["repeat"]="daily";
+            Accept(Call(new{op="save",task=recurring}));
+            Add("Meet the design team at 11am 30m",tomorrowKey);
+            for(int i=2;i<=6;i++) {
+                var key=DayKey(DateTime.Today.AddDays(i));
+                Add(new[]{"Confirm reservations","Prepare slides","Send the agenda","Collect feedback","Update the budget"}[i-2]+" 15m",key);
+                Add(new[]{"Check in with Maya","Review the draft","Call the supplier","Meet the team","Review the schedule"}[i-2]+" at 2pm 30m",key);
+            }
+            foreach(var scale in new[]{1,2.25}){
+                string suffix=scale==1?"":"-225";
+                await Resize(scale==1?740:564,scale);viewport.ScrollToTop();await Task.Delay(220);
+                Snap("populated"+suffix);
+                Button Group(DateTime when)=>rows.Children.OfType<Button>().Single(b=>Equals(b.Tag,DayKey(when)));
+                var originDay=DateTime.Today.AddDays(3);
+                var group=Group(originDay);
+                var names=All(rows).OfType<Button>().Select(Name).ToList();
+                Log("Populated "+string.Join(" | ",names.Take(12)));
+                var idx=names.IndexOf(Name(group));
+                Check(idx>=0&&Name(group).Contains("3 tasks, 1 hr planned")&&names[idx+1].Contains("Daily preview")&&
+                    names[idx+2].Contains("Review the draft")&&names[idx+3].Contains("Prepare slides"),"group, preview and sort "+suffix);
+                viewport.ScrollToVerticalOffset(Box(group).Top-Box(rows).Top-42);
+                await Task.Delay(190);group.Focus();await Task.Delay(200);
+                FocusCheck("group-before"+suffix,DayKey(originDay));
+                var beforeOffset=viewport.VerticalOffset;
+                var beforeBox=Box(group);
+                Snap("group-before"+suffix);
+                KeyStroke(0x0D);await Task.Delay(310);Snap("group-day"+suffix);
+                Check(location.Agenda==originDay&&!location.Month,"group opens day");
+                FocusCheck("group-day"+suffix,originDay);
+                var allUpcoming=All(header).OfType<Button>().Single(b=>Name(b)=="All upcoming");
+                allUpcoming.Focus();KeyStroke(0x0D);await Task.Delay(320);Snap("group-return"+suffix);
+                FocusCheck("group-return"+suffix,DayKey(originDay));
+                Check(location.Overview&&beforeOffset>0&&viewport.VerticalOffset==beforeOffset&&Box(Group(originDay))==beforeBox,"group restored "+suffix);
+                var picker=All(header).OfType<Button>().Single(b=>Name(b)==Design.ChooseDate);
+                picker.Focus();KeyStroke(0x0D);await Task.Delay(260);
+                var browse=All(calendarPanel).OfType<Button>().Single(b=>Name(b)=="Next month");
+                browse.Focus();KeyStroke(0x0D);await Task.Delay(300);Snap("browse"+suffix);
+                FocusCheck("browse"+suffix,"Calendar next");
+                KeyStroke(0x1B);await Task.Delay(260);Snap("cancel-return"+suffix);
+                FocusCheck("cancel-return"+suffix,Design.ChooseDate);
+                Check(location.Overview&&viewport.VerticalOffset==beforeOffset&&Box(Group(originDay))==beforeBox,"cancel restored "+suffix);
+                Group(originDay).Focus();KeyStroke(0x4D,true,true);await Task.Delay(310);
+                var targetDay=All(calendarPanel).OfType<Button>().Single(b=>Equals(b.Tag,originDay));
+                targetDay.Focus();KeyStroke(0x0D);await Task.Delay(300);Snap("picker-day"+suffix);
+                FocusCheck("picker-day"+suffix,originDay);
+                KeyStroke(0x1B);await Task.Delay(280);Snap("shortcut-return"+suffix);
+                FocusCheck("shortcut-return"+suffix,DayKey(originDay));
+                Check(location.Overview&&viewport.VerticalOffset==beforeOffset&&Box(Group(originDay))==beforeBox,"shortcut restored "+suffix);
+            }
             Navigate(Page.Today);
             foreach(string text in new[]{"Send project summary","Book the train 15m","Return books","Call home 15m","Review the budget","Work on presentation 30m","Get groceries","Drop off the package","Pick up supplies","Water plants","Plan the next review","Ask for feedback","Call the team","Schedule check-in","Read meeting notes","Write tomorrow's brief"})Add(text,Today);
+            await Resize(640);SidebarCheck(640);Check(session==null&&!capturePanel.IsVisible&&captureTitle.Text=="","idle rail");Snap("today-rail-640");
+            Add("Review proposal at 11:30pm 45m",DayKey(DateTime.Today.AddDays(-1)));
             await Resize(1100);Snap("today");Log($"header={Box(header)}, rows={Box(rows)}, sidebar={Box(sidebar)}");
             CheckHeader("wide");
             await Resize(900);Snap("medium");CheckHeader("medium");

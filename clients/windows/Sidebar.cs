@@ -77,7 +77,9 @@ sealed partial class Agenda
     {
         if (location.Agenda == value.Date) return;
         navigation.Select(value, Origin());
-        ShowLocation();
+        // A list heading and a picker cell both lead to the selected day.
+        // Keep the original trigger in history for the return to the list.
+        ShowLocation(new(location, 0, true, value.Date));
     }
 
     void OpenDestination(DateTime? value)

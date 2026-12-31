@@ -345,7 +345,10 @@ sealed partial class Agenda
         strip.Children.Add(labels);
         double CircleSize() => Math.Max(Design.DayCircle, Math.Ceiling(TypeSize(Design.DayNumber) * 1.3) + 10);
         var circle = CircleSize();
-        var row = Math.Max(Design.DesktopTarget, circle + 6);
+        // The two-unit focus stroke sits at the cell edge. Keep three
+        // units of canvas between it and the selected circle at any scale.
+        double RowHeight() => Math.Max(Design.DesktopTarget, circle + 10);
+        var row = RowHeight();
         var travel = 5 * row;
         var clip = new Canvas { ClipToBounds = true, Height = monthOpen ? 6 * row : row };
         var slide = new TranslateTransform(0, monthOpen ? 0 : -anchor * row);
@@ -355,10 +358,10 @@ sealed partial class Agenda
         strip.Children.Add(clip);
         var monthName = date.ToString("Y");
         var arrow = Chevron(true);
-        var heading = Btn(new StackPanel { Orientation = Orientation.Horizontal,
-            Children = { Text(monthName, Design.SectionTitle), arrow } }, () => toggleMonth?.Invoke(), Paper);
+        var caption = Text(monthName, Design.SectionTitle);
+        var heading = Btn(ReadingRow(caption, caption, arrow), () => toggleMonth?.Invoke(), Paper);
         heading.HorizontalAlignment = HorizontalAlignment.Left;
-        heading.Padding = new Thickness(1, 0, 6, 0);
+        heading.Padding = new Thickness(14, 7, 10, 7);
         AutomationProperties.SetAcceleratorKey(heading, "Ctrl+Shift+M");
         var previous = IconButton(Symbol.Left, "Previous week", () => Browse(-1), Muted);
         var next = IconButton(Symbol.Right, "Next week", () => Browse(1), Muted);
@@ -416,6 +419,7 @@ sealed partial class Agenda
                         RenderTransform = new TranslateTransform(0, circle / 2 - Design.DayDot)
                     });
                     var button = Btn(face, () => SelectDay(d), Paper);
+                    button.Resources["ActionFocusInset"] = new Thickness(-3);
                     TrackFocus(button, d);
                     AutomationProperties.SetName(button, (today ? "Today, " : "") + d.ToLongDateString());
                     AutomationProperties.SetItemStatus(button, active
@@ -461,7 +465,7 @@ sealed partial class Agenda
         OnTypeChange(strip, () =>
         {
             circle = CircleSize();
-            row = Math.Max(Design.DesktopTarget, circle + 6);
+            row = RowHeight();
             travel = 5 * row;
             foreach (UniformGrid days in grid.Children)
             {

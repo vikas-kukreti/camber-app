@@ -84,7 +84,7 @@ Check(nav.Current.OffersFocusShortcut, "Upcoming overview offers focus");
 Check(nav.Current.Overview && !nav.Current.Month && nav.Current.CalendarDate(today) == tomorrow,
     "Upcoming starts on the list across New Year, without selecting tomorrow");
 Check(nav.Current.CalendarDate(tomorrow) == tomorrow.AddDays(1), "Follow midnight while unpaged");
-var overview = Here(420);
+var overview = Here(420) with { Focus = Design.ChooseDate };
 nav.ChooseDate(overview);
 Check(!nav.Current.Overview && nav.Current.ChoosingDate && nav.Current.Month && nav.Current.Agenda == null
     && nav.Current.CalendarDate(today) == tomorrow, "Picker starts on tomorrow's month with no selected day");
@@ -116,6 +116,11 @@ nav.Browse(1, today);
 Check(nav.Current.CalendarDate(today) == past.AddMonths(1) && nav.Current.CaptureDate(today) == past,
     "Month browsing leaves the selected past day and capture unchanged");
 Check(nav.Back() == overview, "Back restores the original overview, scroll and focus");
+
+var group = Here(375) with { Focus = tomorrow.ToString("yyyy-MM-dd") };
+nav.Select(tomorrow, group);
+nav.Select(past, Here());
+Check(nav.Back(overview: true) == group, "All upcoming restores the original scrolled group heading");
 
 nav.Select(tomorrow, Here(18));
 var detail = Here(105);
