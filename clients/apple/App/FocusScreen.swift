@@ -108,6 +108,11 @@ struct FocusScreen: View {
                     .transition(.identity).opacity(live ? 1 : 0)
                 Text(detail).font(typeSize.formFont(.subheadline, size: Design.metadata))
                     .foregroundStyle(Design.muted(scheme)).transition(.identity)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        ClockRenderProbe.fullDetail = $0
+                    }
+                    #endif
             }
         }.multilineTextAlignment(.center)
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 20)
@@ -147,7 +152,7 @@ struct PinnedFocusActions: View {
 
     var body: some View {
         if let task = FocusScreen.pinnedTask(store.plan, session: session, size: typeSize) {
-            FocusActions(store: store, session: session, task: task)
+            FocusActions(store: store, session: session, task: task, pinned: true)
         }
     }
 }
@@ -157,6 +162,7 @@ private struct FocusActions: View {
     let session: Session
     let task: Item?
     var wide = false
+    var pinned = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.liveTimerFace) private var live
@@ -173,6 +179,7 @@ private struct FocusActions: View {
                             Label(task.resumeNoteAction, systemImage: "note.text")
                                 .labelStyle(ControlLabelStyle())
                                 .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                                .background { if pinned { MacBarMaterial().clipShape(Capsule()) } }
                         }
                     }
                     Button { store.stop(session) } label: {
@@ -183,6 +190,7 @@ private struct FocusActions: View {
                             }
                             Text("Keep task open").font(typeSize.formFont(.caption, size: 12))
                         }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                            .background { if pinned { MacBarMaterial().clipShape(Capsule()) } }
                     }.accessibilityLabel(session.stopLabel).help(session.stopLabel)
                 }.foregroundStyle(Design.muted(scheme))
             }

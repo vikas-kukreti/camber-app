@@ -12,6 +12,7 @@
     "edge": ["#E3E4E7", "#353537"],
     "selection": ["#EEEEF0", "#28282A"],
     "taskField": ["#F6F6F7", "#141414"],
+    "taskSeparator": ["#EFEFF0", "#19191B"],
     "taskPlay": ["#E1EEE6", "#1D2D24"],
     "taskPlayInk": ["#115C3B", "#A2C9B2"],
     "actionFill": ["#116B46", "#116B46"],

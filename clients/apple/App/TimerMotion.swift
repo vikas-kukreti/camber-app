@@ -211,6 +211,9 @@ struct PlayerGesture: ViewModifier {
 
 enum PlayerPart: Hashable {
     case surface, title, phase, digits, progress, pause, finish, chevron, more, eye, sync, context, caption, note
+    #if os(macOS)
+    case pauseContents, finishContents
+    #endif
 }
 
 struct PlayerMark: Hashable {

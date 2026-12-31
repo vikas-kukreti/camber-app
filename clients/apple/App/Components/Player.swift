@@ -91,30 +91,26 @@ struct DesktopPhaseLabel: View {
 enum PlayerSize {
     case standard, compact, stacked
 
-    var titleSize: CGFloat { self == .compact ? 16 : Design.taskTitle }
+    static let clockSize: CGFloat = 20
 
     init(width: CGFloat) {
-        if width < Design.playerCompactWidth { self = .stacked }
-        else if width < Design.playerWrapWidth { self = .compact }
-        else { self = .standard }
+        self = width < Design.playerWrapWidth ? .compact : .standard
     }
 }
 
-// A long task can truncate, but the readout and verbs must fit. Query their
+// A long task can truncate, but the readout and icons must fit. Query their
 // intrinsic widths before allocating spare space. One layout keeps keyboard
 // focus and the same clock alive even if larger text forces an extra line.
 struct PlayerRow: Layout {
-    let size: PlayerSize
-    private var gap: CGFloat { size == .compact ? 4 : Design.controlGap }
-
     private func frames(width: CGFloat, subviews: Subviews) -> (CGRect, CGRect) {
         let readout = subviews[0], actions = subviews[1]
         // A flexible button can accept a zero proposal even when its clock
         // overflows. Measure the reserved phase and digits independently.
         let minimum = subviews[2].sizeThatFits(.unspecified)
         let buttons = actions.sizeThatFits(.unspecified)
+        let gap = Design.groupActionGap
         let room = width - gap - buttons.width
-        if size == .stacked || room < minimum.width {
+        if room < minimum.width {
             let proposal = ProposedViewSize(width: width, height: nil)
             let top = readout.sizeThatFits(proposal)
             let lower = actions.sizeThatFits(proposal)
@@ -143,43 +139,84 @@ struct PlayerRow: Layout {
     }
 }
 
-// Reserve the widest verb for each position. Every phase shares the same
-// width, so updating the primary verb cannot move the adjacent button.
+// Resolve every frame from the current drag fraction and the expanded
+// control's measured contents. Reversal follows the exact same path.
+struct VerbReveal: Equatable {
+    let required: CGFloat
+    let fits: Bool
+    let iconTravel: CGFloat
+    let opacity: CGFloat
+
+    static func smooth(_ value: CGFloat) -> CGFloat {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
+
+    // Finish widening before the end of travel, leaving time to show
+    // even a label which only just fits at the destination.
+    static func widening(_ p: CGFloat, stacked: Bool) -> CGFloat {
+        let start: CGFloat = stacked ? 0.61 : 0.16
+        return smooth((p - start) / (0.78 - start))
+    }
+
+    init(_ p: CGFloat, width: CGFloat, required: CGFloat, expanded: CGFloat, stacked: Bool) {
+        self.required = required
+        fits = width >= required
+        let start: CGFloat = stacked ? 0.61 : 0.16
+        let share = (required - Design.desktopTarget) / max(1, expanded - Design.desktopTarget)
+        // On the second half of smoothstep the width is at least the
+        // corresponding linear share. Hold the icon centered until then.
+        let ready = start + (0.78 - start) * min(1, max(0.5, share))
+        let t = fits ? (p - ready) / min(0.34, 0.98 - ready) : 0
+        iconTravel = Self.smooth(t / 0.56)
+        opacity = Self.smooth((t - 0.56) / 0.44)
+    }
+
+    var offset: CGFloat { fits ? (required - Design.desktopTarget) * (1 - iconTravel) / 2 : 0 }
+}
+
 struct TimerActionLabel: View {
     let session: Session
     let primary: Bool
-    let size: PlayerSize
-    var opening: CGFloat? = nil
+    let opening: CGFloat
+    var reveal: VerbReveal?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.layoutDirection) private var direction
 
     var body: some View {
-        let expanded = size == .stacked
         let title = primary ? session.toggleLabel : session.finishLabel
-        let amount = opening ?? 0
-        let spacing: CGFloat = expanded ? 7 : size == .compact ? 4 : 6
-        let inset: CGFloat = expanded ? 12 : size == .compact ? 7 : 10
-        let height = expanded ? Design.mobileTarget : Design.controlTarget
-        HStack(spacing: spacing + (7 - spacing) * amount) {
+        let height = Design.desktopTarget + (Design.mobileTarget - Design.desktopTarget) * opening
+        let contents = HStack(spacing: 7) {
             TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
-            ZStack {
-                if primary {
-                    Text(Design.pauseTimer).hidden()
-                    Text(Design.resumeTimer).hidden()
-                } else {
-                    Text(Design.finishTask).hidden()
-                    Text(Design.skipBreak).hidden()
-                    Text(Design.endSession).hidden()
-                }
-                Text(title)
-            }.fixedSize()
+                .offset(x: (reveal?.offset ?? 0) * (direction == .rightToLeft ? -1 : 1))
+            if opening > 0 && (reveal?.fits ?? true) {
+                // Reserve the longest expanded verb across phase changes.
+                ZStack {
+                    if primary {
+                        Text(Design.pauseTimer).hidden()
+                        Text(Design.resumeTimer).hidden()
+                    } else {
+                        Text(Design.finishTask).hidden()
+                        Text(Design.skipBreak).hidden()
+                        Text(Design.endSession).hidden()
+                    }
+                    Text(title)
+                }.fixedSize().opacity(Double(reveal?.opacity ?? 1))
+            }
+        }
+        .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
+        .fixedSize().padding(.horizontal, 12)
+        Group {
+            if reveal == nil && opening == 1 {
+                contents.playerPart(primary ? .pauseContents : .finishContents, full: true)
+            } else {
+                contents
+            }
         }
         .transaction { $0.animation = nil }
-        .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-        .padding(.horizontal, inset + (12 - inset) * amount)
-        .frame(maxWidth: .infinity, minHeight: height + (Design.mobileTarget - height) * amount)
+        .frame(maxWidth: opening == 0 ? Design.desktopTarget : .infinity, minHeight: height)
         .transportCapsule(primary: primary, scheme: scheme)
-        .accessibilityElement(children: .ignore).accessibilityLabel(title)
     }
 }
 
@@ -194,23 +231,23 @@ struct TimerActions: View {
         AdaptiveRow(spacing: fullscreen ? 10 : size == .compact ? 6 : Design.controlGap,
                     alignment: .center, measureFit: true) {
             Button(action: toggle) {
-                TimerActionLabel(session: session, primary: true, size: size)
+                TimerActionLabel(session: session, primary: true, opening: fullscreen ? 1 : 0)
                     .playerPart(.pause, full: fullscreen)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         if !fullscreen { ClockRenderProbe.pauseFrame = $0 }
                     }
                     #endif
-            }
+            }.accessibilityLabel(session.toggleLabel).help(session.toggleLabel)
             Button(action: finish) {
-                TimerActionLabel(session: session, primary: false, size: size)
+                TimerActionLabel(session: session, primary: false, opening: fullscreen ? 1 : 0)
                     .playerPart(.finish, full: fullscreen)
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                         if !fullscreen { ClockRenderProbe.finishFrame = $0 }
                     }
                     #endif
-            }.help(session.resting || session.task.isEmpty ? session.finishLabel : "Complete the task and end focus")
+            }.accessibilityLabel(session.finishLabel).help(session.finishLabel)
         }.buttonStyle(Press())
     }
 }
