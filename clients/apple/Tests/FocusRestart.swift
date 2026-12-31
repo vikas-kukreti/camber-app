@@ -1294,33 +1294,52 @@
             print("Upcoming focus:", day ?? group ?? Design.chooseDate, "responder:", window.firstResponder as Any)
         }
         func checkGroupReturn(_ day: String, task: String) async {
-            let initial = window.frame
-            window.setContentSize(NSSize(width: 700, height: 480))
             window.makeKeyAndOrderFront(nil)
             await waitFor {
-                window.isKeyWindow && ClockRenderProbe.sidebar?.width == DesktopLayout(width: window.frame.width).sidebar &&
-                ClockRenderProbe.groupFrames[day] != nil && scrollView(in: window) != nil
+                window.isKeyWindow && ClockRenderProbe.sidebar != nil && ClockRenderProbe.groupFrames[day]?.isEmpty == false
             }
-            let scroll = scrollView(in: window)!
-            let before = ClockRenderProbe.groupFrames[day]!
-            precondition(scrollBy(40))
-            await waitFor { (ClockRenderProbe.groupFrames[day]?.minY ?? before.minY) < before.minY - 1 }
+            guard let scroll = scrollView(in: window) else {
+                preconditionFailure("Expected a scrollable Upcoming list in \(window.frame)")
+            }
+            let clip = scroll.contentView
+            let origin = clip.bounds.origin
             let heading = ClockRenderProbe.groupFrames[day]!
-            let offset = scroll.contentView.bounds.origin.y
-            // The sidebar and headings use SwiftUI's global coordinates.
-            click(NSPoint(x: heading.midX, y: ClockRenderProbe.sidebar!.bottom - heading.midY))
+            print("Upcoming before scroll:", day, "window:", window.frame, "clip:", clip.bounds,
+                  "document:", scroll.documentView?.bounds as Any, "heading:", heading)
+            // AppKit can scroll the clip without a new SwiftUI global frame.
+            // Save the heading in clip coordinates while its position is known.
+            let center = NSPoint(x: heading.midX, y: ClockRenderProbe.sidebar!.bottom - heading.midY)
+            let target = clip.convert(center, from: nil)
+            let distance: CGFloat = 40
+            precondition(scrollBy(distance))
+            try! await Task.sleep(for: .milliseconds(100))
+            window.contentView?.layoutSubtreeIfNeeded()
+            let offset = clip.bounds.origin
+            let point = clip.convert(target, to: nil)
+            print("Upcoming click:", day, "clip:", origin, "→", offset, "window:", center, "→", point,
+                  "heading probe:", ClockRenderProbe.groupFrames[day] as Any)
+            precondition(abs(abs(offset.y - origin.y) - distance) <= 1 && clip.bounds.contains(target))
+            precondition(abs(point.y - center.y - distance) <= 1)
+            click(point)
             await waitForUpcomingFocus(day: day)
             sendKey("\u{F701}", 125, flags: [.function, .numericPad])
             await waitFor { ClockRenderProbe.selectedRow == task }
-            sendEscape()
-            await waitForUpcomingFocus(group: day)
-            precondition(scrollView(in: window) === scroll && abs(scroll.contentView.bounds.origin.y - offset) <= 1)
-            precondition(abs(ClockRenderProbe.groupFrames[day]!.minY - heading.minY) <= 1)
+            func checkEscape() async {
+                sendEscape()
+                await waitForUpcomingFocus(group: day)
+                try! await Task.sleep(for: .milliseconds(Design.arrivalMs))
+                window.contentView?.layoutSubtreeIfNeeded()
+                let returned = clip.convert(target, to: nil)
+                print("Upcoming return:", day, "focus:", ClockRenderProbe.groupFocus as Any,
+                      "clip:", clip.bounds.origin, "window:", returned, "heading probe:", ClockRenderProbe.groupFrames[day] as Any)
+                precondition(ClockRenderProbe.groupFocus == day && ClockRenderProbe.sidebarFocus == nil)
+                precondition(scrollView(in: window) === scroll && abs(clip.bounds.origin.y - offset.y) <= 1)
+                precondition(abs(returned.y - point.y) <= 1 && abs(returned.x - point.x) <= 1)
+            }
+            await checkEscape()
             sendKey("\r", 36)
             await waitForUpcomingFocus(day: day)
-            sendEscape()
-            await waitForUpcomingFocus(group: day)
-            window.setFrame(initial, display: true)
+            await checkEscape()
         }
         func playerClickPoint() -> NSPoint {
             let time = ClockRenderProbe.stripTime
