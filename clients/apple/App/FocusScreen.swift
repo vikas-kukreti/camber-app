@@ -67,9 +67,16 @@ struct FocusScreen: View {
                 }
                 #endif
             if session.resting {
-                if let next = store.breakPreview {
-                    Text("\(Design.nextUp) · \(next)").font(.subheadline).foregroundStyle(Design.muted(scheme))
+                VStack(spacing: 4) {
+                    Text(Design.breakHint)
+                        .font(typeSize.formFont(Design.sectionHeading, size: Design.sectionTitle))
+                    if let next = store.breakPreview {
+                        Text("\(Design.nextUp) · \(next)")
+                            .font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
+                    }
                 }
+                .foregroundStyle(Design.muted(scheme))
+                .fixedSize(horizontal: false, vertical: true)
             } else {
                 if let task, !task.resumeNote.isEmpty {
                     Button { store.timerSheet = .note(task, session) } label: {

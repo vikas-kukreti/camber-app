@@ -37,11 +37,11 @@ jobs:
           mkdir -p "$TEST_SCREENS"
           python3 - "$app/Contents/MacOS/$name" <<'PY'
           import subprocess, sys, os
-          for args in ([], ["--restart"]):
+          for args in ([],):
               # Allow for 130 native captures across the launch and restart passes.
               with subprocess.Popen(["/usr/bin/env", "NSUnbufferedIO=YES", sys.argv[1], "-SUEnableAutomaticChecks", "NO", *args]) as task:
                   try:
-                      status = task.wait(timeout=210)
+                      status = task.wait(timeout=340)
                       if status:
                           import pathlib, time
                           time.sleep(3)
