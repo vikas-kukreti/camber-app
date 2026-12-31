@@ -67,6 +67,34 @@ private func playerRect(_ start: CGRect, _ end: CGRect, x: CGFloat, y: CGFloat) 
            height: start.height + (end.height - start.height) * y)
 }
 
+// Measure the word once in the expanded button. Its first visible frame
+// must fit beside a still-centered 20 pt symbol, including the rounded end.
+private struct PlayerActionContents: Layout {
+    let measured: CGSize?
+    let reveal: CGFloat
+    static let icon: CGFloat = 20
+    static let gap: CGFloat = 7
+    static let edge: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if let measured { return measured }
+        guard subviews.count > 1 else { return CGSize(width: Self.icon, height: Self.icon) }
+        // The expanded button already has 10 pt padding on each side.
+        let limit = proposal.width.map { max(1, $0 / 2 - Self.edge) }
+        let word = subviews[1].sizeThatFits(.init(width: limit, height: nil))
+        return CGSize(width: Self.icon + Self.gap + ceil(word.width), height: max(Self.icon, word.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let x = bounds.midX - (bounds.width - Self.icon) / 2 * reveal
+        subviews[0].place(at: CGPoint(x: x, y: bounds.midY), anchor: .center, proposal: .unspecified)
+        guard subviews.count > 1 else { return }
+        let leading = x + Self.icon / 2 + Self.gap * reveal
+        subviews[1].place(at: CGPoint(x: leading, y: bounds.midY), anchor: .leading,
+                          proposal: .init(width: bounds.width - Self.icon - Self.gap, height: nil))
+    }
+}
+
 // The compact buttons sit side by side. Before they grow into the space
 // occupied by the readout (or by each other), give them separate rows.
 // All coordinates depend only on the measured endpoints and current lift.
@@ -105,20 +133,16 @@ private struct PlayerActionPath {
         self.readout = playerRect(readout, fullReadout, x: center, y: p)
     }
 
-    func reveal(_ p: CGFloat, required: CGSize, expanded: CGSize, current: CGRect) -> (offset: CGFloat, opacity: CGFloat) {
+    func reveal(_ p: CGFloat, required: CGSize, expanded: CGSize) -> CGFloat {
         let start = Design.mobileTarget
-        // Invert the width's smoothstep to find the first frame with room
-        // for the measured label and its padding. Allow for wrapped text too.
-        let share = min(1, max(0, (required.width + 20 - start) / max(1, expanded.width - start)))
+        // Invert the width's smoothstep. The entire word starts on the
+        // trailing side of the symbol and moves with it as opacity rises.
+        let half = required.width - PlayerActionContents.icon / 2 - PlayerActionContents.gap + PlayerActionContents.edge
+        let share = min(1, max(0, (2 * half - start) / max(1, expanded.width - start)))
         let fit = 0.5 - sin(asin(1 - 2 * share) / 3)
         let height = (required.height - (start - 8)) / max(1, expanded.height - (start - 8))
         let ready = max(height, turn + (widened - turn) * fit)
-        let t = (p - ready) / max(0.001, min(0.18, 1 - ready))
-        let travel = Self.smooth(t / 0.4)
-        let opacity = Self.smooth((t - 0.4) / 0.6)
-        let spare = min(5, max(0, (current.width - required.width - 20) / 2))
-        let centered = (required.width - 20) / 2
-        return (centered * (1 - travel) + spare * (1 - opacity) * travel, opacity)
+        return Self.smooth((p - ready) / max(0.001, min(0.12, 1 - ready)))
     }
 
     func clearance(_ rect: CGRect) -> CGFloat {
@@ -283,7 +307,7 @@ struct MobilePlayer: View {
     private var caption: some View {
         let detail = store.plan.phaseDetail(session)
         return ViewThatFits(in: .horizontal) {
-            if !typeSize.isAccessibilitySize {
+            if !typeSize.isAccessibilitySize && !(session.keepOpen && !session.resting) {
                 Text(detail).fixedSize()
             }
             if typeSize.isAccessibilitySize && !session.countUp {
@@ -299,6 +323,9 @@ struct MobilePlayer: View {
                 wrappedCaption(detail)
             }
         }.font(.subheadline)
+            // Reuse the whole column and the caption's natural height in
+            // flight. Rounding an intrinsic width can cause an extra wrap.
+            .frame(maxWidth: .infinity).fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore).accessibilityLabel(detail)
             .multilineTextAlignment(.center)
             .playerContent().foregroundStyle(muted)
@@ -345,26 +372,23 @@ struct MobilePlayer: View {
         let icon = TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
         let expanded = flight?.frame(primary ? .pause : .finish, full: true)
         let required = path == nil ? nil : flight?.frame(contents, full: true)
-        let reveal: (offset: CGFloat, opacity: CGFloat)
+        let reveal: CGFloat
         if let path, let expanded, let required {
-            reveal = path.reveal(progress, required: required.size, expanded: expanded.size,
-                                 current: primary ? path.pause : path.finish)
+            reveal = path.reveal(progress, required: required.size, expanded: expanded.size)
         } else {
-            reveal = (0, progress == 1 ? 1 : 0)
+            reveal = progress == 1 ? 1 : 0
         }
-        // Keep the final line breaks and type size. The hidden word travels
-        // with the icon and becomes visible only once both fit side by side.
-        return HStack(spacing: 7) {
+        return PlayerActionContents(measured: required?.size, reveal: reveal) {
             icon.fixedSize()
             if required != nil || progress == 1 {
                 Text(label).font(Design.actionLabel).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).opacity(Double(reveal.opacity))
+                    .fixedSize(horizontal: false, vertical: true).opacity(Double(reveal))
             }
         }
-        .frame(width: required?.width, height: required?.height)
         .playerPart(contents, full: progress == 1)
-        .offset(x: reveal.offset * (flight?.reading == .rightToLeft ? -1 : 1))
-        .frame(width: required == nil ? nil : 20, height: required == nil ? nil : 20)
+        // Keep the hidden word from widening the button before its time.
+        .frame(width: required == nil ? nil : PlayerActionContents.icon,
+               height: required == nil ? nil : PlayerActionContents.icon)
         .playerContent()
         .padding(.horizontal, 10 * progress).padding(.vertical, 4)
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)

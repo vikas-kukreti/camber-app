@@ -5,7 +5,7 @@ permissions:
 jobs:
   preview:
     runs-on: macos-latest
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -65,7 +65,7 @@ jobs:
           capture seed seed
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for key in today upcoming detail month boundary boundary-selected inbox progress today-more today-end jumpStart jump jumpEnd reverse; do
+            for key in today upcoming detail month later-end boundary boundary-selected inbox progress today-more today-end jumpStart jump jumpEnd reverse; do
               capture "$key" "$mode-$key"
             done
           done
@@ -81,7 +81,7 @@ jobs:
           capture phase paused
           for mode in light dark; do
             xcrun simctl ui "$device" appearance "$mode"
-            for key in today upcoming initial approach early pass quarter third midpoint lift lower after labels reveal threeQuarter back25 back75 late last full; do
+            for key in today upcoming initial approach early pass quarter third midpoint lift lower edge after labels reveal threeQuarter caption back25 back56 back75 back80 late almost last full; do
               capture "$key" "$mode-player-$key"
             done
           done
@@ -98,6 +98,9 @@ jobs:
           capture upcoming timer-upcoming
           capture lift lift
           capture lower lower
+          for key in running-edge running-lift running-lower running-caption running-back80 long-today long-lift long-caption long-full hidden-lift hidden-lower hidden-full; do
+            capture "$key" "$key"
+          done
           capture today timer-paused
       - uses: actions/upload-artifact@v7
         if: always()

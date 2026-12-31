@@ -1,8 +1,18 @@
 
         .task {
-            let key = ProcessInfo.processInfo.environment["FIXTURE"] ?? "today"
+            let raw = ProcessInfo.processInfo.environment["FIXTURE"] ?? "today"
+            let variant = raw.hasPrefix("running-") || raw.hasPrefix("long-") || raw.hasPrefix("hidden-")
+            let key = variant ? String(raw.split(separator: "-").last!) : raw
             while store.plan.serial == 0 && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(80)) }
             guard !Task.isCancelled else { return }
+            if raw != key, let current = store.plan.session {
+                let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
+                let title = raw.hasPrefix("long-") ? "Review the project brief and send the final version to the team" : current.title
+                store.hideTime = raw.hasPrefix("hidden-")
+                let sample = Session(id: current.id, title: title, task: current.task, start: now - 90000, end: now + 3510000, pause: raw.hasPrefix("running-") ? nil : now, resting: false, preparing: false, countdown: true, rest: 5)
+                store.displayFixtureSession(sample)
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             if key == "seed" {
                 let today = Date.now
                 let late = Calendar.current.date(byAdding: .day, value: -1, to: today)!
@@ -16,6 +26,9 @@
                 store.save(Item(title: "Read the brief", minutes: 15)) {}
                 store.save(Item(title: "Book train tickets")) {}
                 store.save(Item(title: "Review expenses", day: next.day, minutes: 15)) {}
+                for (offset, name) in [(3, "System Design"), (3, "Outline key tradeoffs"), (5, "Mock interview")] {
+                    store.save(Item(title: name, day: Calendar.current.date(byAdding: .day, value: offset, to: today)!.day, minutes: 30)) {}
+                }
                 store.send("goal", ["minutes":60])
                 for name in ["Water the plants", "Book tickets", "Call the print shop", "Check the mail", "Go for a walk", "Organize photos", "Pack for the weekend", "Pick up groceries", "Plan the team workshop", "Plan tomorrow", "Read the proposal", "Send a note", "Walk the dog", "Look at the designs", "Finish the report", "Make dinner", "Schedule the review", "Read a book", "Budget for next week", "Update board", "Lunch", "Clean the desk"] {
                     store.save(Item(title: name, day: today.day)) {
@@ -45,18 +58,18 @@
                     precondition(abs(tabDrag.frame[.day] - 0.8) < 0.001 && tabDrag.frame[.upcoming] == 0)
                     if key == "cancel" { tabDrag.settle(.day, animated: true) }
                 }
-            } else if ["labels","reveal","back25","back75","lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
+            } else if ["edge","back56","caption","back80","labels","reveal","back25","back75","lift","early","late","lower","quarter","initial","approach","pass","threeQuarter","last","third","midpoint","after","almost","final"].contains(key) {
                 destination = .upcoming
                 try? await Task.sleep(for: .milliseconds(1300))
                 if let id = store.plan.session?.id {
                     player.begin(id)
                     let span = player.compact.minY - player.canvas.minY
                     if key == "lower" || key.hasPrefix("back") { player.drag(up: span * 0.90) }
-                    let samples: [String: CGFloat] = ["back25":0.25,"back75":0.75,"initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42,"labels":0.68,"reveal":0.72, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
+                    let samples: [String: CGFloat] = ["edge":0.56,"back56":0.56,"caption":0.80,"back80":0.80,"back25":0.25,"back75":0.75,"initial":0.03, "approach":0.08, "early":0.12, "pass":0.18, "quarter":0.25, "third":0.33, "midpoint":0.42,"labels":0.68,"reveal":0.72, "after":0.60, "threeQuarter":0.75, "late":0.85, "almost":0.92, "last":0.97, "final":0.995]
                     player.drag(up: span * (samples[key] ?? 0.50))
                     precondition(abs(player.fraction - (samples[key] ?? 0.50)) < 0.001)
                 }
-            } else if key == "month-end" || key == "detail-end" || key == "scrolled" || key == "opaque" || key == "header" || key.hasPrefix("today-") {
+            } else if key == "later-end" || key == "month-end" || key == "detail-end" || key == "scrolled" || key == "opaque" || key == "header" || key.hasPrefix("today-") {
                 if !key.hasPrefix("today-") { destination = .upcoming }
                 if key == "month-end" { toggleMonth() }
                 if key == "detail-end" { choose(Calendar.current.date(byAdding: .day, value: 6, to: Date.now)!) }
