@@ -51,7 +51,8 @@ extension View {
     // These controls are keyboard return destinations even when the system
     // skips activation-only buttons during keyboard navigation.
     func upcomingFocus<Value: Hashable>(_ focus: FocusState<Value>.Binding, equals value: Value,
-                                        accent: Color, action: @escaping () -> Void) -> some View {
+                                        accent: Color, horizontalOutset: CGFloat = 0,
+                                        action: @escaping () -> Void) -> some View {
         focusable(true, interactions: .edit)
             .focused(focus, equals: value)
             .focusEffectDisabled()
@@ -63,7 +64,9 @@ extension View {
             .overlay {
                 if focus.wrappedValue == value {
                     RoundedRectangle(cornerRadius: Design.sidebarRowRadius, style: .continuous)
-                        .strokeBorder(accent, lineWidth: 2).allowsHitTesting(false)
+                        .strokeBorder(accent, lineWidth: 2)
+                        .padding(.horizontal, -horizontalOutset)
+                        .allowsHitTesting(false)
                 }
             }
     }
@@ -99,7 +102,9 @@ struct UpcomingList: View {
                     if let date = Date.localDay.date(from: day.id) {
                         header(date, count: day.rows.count, minutes: day.minutes)
                             #if os(macOS)
-                            .upcomingFocus($keyboardFocus, equals: day.id, accent: accent) { openGroup(date) }
+                            .upcomingFocus($keyboardFocus, equals: day.id, accent: accent, horizontalOutset: 9) {
+                                openGroup(date)
+                            }
                             #if FOCUS_SMOKE_TEST
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                                 ClockRenderProbe.groupFrames[day.id] = $0

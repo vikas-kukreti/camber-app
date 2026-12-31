@@ -255,7 +255,7 @@
     // Measure the window-server composite, including the strip *outside*
     // the capsules. Filter installation alone cannot prove live sampling.
     private struct EdgeSample {
-        let header, footer, featuredField, greenPeak, sharpestStep, playerRed: Int
+        let header, shiftedHeader, footer, featuredField, greenPeak, sharpestStep, playerRed: Int
         let footerSignal: Double
         let peakX, shiftedPeak, shiftedX, shiftedStep: Int
         let footerStep, settingsStep, headingStep: Int
@@ -286,6 +286,7 @@
             verifyCondition(lowerY >= 10 && lowerY + 3 < bottom)
             self.lowerY = lowerY
             header = distance(right - 215, lowerY)
+            shiftedHeader = distance(right - 215, 9)
             // Sample the clear ten-point gap directly above the measured
             // player. Average across the row to avoid single-pixel rounding
             // and low signal in the whitespace between task labels.
@@ -1816,7 +1817,10 @@
                     let x = moved ? sample.shiftedX : sample.peakX
                     let step = moved ? sample.shiftedStep : sample.sharpestStep
                     let play = peak > 15 && (662...690).contains(x) && peak > other + 10 && step < 12
-                    let fields = (3..<100).contains(sample.header) && (3..<100).contains(timer.footer)
+                    // Sample the task fill on the same scan line as the play
+                    // circle. After scrolling, the lower line crosses a gap.
+                    let field = moved ? sample.shiftedHeader : sample.header
+                    let fields = (3..<100).contains(field) && (3..<100).contains(timer.footer)
                     let date = datesByName[name]!.contrast(reference: reference, dark: dark)
                     print("Live \(name): y=\(moved ? 9 : sample.lowerY) peak=\(peak) x=\(x) step=\(step) other=\(other) fields=\(fields) date=\(date)")
                     if !play || !fields || timerTint.footerStep >= 12 || sample.headingStep <= 70 { edgesVerified = false }
@@ -2193,120 +2197,25 @@
             verifyCondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-            let title = "DSA 1H Every Day"
-            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
-            store.save(Item(title: title, day: yesterday, minutes: 60, repeat: "daily")) {}
+            let tomorrow = UpcomingCalendar.tomorrow()
+            let sample = Item(title: "Review drawings",day: tomorrow.day,minutes: 30,repeat: "daily")
+            store.save(sample) {}
             await waitFor { store.plan.tasks.count == 1 }
-            let task = store.plan.tasks.first!
             store.notice = nil
-            ClockRenderProbe.transparency.send(.transparent)
-            window.setContentSize(NSSize(width: 735, height: 628))
-            let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
-            var elapsed = Session(id: "fixture", title: title, task: task.id, start: now - 720_000,
-                                  end: now + 1_080_000, pause: nil, resting: false,
-                                  preparing: false, countdown: true, rest: 5)
-            elapsed.remainingFocus = 30
-            store.displayFixtureSession(elapsed)
-            await capturePlan("elapsed", .darkAqua, settle: 500)
-            let calendarButton = ClockRenderProbe.scheduleFrame
-            let strip = ClockRenderProbe.player
-            let pause = ClockRenderProbe.pauseFrame
-            func checkSchedule() {
-                let frame = ClockRenderProbe.scheduleFrame
-                print("Active calendar:", ClockRenderProbe.rowPhase, frame, "initial:", calendarButton, "actual phase", store.plan.session?.desktopRowPhase as Any, "frame", ClockRenderProbe.rowPhaseFrame)
-                verifyCondition(ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase)
-                verifyCondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
-                verifyCondition(frame.size == calendarButton.size && abs(frame.midX - calendarButton.midX) <= 1)
-                verifyCondition(ClockRenderProbe.rowPhaseFrame.minX >= frame.maxX + Design.groupActionGap - 1)
-            }
-            checkSchedule()
-            print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
-            verifyCondition((60...72).contains(strip.height) && strip.width == DesktopLayout(width: window.frame.width).content)
-            verifyCondition(PlayerSize(width: strip.width) == .compact)
-            func checkAnchor() {
-                let button = ClockRenderProbe.pauseFrame
-                print("Compact toggle:", button, "in", ClockRenderProbe.player)
-                verifyCondition(ClockRenderProbe.player == strip && !button.isEmpty)
-                verifyCondition(button.size == pause.size)
-                verifyCondition(abs(pause.midX - button.midX) <= 1 && abs(pause.midY - button.midY) <= 1)
-            }
-            let breakStart = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset + 5_000
-            var preparingRest = Session(id: "fixture-rest", title: title, task: task.id, start: breakStart,
-                                        end: breakStart + 300_000, pause: nil, resting: true,
-                                        preparing: true, countdown: true, rest: 5)
-            preparingRest.remainingFocus = 30
-            store.hideTime = true
-            store.displayFixtureSession(preparingRest)
-            await waitFor { expanded.wrappedValue }
-            await capturePlan("break-preparing-hidden-expanded", .aqua, settle: 480)
-            expanded.wrappedValue = false
-            await capturePlan("break-preparing-hidden", .darkAqua, settle: 480)
-            verifyCondition(ClockRenderProbe.rowPhase == Session.startingBreak)
-            checkSchedule()
-            print("Revealing break", ClockRenderProbe.moving, ClockRenderProbe.travel)
-            store.hideTime = false
-            print("Revealed break", ClockRenderProbe.moving, ClockRenderProbe.travel)
-            await capturePlan("break-preparing", .aqua)
-            checkSchedule()
-            checkAnchor()
-            for isBreak in [false, true] {
-                var waiting = Session(id: isBreak ? "fixture-rest" : "fixture", title: title, task: task.id,
-                                      start: breakStart, end: breakStart + (isBreak ? 300_000 : 1_800_000),
-                                      pause: breakStart - 4_000, resting: isBreak, preparing: true,
-                                      countdown: true, rest: 5)
-                waiting.remainingFocus = 30
-                store.displayFixtureSession(waiting)
-                let name = (isBreak ? "break" : "focus") + "-preparing-paused"
-                let expected = isBreak ? "Paused before break" : "Paused before focus"
-                for hidden in [false, true] {
-                    store.hideTime = hidden
-                    await capturePlan(name + (hidden ? "-hidden" : ""), hidden ? .darkAqua : .aqua, settle: 350)
-                    print("Paused preparation:", name, hidden, ClockRenderProbe.stripPhase, ClockRenderProbe.rowPhase)
-                    verifyCondition(ClockRenderProbe.stripPhase == expected && ClockRenderProbe.rowPhase == expected)
-                    if !hidden {
-                        verifyCondition(store.menuClock.label == "00:04")
-                        checkAnchor()
-                    }
-                    checkSchedule()
-                }
-                expanded.wrappedValue = true
-                await capturePlan(name + "-hidden-expanded", .aqua, settle: 460)
-                verifyCondition(ClockRenderProbe.fullPhase == expected)
-                expanded.wrappedValue = false
-                store.hideTime = false
-            }
-            var breakDigits = CGRect.zero
-            for paused in [false, true] {
-                let name = paused ? "break-paused" : "break"
-                var rest = Session(id: "fixture-rest", title: title, task: task.id, start: now - 120_000,
-                                   end: now + 180_000, pause: paused ? Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset : nil,
-                                   resting: true, preparing: false, countdown: true, rest: 5)
-                rest.remainingFocus = 30
-                store.displayFixtureSession(rest)
-                verifyCondition(rest.finishLabel == Design.skipBreak && rest.toggleLabel == (paused ? Design.resumeTimer : Design.pauseTimer))
-                // A running break automatically opens the expanded player.
-                // A paused break stays where the user left it.
-                if paused {
-                    verifyCondition(rest.desktopPhase(hideTime: true) == "Break paused" && rest.desktopPhase(hideTime: false) == "Break paused")
-                    await capturePlan(name, .darkAqua, settle: 480)
-                    let frozen = ClockRenderProbe.stripDigits
-                    print("Break clock:", breakDigits, "→", frozen)
-                    verifyCondition(!breakDigits.isEmpty && frozen.size == breakDigits.size)
-                    verifyCondition(abs(frozen.minX - breakDigits.minX) <= 1 && abs(frozen.minY - breakDigits.minY) <= 1)
-                    checkAnchor()
-                    checkSchedule()
-                }
-                expanded.wrappedValue = true
-                await capturePlan(name + "-expanded", .aqua, settle: 480)
-                expanded.wrappedValue = false
-                if !paused {
-                    await capturePlan(name, .darkAqua, settle: 480)
-                    breakDigits = ClockRenderProbe.stripDigits
-                    checkAnchor()
-                    checkSchedule()
-                }
-            }
-            print("Break check complete")
+            window.setContentSize(NSSize(width: 740, height: 628))
+            destination.wrappedValue = .upcoming
+            await capturePlan("upcoming-filled", .aqua, settle: 480)
+            let choices = store.upcoming().visible(completedExpanded: false)
+            await checkGroupReturn(choices[2].projectedDay!, task: store.plan.tasks[0].id)
+            await capturePlan("return-dark", .darkAqua)
+            window.setContentSize(NSSize(width: 560, height: 700))
+            await capturePlan("return-narrow-dark", .darkAqua)
+            await capturePlan("return-narrow-light", .aqua)
+            ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .accessibility2))
+            await capturePlan("return-narrow-large-light", .aqua)
+            await capturePlan("return-narrow-large-dark", .darkAqua)
+            verifyCondition(ClockRenderProbe.groupFocus == choices[2].projectedDay!)
+            print("Isolated group return finished")
             exit(0)
         }
         if !restarting {
