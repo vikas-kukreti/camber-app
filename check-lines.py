@@ -121,7 +121,10 @@ def fixed_drag(distance):
 def quick(name):
     left,top,right,bottom=find(".*",role="android.widget.EditText")
     u.device.click((left+right)//2,(top+bottom)//2)
-    wait_for_keyboard()
+    try:wait_for_keyboard()
+    except AssertionError:
+        snap(name+"-first-ime")
+        wait_for_keyboard()
     snap(name+"-entry")
     shell("input","text","H")
     find("Save task")
@@ -132,8 +135,17 @@ def quick(name):
     snap(name+"-typed")
     tap("Save task")
     if name=="large":
-        shell("input","swipe",320,870,320,290,380)
-        time.sleep(.75)
+        find("Open Today")
+        find("Add task",role="android.widget.ImageButton")
+        time.sleep(.9)
+        saved=json.loads(shell("run-as",package,"cat","files/plan.json"))
+        assert any(t['title']=='Hh' for t in saved['board']['tasks'].values()),'Missing saved task'
+        snap('large-after-save')
+        for i in range(3):
+            shell("input","swipe",288,974,288,330,460)
+            snap('large-after-scroll'+str(i))
+            if u.device(description="Complete Hh").exists and find('Complete Hh')[3]<find('Add task')[1]:break
+        assert find('Complete Hh')[3] < find('Add task')[1]
     find("Complete Hh")
     snap(name+"-saved")
 
@@ -185,6 +197,10 @@ def main():
         shell("cmd","uimode","night",night)
         populate()
         find("Overdue · 2")
+        # Changing emulator resolution and density restarts System UI. Wait
+        # for the 24dp gesture inset before comparing the initial tab.
+        find("Open Today",max_bottom=1500)
+        time.sleep(.55)
         snap(name+"-idle")
         quick(name)
         populate()
