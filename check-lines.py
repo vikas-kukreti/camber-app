@@ -12,7 +12,7 @@ def start():
     shell("am","start","-W","-n",package+"/app.focuscore.planner.Agenda")
     find("Open Upcoming")
     time.sleep(.65)
-def seed(daily=True,long=False):
+def seed(daily=True,long=False,stretch=False):
     shell("pm","clear",package)
     shell("pm","grant",package,"android.permission.POST_NOTIFICATIONS")
     now=date.fromisoformat(shell("date","+%F"))
@@ -22,6 +22,8 @@ def seed(daily=True,long=False):
         tasks[id]=dict(id=id,title=name,day=(now+timedelta(days=delta)).isoformat() if delta!=None else "",repeat=repeat,minutes=minutes,version="1")
     put("Review presentation slides",11,25)
     put("Book tickets",76)
+    if stretch:
+        for i in range(18):put(f"Read chapter {i + 1:02d}")
     for name in ["Visit the library","Write project brief","Water the plants","Finish the report","Book train tickets","Check the mail","Get groceries","Lunch with Sam"] if long else []:
         put(name)
     if long:
@@ -150,7 +152,9 @@ def quick(name):
     snap(name+"-saved")
 
 def previews():
-    seed()
+    seed(stretch=True)
+    snap("preview-before")
+    assert not u.device(description="Complete System Design").exists
     tap("Open Upcoming")
     label=".*DSA.*Daily preview.*"
     box=find(label,role="android.widget.Button")
@@ -178,11 +182,33 @@ def previews():
     snap('preview-keyboard')
     shell("input","keyevent","ENTER")
     find("Complete DSA")
+    time.sleep(.4)
     snap("preview-activated")
+    def revealed(task,keyboard):
+        tree=ET.fromstring(u.device.dump_hierarchy())
+        target=next(v for v in tree.iter("node") if v.get('class')=='android.widget.Button' and
+            any(n.get('text')==task for n in v.iter('node')))
+        print("revealed",task,target.get("bounds"),target.get("focused"),flush=True)
+        if keyboard:assert target.get("focused")=="true"
+        left,top,right,bottom=find("Complete "+task)
+        assert top>find("Search open tasks")[3] and bottom<find("Add task")[1]
+        y=find(task,("text",))
+        assert y[1]>find("Search open tasks")[3] and y[3]<find("Add task")[1]
+    revealed("DSA",True)
+    shell("input","keyevent","ENTER")
+    find("DSA",role="android.widget.EditText")
+    snap('preview-keyboard-editor')
+    tap('Cancel')
+    find("Complete DSA")
     tap("Open Upcoming")
     tap(".*System Design.*Daily preview.*")
     find("Complete System Design")
+    time.sleep(.4)
     snap("preview-touch")
+    revealed("System Design",False)
+    shell("input","keyevent","BACK")
+    find(label,role="android.widget.Button")
+    snap('preview-back')
     seed(True,True)
     tap("Open Upcoming")
     find("Complete Schedule a demo")
