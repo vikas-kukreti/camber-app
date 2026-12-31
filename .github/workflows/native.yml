@@ -36,7 +36,15 @@ jobs:
           s=p.read_text()
           start='            await capturePlan("idle-long-light", .aqua)'
           assert s.count(start)==1
-          p.write_text(s.replace(start,start+chr(10)+Path('colors.swift.txt').read_text()))
+          s=s.replace(start,start+chr(10)+Path('colors.swift.txt').read_text())
+          marker='            await capturePlan("idle-under-header-return-dark", .darkAqua, settle: 220)'
+          assert s.count(marker)==1
+          p.write_text(s.replace(marker,chr(10).join([marker,
+              '            ClockRenderProbe.transparency.send(.unshaded)',
+              '            await capturePlan("shift-unshaded-dark", .darkAqua)',
+              '            await capturePlan("shift-unshaded-light", .aqua)',
+              '            ClockRenderProbe.transparency.send(.transparent)',
+              '            await capturePlan("shift-restored-dark", .darkAqua, settle: 220)'])))
           PY
           sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=FOCUS_SMOKE_TEST build/' clients/apple/build.sh > clients/apple/verify-window.sh
           sed '/^xcodebuild /,$d' clients/apple/verify-window.sh > clients/apple/prepare.sh
