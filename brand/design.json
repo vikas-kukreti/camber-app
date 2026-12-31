@@ -88,6 +88,8 @@
       "playerWrapWidth": 520
     },
     "sidebar": {
+      "sidebarCanvasPercent": 94,
+      "sidebarSurfacePercent": 60,
       "railWidth": 80,
       "sidebarWidth": 187,
       "sidebarMediumWidth": 221,

@@ -93,6 +93,18 @@
         }
     }
 
+    extension View {
+        @MainActor @ViewBuilder func sheetFrame(_ name: String) -> some View {
+            #if FOCUS_SMOKE_TEST
+            onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.sheetFrames[name] = $0
+            }
+            #else
+            self
+            #endif
+        }
+    }
+
     #if FOCUS_SMOKE_TEST
     struct MacRowProbe: NSViewRepresentable {
         let id: String
@@ -150,8 +162,8 @@
             GeometryReader { safe in
                 let visible = CGSize(width: safe.size.width, height: max(0, safe.size.height - top - bottom))
                 let above = top + safe.safeAreaInsets.top
-                // An expanded timer can pin two rows of actions. End its
-                // scroll viewport above them, including the gaps between buttons.
+                // End the scroll viewport above pinned sheet or timer actions,
+                // including the gaps between buttons.
                 let inset = reservesFooter ? bottom : 0
                 pages(visible)
                     .environment(\.scrollSource, source)
@@ -295,23 +307,27 @@
         @Binding var selection: Date
         var inbox = false
         var clear: (() -> Void)?
+        var field = false
         @State private var open = false
         @Environment(\.colorScheme) private var scheme
+        @Environment(\.dynamicTypeSize) private var typeSize
 
         var body: some View {
             Button { open.toggle() } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: inbox ? "tray" : "calendar").controlSymbol()
+                    if !field { Image(systemName: inbox ? "tray" : "calendar").controlSymbol() }
                     if inbox {
                         Text(Design.inbox)
                     } else {
                         Text(selection, format: .dateTime.month(.abbreviated).day().year())
                     }
+                    if field { Spacer(minLength: 0) }
                     Image(systemName: "chevron.down").font(.system(size: 12)).controlSymbol()
-                }.font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                }.font(field ? typeSize.formFont(Design.detailLabel, size: Design.metadata) : Design.detailLabel)
+                    .foregroundStyle(field ? Design.ink(scheme) : Design.muted(scheme))
                     .frame(minHeight: Design.desktopTarget)
             }.buttonStyle(Press())
-                .accessibilityLabel("Day")
+                .accessibilityLabel(field ? "Date" : "Day")
                 .accessibilityValue(inbox ? Design.inbox : selection.formatted(date: .complete, time: .omitted))
                 .help("Change day")
                 .popover(isPresented: $open, arrowEdge: .top) {
