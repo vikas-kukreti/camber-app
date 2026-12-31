@@ -77,44 +77,116 @@ sh('run-as',pkg,'mkdir','-p','files')
 subprocess.run(['adb','shell','-T',f"run-as {pkg} sh -c 'cat > files/plan.json'"],input=json.dumps(plan).encode(),check=True)
 adb('logcat','-c')
 try:
-    from datetime import date, timedelta
-    def control(label):return device(descriptionMatches=label)
-    def click(label):
-        control(label).click(timeout=8)
-        time.sleep(.55)
-    sh('am','start','-W','-a','android.settings.MANAGE_UNKNOWN_APP_SOURCES','-d','package:'+pkg)
-    grant()
-    launch()
-    click('Open Upcoming')
-    click('Choose date')
-    if scenario=='expanded':
-        day=date.fromisoformat(sh('date','+%F')) + timedelta(days=1)
-        click(day.strftime('%A, %B %-d, %Y'))
-        click('.*, Show month')
-    assert control('.*, Show week').exists(timeout=4)
-    assert control('All upcoming' if scenario=='expanded' else 'Cancel').exists
-    click('Next month')
-    snap('01-browsing')
-    release.set()
-    for _ in range(20):
-        if 'update.apk' in sh('run-as',pkg,'ls','cache'):break
-        time.sleep(.5)
-    assert int(sh('run-as',pkg,'stat','-c','%s','cache/update.apk'))==Path('0.10.43.apk').stat().st_size
-    idle('02-downloaded',None)
-    assert 'release' in prefs() and 'offered' not in prefs()
-    assert control('.*, Show week').exists
-    click('Previous month')
-    idle('03-browsing-again',None)
-    assert control('.*, Show week').exists and 'offered' not in prefs()
-    back()
-    assert control('.*, Show month' if scenario=='expanded' else 'Choose date').exists(timeout=1)
-    installer('04-automatic')
-    idle('05-canceled',None)
-    assert 'offered' in prefs()
-    if scenario=='expanded':click('All upcoming')
-    idle('06-returned',None)
-    assert len(req)==2,req
-
+    if scenario=='permission':
+        launch()
+        device(description='Open Upcoming').click(timeout=9)
+        time.sleep(.6)
+        device(description='Choose date').click(timeout=8)
+        assert device(description='Next month').exists(timeout=3)
+        release.set()
+        for _ in range(20):
+            if 'update.apk' in sh('run-as',pkg,'ls','cache'):break
+            time.sleep(.5)
+        idle('00-picker',None)
+        assert 'release' in prefs() and not text('Allow installs').exists
+        assert device(description='Next month').exists
+        back()
+        snap('00-overview')
+        assert device(description='Choose date').exists and not text('Allow installs').exists
+        device(description='Open Today').click(timeout=8)
+        check('Allow installs')
+        time.sleep(3)
+        snap('01-allow')
+        sh('cmd','uimode','night','yes')
+        sh('wm','size','640x1344')
+        sh('wm','density','320')
+        sh('settings','put','system','font_scale','1.8')
+        time.sleep(2)
+        snap('02-allow-narrow')
+        tap('Allow installs')
+        time.sleep(1)
+        snap('03-denied')
+        assert device.app_current()['package']=='com.android.settings'
+        back()
+        idle('04-after-denial')
+        stop()
+        launch()
+        idle('05-restart-denied')
+        settings()
+        snap('06-settings-denied')
+        tap('Allow installs')
+        grant()
+        installer('07-system-return')
+        idle('08-cancel',None)
+        stop()
+        launch()
+        idle('09-restart-cancel')
+        settings()
+        snap('10-retry-narrow')
+        tap('Install update.*')
+        installer('11-system-retry',True)
+        assert len(req)==2,req
+        for _ in range(30):
+            if 'versionCode=78 ' in sh('dumpsys','package',pkg):break
+            time.sleep(1)
+        assert 'versionCode=78 ' in sh('dumpsys','package',pkg)
+        tap('Done')
+        sh('settings','put','system','font_scale','1.0')
+        sh('wm','size','810x1800')
+        sh('wm','density','315')
+        launch()
+        idle('12-preserved')
+        settings()
+        mode='79'
+        tap('Check for updates')
+        back()
+        device(description='Add task').click(timeout=4)
+        check('Save')
+        time.sleep(12)
+        idle('13-deferred-editor','Save')
+        tap('Cancel')
+        installer('14-after-editor')
+    else:
+        sh('am','start','-W','-a','android.settings.MANAGE_UNKNOWN_APP_SOURCES','-d','package:'+pkg)
+        grant()
+        for mode in ('offline','tampered','wrongbuild','wronghash'):
+            launch()
+            idle('failed-'+mode)
+            assert sh('run-as',pkg,'ls','cache').find('update.apk')==-1
+            stop()
+        mode='78'
+        launch()
+        installer('01-automatic')
+        idle('02-cancel')
+        stop()
+        launch()
+        idle('03-restart')
+        assert 'offered' in prefs()
+        stop()
+        sh('run-as',pkg,'truncate','-s','12','cache/update.apk')
+        launch()
+        idle('04-cache-repaired')
+        assert int(sh('run-as',pkg,'stat','-c','%s','cache/update.apk'))==Path('0.10.43.apk').stat().st_size
+        settings()
+        snap('05-retry')
+        tap('Install update.*')
+        installer('06-system-retry',True)
+        for _ in range(30):
+            if 'versionCode=78 ' in sh('dumpsys','package',pkg):break
+            time.sleep(1)
+        assert 'versionCode=78 ' in sh('dumpsys','package',pkg)
+        snap('07-upgraded')
+        tap('Open')
+        idle('08-preserved')
+        settings()
+        snap('09-manual')
+        mode='79'
+        tap('Check for updates')
+        snap('10-downloading')
+        installer('11-manual-check')
+        time.sleep(1.5)
+        retry=text('Install update.*').info['bounds']
+        assert retry['bottom'] < device.window_size()[1]-50, retry
     snap('complete')
 finally:
     snap('last')

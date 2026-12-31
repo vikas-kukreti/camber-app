@@ -162,7 +162,10 @@ class Agenda : Surfaces() {
             scroll.isFillViewport = true
             scroll.addView(contents.apply {
                 add(headingArea)
-                if (Updates.enabled(this@Agenda)) add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
+                // Keep the permission prompt on Today so it never moves calendar content while browsing.
+                if (destination == PlanTab.Day && Updates.enabled(this@Agenda)) {
+                    add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
+                }
                 val body = when (destination) {
                     PlanTab.Day, PlanTab.Inbox -> day.list
                     PlanTab.Upcoming -> upcoming.body
