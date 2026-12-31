@@ -163,7 +163,10 @@ class Agenda : Surfaces() {
                     add(updatePanel().apply { pad(Design.mobileGutter, 0) }, gap = 10)
                 }
                 val body = if (destination == PlanTab.Progress) plan.progress.value.body else day.list
-                add(body.apply { pad(Design.mobileGutter, 0) }, if (destination == PlanTab.Upcoming) 0f else 1f)
+                // Let the first row's transparent hit padding meet the static
+                // date caption without shrinking the row's action targets.
+                val planning = destination == PlanTab.Upcoming
+                add(body.apply { pad(Design.mobileGutter, 0) }, if (planning) 0f else 1f, gap = if (planning) -6 else 0)
                 if (destination == PlanTab.Upcoming) {
                     add(upcoming.body.apply { pad(Design.mobileGutter, 0) })
                 }
@@ -1695,7 +1698,7 @@ class Agenda : Surfaces() {
             content.rowCache.clear()
             content.list.removeAllViews()
             if (planning) {
-                content.list.add(label("No tasks scheduled", Design.metadata, muted), gap = 8)
+                content.list.add(label("No tasks scheduled", Design.metadata, muted), gap = 12)
                 if (key.second > 0) content.list.add(label(
                     "Focused ${android.text.format.DateUtils.formatElapsedTime(key.second / 1000)}",
                     Design.metadata, muted), gap = 6)
@@ -1950,7 +1953,7 @@ class Agenda : Surfaces() {
                             }
                         }
                     },
-                    gap = if (planning && list.childCount == 0) 8 else if (dense) 2 else if (completed) 8 else 22,
+                    gap = if (planning && list.childCount == 0) 12 else if (dense) 2 else if (completed) 8 else 22,
                 )
             if (completed && collapsed) continue
             val group = surface.sections.getOrPut(heading) { column().apply { clipChildren = false } }

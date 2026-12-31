@@ -87,6 +87,38 @@ def size(w,h,scale):
     shell("wm","density",300 if w==720 else 320)
     shell("settings","put","system","font_scale",scale)
     time.sleep(1)
+def routes():
+    def center(label):
+        a,b,c,d=find(label)
+        return f'{(a+c)//2} {(b+d)//2}'
+    first,last=center('Open Today'),center('Open Progress')
+    toggle=center('Pause')
+    recording='/sdcard/ui-camber.mp4'
+    recorder=subprocess.Popen(['adb','shell','screenrecord','--bit-rate','3500000','--time-limit','9',recording])
+    try:
+        time.sleep(1)
+        shell(f'''input tap {last}
+sleep .8
+input tap {first}
+sleep .8
+input tap {last}
+sleep .07
+input swipe 140 800 668 800 420
+sleep .9
+input tap {first}
+sleep .7
+input tap {toggle}
+sleep .6
+input tap {toggle}
+sleep .65
+input tap {toggle}
+sleep .08
+input tap {toggle}''')
+        if recorder.wait(timeout=15)==0:
+            subprocess.run(['adb','pull',recording,str(out/'route-tabs.mp4')],check=True)
+    finally:
+        if recorder.poll() is None:recorder.terminate()
+    snap("route-tabs-end")
 try:
     shell("cmd","overlay","enable-exclusive","--category","com.android.internal.systemui.navbar.gestural")
     size(720,1560,1)
@@ -109,6 +141,7 @@ try:
         find("Back to plan")
         shell("input","keyevent","BACK")
         find("Expand timer")
+        if mode=="dark":routes()
         seed()
         dates(mode)
         seed(False,True)

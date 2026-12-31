@@ -237,11 +237,32 @@ class ComponentsTest {
                         assertEquals(host.dp(Design.mobileIcon), chevron.width)
                         assertTrue(chevron.drawable != null && !chevron.isClickable && !chevron.isFocusable)
                         assertTrue(chevron.left >= label.right || chevron.right <= label.left)
-                        assertTrue(kotlin.math.abs(chevron.top + chevron.bottom - row.height) <= 1)
+                        val center = row.paddingTop + row.height - row.paddingBottom
+                        assertTrue(kotlin.math.abs(chevron.top + chevron.bottom - center) <= 1)
+                        assertTrue(kotlin.math.abs(chevron.top + chevron.bottom - label.top - label.bottom) <= 1)
+                        val taskRow = list.body.findViewWithTag<DetailRow>(tomorrow to "read")
+                        val group = taskRow.parent as LinearLayout
+                        assertEquals(row.bottom, group.top + taskRow.top)
+                        assertTrue(taskRow.height >= host.dp(Design.mobileTarget))
+                        if (scale == 1f) {
+                            assertEquals(host.dp(10), row.paddingTop - row.paddingBottom)
+                            assertEquals(host.taskRowHeight(false), taskRow.height)
+                            assertEquals(host.dp(20), taskRow.paddingTop + taskRow.paddingBottom)
+                            assertEquals(host.dp(12), taskRow.paddingBottom - taskRow.paddingTop)
+                        }
                     }
                 }
                 row.performClick()
                 assertEquals(tomorrow, opened)
+                if (scale == 1f) {
+                    val estimated = JSONObject(task.toString()).put("version", "2").put("minutes", 60)
+                    list.bind(listOf(estimated), today = tomorrow.minusDays(1))
+                    list.body.place(host.dp(360 - 2 * Design.mobileGutter))
+                    val first = list.body.findViewWithTag<DetailRow>(tomorrow to "read")
+                    assertEquals(host.dp(66), first.height)
+                    assertEquals(host.taskRowHeight(true), first.minimumHeight)
+                    assertEquals(host.dp(20), first.paddingTop + first.paddingBottom)
+                }
             }
         } finally {
             RuntimeEnvironment.setFontScale(original)

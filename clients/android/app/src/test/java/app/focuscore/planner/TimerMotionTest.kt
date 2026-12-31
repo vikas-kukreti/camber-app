@@ -278,7 +278,9 @@ class TimerMotionTest {
                 player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
                 player.measure(exact(360), View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
                 player.layout(0, 0, 360, player.measuredHeight)
-                panel.addView(host.focusScreen(state, session, "DSA") {})
+                panel.addView(host.focusScreen(state, session, "DSA") {}.apply {
+                    setPadding(0, host.dp(24), 0, host.dp(24))
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
                 panel.measure(exact(360), exact(780))
                 panel.layout(0, 0, 360, 780)
                 val parts = mutableListOf("session-phase", "session-caption")
@@ -292,13 +294,33 @@ class TimerMotionTest {
                 }
                 val path = mutableMapOf<Float, List<Rect>>()
                 val toggle = panel.findViewWithTag<SymbolButton>(TimerAction.Toggle)
+                val finish = panel.findViewWithTag<SymbolButton>(TimerAction.Finish)
+                fun verb(button: SymbolButton): Rect {
+                    button.caption.alpha = 0f
+                    draw(base)
+                    button.caption.alpha = 1f
+                    return changedPixels(pixels, base, 360)
+                }
+                panel.place(1f)
+                draw(pixels)
+                assertEquals(host.paper, pixels[0])
+                val verbs = listOf(toggle, finish).associateWith(::verb)
                 val required = toggle.glyph.width + toggle.caption.width +
                     (toggle.caption.layoutParams as LinearLayout.LayoutParams).marginStart +
                     toggle.paddingLeft + toggle.paddingRight
-                val samples = listOf(.03f, .12f, .25f, .36f, .4f, .5f, .7f, .99f)
+                val samples = listOf(.03f, .12f, .25f, .36f, .4f, .5f, .62f, .7f, .75f, .88f, .96f, .99f)
                 for (p in samples + samples.reversed()) {
                     panel.place(p)
                     draw(pixels)
+                    assertTrue("phase tint at $p", Color.green(pixels[0]) > Color.red(pixels[0]))
+                    for ((button, full) in verbs) {
+                        val ink = verb(button)
+                        val name = "${button.caption.text} at $p: $ink vs $full"
+                        if (p >= if (button === toggle) .62f else .75f) assertFalse(name, ink.isEmpty)
+                        if (ink.isEmpty) continue
+                        assertEquals(name, full.width().toFloat(), ink.width().toFloat(), 2f)
+                        assertEquals(name, full.height().toFloat(), ink.height().toFloat(), 2f)
+                    }
                     val frames = parts.map { part ->
                         val view = panel.findViewWithTag<View>(part)
                         view.alpha = 0f
