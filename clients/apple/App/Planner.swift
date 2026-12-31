@@ -2810,6 +2810,7 @@ struct Agenda: View {
                 && (!timerHere || destination == .inbox)
         #else
             let empty = sections.open.isEmpty && sections.overdue.isEmpty && !timerHere
+            let moves = destination == self.destination && !expanded && !reduceMotion
         #endif
         return VStack(alignment: .leading, spacing: 4) {
             if destination == .upcoming && detail == nil {
@@ -2869,8 +2870,8 @@ struct Agenda: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
             .animation(motion, value: folded.wrappedValue)
             #if os(iOS)
-                .modifier(AgendaMoves(sections: sections, completed: !folded.wrappedValue,
-                                      enabled: destination == self.destination && !expanded && !reduceMotion))
+                .modifier(AgendaMoves(sections: sections, completed: !folded.wrappedValue, enabled: moves))
+                .modifier(DayReplacement(illustrated: phone && destination == .day ? empty : nil, enabled: moves))
             #endif
     }
 
