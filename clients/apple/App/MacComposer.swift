@@ -26,13 +26,18 @@ final class MacCaptureDraft {
         return number
     }
 
-    var task: Item {
+    var schedulePreview: Item {
         var item = Store.parseCapture(title, day: source)
         if let day { item.day = day }
         if timeEdited { item.minute = time }
         if let rule { item.repeat = rule }
         if item.day.isEmpty { item.moveToInbox() }
-        if let minutes { item.minutes = minutes }
+        if estimate != nil { item.minutes = minutes ?? 0 }
+        return item
+    }
+
+    var task: Item {
+        var item = schedulePreview
         item.notes = notes
         item.subtasks = steps.split(whereSeparator: \.isNewline).map { Subtask(title: String($0)) }
         return item.cleaned
@@ -120,6 +125,7 @@ struct MacComposer: View {
     @Bindable var draft: MacCaptureDraft
     let label: String
     let focused: FocusState<Bool>.Binding
+    let choiceFocus: FocusState<Panel?>.Binding
     @Binding var panel: Panel?
     let dismiss: () -> Void
     let escape: () -> Void
@@ -129,7 +135,7 @@ struct MacComposer: View {
     @AccessibilityFocusState private var voiceFocus: Bool
     @FocusState private var field: Field?
     private enum Field { case notes, steps, minutes }
-    @State private var optionsHeight: CGFloat?
+    @State private var optionsHeight: CGFloat = 1
     @State private var error = ""
     @State private var review: Item?
     @State private var repeatEntry = false
@@ -193,6 +199,10 @@ struct MacComposer: View {
                 }
                 .font(.custom("GoogleSans-Regular", fixedSize: typeSize.desktopPointSize(18)))
                 .frame(maxWidth: .infinity, minHeight: Design.desktopTarget)
+                .background {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { focused.wrappedValue = true }
+                        .accessibilityHidden(true)
+                }
                 .composerFrame("name")
             Button { submit(again: false) } label: {
                 Image(systemName: "arrow.up").font(.system(size: 19)).controlSymbol()
@@ -228,10 +238,12 @@ struct MacComposer: View {
             ForEach(Panel.allCases, id: \.self) { option in
                 let title = option == .date ? date : option == .estimate ? duration : "Details"
                 let symbol = option == .date ? "calendar" : option == .estimate ? "clock" : "checklist"
-                chip(title, symbol: symbol, selected: panel == option) {
+                let toggle = {
                     panel = panel == option ? nil : option
                     if panel == nil { focused.wrappedValue = true }
                 }
+                chip(title, symbol: symbol, selected: panel == option, action: toggle)
+                .upcomingFocus(choiceFocus, equals: option, accent: signal, action: toggle)
                 .accessibilityLabel(option == .date ? "Date, \(title)" : option == .estimate ? "Estimate, \(duration)" : title)
                 .accessibilityValue(panel == option ? "Expanded" : "Collapsed")
                 .composerFrame(option.rawValue)
@@ -256,7 +268,9 @@ struct MacComposer: View {
 
     private func schedule(_ item: Item) -> some View {
         let today = Date.now.day
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
         return VStack(alignment: .leading, spacing: 8) {
             ComposerChoices {
                 chip("Today", selected: item.day == today) { draft.schedule(today) }
@@ -365,7 +379,7 @@ struct MacComposer: View {
     }
 
     private var card: some View {
-        let item = draft.task
+        let item = draft.schedulePreview
         let shape = RoundedRectangle(cornerRadius: 20)
         return VStack(alignment: .leading, spacing: 0) {
             name.padding(.trailing, 13).padding(.bottom, 2)
@@ -379,6 +393,7 @@ struct MacComposer: View {
                 Design.edge(scheme).frame(height: 1).padding(.trailing, 20).padding(.top, 7)
                 ScrollView {
                     options(panel, item: item)
+                        .id(panel)
                         .padding(.vertical, 9).padding(.trailing, 20)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { optionsHeight = $0 }
                 }.frame(maxHeight: optionsHeight).scrollBounceBehavior(.basedOnSize)
@@ -394,6 +409,8 @@ struct MacComposer: View {
         .overlay { shape.strokeBorder(Design.edge(scheme)).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.11), radius: 23, y: 14)
         .contentShape(shape).disabled(draft.saving)
+        .animation(reduced ? nil : Design.arrivalMotion, value: panel)
+        .animation(reduced ? nil : Design.arrivalMotion, value: optionsHeight)
         .composerFrame("card")
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, escape)

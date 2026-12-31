@@ -22,6 +22,7 @@ struct PlannerApp: App {
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
         @StateObject private var updates = MacUpdates()
         @State private var menuVisible = true
+        @State private var composer: MacCaptureDraft?
         #if FOCUS_SMOKE_TEST
         @State private var planTypeSize = DynamicTypeSize.large
         @State private var transparency = PlanTransparency.system
@@ -37,7 +38,8 @@ struct PlannerApp: App {
     var body: some Scene {
         #if os(macOS)
             Window(appName, id: "plan") {
-                Agenda(store: store).frame(minWidth: 560, minHeight: 480)
+                Agenda(store: store, composer: $composer).frame(minWidth: 560, minHeight: 480)
+                    .onDisappear { composer = nil }
                     #if FOCUS_SMOKE_TEST
                     // Agenda itself reads the environment to lay out its toolbar.
                     .dynamicTypeSize(planTypeSize)
@@ -85,16 +87,18 @@ struct PlannerApp: App {
                             openPlan()
                             NotificationCenter.default.post(name: .monthRequest, object: nil)
                         }.keyboardShortcut("m", modifiers: [.command, .shift])
+                            .disabled(composer != nil)
                         Button("Start \(store.timerLabel) without a task") {
                             store.start(nil)
                         }.keyboardShortcut("p", modifiers: [.command, .shift])
-                            .disabled(store.plan.serial == 0 || store.plan.session != nil)
+                            .disabled(composer != nil || store.plan.serial == 0 || store.plan.session != nil)
                     }
                     CommandGroup(replacing: .appSettings) {
                         Button("Settings…") {
                             openPlan()
                             NotificationCenter.default.post(name: .settingsRequest, object: nil)
                         }.keyboardShortcut(",")
+                            .disabled(composer != nil)
                     }
                     CommandGroup(after: .appInfo) {
                         if case .ready = updates.phase {
@@ -800,9 +804,12 @@ struct Agenda: View {
         @State private var sidebarSheetPresented = false
         @State private var settingsExit: SettingsExit?
         @State private var drafts = [String: MacCaptureDraft]()
-        @State private var composer: MacCaptureDraft?
+        @Binding var composer: MacCaptureDraft?
         @State private var composerPanel: MacComposer.Panel?
+        @FocusState private var composerChoice: MacComposer.Panel?
         @FocusState private var addButtonFocused: Bool
+        private enum CaptureReturn: Equatable { case add, page, choice(MacComposer.Panel) }
+        @State private var captureReturn: CaptureReturn?
         private var capturePresented: Bool { composer != nil }
     #else
         @State private var captureSource: (day: String, text: String, overview: Bool, selected: Bool)?
@@ -1071,6 +1078,7 @@ struct Agenda: View {
         let day = composerDay
         let draft = drafts[day] ?? MacCaptureDraft(source: day)
         drafts[day] = draft
+        captureReturn = nil
         composer = draft
         composerPanel = nil
     }
@@ -1081,16 +1089,15 @@ struct Agenda: View {
         composerPanel = nil
         composer = nil
         if !expanded && !settings && store.plan.breakPrompt == nil {
-            if destination == .progress { navigating = true }
-            else { addButtonFocused = true; addFocused = true }
+            captureReturn = destination == .progress ? .page : .add
         }
     }
 
     private func escapeComposer() {
         guard composer?.saving == false else { return }
-        if composerPanel != nil {
+        if let choice = composerPanel {
             composerPanel = nil
-            capturing = true
+            captureReturn = .choice(choice)
         } else { closeCapture() }
     }
     #endif
@@ -1149,6 +1156,7 @@ struct Agenda: View {
                     .onChange(of: drafts[composerDay]?.title) { _, text in ClockRenderProbe.draft = text ?? "" }
                     .onChange(of: capturePresented, initial: true) { _, open in ClockRenderProbe.composerOpen = open }
                     .onChange(of: composerPanel) { _, panel in ClockRenderProbe.composerPanel = panel }
+                    .onChange(of: composerChoice) { _, choice in ClockRenderProbe.composerChoice = choice }
                     .onChange(of: addButtonFocused) { _, focused in ClockRenderProbe.addFocused = focused }
                     .onReceive(ClockRenderProbe.navigation) { action in
                         print("Planner \(destination): \(action), capture: \(capturing), month: \(calendarPull.expanded)")
@@ -1213,7 +1221,7 @@ struct Agenda: View {
                     store.undoNotice(notice) { openDestination(.inbox) }
                 } label: {
                     Text("Undo").frame(minWidth: Design.controlTarget, minHeight: Design.controlTarget)
-                }.keyboardShortcut(capturing || capturePresented || editing != nil || searching || settings || suggestions ||
+                }.keyboardShortcut(capturing || editing != nil || searching || settings || suggestions ||
                     store.choosingDuration || store.timerSheet != nil
                     ? nil : KeyboardShortcut("z"))
             }
@@ -1461,7 +1469,26 @@ struct Agenda: View {
         .overlay {
             if let composer {
                 MacComposer(store: store, draft: composer, label: settings || store.plan.breakPrompt != nil ? Design.addTask : captureLabel,
-                            focused: $capturing, panel: $composerPanel, dismiss: closeCapture, escape: escapeComposer)
+                            focused: $capturing, choiceFocus: $composerChoice, panel: $composerPanel,
+                            dismiss: closeCapture, escape: escapeComposer)
+            }
+        }
+        .task(id: captureReturn) {
+            // AppKit drops a synchronous focus request while the outgoing
+            // editor still owns the responder chain and the toolbar is disabled.
+            guard let target = captureReturn else { return }
+            await Task.yield()
+            guard !Task.isCancelled, captureReturn == target else { return }
+            captureReturn = nil
+            switch target {
+            case .choice(let option):
+                if capturePresented && composerPanel == nil { composerChoice = option }
+            case .add:
+                guard !capturePresented, !expanded, !settings, store.plan.breakPrompt == nil else { return }
+                addButtonFocused = true
+                addFocused = true
+            case .page:
+                if !capturePresented && destination == .progress { navigating = true }
             }
         }
         #endif
@@ -2502,7 +2529,7 @@ struct Agenda: View {
                     // disappeared. Route arrows to the live agenda instead.
                     await Task.yield()
                     guard !Task.isCancelled, active, destination == .upcoming, !settings, !expanded,
-                          !capturing, !searching, editing == nil, found == nil else { return }
+                           !capturePresented, !searching, editing == nil, found == nil else { return }
                     focusedPage = .upcoming
                 }
                 #if FOCUS_SMOKE_TEST
@@ -2806,7 +2833,7 @@ struct Agenda: View {
         .onAppear { if active && desktop && !expanded { navigating = true } }
         #if os(macOS)
         .onChange(of: !player.showingExpanded && !player.moving) { _, ready in
-            if ready && active && !settings { navigating = true }
+            if ready && active && !settings && !capturePresented { navigating = true }
         }
         #else
         .onChange(of: expanded) { _, open in
@@ -2816,7 +2843,7 @@ struct Agenda: View {
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .space]) { key in
             guard active else { return .ignored }
             #if os(macOS)
-            guard !expanded, player.acceptsControls, store.timerSheet == nil,
+            guard !expanded, !capturePresented, player.acceptsControls, store.timerSheet == nil,
                   key.key != .space || key.modifiers.isEmpty else { return .ignored }
             if key.phase == .repeat && (key.key == .space || key.key == .return) { return .handled }
             #endif

@@ -655,10 +655,22 @@ struct TimerCard: View {
         #if FOCUS_SMOKE_TEST
             let _ = live ? ClockRenderProbe.window(label, expanded: false) : ()
         #endif
-        return Text(verbatim: label).monospacedDigit()
-            .font(clockFont)
-            .lineLimit(1).fixedSize().contentTransition(.identity)
+        // Core Text can round the last glyph's bounds differently even with
+        // tabular advances. Pin the live string's origin to a stable template
+        // so ticking from 02:31 to 02:30 cannot shift the unchanged prefix.
+        let template = label.map { $0 == ":" ? ":" : "8" }.joined()
+        return Text(verbatim: template).fixedSize().hidden()
+            .overlay(alignment: .leading) {
+                Text(verbatim: label).fixedSize().contentTransition(.identity)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        ClockRenderProbe.stripReading = $0
+                    }
+                    #endif
+            }
+            .font(clockFont).monospacedDigit().lineLimit(1)
             .playerPart(.digits, full: false)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: session.timeDescription(seconds)))
             #if FOCUS_SMOKE_TEST
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
