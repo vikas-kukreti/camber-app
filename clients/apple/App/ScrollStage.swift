@@ -36,12 +36,19 @@ import SwiftUI
                 if opaque {
                     Design.canvas(scheme)
                 } else if header {
-                    // The Mac material maps black and white to roughly 32 and
-                    // 222. Restore those endpoints before the single canvas
-                    // tint, keeping the same live filter even at scroll zero.
-                    Rectangle().fill(.ultraThinMaterial)
-                        .contrast(1.36)
-                        .overlay { BarCanvas(header: true) }
+                    // Keep the blur local to the row passing under the header.
+                    // Expand the material's compressed range around the canvas
+                    // endpoint before tinting, including the first scroll pixel.
+                    let gain = 4.0
+                    let shift = 0.5 - 0.5 / gain - 0.13
+                    GeometryReader { area in
+                        Rectangle().fill(.ultraThinMaterial)
+                            .frame(width: area.size.width * 2, height: area.size.height * 2)
+                            .scaleEffect(0.5, anchor: .topLeading)
+                            .brightness(scheme == .dark ? shift : -shift)
+                            .contrast(gain)
+                    }
+                    .overlay { BarCanvas(header: true) }
                 } else {
                     Rectangle().fill(.ultraThinMaterial)
                         .overlay { BarCanvas() }
