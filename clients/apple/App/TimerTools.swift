@@ -137,6 +137,11 @@ struct LeaveOffNote: View {
     @State private var saving = false
     @State private var error = ""
     @FocusState private var typing: Bool
+    #if os(iOS)
+    @State private var viewportHeight: CGFloat = 0
+    @State private var captionHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     private var active: Bool { store.plan.session?.id == session.id }
@@ -159,11 +164,13 @@ struct LeaveOffNote: View {
             Spacer()
             Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
         }
+        let saveAndEnd = Button("Save & end session") { save(end: true) }.formAction()
+        let saveOnly = Button("Save") { save(end: false) }.formAction(primary: true)
+            .keyboardShortcut(.return, modifiers: .command)
         let actions = HStack {
-            if active { Button("Save & end session") { save(end: true) }.formAction() }
-            Spacer()
-            Button("Save") { save(end: false) }.formAction(primary: true)
-                .keyboardShortcut(.return, modifiers: .command)
+            if active { saveAndEnd }
+            Spacer(minLength: Design.controlGap)
+            saveOnly.fixedSize()
         }
         let field = TextEditor(text: $note).scrollContentBackground(.hidden).font(.body)
             .padding(8).fieldSurface(scheme)
@@ -174,14 +181,27 @@ struct LeaveOffNote: View {
                 ScrollSheet(spacing: 12) {
                     header
                 } footer: {
-                    actions
+                    ViewThatFits(in: .horizontal) {
+                        actions
+                        VStack(alignment: .trailing, spacing: 4) {
+                            if active { saveAndEnd }
+                            saveOnly
+                        }.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 } content: {
                     VStack(alignment: .leading, spacing: 12) {
-                        title
-                        field.frame(minHeight: 136).contentMargins(.vertical, 0)
-                        if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                        VStack(alignment: .leading, spacing: 6) {
+                            title
+                            if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                        }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
+                        // Keep long text in the native editor's own scroll view,
+                        // so it can reveal the insertion point above the actions.
+                        field.frame(height: max(96, viewportHeight - captionHeight - 12))
+                            .contentMargins(.vertical, 0)
+                            .scrollDismissesKeyboard(.never)
                     }
                 }
+                .onPreferenceChange(SheetViewportHeight.self) { viewportHeight = $0 }
             #else
                 VStack(alignment: .leading, spacing: 12) {
                     header
@@ -196,7 +216,7 @@ struct LeaveOffNote: View {
             #if os(macOS)
                 .frame(width: 440, height: 300)
             #else
-                .presentationDetents([.medium, .large])
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             #endif
     }
 }

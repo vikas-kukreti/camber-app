@@ -219,14 +219,15 @@ struct PlanSidebar: View {
             .padding(.bottom, short ? 8 : 16)
             .frame(width: width).frame(maxHeight: .infinity, alignment: .top)
             .background {
-                if opaque {
-                    Design.surface(scheme).ignoresSafeArea()
-                } else {
-                    MacSidebarMaterial()
-                        .overlay { BarCanvas() }
-                        .ignoresSafeArea(.container, edges: .vertical)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                // Match the resting phone dock while letting a little of the
+                // native sidebar color through the canvas on supported desktops.
+                ZStack {
+                    if !opaque { MacSidebarMaterial() }
+                    Design.canvas(scheme).opacity(opaque ? 1 : Double(Design.sidebarCanvasPercent) / 100)
+                    Design.surface(scheme).opacity(Double(Design.sidebarSurfacePercent) / 100)
                 }
+                .ignoresSafeArea(.container, edges: .vertical)
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
             .overlay(alignment: .trailing) {
                 Rectangle().fill(Design.edge(scheme)).frame(width: 1).ignoresSafeArea()
@@ -281,8 +282,10 @@ struct PlanDock: View {
         let extra = gap + word
         let shift = (desktop ? 1 : emphasis) * extra / 2
         let alpha = frame.captionOpacity(item, tab: tab, capsule: capsule, iconWidth: iconWidth, extra: extra)
-        return Image(systemName: item.symbol)
-            .font(.system(size: Design.mobileIcon)).controlSymbol()
+        return Group {
+            if item == .upcoming { PhoneCalendarSymbol() }
+            else { Image(systemName: item.symbol).font(.system(size: Design.mobileIcon)).controlSymbol() }
+        }
             .frame(width: iconWidth, height: Design.mobileTarget)
             .overlay(alignment: .leading) {
                 Text(item.rawValue).font(Design.actionLabel).lineLimit(1)
