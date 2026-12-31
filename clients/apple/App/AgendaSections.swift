@@ -28,6 +28,21 @@ enum Destination: String, CaseIterable {
         }
     }
 
+    extension AgendaSections {
+        // Feed the existing fade the requested destination immediately. Only
+        // project the last task, while its exact completed version is live.
+        func previewingUndo(_ versions: [String: String]) -> Self {
+            guard !versions.isEmpty, finished,
+                  let index = completed.firstIndex(where: { versions[$0.id] == $0.version }) else { return self }
+            var result = self
+            var task = result.completed.remove(at: index)
+            task.done = false
+            result.open = [task]
+            result.featured = task
+            return result
+        }
+    }
+
     private struct TodaySnapshot: Equatable {
         enum Scene: Hashable { case open, tasks, finished }
         let sections: AgendaSections
