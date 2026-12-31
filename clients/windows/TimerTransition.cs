@@ -252,7 +252,12 @@ sealed partial class Agenda
                 // change at zero opacity, never printing over one another.
                 var box = Between(start, end, spread, lift, spread);
                 Paint(a, new Rect(box.TopLeft, start.Size), Math.Max(0, 1 - 3 * t));
-                Paint(b, box, Math.Clamp(3 * t - 1, 0, 1));
+                // Reveal a wrapped or previously truncated title as space
+                // opens up. Keep the glyph proportions of the final layout.
+                var scale = Mix(a.FontSize / b.FontSize, 1, spread);
+                dc.PushClip(new RectangleGeometry(box));
+                Paint(b, new Rect(box.X, box.Y, end.Width * scale, end.Height * scale), Math.Clamp(3 * t - 1, 0, 1));
+                dc.Pop();
                 return box;
             }
             var summary = big.Summary!;

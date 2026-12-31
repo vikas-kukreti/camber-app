@@ -619,7 +619,7 @@ sealed partial class Agenda : Window
         UpdateClock();
         window.Present();
     }
-    // The plan and fullscreen timer share the phase brushes. Reversing a
+    // The plan and expanded timer share the phase brushes. Reversing a
     // transition starts at the displayed color even after a control rebuild.
     readonly SolidColorBrush phaseInk = new(), phaseField = new();
     void UpdateSessionColors(bool animate)
@@ -1505,7 +1505,7 @@ sealed partial class Agenda : Window
         var sync = SettingsGroup(body);
         var summary = Text("", Design.Metadata, Muted);
         var syncTitle = Text(Design.SyncDevices);
-        var syncRow = ReadingRow(syncTitle, syncTitle, summary);
+        var syncRow = SettingRow(syncTitle, summary, 345);
         syncRow.MinHeight = Design.DesktopTarget;
         sync.Children.Add(syncRow);
         var detail = Text("", 14, Muted);

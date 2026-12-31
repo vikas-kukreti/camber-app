@@ -132,6 +132,10 @@
             await Bars("settings-scroll",208);
             await Bars("settings-scroll-second",250);
             await Resize(564,1.5);Snap("settings-large");
+            await Resize(564,2.25);
+            foreach(var y in new[]{0,440,910,1250,1700}){
+                viewport.ScrollToVerticalOffset(y);await Task.Delay(180);Snap($"settings-225-{y}");
+            }
             await Resize(1100);Settings(true);await Task.Delay(270);Snap("sync");
             var url=All(settingsBody!).OfType<TextBox>().Single();
             var original=url.Text;url.Text="unsaved";
@@ -203,13 +207,23 @@
             SetCursorPos(6,6);
             var initialRect=Box(compactParts!.Primary);
             foreach(var dest in new[]{Page.Progress,Page.Inbox,Page.Upcoming,Page.Today}){
-                Navigate(dest);await Task.Delay(160);Check(Box(compactParts!.Primary)==initialRect,"Pause anchored "+dest);
+                KeyStroke((byte)(0x31+(int)dest),true);await Task.Delay(220);
+                Check(page==dest&&!inSettings&&Box(compactParts!.Primary)==initialRect,"Pause anchored Ctrl+"+((int)dest+1));
+                Log($"Ctrl+{(int)dest+1} {page} pause={Box(compactParts!.Primary)}");
+                Snap("live-"+dest);
             }
-            Settings();await Task.Delay(160);Check(Box(compactParts!.Primary)==initialRect,"Pause anchored Settings");Escape();
+            KeyStroke(0xBC,true);await Task.Delay(200);Check(inSettings&&Box(compactParts!.Primary)==initialRect,"Pause anchored Settings");
+            Log($"Ctrl+, Settings={inSettings} pause={Box(compactParts!.Primary)}");Escape();
             await Resize(740);
-            PhaseFixture(3600);await Task.Delay(300);await Motion("paused");
+            PhaseFixture(3600);await Task.Delay(75);Snap("pause-phase");await Task.Delay(270);await Motion("paused");
             await Resize(564,1.5,620);await Motion("stacked");
             await Resize(564,2.25,650);await Motion("enlarged");
+            PhaseFixture(3600,notes:true,longNote:true);await Task.Delay(200);
+            Click(expandTimer!);travel!.Frame(.65);Snap("long-note-65");FinishTravel(true);
+            await Task.Delay(250);Snap("long-note-full");
+            ((ScrollViewer)expandedParts!.Summary!.Parent).ScrollToBottom();await Task.Delay(200);Snap("long-note-end");
+            Click(backToPlan!);travel!.Frame(.85);Snap("long-note-85");FinishTravel(false);
+            PhaseFixture(3600);
             await Resize(740);Click(settingsItem);await Task.Delay(250);Snap("settings-player");
             await Bars("settings-player-scroll",204);
             Settings(true);await Task.Delay(220);var token=All(settingsBody!).OfType<PasswordBox>().Single();token.Password="test-only";
@@ -224,7 +238,7 @@
             fixtureMotion=true;Click(expandTimer!);await Task.Delay(100);ToggleTime();await Task.Delay(110);Snap("privacy");
             Check(largeClock?.Text==""&&expandedParts?.Strip==null,"immediate privacy");
             await Task.Delay(280);Escape();await Task.Delay(390);ToggleTime();
-            PhaseFixture(1200,paused:false,rest:true);await Task.Delay(285);
+            PhaseFixture(1200,paused:false,rest:true);await Task.Delay(80);Snap("rest-phase");await Task.Delay(240);
             Click(expandTimer!);await Task.Delay(160);Snap("break-travel");await Task.Delay(365);Snap("break-expanded");
             Escape();await Task.Delay(410);PhaseFixture(1200,paused:false,count:true);await Task.Delay(340);
             Check(compactParts?.Strip==null,"count up omits strip");

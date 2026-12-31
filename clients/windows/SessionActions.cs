@@ -66,8 +66,8 @@ sealed partial class Agenda
         {
             OnArrangePlan(() =>
             {
-                    play.Width = compactPlan ? 66 : 80;
-                    play.Height = compactPlan ? 64 : 72;
+                play.Width = compactPlan ? 66 : 80;
+                play.Height = compactPlan ? 64 : 72;
                 face.Width = face.Height = compactPlan ? Design.CompactPlay : Design.FeaturedPlay;
                 triangle.LayoutTransform = compactPlan ? new ScaleTransform(.875, .875) : Transform.Identity;
             });

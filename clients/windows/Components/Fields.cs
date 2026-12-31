@@ -169,7 +169,7 @@ static partial class UI
             DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = selected, MinWidth = 130
         };
         AutomationProperties.SetName(box, title);
-        body.Children.Add(ActionRow(Text(title), PickerFrame(box)));
+        body.Children.Add(SettingRow(Text(title), PickerFrame(box), 260));
         return box;
     }
 

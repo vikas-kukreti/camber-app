@@ -125,8 +125,7 @@ sealed partial class Agenda
     void OpenSync()
     {
         if (overlay == null) { Settings(openSync: true); return; }
-        // Leave full screen without stopping the session. Settings belongs to
-        // the planner so a timer ending cannot close an in-progress token edit.
+        // Return to the planner so a timer ending cannot close a token edit.
         CollapseTimer(() => Settings(openSync: true));
     }
 

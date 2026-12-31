@@ -107,7 +107,6 @@ sealed partial class Agenda
         int minute = (int)state!["reminder"]!;
         var enabled = SettingSwitch(Design.AnytimeReminder);
         enabled.IsChecked = minute >= 0;
-        enabled.Margin = new Thickness(0, 0, 18, 0);
         ComboBox Picker(string label, int size, int index)
         {
             var box = new ComboBox
@@ -124,7 +123,8 @@ sealed partial class Agenda
         var colon = Text(" : ");
         colon.VerticalAlignment = VerticalAlignment.Center;
         var hours = Picker("Reminder hour (24-hour clock)", 24, initial / 60);
-        var row = ReadingRow(enabled, enabled, PickerFrame(hours), colon, PickerFrame(minutes));
+        var time = new StackPanel { Orientation = Orientation.Horizontal, Children = { PickerFrame(hours), colon, PickerFrame(minutes) } };
+        var row = SettingRow(enabled, time, 380);
         bool updating = false;
         async void Save(object sender, RoutedEventArgs args)
         {
