@@ -188,12 +188,14 @@ final class CalendarPull {
     struct CalendarPan: UIViewRepresentable {
         var pull: CalendarPull?
         let reduced: Bool
+        var visibleHeight: CGFloat = .infinity
         var page: ((CGFloat) -> Void)?
         @Environment(\.tabPan) private var tabPan
 
         final class Anchor: UIView, UIGestureRecognizerDelegate {
             var pull: CalendarPull?
             var reduced = false
+            var visibleHeight: CGFloat = .infinity
             var page: ((CGFloat) -> Void)?
             var tabPan: ((UIPanGestureRecognizer) -> Void)?
             private var horizontal = false
@@ -227,10 +229,12 @@ final class CalendarPull {
                     return onCalendar || (tabPan != nil && abs(velocity.x) > 1.35 * abs(velocity.y))
                 }
                 guard let pull, scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 else { return false }
-                // Let short windows scroll to the final week rather than
-                // intercepting every upward swipe as a request to collapse.
-                if velocity.y < 0 && pull.expanded && convert(bounds, to: scroll).maxY > scroll.bounds.maxY - scroll.adjustedContentInset.bottom {
-                    return false
+                // The native scroll view extends under the player. Check the
+                // measured space between bars too, so a short month viewport
+                // can scroll all the way to its last row.
+                if velocity.y < 0 && pull.expanded {
+                    let bottom = scroll.bounds.maxY - scroll.adjustedContentInset.bottom
+                    if bounds.height > visibleHeight || convert(bounds, to: scroll).maxY > bottom { return false }
                 }
                 if pull.moving { return true }
                 return velocity.y > 0 ? !pull.expanded : pull.expanded
@@ -273,6 +277,7 @@ final class CalendarPull {
         func updateUIView(_ view: Anchor, context: Context) {
             view.pull = pull
             view.reduced = reduced
+            view.visibleHeight = visibleHeight
             view.page = page
             view.tabPan = tabPan
         }

@@ -50,6 +50,11 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 25)
         self.assertEqual(self.spec["palette"]["canvas"], ["#FFFFFF", "#000000"])
 
+    def test_desktop_toolbar_type(self):
+        sizes = self.spec["metrics"]
+        self.assertEqual((sizes["desktopHeadingSize"], sizes["metadata"]), (24, 14))
+        self.assertLess(sizes["desktopHeadingSize"], sizes["pageTitle"])
+
     def test_immersive_timer_positions(self):
         focus = self.spec["focus"]
         self.assertEqual(focus["immersiveShiftSeconds"], 60)

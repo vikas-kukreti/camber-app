@@ -112,6 +112,15 @@ final class FocusShortcutTests: XCTestCase {
         center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -155)))
     }
 
+    private func monthLabels(containing anchor: Date) -> [String] {
+        let calendar = Calendar.current
+        let beginning = calendar.dateInterval(of: .month, for: anchor)!.start
+        let first = calendar.dateInterval(of: .weekOfYear, for: beginning)!.start
+        return (0..<42).map { offset in
+            calendar.date(byAdding: .day, value: offset, to: first)!.formatted(date: .complete, time: .omitted)
+        }
+    }
+
     @MainActor
     private func checkExpandedActions(_ app: XCUIApplication, stage: String, paused: Bool) {
         let viewport = app.scrollViews.matching(NSPredicate(format: "isEnabled == YES")).firstMatch
@@ -538,11 +547,7 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertFalse(app.buttons["Next week"].exists)
             XCTAssertFalse(app.buttons["All upcoming"].exists)
             XCTAssertTrue(app.textFields["Add to tomorrow"].exists)
-            let beginning = calendar.dateInterval(of: .month, for: anchor)!.start
-            let first = calendar.dateInterval(of: .weekOfYear, for: beginning)!.start
-            let names = (0..<42).map { offset in
-                calendar.date(byAdding: .day, value: offset, to: first)!.formatted(date: .complete, time: .omitted)
-            }
+            let names = monthLabels(containing: anchor)
             let days = app.buttons.matching(NSPredicate(format: "label IN %@", names as NSArray))
             XCTAssertEqual(days.count, 42)
             XCTAssertEqual(days.matching(NSPredicate(format: "isSelected == YES")).count, 0)
@@ -690,6 +695,65 @@ final class FocusShortcutTests: XCTestCase {
     }
 
     @MainActor
+    private func checkLastWeekAbovePlayer(_ app: XCUIApplication, prefix: String, readout: XCUIElementQuery) {
+        let paused = readout.firstMatch.label
+        let resume = button(app, "Resume").frame
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
+        let labels = monthLabels(containing: tomorrow)
+        let last = labels.last!
+        button(app, "Choose date").tap()
+        _ = button(app, "Next month")
+        let viewport = app.scrollViews.matching(NSPredicate(format: "isEnabled == YES")).firstMatch.frame
+        XCTAssertEqual(viewport.width, 320, accuracy: 1)
+        XCTAssertEqual(viewport.height, 568, accuracy: 1)
+        let top = button(app, "Search open tasks").frame.maxY + 12
+        let bottom = readout.firstMatch.frame.minY - 7 - 16
+        let cells = app.buttons.matching(NSPredicate(format: "label IN %@", labels as NSArray))
+        XCTAssertEqual(cells.count, 42)
+        let finalCell = app.buttons[last]
+        XCTAssertGreaterThan(finalCell.frame.maxY, bottom)
+        capture(app, "\(prefix)-09-picker-month")
+
+        // Keep the drag entirely between the fixed controls; a swipe starting
+        // near the bottom of the scroll view would lift the player instead.
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+        let start = edge.withOffset(CGVector(dx: 0, dy: bottom - app.frame.minY))
+        let end = edge.withOffset(CGVector(dx: 0, dy: top - app.frame.minY))
+        for _ in 0..<3 {
+            start.press(forDuration: 0.05, thenDragTo: end)
+            XCTAssertEqual(cells.count, 42, "Scrolling must leave the month expanded")
+            if finalCell.isHittable && finalCell.frame.maxY <= bottom { break }
+        }
+        let target = button(app, last, fits: { $0.minY >= top && $0.maxY <= bottom })
+        for name in labels.suffix(7) {
+            let cell = app.buttons[name]
+            XCTAssertTrue(cell.isHittable)
+            XCTAssertEqual(cell.frame.midY, target.frame.midY, accuracy: 1)
+        }
+        XCTAssertEqual(readout.firstMatch.label, paused)
+        XCTAssertEqual(button(app, "Resume").frame, resume)
+        capture(app, "\(prefix)-09-picker-last-week")
+        target.tap()
+
+        let back = button(app, "All upcoming")
+        let date = app.staticTexts[last]
+        XCTAssertTrue(date.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons[last].isSelected)
+        XCTAssertTrue(app.buttons["Next week"].exists)
+        XCTAssertGreaterThanOrEqual(back.frame.minY, button(app, "Search open tasks").frame.maxY)
+        XCTAssertGreaterThanOrEqual(date.frame.minY, back.frame.maxY - 1)
+        XCTAssertLessThanOrEqual(date.frame.maxY, readout.firstMatch.frame.minY - 7 - 16)
+        XCTAssertEqual(readout.firstMatch.label, paused)
+        XCTAssertEqual(button(app, "Resume").frame, resume)
+        XCTAssertFalse(app.buttons["Back to plan"].exists)
+        capture(app, "\(prefix)-09-last-week-selected")
+        back.tap()
+        _ = button(app, "Choose date")
+        XCTAssertFalse(app.buttons["Next week"].exists)
+        XCTAssertEqual(readout.firstMatch.label, paused)
+    }
+
+    @MainActor
     private func checkFiveMinuteCaption(_ app: XCUIApplication, paused: Bool) -> CGFloat {
         let elements = app.descendants(matching: .any)
         let projection = elements.matching(NSPredicate(format: "label BEGINSWITH '5 min break at '"))
@@ -799,6 +863,7 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(readout.count, 1)
             checkCompactNavigation(app, prefix: prefix, readout: readout)
             checkCompactUpcomingClearance(app, prefix: prefix, readout: readout)
+            checkLastWeekAbovePlayer(app, prefix: prefix, readout: readout)
             guard let compact = settledTarget(readout) else {
                 captureFailure(app, "\(prefix)-09-blocked-readout")
                 XCTFail("Compact readout is not hittable")
