@@ -297,10 +297,14 @@ def cancel_back(label, axis, name, direction=1, *, stationary=()):
         # and the first MOVE can exceed System UI's gesture recognition window.
         try:
             shell("""cmd input motionevent DOWN 1 950
-                for x in 72 108 144 180 216 252 288 324 360 396 432 468 504; do
+                for x in 72 108 144 180 216 252 288 324 360 396 432 468; do
                     cmd input motionevent MOVE "$x" 950
                 done""")
-            time.sleep(.45)
+            # System UI may defer the callback until an in-flight window
+            # transition settles. Keep the drag moving through that handoff.
+            time.sleep(.25)
+            shell("cmd", "input", "motionevent", "MOVE", 504, 950)
+            time.sleep(.2)
             during = find(label)
             moved = (during[axis] - before[axis]) * direction > 10
             print("Back progress:", label, before, during, flush=True)
