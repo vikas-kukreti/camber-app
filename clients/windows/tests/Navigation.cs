@@ -43,6 +43,35 @@ foreach (var (width, sidebar, gutter, player) in new[]
     Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter, 200) == player, $"Player at {width}");
 }
 Check(WorkspaceLayout.TransportTarget - 6 == Design.DesktopTarget, "44-unit circular player controls");
+// Face widths exclude the two 3-unit hit gutters. Exercise both the normal
+// pair and the tightly fitted Resume and Finish task at enlarged text sizes.
+foreach (var (expanded, label) in new[] { (168d, 40d), (168, 71), (168, 81), (176, 106), (178, 123), (236, 159.5) })
+{
+    const double compact = Design.DesktopTarget, padding = 14, icon = 21, gap = 6;
+    double required = icon + gap + label + 2 * padding;
+    var opening = new (double Icon, double Opacity)[1001];
+    for (int step = 0; step <= 1000; step++)
+    {
+        double fraction = step / 1000d;
+        double width = compact + (expanded - compact) * TransportMotion.Growth(fraction);
+        var motion = opening[step] = TransportMotion.Reveal(fraction, compact, expanded, required);
+        Check(width >= required || motion == (0, 0), "Center the icon until the padded group fits");
+        if (motion.Opacity > 0)
+        {
+            double left = (width - icon - gap - label) / 2;
+            Check(motion.Icon == 1 && left >= padding && left + icon + gap + label <= width - padding,
+                "Every visible verb has the complete gap and both insets");
+        }
+        if (step == 0) continue;
+        var previous = opening[step - 1];
+        Check(motion.Icon - previous.Icon is >= 0 and < .01 && motion.Opacity - previous.Opacity is >= 0 and < .01,
+            "Glyph travel and verb fade stay continuous");
+    }
+    Check(opening[0] == (0, 0) && opening[^1] == (1, 1), "Transport reaches both native layouts");
+    for (int step = 1000; step >= 0; step--)
+        Check(TransportMotion.Reveal(step / 1000d, compact, expanded, required) == opening[step],
+            "Collapsing retraces the same frames");
+}
 Check(WorkspaceLayout.PlayerAt(452, 262) == PlayerLayout.Compact &&
     WorkspaceLayout.PlayerAt(452, 263) == PlayerLayout.Stacked, "Wrap only when enlarged text needs the space");
 Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,

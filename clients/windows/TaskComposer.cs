@@ -36,6 +36,8 @@ sealed partial class Agenda
     readonly TextBox captureTime = new(), captureMinutes = new(), captureNotes = new(), captureSteps = new();
     readonly TextBlock captureSchedule = Text("", Design.Metadata, Muted);
     readonly TextBlock captureError = Text("", Design.Metadata, Danger);
+    readonly Dictionary<Control, StackPanel> captureFields = new();
+    Control? invalidField;
     readonly Dictionary<CaptureOption, (ComposerChip Chip, StackPanel Panel)> captureOptions = new();
     readonly Dictionary<int, ComposerChip> minuteChips = new();
     readonly Dictionary<string, ComposerChip> dayChips = new();
@@ -44,7 +46,8 @@ sealed partial class Agenda
     string captureDay = "";
     Draft emptyDraft = new(null);
     JsonNode? parsedCapture;
-    bool loadingCapture, manualSchedule, adding, invalidCaptureDate;
+    bool loadingCapture, manualSchedule, adding;
+    string? invalidCaptureDate;
 
     void BuildCapture()
     {
@@ -69,11 +72,22 @@ sealed partial class Agenda
         var radius = new CornerRadius(20);
         captureCard.Children.Add(new Border { CornerRadius = radius, Background = ComposerPaper,
             Effect = new DropShadowEffect { Direction = 270, ShadowDepth = 12, BlurRadius = 36, Opacity = .12 } });
-        var form = new StackPanel { Margin = new Thickness(19, 12, 12, 10) };
+        // Keep the title and submit target stationary while the fields scroll,
+        // including when an inline error introduces a vertical scrollbar.
+        var heading = ComposerTitle(captureTitle, () => QuickAdd(false));
+        heading.Margin = new Thickness(19, 12, 12, 0);
+        var form = new StackPanel { Margin = new Thickness(19, 0, 12, 10) };
         captureScroll.Content = form;
         captureCard.Children.Add(new Border { Background = ComposerPaper, BorderBrush = Edge, BorderThickness = new Thickness(1),
-            CornerRadius = radius, Child = captureScroll });
-        form.Children.Add(ComposerTitle(captureTitle, () => QuickAdd(false)));
+            CornerRadius = radius, Child = ReadingColumn(captureScroll, heading, captureScroll) });
+        AutomationProperties.SetAutomationId(captureError, "composerError");
+        AutomationProperties.SetLiveSetting(captureError, AutomationLiveSetting.Assertive);
+        captureError.Visibility = Visibility.Collapsed;
+        captureError.Margin = new Thickness(0, 5, 0, 0);
+        captureFields[captureTitle] = new StackPanel { Children = { captureError } };
+        form.Children.Add(captureFields[captureTitle]);
+        StackPanel Input(string name, Control field, string? hint = null, int lines = 1) =>
+            captureFields[field] = ComposerField(name, field, hint, lines);
         var options = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
         form.Children.Add(options);
         captureSchedule.Visibility = Visibility.Collapsed;
@@ -81,9 +95,6 @@ sealed partial class Agenda
         AutomationProperties.SetAutomationId(captureSchedule, "composerSchedule");
         AutomationProperties.SetLiveSetting(captureSchedule, AutomationLiveSetting.Polite);
         form.Children.Add(captureSchedule);
-        AutomationProperties.SetLiveSetting(captureError, AutomationLiveSetting.Assertive);
-        captureError.Visibility = Visibility.Collapsed;
-        form.Children.Add(captureError);
         StackPanel Option(CaptureOption option, string icon)
         {
             var chip = new ComposerChip(option.ToString(), () => SetOption(activeOption == option ? null : option), icon);
@@ -103,9 +114,9 @@ sealed partial class Agenda
         {
             var chip = new ComposerChip(label, () =>
             {
-                invalidCaptureDate = false;
+                invalidCaptureDate = null;
                 capturePicker.SelectedDate = label == Design.Inbox ? null : DateTime.Today.AddDays(label == "Today" ? 0 : 1);
-                ChangeSchedule();
+                ChangeSchedule(capturePicker);
             });
             dayChips.Add(label, chip);
             days.Children.Add(chip);
@@ -114,9 +125,9 @@ sealed partial class Agenda
         captureRepeat.ItemsSource = RepeatRules.Select(rule => new { Value = rule, Label = rule == "none" ? "Never" : RepeatName(rule) });
         captureRepeat.DisplayMemberPath = "Label";
         captureRepeat.SelectedValuePath = "Value";
-        var date = ComposerField("Date", capturePicker);
-        var time = ComposerField("Time", captureTime, "HH:mm");
-        var repeat = ComposerField("Repeat", captureRepeat);
+        var date = Input("Date", capturePicker);
+        var time = Input("Time", captureTime, "HH:mm");
+        var repeat = Input("Repeat", captureRepeat);
         var fields = new WrapPanel { Margin = new Thickness(0, 0, -Design.ControlGap, -Design.ControlGap),
             Children = { date, time, repeat } };
         foreach (FrameworkElement field in fields.Children) field.Margin = new Thickness(0, 0, Design.ControlGap, Design.ControlGap);
@@ -134,7 +145,7 @@ sealed partial class Agenda
             var chip = new ComposerChip(value == 0 ? "None" : $"{value}m", () =>
             {
                 captureMinutes.Text = value == 0 ? "" : value.ToString();
-                ChangeSchedule();
+                ChangeSchedule(captureMinutes);
                 SetOption(null);
                 captureTitle.Focus();
             });
@@ -142,11 +153,11 @@ sealed partial class Agenda
             presets.Children.Add(chip);
         }
         estimates.Children.Add(presets);
-        estimates.Children.Add(ComposerField("Custom minutes", captureMinutes, "1–1,440"));
-        var notes = ComposerField("Notes", captureNotes, lines: 2);
+        estimates.Children.Add(Input("Custom minutes", captureMinutes, "1–1,440"));
+        var notes = Input("Notes", captureNotes, lines: 2);
         notes.Margin = days.Margin;
         details.Children.Add(notes);
-        details.Children.Add(ComposerField("Subtasks", captureSteps, "One step per line", 3));
+        details.Children.Add(Input("Subtasks", captureSteps, "One step per line", 3));
         foreach (var (field, id) in new (Control, string)[] { (captureTitle, "Title"), (capturePicker, "Day"),
             (captureTime, "Time"), (captureRepeat, "Repeat"), (captureMinutes, "Minutes"),
             (captureNotes, "Notes"), (captureSteps, "Subtasks") })
@@ -156,17 +167,17 @@ sealed partial class Agenda
         {
             if (loadingCapture) return;
             if (!manualSchedule) ParseSchedule();
-            CaptureChanged();
+            CaptureChanged(captureTitle);
         };
-        captureNotes.TextChanged += (_, _) => CaptureChanged();
-        captureSteps.TextChanged += (_, _) => CaptureChanged();
-        captureMinutes.TextChanged += (_, _) => ChangeSchedule();
-        captureTime.TextChanged += (_, _) => ChangeSchedule();
-        captureRepeat.SelectionChanged += (_, _) => ChangeSchedule();
+        captureNotes.TextChanged += (_, _) => CaptureChanged(captureNotes);
+        captureSteps.TextChanged += (_, _) => CaptureChanged(captureSteps);
+        captureMinutes.TextChanged += (_, _) => ChangeSchedule(captureMinutes);
+        captureTime.TextChanged += (_, _) => ChangeSchedule(captureTime);
+        captureRepeat.SelectionChanged += (_, _) => ChangeSchedule(captureRepeat);
         capturePicker.SelectedDateChanged += (_, _) =>
         {
             if (loadingCapture) return;
-            invalidCaptureDate = false;
+            invalidCaptureDate = null;
             if (!capturePicker.SelectedDate.HasValue)
             {
                 loadingCapture = true;
@@ -174,16 +185,15 @@ sealed partial class Agenda
                 captureTime.Clear();
                 loadingCapture = false;
             }
-            ChangeSchedule();
+            ChangeSchedule(capturePicker);
         };
         capturePicker.DateValidationError += (_, e) =>
         {
             e.ThrowException = false;
             // DatePicker restores its last valid text on focus loss. Block the
             // submit that caused the focus loss so it can't save a stale day.
-            invalidCaptureDate = true;
-            captureError.Text = "Check the date or choose Inbox.";
-            captureError.Visibility = Visibility.Visible;
+            invalidCaptureDate = e.Text;
+            ShowCaptureError(capturePicker, "Check the date or choose Inbox.");
         };
         capturePicker.Loaded += (_, _) =>
         {
@@ -306,7 +316,7 @@ sealed partial class Agenda
     {
         loadingCapture = true;
         manualSchedule = draft.Manual;
-        invalidCaptureDate = false;
+        invalidCaptureDate = null;
         parsedCapture = null;
         // Undo history belongs to a single task and destination.
         foreach (var (input, value) in new[] { (captureTitle, draft.Title), (captureTime, draft.Start),
@@ -321,7 +331,7 @@ sealed partial class Agenda
         captureRepeat.SelectedValue = draft.Repeat;
         loadingCapture = false;
         if (!manualSchedule && draft.Title.Length > 0) ParseSchedule();
-        captureError.Visibility = Visibility.Collapsed;
+        ClearCaptureError();
         SetOption(null);
     }
 
@@ -338,7 +348,7 @@ sealed partial class Agenda
         loadingCapture = false;
     }
 
-    void ChangeSchedule()
+    void ChangeSchedule(Control field)
     {
         if (loadingCapture) return;
         loadingCapture = true;
@@ -350,13 +360,13 @@ sealed partial class Agenda
         if (captureRepeat.SelectedIndex > 0 || !string.IsNullOrWhiteSpace(captureTime.Text))
             capturePicker.SelectedDate ??= DateTime.Today;
         loadingCapture = false;
-        CaptureChanged();
+        CaptureChanged(field);
     }
 
-    void CaptureChanged()
+    void CaptureChanged(Control field)
     {
         if (loadingCapture) return;
-        captureError.Visibility = Visibility.Collapsed;
+        if (field == invalidField) ClearCaptureError();
         var draft = new Draft(capturePicker.SelectedDate, captureTitle.Text, captureTime.Text,
             captureRepeat.SelectedValue?.ToString() ?? "none", captureMinutes.Text, captureNotes.Text, captureSteps.Text,
             manualSchedule);
@@ -365,13 +375,42 @@ sealed partial class Agenda
         RefreshChips();
     }
 
-    void CaptureInvalid(Control field, string message, CaptureOption? option = null)
+    void ClearCaptureError()
     {
-        SetOption(option);
+        if (invalidField == null) return;
+        AutomationProperties.SetItemStatus(invalidField, invalidField == captureTitle ? captureSchedule.Text : "");
+        invalidField = null;
+        captureError.Visibility = Visibility.Collapsed;
+        captureError.Text = "";
+    }
+
+    void ShowCaptureError(Control field, string message)
+    {
+        ClearCaptureError();
+        invalidField = field;
+        AutomationProperties.SetItemStatus(field, message);
+        var host = captureFields[field];
+        if (captureError.Parent != host)
+        {
+            ((StackPanel)captureError.Parent).Children.Remove(captureError);
+            host.Children.Add(captureError);
+        }
         captureError.Text = message;
         captureError.Visibility = Visibility.Visible;
+        if (captureError.IsVisible && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+            UIElementAutomationPeer.CreatePeerForElement(captureError)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    void CaptureInvalid(Control field, string message, CaptureOption? option = null)
+    {
+        if (activeOption != option) SetOption(option);
+        ShowCaptureError(field, message);
+        captureCard.UpdateLayout();
         field.Focus();
-        field.BringIntoView();
+        // Reveal the whole field, including its explanation. For very tall
+        // multiline editors prefer the lower edge over the caption.
+        captureFields[field].BringIntoView();
+        captureError.BringIntoView();
     }
 
     async void QuickAdd(bool again)
@@ -382,10 +421,15 @@ sealed partial class Agenda
         if (parsedCapture?["error"] is { } issue) { CaptureInvalid(captureTitle, issue.ToString()); return; }
         if (TaskContent.NameTooLong(title)) { CaptureInvalid(captureTitle, Design.ShortenTitle); return; }
         if (capturePicker.IsKeyboardFocusWithin) captureTitle.Focus();
-        if (invalidCaptureDate)
+        if (invalidCaptureDate is { } invalid)
         {
-            invalidCaptureDate = false;
+            invalidCaptureDate = null;
             CaptureInvalid(capturePicker, "Check the date or choose Inbox.", CaptureOption.Date);
+            if (capturePicker.Template?.FindName("PART_TextBox", capturePicker) is TextBox input)
+            {
+                input.Text = invalid;
+                input.SelectAll();
+            }
             return;
         }
         var date = capturePicker.SelectedDate;

@@ -283,7 +283,9 @@
             Check(captureCard.ActualWidth==504&&captureCard.ActualHeight==114,"composer size "+Box(captureCard));
             captureTitle.Text="Review the launch plan";await Task.Delay(180);
             LogComposer("typed");
+            var titleRect=Box(captureTitle);
             Click(ActionNamed("Estimate"));await Task.Delay(240);LogComposer("estimate");captureMinutes.Text="1441";QuickAdd(false);await Task.Delay(200);LogComposer("error");Check(captureMinutes.IsKeyboardFocused&&captureError.IsVisible,"invalid estimate");captureMinutes.Text="45";
+            await Task.Delay(120);LogComposer("corrected");Check(!captureError.IsVisible&&captureTitle.Text=="Review the launch plan"&&Box(captureTitle)==titleRect,"correction");
             KeyStroke(0x1B);await Task.Delay(200);Check(capturePanel.IsVisible,"Escape collapses estimate");
             Click(ActionNamed("Details"));await Task.Delay(240);captureNotes.Text="Notes for review";captureSteps.Text="Prepare agenda\r\nCheck timeline";LogComposer("details");
             KeyStroke(0x1B);await Task.Delay(200);Check(capturePanel.IsVisible,"Escape collapses details");
@@ -306,8 +308,19 @@
             captureTitle.Clear();Escape();await Task.Delay(120);
             await Resize(564,1,490);Click(addTask!);await Task.Delay(250);LogComposer("narrow");
             await Resize(564,2.25,650);await Task.Delay(140);LogComposer("enlarged");
+            captureTitle.Text="Prepare draft";Click(ActionNamed("Estimate"));await Task.Delay(140);
+            captureMinutes.Text="1500";QuickAdd(false);await Task.Delay(260);LogComposer("enlarged-error");
+            Check(captureError.IsVisible&&captureMinutes.IsKeyboardFocused&&Box(captureError).Bottom<=Box(captureCard).Bottom&&Box(captureMinutes).Top>=Box(captureCard).Top,"large error visible");
+            captureMinutes.Text="45";await Task.Delay(230);LogComposer("enlarged-corrected");
+            Check(!captureError.IsVisible&&captureMinutes.IsKeyboardFocused&&captureTitle.Text=="Prepare draft","large correction");
+            Escape();await Task.Delay(160);
             Click(ActionNamed("Details"));await Task.Delay(240);LogComposer("enlarged-details");
-            KeyStroke(0x1B);await Task.Delay(150);KeyStroke(0x1B);await Task.Delay(220);await Resize(1100);
+            captureSteps.Focus();captureSteps.Text=string.Join("\r\n",Enumerable.Range(1,9).Select(i=>"Step "+i));
+            captureSteps.CaretIndex=captureSteps.Text.Length;captureSteps.ScrollToEnd();captureScroll.ScrollToEnd();await Task.Delay(290);
+            LogComposer("enlarged-last");Check(Box(captureSteps).Bottom<=Box(captureCard).Bottom&&captureSteps.IsKeyboardFocused,"last subtask");
+            KeyStroke(0x0D,true);await Task.Delay(510);
+            Check(!capturePanel.IsVisible&&state!["tasks"]!.AsArray().OfType<JsonNode>().Any(t=>t["title"]!.ToString()=="Prepare draft"&&t["subtasks"]!.AsArray().Count==9),"large Ctrl+Enter submit");
+            DismissNotice();await Resize(1100);
 
             KeyStroke(0x4B,true);await Task.Delay(245);
             Check(capturePanel.IsVisible&&captureTitle.IsKeyboardFocused,"Ctrl+K focuses capture");
@@ -363,8 +376,11 @@
                 await Task.Delay(390);Snap(key+"-returned");
                 Check(overlay==null&&expandTimer!.IsKeyboardFocused,"restore expand focus");
                 Click(expandTimer!);
-                foreach(double fraction in new[]{.04,.12,.25,.38,.5,.75,.94}){
-                    travel!.Frame(fraction);Snap($"{key}-{(int)(fraction*100):00}");
+                foreach(int percent in new[]{4,12,25,38,50,60,66,70,75,80,85,88,90,92,94,96,98,99}){
+                    travel!.Frame(percent/100d);Snap($"{key}-{percent:00}");
+                }
+                foreach(int percent in new[]{98,94,90,85,75,66,50}){
+                    travel!.Frame(percent/100d);Snap($"{key}-return-{percent:00}");
                 }
                 FinishTravel(false);
             }
