@@ -137,6 +137,11 @@ struct LeaveOffNote: View {
     @State private var saving = false
     @State private var error = ""
     @FocusState private var typing: Bool
+    #if os(iOS)
+    @State private var viewportHeight: CGFloat = 0
+    @State private var captionHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     private var active: Bool { store.plan.session?.id == session.id }
@@ -154,16 +159,16 @@ struct LeaveOffNote: View {
     }
 
     var body: some View {
-        let header = HStack {
-            Text(task.resumeNoteAction).font(Design.summaryHeading)
-            Spacer()
-            Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
-        }
+        let heading = Text(task.resumeNoteAction).font(Design.summaryHeading).accessibilityAddTraits(.isHeader)
+        let cancel = Button("Cancel") { dismiss() }.formAction().keyboardShortcut(.cancelAction)
+        let header = HStack { heading; Spacer(); cancel }
+        let saveAndEnd = Button("Save & end session") { save(end: true) }.formAction()
+        let saveOnly = Button("Save") { save(end: false) }.formAction(primary: true)
+            .keyboardShortcut(.return, modifiers: .command)
         let actions = HStack {
-            if active { Button("Save & end session") { save(end: true) }.formAction() }
-            Spacer()
-            Button("Save") { save(end: false) }.formAction(primary: true)
-                .keyboardShortcut(.return, modifiers: .command)
+            if active { saveAndEnd }
+            Spacer(minLength: Design.controlGap)
+            saveOnly.fixedSize()
         }
         let field = TextEditor(text: $note).scrollContentBackground(.hidden).font(.body)
             .padding(8).fieldSurface(scheme)
@@ -171,15 +176,42 @@ struct LeaveOffNote: View {
         let title = Text(task.title).font(Design.actionLabel).lineLimit(2).foregroundStyle(Design.muted(scheme))
         Group {
             #if os(iOS)
-                ScrollSheet(spacing: 12) {
-                    header
-                } footer: {
-                    actions
-                } content: {
-                    VStack(alignment: .leading, spacing: 12) {
-                        title
-                        field.frame(minHeight: 136).contentMargins(.vertical, 0)
-                        if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                GeometryReader { safe in
+                    let inlineHeading = typeSize.isAccessibilitySize && safe.size.height < 6 * Design.mobileTarget
+                    let available = viewportHeight - captionHeight - 12
+                    let editorHeight = max(min(96, max(80, viewportHeight)), available)
+                    ScrollViewReader { reader in
+                        ScrollSheet(spacing: 12, viewportHeight: $viewportHeight, allowsScrollingHeader: true) {
+                            if inlineHeading { HStack { Spacer(); cancel } }
+                            else { header }
+                        } footer: {
+                            ViewThatFits(in: .horizontal) {
+                                actions
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    if active { saveAndEnd }
+                                    saveOnly
+                                }.frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                        } content: {
+                            VStack(alignment: .leading, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    if inlineHeading { heading }
+                                    title
+                                    if !error.isEmpty { Text(error).foregroundStyle(Design.danger(scheme)) }
+                                }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionHeight = $0 }
+                                // Let the native text view scroll its caret within the
+                                // space left by the task caption and measured controls.
+                                field.frame(height: editorHeight)
+                                    .contentMargins(.vertical, 0)
+                                    .scrollDismissesKeyboard(.never)
+                                    .id("note.entry")
+                            }
+                        }
+                        .onChange(of: typing ? available : 0) { _, room in
+                            if typing, viewportHeight > 0, room < editorHeight {
+                                reader.scrollTo("note.entry", anchor: .bottom)
+                            }
+                        }
                     }
                 }
             #else
@@ -196,7 +228,7 @@ struct LeaveOffNote: View {
             #if os(macOS)
                 .frame(width: 440, height: 300)
             #else
-                .presentationDetents([.medium, .large])
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
             #endif
     }
 }
