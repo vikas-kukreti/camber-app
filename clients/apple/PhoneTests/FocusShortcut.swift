@@ -79,6 +79,7 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertLessThanOrEqual(plus.maxX, text.minX + 1)
         XCTAssertEqual(plus.width, 48, accuracy: 1)
         XCTAssertEqual(plus.height, 48, accuracy: 1)
+        XCTAssertEqual(plus.midX - entry.minX, 28, accuracy: 1)
         XCTAssertLessThanOrEqual(abs(plus.midX - app.frame.midX) + plus.width / 2, 161)
         return entry
     }
@@ -99,7 +100,7 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(frame.height, 48, accuracy: 1)
             XCTAssertLessThanOrEqual(abs(frame.midX - center) + frame.width / 2, 161)
         }
-        XCTAssertLessThanOrEqual(entry.maxX, start.minX)
+        XCTAssertEqual(start.minX - entry.maxX, 8, accuracy: 1)
         XCTAssertEqual(start.maxX, duration.minX, accuracy: 1)
         XCTAssertEqual(start.midY, duration.midY, accuracy: 1)
         XCTAssertEqual(entry.midY, start.midY, accuracy: 1)
@@ -367,8 +368,9 @@ final class FocusShortcutTests: XCTestCase {
         checkToday("02-added")
         let plus = button(app, "Add task with details")
         XCTAssertEqual(complete.frame.midX, plus.frame.midX, accuracy: 1)
-        let play = button(app, "Start \(title)")
-        XCTAssertEqual(plus.frame.midX + play.frame.midX, 2 * app.frame.midX - 4, accuracy: 1)
+        let play = app.buttons["Start \(title)"].frame
+        XCTAssertEqual(play.midX, app.frame.midX + 160 - 18 - 32, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(min(play.width, play.height), 47)
         complete.tap()
         let undo = button(app, "Undo", timeout: 10)
         XCTAssertGreaterThanOrEqual(undo.frame.height, 47)

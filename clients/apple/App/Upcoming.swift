@@ -88,7 +88,9 @@ struct UpcomingList: View {
     let open: (Date) -> Void
     let edit: (Item) -> Void
     var session: Session?
+    #if os(macOS)
     @State private var opened: String?
+    #endif
     @FocusState private var keyboardFocus: String?
     @AccessibilityFocusState private var voiceFocus: String?
     @Environment(\.colorScheme) private var scheme
@@ -155,13 +157,6 @@ struct UpcomingList: View {
             #if FOCUS_SMOKE_TEST
             .onChange(of: keyboardFocus, initial: true) { _, id in ClockRenderProbe.groupFocus = id }
             #endif
-            #else
-            .onChange(of: visible) { _, showing in
-                guard showing, let opened else { return }
-                keyboardFocus = opened
-                voiceFocus = opened
-                self.opened = nil
-            }
             #endif
         }
     }
@@ -181,7 +176,9 @@ struct UpcomingList: View {
     }
 
     private func openGroup(_ date: Date) {
+        #if os(macOS)
         opened = date.day
+        #endif
         open(date)
     }
 
