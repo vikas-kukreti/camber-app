@@ -190,6 +190,22 @@ struct DetailRow<Content: View, Trailing: View>: View {
     }
 }
 
+// Draw into the existing gap without sizing the row or its hit region.
+struct TaskSeparator: View {
+    var titleInset: CGFloat = Design.groupInset
+    var gap: CGFloat = Design.rowGap
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle().fill(Design.taskSeparator(scheme), style: FillStyle(antialiased: false))
+            .frame(height: 1 / displayScale)
+            .padding(.leading, titleInset).padding(.trailing, Design.groupInset)
+            .offset(y: gap / 2)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 // Keep the original contours for interaction feedback and Up next.
 struct GroupedRowSurface: ViewModifier {
     let first: Bool
@@ -199,7 +215,6 @@ struct GroupedRowSurface: ViewModifier {
     var selected = false
     var featured = false
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
         let top = featured ? Design.bannerRadius : first ? Design.rowOuter : Design.rowInner
@@ -215,14 +230,7 @@ struct GroupedRowSurface: ViewModifier {
                 if selected { shape.strokeBorder(accent, lineWidth: 2).allowsHitTesting(false) }
             }
             .overlay(alignment: .bottom) {
-                if !featured && !last {
-                    // Draw into the existing gap without sizing the row or its hit region.
-                    Rectangle().fill(Design.taskSeparator(scheme), style: FillStyle(antialiased: false))
-                        .frame(height: 1 / displayScale)
-                        .padding(.leading, titleInset).padding(.trailing, Design.groupInset)
-                        .offset(y: Design.rowGap / 2)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
+                if !featured && !last { TaskSeparator(titleInset: titleInset) }
             }
     }
 }

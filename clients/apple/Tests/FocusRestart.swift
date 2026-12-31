@@ -105,8 +105,12 @@
         static var fullNote = CGRect.zero
         static var fullStep = CGRect.zero
         static var fullDetail = CGRect.zero
+        static var fullDigits = CGRect.zero
+        static var fullBreakHint = CGRect.zero
         static var fullPhase = ""
         static var fullActions = CGRect.zero
+        static var secondaryLabels = [String: CGRect]()
+        static var secondaryTargets = [String: CGRect]()
         static let requestSidebarFocus = PassthroughSubject<String?, Never>()
         static let previewSidebarHover = PassthroughSubject<String?, Never>()
         static var sidebarFocus: String?
@@ -465,12 +469,25 @@
         precondition(free.immersiveAccessibilityValue(seconds: nil) == "Focusing")
     }
 
-    private func checkFocusOptions() {
+    @MainActor private func checkFocusOptions() {
         checkImmersiveAccessibility()
         checkWeekReport()
+        // With real endpoints installed, Reduce Motion must still skip the
+        // display link, including when finishing an interactive gesture.
+        let motion = PlayerMotion()
+        motion.canvas = CGRect(x: 0, y: 0, width: 560, height: 512)
+        motion.compact = CGRect(x: 96, y: 400, width: 448, height: 96)
+        for open in [true, false] {
+            motion.begin("reduced", reduced: true)
+            precondition(!motion.moving && motion.showingExpanded != open)
+            let landed = motion.finish(up: open ? 180 : -180, velocity: 0, open: !open, reduced: true)
+            precondition(landed == open && motion.showingExpanded == open && motion.fraction == (open ? 1 : 0))
+            precondition(!motion.moving && motion.tracking == nil && motion.acceptsControls)
+        }
+        precondition(Design.timerPhaseMotion(reduced: true) == nil)
         // Check all intermediate positions, including a verb that requires
         // the entire width and the separate-line layout at enlarged type.
-        for (required, expanded, stacked) in [(105, 195, false), (162, 195, false), (209, 209, false), (209, 400, true)] {
+        for (required, expanded, stacked) in [(105, 195, false), (162, 231, false), (209, 209, false), (209, 400, true)] {
             var last = CGFloat.zero
             for frame in 0...200 {
                 let p = CGFloat(frame) / 200
@@ -2332,6 +2349,24 @@
             store.displayFixtureSession(longHour)
             expanded.wrappedValue = true
             await capturePlan("expanded-enlarged-hour", .darkAqua, settle: 460)
+            func checkSecondaryActions(_ noteAction: String, stacked: Bool = false) {
+                let targets = ClockRenderProbe.secondaryTargets
+                let group = ClockRenderProbe.fullActions.insetBy(dx: -1, dy: -1)
+                for name in [noteAction, Design.endSession] {
+                    guard let target = targets[name], let label = ClockRenderProbe.secondaryLabels[name] else {
+                        preconditionFailure("Missing secondary timer action: \(name)")
+                    }
+                    let left = label.minX - target.minX, right = target.maxX - label.maxX
+                    print("Expanded action:", name, "target:", target, "label:", label, "insets:", left, right)
+                    precondition(!label.isEmpty && left >= 12 && right >= 12)
+                    precondition(target.height >= Design.desktopTarget && group.contains(target))
+                    precondition(target.minX >= Design.mobileGutter && target.maxX <= window.frame.width - Design.mobileGutter)
+                    precondition(target.insetBy(dx: 0, dy: -1).contains(label))
+                }
+                let note = targets[noteAction]!, end = targets[Design.endSession]!
+                precondition(stacked ? note.maxY < end.minY : note.maxX < end.minX && abs(note.midY - end.midY) <= 1)
+            }
+            checkSecondaryActions(Design.addResumeNote)
             let full = ClockRenderProbe.fullActions
             print("Enlarged hour:", ClockRenderProbe.fullTitle, "controls:", full)
             precondition(ClockRenderProbe.fullTitle.height > 0 && ClockRenderProbe.fullTitle.maxY < full.minY)
@@ -2349,14 +2384,17 @@
             await capturePlan("expanded-enlarged-note", .aqua, settle: 420)
             let note = ClockRenderProbe.fullNote
             let pinned = ClockRenderProbe.fullActions
-            func checkPinnedViewport() -> CGFloat {
+            func checkPinnedViewport(_ actions: CGRect) -> CGFloat {
                 guard let scroll = scrollView(in: window) else { preconditionFailure("Missing expanded note scroll view") }
                 let edge = window.frame.height - scroll.convert(scroll.bounds, to: nil).minY
-                print("Expanded note viewport ends at", edge, "actions start at", pinned.minY)
-                precondition(edge <= pinned.minY - 15 && edge > Design.desktopTarget * 3)
+                print("Expanded note viewport ends at", edge, "actions start at", actions.minY)
+                precondition(edge <= actions.minY - 15 && edge > Design.desktopTarget * 3)
+                precondition(actions.maxY <= window.frame.height - 15)
                 return edge
             }
-            let edge = checkPinnedViewport()
+            checkSecondaryActions(Design.editResumeNote)
+            let secondary = ClockRenderProbe.secondaryTargets
+            let edge = checkPinnedViewport(pinned)
             print("Resume note:", note, "step:", ClockRenderProbe.fullStep, "controls:", pinned)
             precondition(note.height > 6 * standardPhase.height && note.minY >= ClockRenderProbe.fullTitle.maxY)
             precondition(pinned.height >= 2 * Design.desktopTarget && pinned.maxY <= window.frame.height)
@@ -2364,8 +2402,8 @@
             await capturePlan("expanded-enlarged-note-middle", .aqua, settle: 220)
             let middle = ClockRenderProbe.fullNote
             precondition(middle.minY < note.minY && middle.height == note.height)
-            precondition(checkPinnedViewport() == edge && middle.maxY < edge && ClockRenderProbe.fullStep.maxY < edge)
-            precondition(ClockRenderProbe.fullActions == pinned)
+            precondition(checkPinnedViewport(pinned) == edge && middle.maxY < edge && ClockRenderProbe.fullStep.maxY < edge)
+            precondition(ClockRenderProbe.fullActions == pinned && ClockRenderProbe.secondaryTargets == secondary)
             precondition(scrollBy(1000))
             await capturePlan("expanded-enlarged-note-end", .darkAqua, settle: 280)
             let step = ClockRenderProbe.fullStep
@@ -2373,8 +2411,32 @@
             precondition(ClockRenderProbe.fullNote.minY < note.minY && ClockRenderProbe.fullNote.maxY <= step.minY)
             precondition(step.height >= Design.desktopTarget && step.minY >= Design.desktopTarget && step.maxY < pinned.minY)
             let detail = ClockRenderProbe.fullDetail
-            precondition(checkPinnedViewport() == edge && detail.minY > step.maxY && detail.maxY <= edge - 12)
+            precondition(checkPinnedViewport(pinned) == edge && detail.minY > step.maxY && detail.maxY <= edge - 12)
             precondition(ClockRenderProbe.fullActions == pinned && ClockRenderProbe.draft == draft)
+            precondition(ClockRenderProbe.secondaryTargets == secondary)
+            checkSecondaryActions(Design.editResumeNote)
+            ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .accessibility5))
+            // The taller footer changes the native clip after the SwiftUI
+            // controls reflow. Scroll to the new end only after both settle.
+            await waitFor {
+                let actions = ClockRenderProbe.fullActions
+                guard actions.height > pinned.height + Design.desktopTarget,
+                      let scroll = scrollView(in: window) else { return false }
+                let bottom = window.frame.height - scroll.convert(scroll.bounds, to: nil).minY
+                guard bottom <= actions.minY - 15 else { return false }
+                let clip = scroll.contentView
+                let end = edgeOffset(scroll, top: false)
+                if abs(clip.bounds.minY - end.y) > 1 {
+                    clip.scroll(to: end)
+                    scroll.reflectScrolledClipView(clip)
+                    return false
+                }
+                return ClockRenderProbe.fullDetail.maxY <= bottom - 12
+            }
+            await capturePlan("expanded-enlarged-note-stacked", .darkAqua, settle: 280)
+            checkSecondaryActions(Design.editResumeNote, stacked: true)
+            let stackedEdge = checkPinnedViewport(ClockRenderProbe.fullActions)
+            precondition(ClockRenderProbe.fullDetail.maxY <= stackedEdge - 12)
             expanded.wrappedValue = false
             ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
             ClockRenderProbe.navigation.send(.draft(""))
@@ -2411,7 +2473,8 @@
                 ClockRenderProbe.navigation.send(.sidebar(count: nil, size: size))
                 await waitFor { ClockRenderProbe.sidebar?.typeSize == size }
                 let prefix = enlarged ? "lift-enlarged" : "lift-regular"
-                let fading: CGFloat = enlarged ? 0.90 : 0.76
+                // A wider destination reaches the complete-label threshold sooner.
+                let fading: CGFloat = enlarged ? 0.82 : 0.76
                 var forward = [PlayerPart: VerbReveal]()
                 for (fraction, stage) in [(CGFloat(0.5), "icons"), (fading, "verbs"), (0.99, "complete"), (fading, "reverse")] {
                     ClockRenderProbe.navigation.send(.lift(fraction))
@@ -2530,6 +2593,33 @@
                 }
                 expanded.wrappedValue = true
                 await capturePlan(name + "-expanded", .aqua, settle: 480)
+                if paused {
+                    let regularHint = ClockRenderProbe.fullBreakHint
+                    window.setContentSize(NSSize(width: 560, height: 628))
+                    ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .accessibility2))
+                    await waitFor { ClockRenderProbe.fullBreakHint.height > regularHint.height * 1.2 }
+                    await capturePlan("break-paused-expanded-enlarged", .darkAqua, settle: 280)
+                    let hint = ClockRenderProbe.fullBreakHint
+                    let clock = ClockRenderProbe.fullDigits
+                    let actions = ClockRenderProbe.fullActions
+                    print("Enlarged break: hint", hint, "clock", clock, "actions", actions)
+                    precondition(ClockRenderProbe.fullPhase == Session.breakPaused && !clock.isEmpty)
+                    precondition(ClockRenderProbe.fullTitle.maxY < hint.minY && hint.maxY < clock.minY)
+                    precondition(clock.maxY < actions.minY && actions.height >= Design.desktopTarget)
+                    let bounds = CGRect(origin: .zero, size: window.frame.size).insetBy(dx: Design.mobileGutter, dy: 0)
+                    precondition([hint, clock, actions].allSatisfy { bounds.contains($0) })
+                    var running = Session(id: rest.id, title: rest.title, task: rest.task, start: rest.start,
+                                          end: rest.end, pause: nil, resting: true, preparing: false, countdown: true, rest: 5)
+                    running.remainingFocus = rest.remainingFocus
+                    store.displayFixtureSession(running)
+                    await waitFor { ClockRenderProbe.fullPhase == Design.onBreak }
+                    await capturePlan("break-expanded-enlarged", .aqua, settle: 340)
+                    precondition(ClockRenderProbe.fullActions == actions && ClockRenderProbe.fullBreakHint == hint)
+                    precondition(abs(ClockRenderProbe.fullDigits.midX - clock.midX) <= 1 &&
+                                 abs(ClockRenderProbe.fullDigits.midY - clock.midY) <= 1)
+                    ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
+                    window.setContentSize(NSSize(width: 735, height: 628))
+                }
                 expanded.wrappedValue = false
                 if !paused {
                     await capturePlan(name, .darkAqua, settle: 480)
