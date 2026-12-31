@@ -518,6 +518,9 @@ class AgendaTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
             assertTrue(root.tree().any { it.isShown && it.contentDescription == "Complete Walk" })
             assertTrue(root.tree().any { it.isShown && it.contentDescription == "Start Walk" })
+            val actual = root.findViewWithTag<ViewGroup>("Walk")
+            assertTrue(actual.foreground is InsetDrawable)
+            assertEquals(!actual.isInTouchMode, actual.getChildAt(1).isFocused)
         }
         try {
             render(walk, read)
@@ -554,6 +557,84 @@ class AgendaTest {
             host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
             checkOpened()
         } finally {
+            host.app.view = original
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w375dp-h817dp-night-307dpi")
+    fun previewRevealsTheMatchingOpenTaskBelowTheFoldAndBackRestoresUpcoming() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { host.app.view != null && root.tree().any { it.contentDescription == "Open Upcoming" } }
+        val original = host.app.view!!
+        val previousDate = host.app.selectedDate
+        val today = LocalDate.now()
+        val due = today.plusDays(1)
+        val previewDate = due.plusDays(1)
+        fun task(id: String, title: String, day: LocalDate = due, repeat: String = "daily") =
+            JSONObject().put("id", id).put("title", title).put("day", day.toString()).put("minutes", 25)
+                .put("version", "1").put("done", false).put("repeat", repeat)
+        val tasks = JSONArray().put(task("a", "Breakfast"))
+        for (i in 1..18) tasks.put(task("between-$i", "Meeting $i", repeat = "none"))
+        tasks.put(task("z", "Walk")).put(task("past", "Read", today.minusDays(1)))
+        val frame = root.tree().filterIsInstance<PlanFrame>().single()
+        fun scroll() = frame.tree().filterIsInstance<CalendarScroll>().single()
+        fun row(id: String) = scroll().findViewWithTag<ViewGroup>(id)
+        fun bounds(view: View) = Rect().also {
+            view.getDrawingRect(it)
+            frame.offsetDescendantRectToMyCoords(view, it)
+        }
+        fun settle() = main.idleFor(Duration.ofMillis(450))
+        try {
+            val state = JSONObject(original.toString()).put("tasks", tasks)
+                .put("session", JSONObject.NULL).put("breakPrompt", JSONObject.NULL)
+            host.app.view = state
+            host.app.listener!!(state)
+            host.select(previewDate)
+            settle()
+            for (id in listOf("a", "z", "past")) {
+                ShadowUiAutomation.setAnimationScaleCompat(if (id == "z") 0f else 1f)
+                val preview = row(id)
+                assertTrue(preview.contentDescription.startsWith("View next open task:"))
+                assertTrue(preview.requestFocusFromTouch())
+                scroll().scrollTo(0, host.dp(48))
+                val sourceY = scroll().scrollY
+                assertTrue(sourceY > 0)
+                host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                settle()
+                val actual = row(id)
+                assertTrue(actual.foreground is InsetDrawable)
+                assertTrue(actual.getChildAt(0) is CompletionButton)
+                assertEquals(actual.getChildAt(1), root.findFocus())
+                val rect = bounds(actual)
+                assertTrue(rect.top >= scroll().getChildAt(0).paddingTop && rect.bottom <= frame.footerTop)
+                if (id == "past") {
+                    assertNull(scroll().strip)
+                    assertTrue(actual.tree().any { it.contentDescription == "Move to today: Read" })
+                } else {
+                    assertEquals(due, host.app.selectedDate)
+                    assertNull(row(if (id == "a") "z" else "a").foreground)
+                    if (id == "a") assertTrue(bounds(row("z")).top > frame.footerTop)
+                    else assertTrue(scroll().scrollY > 0)
+                }
+                main.idleFor(Duration.ofMillis(2600))
+                assertNull(actual.foreground)
+                assertEquals(actual.getChildAt(1), root.findFocus())
+                @Suppress("DEPRECATION")
+                host.onBackPressed()
+                settle()
+                assertEquals(previewDate, host.app.selectedDate)
+                assertEquals(sourceY, scroll().scrollY)
+                assertEquals(preview.contentDescription, row(id).contentDescription)
+            }
+        } finally {
+            ShadowUiAutomation.setAnimationScaleCompat(0f)
+            host.app.selectedDate = previousDate
             host.app.view = original
             controller.pause().stop().destroy()
         }
