@@ -82,6 +82,9 @@ Check(TaskContent.CaptureSubtasks("  Review  \r\n \r\nReply\n").SequenceEqual(
     [new Subtask("Review", false), new Subtask("Reply", false)]), "Composer preserves one unchecked step per nonempty line");
 Check(TaskContent.CaptureSubtasks(string.Concat(Enumerable.Repeat("Item\r\n", 65))).Length > TaskContent.MaxSubtasks,
     "Retain all entered steps for validation instead of truncating them");
+var steps = string.Join("\r\n", Enumerable.Range(1, TaskContent.MaxSubtasks).Select(index => $"Step {index}"));
+Check(TaskContent.CaptureSubtasks(steps)[^1] == new Subtask($"Step {TaskContent.MaxSubtasks}", false),
+    "Keep the last line of a long subtask list on submission");
 Check(ComposerSchedule.Read("", "25", "none").Preview == "", "An estimate alone keeps the resting card compact");
 var briefing = ComposerSchedule.Read("09:00", "", "daily");
 Check(briefing.Minute == 540 && briefing.Preview == "09:00 · Daily", "Preview a parsed recurring task");
@@ -97,6 +100,9 @@ Check(ComposerSchedule.Read("25:30", "", "none").InvalidTime &&
     ComposerSchedule.Read("09:00:12", "", "none").InvalidTime, "Reject invalid times and seconds that would be lost");
 foreach (var invalid in new[] { "0", "-1", "1441", "1.5", "abc" })
     Check(ComposerSchedule.Read("09:00", invalid, "none").Minutes < 0, "Block invalid estimates");
+Check(ComposerSchedule.Read("09:00", "1441", "daily").Minutes < 0 &&
+    ComposerSchedule.Read("09:00", "1440", "daily").Preview == "09:00–09:00 next day · Daily",
+    "Correct an out-of-range estimate while keeping the time and repeat");
 Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
 Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
 foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),

@@ -158,6 +158,17 @@ sealed partial class Agenda
         notes.Margin = days.Margin;
         details.Children.Add(notes);
         details.Children.Add(Input("Subtasks", captureSteps, "One step per line", 3));
+        // At either end of a multiline field, let the same wheel gesture
+        // continue through the card instead of trapping it in the text box.
+        foreach (var input in new[] { captureNotes, captureSteps })
+            input.PreviewMouseWheel += (_, e) =>
+            {
+                if (e.Delta > 0 ? input.VerticalOffset > 0 : input.VerticalOffset + input.ViewportHeight < input.ExtentHeight)
+                    return;
+                e.Handled = true;
+                captureScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+                    { RoutedEvent = Mouse.MouseWheelEvent });
+            };
         foreach (var (field, id) in new (Control, string)[] { (captureTitle, "Title"), (capturePicker, "Day"),
             (captureTime, "Time"), (captureRepeat, "Repeat"), (captureMinutes, "Minutes"),
             (captureNotes, "Notes"), (captureSteps, "Subtasks") })
@@ -306,7 +317,7 @@ sealed partial class Agenda
         if (captureSchedule.Text == preview) return;
         captureSchedule.Text = preview;
         captureSchedule.Visibility = preview.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetItemStatus(captureTitle, preview);
+        if (invalidField != captureTitle) AutomationProperties.SetItemStatus(captureTitle, preview);
         AutomationProperties.SetHelpText(captureOptions[CaptureOption.Date].Chip, preview);
         if (captureSchedule.IsVisible && AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
             UIElementAutomationPeer.CreatePeerForElement(captureSchedule)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -366,7 +377,9 @@ sealed partial class Agenda
     void CaptureChanged(Control field)
     {
         if (loadingCapture) return;
-        if (field == invalidField) ClearCaptureError();
+        if (invalidField == captureMinutes ? CurrentSchedule().Minutes >= 0 :
+            invalidField == captureTime ? !CurrentSchedule().InvalidTime : field == invalidField)
+            ClearCaptureError();
         var draft = new Draft(capturePicker.SelectedDate, captureTitle.Text, captureTime.Text,
             captureRepeat.SelectedValue?.ToString() ?? "none", captureMinutes.Text, captureNotes.Text, captureSteps.Text,
             manualSchedule);
@@ -409,8 +422,10 @@ sealed partial class Agenda
         field.Focus();
         // Reveal the whole field, including its explanation. For very tall
         // multiline editors prefer the lower edge over the caption.
-        captureFields[field].BringIntoView();
-        captureError.BringIntoView();
+        var host = captureFields[field];
+        double bottom = host.ActualHeight + Design.ControlGap;
+        double top = Math.Max(0, bottom - captureScroll.ViewportHeight);
+        host.BringIntoView(new Rect(0, top, host.ActualWidth, bottom - top));
     }
 
     async void QuickAdd(bool again)

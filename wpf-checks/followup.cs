@@ -376,10 +376,10 @@
                 await Task.Delay(390);Snap(key+"-returned");
                 Check(overlay==null&&expandTimer!.IsKeyboardFocused,"restore expand focus");
                 Click(expandTimer!);
-                foreach(int percent in new[]{4,12,25,38,50,60,66,70,75,80,85,88,90,92,94,96,98,99}){
+                foreach(int percent in new[]{4,12,25,38,50,60,66,69,70,75,80,85,88,90,92,94,96,98,99}){
                     travel!.Frame(percent/100d);Snap($"{key}-{percent:00}");
                 }
-                foreach(int percent in new[]{98,94,90,85,75,66,50}){
+                foreach(int percent in new[]{98,94,90,85,80,75,69,66,60,50}){
                     travel!.Frame(percent/100d);Snap($"{key}-return-{percent:00}");
                 }
                 FinishTravel(false);
