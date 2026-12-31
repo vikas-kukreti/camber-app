@@ -157,7 +157,8 @@ try:
     tap("Open Upcoming")
     tap(".*, Show month")
     snap("large-month")
-    shell("input","swipe",320,810,320,420,1050)
+    start_y=find("Expand timer")[1]-108
+    shell("input","swipe",320,start_y,320,start_y-390,1050)
     snap("large-scroll")
     target=find("Show dates as a list")
     assert target[3] < find("Expand timer")[1]
@@ -166,7 +167,7 @@ try:
     shell("input","keyevent","BACK")
     snap("date-list-return")
     for i in range(6):
-        shell("input","swipe",320,810,320,280,320)
+        shell("input","swipe",320,start_y,320,250,320)
         time.sleep(.5)
     snap("large-end")
     find("Expand timer")
