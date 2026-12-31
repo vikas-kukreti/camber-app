@@ -22,6 +22,9 @@ struct PlannerApp: App {
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
         @StateObject private var updates = MacUpdates()
         @State private var menuVisible = true
+        #if FOCUS_SMOKE_TEST
+        @State private var planTypeSize = DynamicTypeSize.large
+        #endif
     #endif
 
     init() {
@@ -34,6 +37,13 @@ struct PlannerApp: App {
         #if os(macOS)
             Window(appName, id: "plan") {
                 Agenda(store: store).frame(minWidth: 560, minHeight: 480)
+                    #if FOCUS_SMOKE_TEST
+                    // Agenda itself reads the environment to lay out its toolbar.
+                    .dynamicTypeSize(planTypeSize)
+                    .onReceive(ClockRenderProbe.navigation) { action in
+                        if case .sidebar(_, let size) = action { planTypeSize = size }
+                    }
+                    #endif
                     .environmentObject(updates)
                     .environmentObject(store.menuClock.window)
                     .background(PlanVisibility(clock: store.menuClock))
@@ -801,7 +811,6 @@ struct Agenda: View {
         @Environment(\.openWindow) private var openWindow
         @State private var enlargedSuggestions = false
         @State private var enlargedDuration = false
-        @State private var planTypeSize = DynamicTypeSize.large
         @State private var previewCount: Int?
     #endif
     @ObservedObject var store: Store
@@ -956,11 +965,13 @@ struct Agenda: View {
         found = nil
         returnLocation = nil
         upcoming.select(nil)
+        #if os(iOS)
         if restoreDateAction {
             restoreDateAction = false
             dateActionFocused = true
             dateActionVoiceFocus = true
         }
+        #endif
     }
 
     // Progress and search are temporary jumps. Keep the report filter, the
@@ -1148,8 +1159,9 @@ struct Agenda: View {
         #else
             workspace.tint(accent)
                 #if FOCUS_SMOKE_TEST
-                    .dynamicTypeSize(planTypeSize)
                     .onChange(of: destination, initial: true) { _, page in ClockRenderProbe.page = page }
+                    .onChange(of: focusedPage, initial: true) { _, page in ClockRenderProbe.focusedPage = page }
+                    .onChange(of: dateActionFocused, initial: true) { _, focused in ClockRenderProbe.dateActionFocused = focused }
                     .onChange(of: highlighted) { _, row in ClockRenderProbe.selectedRow = row }
                     .onChange(of: capturing, initial: true) { _, focused in ClockRenderProbe.captureFocused = focused }
                     .onChange(of: drafts.titles[captureDay]) { _, text in ClockRenderProbe.draft = text ?? "" }
@@ -1164,9 +1176,7 @@ struct Agenda: View {
                             suggestions = show
                         case .editor(let task): editing = task
                         case .enlargeDuration: enlargedDuration = true
-                        case .sidebar(let count, let size):
-                            previewCount = count
-                            planTypeSize = size
+                        case .sidebar(let count, _): previewCount = count
                         case .draft(let text):
                             drafts.titles[captureDay] = text
                             if text.isEmpty { closeCapture() } else { showCapture() }
@@ -2077,7 +2087,21 @@ struct Agenda: View {
         return IconButton(label: picker ? "Cancel" : Design.chooseDate, symbol: picker ? "xmark" : "calendar",
                           font: .system(size: 20), action: picker ? allUpcoming : chooseDate)
             .foregroundStyle(Design.ink(scheme))
+            #if os(macOS)
+            .upcomingFocus($dateActionFocused, equals: true, accent: accent, action: picker ? allUpcoming : chooseDate)
+            .task(id: !picker && restoreDateAction) {
+                // Cancel changes this button in place. All upcoming inserts it
+                // again, so request focus only once the button is mounted.
+                guard !picker, restoreDateAction else { return }
+                await Task.yield()
+                guard !Task.isCancelled, overview, !upcoming.choosingDate else { return }
+                restoreDateAction = false
+                dateActionFocused = true
+                dateActionVoiceFocus = true
+            }
+            #else
             .focused($dateActionFocused)
+            #endif
             .accessibilityFocused($dateActionVoiceFocus)
             #if os(macOS) && FOCUS_SMOKE_TEST
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
@@ -2286,6 +2310,9 @@ struct Agenda: View {
         let available = width - (backLabel == nil || stacked ? 0 : actionSize)
             - (showSyncRecovery ? actionSize : 0)
         let compactAdd = !stacked && store.plan.session == nil && available < 422
+        // Leave room for enlarged text inside the fill's two 4 pt insets.
+        // Keep the row height even on pages with only the Search button.
+        let commandHeight = max(actionSize, typeSize.desktopPointSize(Design.actionLabelSize) + 24)
         let start = store.preferredMinutes == 0 ? store.timerLabel : "Focus \(store.timerLabel)"
         return HStack(spacing: 0) {
             if !settings && destination != .progress {
@@ -2296,9 +2323,14 @@ struct Agenda: View {
                         } else {
                             Image(systemName: "plus").controlSymbol()
                             Text(Design.addTask)
+                                #if FOCUS_SMOKE_TEST
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("desktopHeader")) } action: {
+                                    ClockRenderProbe.addLabel = $0
+                                }
+                                #endif
                         }
                     }.fixedSize().padding(.horizontal, compactAdd ? 0 : available < 480 ? 8 : 12)
-                        .frame(minWidth: Design.desktopTarget, minHeight: Design.desktopTarget)
+                        .frame(minWidth: Design.desktopTarget, minHeight: commandHeight)
                         .foregroundStyle(Design.canvas(scheme))
                         .background { RoundedRectangle(cornerRadius: 10).fill(accent).padding(.vertical, 4) }
                 }
@@ -2316,7 +2348,7 @@ struct Agenda: View {
                                 Image(systemName: "clock").font(shortcutFont).controlSymbol()
                                 if full { Text(start).fixedSize() }
                             }.padding(.horizontal, full ? 12 : 0)
-                                .frame(minWidth: actionSize, minHeight: actionSize)
+                                .frame(minWidth: actionSize, minHeight: commandHeight)
                         }.accessibilityLabel("\(start) without a task").help("\(start) without a task (⇧⌘P)")
                         durationButton(floating: true)
                             .overlay(alignment: .leading) {
@@ -2338,7 +2370,7 @@ struct Agenda: View {
                 if overview { dateAction }
             }
             searchButton(active: !expanded)
-        }.fixedSize()
+        }.fixedSize().frame(minHeight: commandHeight)
             .font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
             .buttonStyle(Press())
     }
@@ -2482,6 +2514,21 @@ struct Agenda: View {
             }.buttonStyle(Press())
             WeekStrip(date: anchor, selection: detail?.day, tasks: store.plan.tasks, repeats: repeats,
                       pull: pull, browse: browse, choose: choose)
+                #if os(macOS)
+                .task(id: detail?.day) {
+                    // The toolbar or group that opened this calendar may have
+                    // disappeared. Route arrows to the live agenda instead.
+                    await Task.yield()
+                    guard !Task.isCancelled, active, destination == .upcoming, !settings, !expanded,
+                          !capturing, !searching, editing == nil, found == nil else { return }
+                    focusedPage = .upcoming
+                }
+                #if FOCUS_SMOKE_TEST
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    if detail == nil { ClockRenderProbe.pickerFrame = $0 }
+                }
+                #endif
+                #endif
                 #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         if detail == nil { ClockRenderProbe.calendarHeight = $0 }
@@ -2767,7 +2814,11 @@ struct Agenda: View {
                               width: width, height: height, narrow: narrow, gutter: gutter, short: short)
             }
         }
+        #if os(macOS)
+        .focusable(active, interactions: page == .upcoming ? .edit : .automatic)
+        #else
         .focusable(active)
+        #endif
         .focused($focusedPage, equals: page)
         .focusEffectDisabled()
         .onAppear { if active && desktop && !expanded { navigating = true } }
