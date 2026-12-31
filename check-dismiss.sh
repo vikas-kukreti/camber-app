@@ -16,6 +16,15 @@ trap 'rm -rf "$work"' EXIT
 # Instrument only the disposable copy. Report the two status buttons' own
 # AppKit screen coordinates and native menu tracking, never global input.
 cat > "$work/instrument.txt" <<'SWIFT'
+        if CommandLine.arguments[1].contains("window") {
+            let plan = NSWindow(contentRect: NSRect(x: 575, y: 140, width: 399, height: 436),
+                                styleMask: [.titled,.closable,.resizable], backing: .buffered, defer: false)
+            plan.title = "Background plan"
+            plan.isReleasedWhenClosed = false
+            plan.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+        }
+        print("policy \(NSApp.activationPolicy().rawValue) windows \(NSApp.windows.map(\.frame))")
         if CommandLine.arguments.contains("ticking") { toggleClocks() }
         for (name, state) in [(NSMenu.didBeginTrackingNotification, "open"),
                               (NSMenu.didEndTrackingNotification, "closed")] {
@@ -225,6 +234,7 @@ from pathlib import Path
 import subprocess as sp, sys
 root = Path(sys.argv[1])
 source = Path("clients/apple/Diagnostics/MenuDismissal.swift").read_text()
+source=source.replace("NSApp.setActivationPolicy(.accessory)", 'NSApp.setActivationPolicy(CommandLine.arguments[1].contains("regular") ? .regular : .accessory)')
 anchor = "        item?.menu = menu\n"
 if source.count(anchor) != 1:
     sys.exit("INCONCLUSIVE: unexpected comparison source")
@@ -235,7 +245,7 @@ for name in ("Probe", "Marker"):
                cwd=root, check=True, timeout=90)
     except (sp.CalledProcessError, sp.TimeoutExpired):
         sys.exit(f"INCONCLUSIVE: could not build {name}")
-for mode in ("idle", "ticking"):
+for mode in ("regular", "regular-window", "accessory-window", "accessory"):
     print(f"\n=== {mode} ===", flush=True)
     cwd = root/mode
     cwd.mkdir()
