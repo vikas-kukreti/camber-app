@@ -236,14 +236,20 @@ class PlanDockTest {
                 for (y in lines + listOf(44, panel.footerTop - 1)) image.checkLine(y, surface)
                 image.eraseColor(Color.TRANSPARENT)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
-                val alpha = 64 // 25% opacity rounded to 8 bits
+                val alpha = 128 // 50% opacity rounded to 8 bits
                 val tint = (surface and 0xffffff) or (alpha shl 24)
-                for (y in lines) image.checkLine(y, tint)
-                for (y in listOf(44, 320, panel.footerTop - 1)) image.checkLine(y, Color.TRANSPARENT)
+                for (y in listOf(0, 31, 43)) image.checkLine(y, tint)
+                for (y in listOf(44, 320, panel.footerTop - 1, panel.footerTop, 615))
+                    image.checkLine(y, Color.TRANSPARENT)
+                for (y in 616..639) {
+                    val opacity = Color.alpha(image.getPixel(160, y))
+                    assertEquals(255 * (y - 616 + .5) / 23.5, opacity.toDouble(), 1.0)
+                }
+                image.checkLine(639, surface)
                 image.eraseColor(Color.MAGENTA)
                 panel.drawBarOverlays(Canvas(image), blurred = true)
                 // F16 blending can round a half-step either way on conversion to RGB8.
-                for (y in lines) {
+                for (y in listOf(0, 31, 43)) {
                     val blended = image.getPixel(0, y)
                     assertEquals(255 - alpha + Color.red(surface) * alpha / 255.0, Color.red(blended).toDouble(), 1.0)
                     assertEquals(Color.green(surface) * alpha / 255.0, Color.green(blended).toDouble(), 1.0)

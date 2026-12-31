@@ -140,7 +140,7 @@ class AgendaTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun planBarsBlend25PercentCanvasOverBlurAndCoverUnfilteredContent() {
+    fun planTintsOnlyHeaderAndControlsAndFadesOnlyTheSystemInset() {
         // Keep the native graphics sandbox independent of the plan engine.
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         val dock = PlanDock(host) {}
@@ -156,6 +156,9 @@ class AgendaTest {
         val pixels = android.graphics.Bitmap.createBitmap(390, 780, android.graphics.Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(pixels)
         val sample = 0xff607080.toInt()
+        pixels.eraseColor(sample)
+        page.drawControlBackdrop(canvas)
+        assertEquals(0xff485460.toInt(), pixels.getPixel(0, 0)) // 25% black
         for (keyboard in listOf(0, 260, 0)) {
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard)).build())
@@ -176,7 +179,15 @@ class AgendaTest {
                     val covered = y < header.bottom || y >= page.footerTop
                     val expected = when {
                         y >= page.backdropBottom || !blurred && covered -> host.paper
-                        covered -> 0xff485460.toInt() // 25% black over the known backdrop
+                        y < header.bottom -> 0xff303840.toInt() // 50% black
+                        keyboard == 0 && y >= page.height - 24 -> {
+                            val remaining = (page.height - 1 - y) / 23.5
+                            for (x in listOf(0, page.width / 2, page.width - 1)) {
+                                val pixel = pixels.getPixel(x, y)
+                                assertEquals(128 * remaining, android.graphics.Color.blue(pixel).toDouble(), 1.0)
+                            }
+                            continue
+                        }
                         else -> sample
                     }
                     for (x in listOf(0, page.width / 2, page.width - 1))
@@ -323,11 +334,13 @@ class AgendaTest {
         root.openDatePicker()
         root.tree().filterIsInstance<WeekStrip>().single().page(true)
         assertEquals(Design.addToTomorrow, input.hint)
+        assertEquals("Shared tomorrow", input.text.toString())
         root.tree().single { it.contentDescription == "Cancel" }.performClick()
         assertEquals("Shared tomorrow", input.text.toString())
         assertEquals(Design.addToTomorrow, input.hint)
         root.openDatePicker()
         root.tree().single { it.contentDescription == tomorrow.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")) }.performClick()
+        assertFalse(root.tree().filterIsInstance<WeekStrip>().single().expanded)
         assertEquals("Shared tomorrow", input.text.toString())
         input.setText("")
         val dated = addOn(LocalDate.now().plusDays(1))
@@ -1218,12 +1231,18 @@ class AgendaTest {
     @Test
     @Config(qualifiers = "w320dp-h780dp-mdpi")
     fun narrowUpcomingOffersTheSameDatesAsFullSizeActions() {
+        val original = RuntimeEnvironment.getFontScale()
+        RuntimeEnvironment.setFontScale(2f)
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
         val root = host.window.decorView
         try {
             until { root.tree().any { it.contentDescription == "Open Upcoming" } }
             root.menu("Upcoming")
+            val title = root.tree().filterIsInstance<TabHeadings>().single().tree().filterIsInstance<TextView>()
+                .single { it.isShown && it.text == "Upcoming" }
+            assertEquals(0, title.layout.getEllipsisCount(0))
+            assertTrue(root.tree().single { it.contentDescription == Design.chooseDate }.width >= host.dp(Design.mobileTarget))
             root.openDatePicker()
             fun calendar() = root.tree().filterIsInstance<WeekStrip>().single()
             fun list(expected: Int): ActionSheet {
@@ -1242,12 +1261,17 @@ class AgendaTest {
                 assertTrue(rows.all { it.isClickable && it.isFocusable && it.height >= 48 && it.width >= 48 })
                 return sheet
             }
-            val week = list(7)
-            assertTrue(week.items.tree().filter { it.tag is LocalDate }.none { it.isSelected })
-            val choice = week.items.getChildAt(3)
+            val picker = list(42)
+            assertTrue(picker.items.tree().filter { it.tag is LocalDate }.none { it.isSelected })
+            val choice = picker.items.getChildAt(3)
             val date = choice.tag as LocalDate
             choice.performClick()
             until { host.currentPage == null && host.app.selectedDate == date }
+            assertFalse(calendar().expanded)
+            val week = list(7)
+            assertEquals(date, week.items.tree().single { it.tag is LocalDate && it.isSelected }.tag)
+            week.dismiss()
+            until { host.currentPage == null }
             calendar().settle(true)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
             val month = list(42)
@@ -1265,6 +1289,7 @@ class AgendaTest {
             assertEquals(date, host.app.selectedDate)
         } finally {
             controller.pause().stop().destroy()
+            RuntimeEnvironment.setFontScale(original)
         }
     }
 
@@ -1379,8 +1404,47 @@ class AgendaTest {
         assertTrue(action.isShown && action.isFocusable && action.isClickable)
         action.performClick()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
-        assertTrue(tree().filterIsInstance<WeekStrip>().single().isShown)
+        val strip = tree().filterIsInstance<WeekStrip>().single()
+        assertTrue(strip.isShown && strip.expanded)
+        val days = strip.tree().filterIsInstance<TextView>().filter { it.contentDescription != null }.toList()
+        assertEquals(42, days.size)
+        assertTrue(days.none { it.isSelected })
+        assertTrue(tree().any { it.contentDescription == "Next month" })
         assertTrue(tree().filterIsInstance<TextView>().none { it.isShown && it.text == "No upcoming tasks" })
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-mdpi")
+    fun monthShortcutOpensThePickerAndEscapeRestoresTheOverview() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            until { root.tree().any { it.contentDescription == "Open Upcoming" } }
+            root.menu("Upcoming")
+            assertTrue(host.canInstallUpdate(fromSettings = false))
+            val binding = KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M, 0,
+                KeyEvent.META_CTRL_ON or KeyEvent.META_SHIFT_ON)
+            assertTrue(host.onKeyShortcut(binding.keyCode, binding))
+            main.idleFor(Duration.ofMillis(400))
+            val strip = root.tree().filterIsInstance<WeekStrip>().single()
+            assertTrue(strip.expanded)
+            assertFalse(host.canInstallUpdate(fromSettings = false))
+            val scroll = root.tree().filterIsInstance<CalendarScroll>().single()
+            scroll.scrollTo(0, scroll.getChildAt(0).height)
+            val last = strip.tree().filterIsInstance<TextView>().last { it.contentDescription != null }
+            val end = IntArray(2).also { last.getLocationOnScreen(it) }[1] + last.height
+            val top = IntArray(2).also { scroll.getLocationOnScreen(it) }[1]
+            assertTrue(end <= top + scroll.height - scroll.getChildAt(0).paddingBottom)
+            val escape = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)
+            assertTrue(host.onKeyUp(escape.keyCode, escape))
+            assertTrue(root.tree().none { it is WeekStrip })
+            assertTrue(root.tree().any { it.contentDescription == Design.chooseDate })
+            assertTrue(host.canInstallUpdate(fromSettings = false))
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test
@@ -1723,7 +1787,67 @@ class AgendaTest {
     }
 
     @Test
-    @Config(sdk = [32, 34], qualifiers = "w390dp-h774dp-mdpi")
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
+    fun recentsProtectsNotesUnderTheBarsButNotOutsideThePager() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        val root = host.window.decorView
+        val main = shadowOf(Looper.getMainLooper())
+        until { app.view != null && root.tree().any { it.contentDescription == Design.addTask } }
+        val original = app.view!!
+        try {
+            val tasks = JSONArray()
+            for (i in 0..24) tasks.put(JSONObject().put("id", "$i").put("version", "1")
+                .put("title", "Task $i").put("day", LocalDate.now().toString())
+                .put("done", false).put("repeat", "none").put("minutes", 25))
+            val task = tasks.getJSONObject(0).put("resumeNote", "Private note")
+            fun drawFrame() {
+                root.viewTreeObserver.dispatchOnPreDraw()
+                main.idleFor(Duration.ofMillis(100))
+            }
+            fun publish() {
+                val state = JSONObject(original.toString()).put("tasks", JSONArray(tasks.toString()))
+                app.view = state
+                app.listener!!(state)
+                main.idleFor(Duration.ofMillis(500))
+            }
+            publish()
+            val note = root.tree().filterIsInstance<TextView>().single { it.text == "Private note" }
+            val scroll = root.tree().filterIsInstance<CalendarScroll>().single()
+            assertTrue(host.recentsProtected)
+            val position = IntArray(2)
+            note.getLocationInWindow(position)
+            scroll.scrollTo(0, position[1] + note.height / 2)
+            drawFrame()
+            assertTrue(note.getGlobalVisibleRect(Rect()))
+            assertTrue(host.recentsProtected)
+            scroll.scrollTo(0, position[1] + note.height + 100)
+            drawFrame()
+            assertTrue(note.isShown)
+            assertFalse(note.getGlobalVisibleRect(Rect()))
+            assertFalse(host.recentsProtected)
+            scroll.scrollTo(0, 0)
+            drawFrame()
+            assertTrue(host.recentsProtected)
+            scroll.translationX = scroll.width.toFloat()
+            drawFrame()
+            assertFalse(host.recentsProtected)
+            scroll.translationX = scroll.width * .5f
+            drawFrame()
+            assertTrue(host.recentsProtected)
+            scroll.translationX = 0f
+            task.put("version", "2").remove("resumeNote")
+            publish()
+            assertFalse(host.recentsProtected)
+        } finally {
+            app.view = original
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h774dp-mdpi")
     fun recentsProtectionFollowsTheVisibleTimerAndSurvivesInterruption() {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
@@ -1731,18 +1855,23 @@ class AgendaTest {
         val main = shadowOf(Looper.getMainLooper())
         val guard = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java))
         fun checkProtection(expected: Boolean) {
+            // Robolectric doesn't schedule the post-resume draw for an unchanged layout.
+            host.window.decorView.viewTreeObserver.dispatchOnPreDraw()
             main.idleFor(Duration.ofMillis(500))
             assertEquals(expected, host.recentsProtected)
             val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
-            assertEquals(expected && android.os.Build.VERSION.SDK_INT < 33, host.window.attributes.flags and secure != 0)
+            assertEquals(0, host.window.attributes.flags and secure)
         }
         until { app.view != null && host.window.decorView.tree().any { it.contentDescription == Design.addTask } }
         val original = app.view!!
         val now = System.currentTimeMillis()
-        val session = JSONObject().put("task", "").put("title", "Pomodoro").put("id", "first")
+        val task = JSONObject().put("id", "focus").put("title", "Read").put("version", "1")
+            .put("day", LocalDate.now().toString()).put("done", false).put("repeat", "none").put("minutes", 25)
+        val session = JSONObject().put("task", "focus").put("title", "Read").put("id", "first")
             .put("resting", false).put("start", now).put("end", now + 1500000).put("rest", 5)
         fun publish() {
             val state = JSONObject(original.toString()).put("session", JSONObject(session.toString()))
+                .put("tasks", JSONArray().put(JSONObject(task.toString())))
             app.view = state
             app.listener!!(state)
         }
@@ -1753,11 +1882,21 @@ class AgendaTest {
             session.put("pause", now)
             publish()
             checkProtection(false)
-            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            task.put("version", "2").put("resumeNote", "My private note")
             publish()
             checkProtection(true)
-            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            task.put("version", "3").remove("resumeNote")
+            task.put("subtasks", JSONArray().put(JSONObject().put("title", "First step").put("done", false)))
             publish()
+            checkProtection(true)
+            task.put("version", "4").remove("subtasks")
+            publish()
+            checkProtection(false)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
+            app.listener!!(app.view!!)
+            checkProtection(true)
+            host.focusPrefs.edit().putBoolean(hideFocusDigits, false).apply()
+            app.listener!!(app.view!!)
             checkProtection(false)
             host.enterImmersive("first")
             checkProtection(true)
@@ -2416,8 +2555,11 @@ class AgendaTest {
         until { root.tree().any { it.contentDescription == "Open Upcoming" } }
         root.menu("Upcoming")
         root.openDatePicker()
+        val tomorrow = LocalDate.now().plusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu"))
+        root.tree().single { it.contentDescription == tomorrow }.performClick()
         main.idleFor(Duration.ofMillis(400))
         val strip = root.tree().filterIsInstance<WeekStrip>().single()
+        assertFalse(strip.expanded)
         val week = strip.height
         strip.settle(true)
         main.idleFor(Duration.ofMillis(400))
@@ -2727,13 +2869,12 @@ class AgendaTest {
         root.openDatePicker()
         fun toggleCalendar(action: String) = root.tree().single { it.contentDescription?.endsWith(", $action") == true }.performClick()
         val strip = root.tree().filterIsInstance<WeekStrip>().first()
-        assertTrue(strip.isShown && !strip.expanded)
+        assertTrue(strip.isShown && strip.expanded)
         assertTrue(text(Design.showMonth) == null && text(Design.showWeek) == null)
-        toggleCalendar("Show month")
-        assertTrue(strip.expanded && text(Design.showWeek) == null)
         toggleCalendar("Show week")
         assertTrue(strip.isShown && !strip.expanded)
         toggleCalendar("Show month")
+        assertTrue(strip.expanded && text(Design.showWeek) == null)
         strip.reveal(1f)
         val longDate = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, uuuu")
         if (control(tomorrow.format(longDate)) == null) strip.page(true)

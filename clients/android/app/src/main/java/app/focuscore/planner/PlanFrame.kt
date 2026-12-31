@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.widget.FrameLayout
@@ -38,8 +39,9 @@ internal class PlanFrame(
             updateCapture()
         }
     private var followingKeyboard = false
-    // System bars reserve space for controls, but the list and its blur
-    // continue behind the gesture handle. Only the keyboard covers the list.
+    // Only the system inset gets a fade. The IME covers the list directly.
+    override val bottomInset get() = paddingBottom
+    override val hasFloatingControls = true
     private var keyboardBottom = 0
         set(value) {
             if (field == value) return
@@ -47,6 +49,35 @@ internal class PlanFrame(
             invalidate()
         }
     override val backdropBottom get() = (height - keyboardBottom).coerceAtLeast(0)
+    // An ancestor can move without invalidating a child's display list
+    // (e.g. a partial swipe, its reversal or an interactive keyboard).
+    private fun alignSurface(view: View, x: Float, y: Float) {
+        if (view.visibility != VISIBLE) return
+        val surface = view.background as? FloatingSurface
+        if (surface != null) {
+            surface.align(if (filtering) this else null, x, y)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val child = view.getChildAt(i)
+                alignSurface(child, x + child.x, y + child.y)
+            }
+        }
+    }
+    private val align = ViewTreeObserver.OnPreDrawListener {
+        for (view in lower) alignSurface(view, view.x, view.y)
+        true
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= 31) viewTreeObserver.addOnPreDrawListener(align)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(align)
+        super.onDetachedFromWindow()
+    }
+
     private val shield = object : View(host) {
         override fun dispatchTouchEvent(event: MotionEvent) = event.y < headerBottom || event.y >= footerTop
     }

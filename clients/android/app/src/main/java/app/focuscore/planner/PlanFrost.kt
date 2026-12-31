@@ -4,20 +4,58 @@ import android.annotation.TargetApi
 import android.app.ActivityManager
 import android.app.UiModeManager
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 
-/** PlanFrame supplies either a filtered backdrop or solid paper beneath these tints. */
+/** Draw the shared filtered list inside each control's own display list. The
+ * same clipping, translation and opacity then apply to the whole surface. */
+internal class FloatingSurface : GradientDrawable() {
+    private val clip = Path()
+    private var frame: BarFrame? = null
+    private var left = 0f
+    private var top = 0f
+
+    fun align(parent: BarFrame?, x: Float, y: Float) {
+        if (parent === frame && left == x && top == y) return
+        frame = parent
+        left = x
+        top = y
+        invalidateSelf()
+    }
+
+    override fun draw(canvas: Canvas) {
+        val parent = frame
+        if (parent != null && canvas.isHardwareAccelerated) {
+            val save = canvas.save()
+            clip.rewind()
+            clip.addRoundRect(0f, 0f, bounds.width().toFloat(), bounds.height().toFloat(),
+                cornerRadius, cornerRadius, Path.Direction.CW)
+            canvas.clipPath(clip)
+            canvas.translate(-left, -top)
+            parent.drawControlBackdrop(canvas)
+            canvas.restoreToCount(save)
+        }
+        super.draw(canvas)
+    }
+}
+
 internal fun Agenda.floatingSurface(fill: Int, radius: Int, opacity: Int = 153) =
     if (Build.VERSION.SDK_INT < 31) shape(fill, radius)
-    else shape((fill and 0xffffff) or (opacity shl 24), radius, (ink and 0xffffff) or 0x0d000000)
+    else FloatingSurface().apply {
+        setColor((fill and 0xffffff) or (opacity shl 24))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), (ink and 0xffffff) or 0x0d000000)
+    }
 
 internal fun Agenda.allowPlanFrost(): Boolean {
     if (Build.VERSION.SDK_INT < 31 || getSystemService(ActivityManager::class.java).isLowRamDevice) return false
@@ -40,11 +78,19 @@ internal abstract class BarFrame(
     protected abstract val headerBottom: Int
     internal abstract val footerTop: Int
     internal open val backdropBottom get() = height
+    protected abstract val bottomInset: Int
+    protected open val hasFloatingControls = false
     private var frost: PlanFrost? = null
+    protected val filtering get() = frost != null
     private val opaqueCanvas = Paint().apply { color = fill }
+    private val headerCanvas = Paint(opaqueCanvas).apply {
+        alpha = (255 * Design.headerCanvasPercent + 50) / 100
+    }
     private val barCanvas = Paint(opaqueCanvas).apply {
         alpha = (255 * Design.barCanvasPercent + 50) / 100
     }
+    private val fade = Paint()
+    private var fadeHeight = 0
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -61,7 +107,7 @@ internal abstract class BarFrame(
         val enabled = isHardwareAccelerated && host.allowPlanFrost()
         if (enabled == (frost != null)) return
         frost?.release()
-        frost = if (enabled) PlanFrost(host, fill) else null
+        frost = if (enabled) PlanFrost(host, fill, hasFloatingControls) else null
         invalidate()
     }
 
@@ -73,9 +119,7 @@ internal abstract class BarFrame(
 
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         if (child !== scroller) return super.drawChild(canvas, child, drawingTime)
-        val backdrop = frost?.takeIf {
-            canvas.isHardwareAccelerated && child.width > 0 && footerTop > headerBottom
-        }
+        val backdrop = frost?.takeIf { canvas.isHardwareAccelerated && child.width > 0 }
         val result: Boolean
         if (Build.VERSION.SDK_INT >= 31 && backdrop != null) {
             val recording = backdrop.begin(width, height)
@@ -92,16 +136,28 @@ internal abstract class BarFrame(
         return result
     }
 
+    internal fun drawControlBackdrop(canvas: Canvas) {
+        if (Build.VERSION.SDK_INT >= 31) frost?.drawControl(canvas)
+        canvas.drawPaint(barCanvas)
+    }
+
     internal fun drawBarOverlays(canvas: Canvas, blurred: Boolean) {
         // Use the active page's fill so empty bars blend into the page, including
         // neutral sheets. Keep the keyboard and unfiltered fallback opaque.
-        val paint = if (blurred) barCanvas else opaqueCanvas
-        val visibleBottom = if (blurred) backdropBottom else height
-        canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), paint)
-        if (footerTop < visibleBottom)
-            canvas.drawRect(0f, footerTop.toFloat(), width.toFloat(), visibleBottom.toFloat(), paint)
-        if (visibleBottom < height)
-            canvas.drawRect(0f, visibleBottom.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
+        canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), if (blurred) headerCanvas else opaqueCanvas)
+        val cover = if (blurred) backdropBottom else minOf(footerTop, backdropBottom)
+        if (cover < height)
+            canvas.drawRect(0f, cover.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
+        if (!blurred || bottomInset <= 0 || backdropBottom < height) return
+        if (fadeHeight != bottomInset) {
+            fadeHeight = bottomInset
+            // Pin the final pixel center to solid canvas.
+            fade.shader = LinearGradient(0f, 0f, 0f, fadeHeight - .5f, fill and 0xffffff, fill, Shader.TileMode.CLAMP)
+        }
+        val save = canvas.save()
+        canvas.translate(0f, (height - fadeHeight).toFloat())
+        canvas.drawRect(0f, 0f, width.toFloat(), fadeHeight.toFloat(), fade)
+        canvas.restoreToCount(save)
     }
 }
 
@@ -111,14 +167,14 @@ internal abstract class BarFrame(
  * quarter resolution. Controls are drawn afterwards and never feed back into them.
  */
 @TargetApi(31)
-private class PlanFrost(host: Agenda, private val paper: Int) {
+private class PlanFrost(host: Agenda, private val paper: Int, controls: Boolean) {
     private val scale = 4
     private val overscan = host.dp(20)
     private val radius = overscan.toFloat() / scale
     private val blur = RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP)
     private val content = RenderNode("Plan content")
     private val top = Band("Plan header")
-    private val bottom = Band("Plan controls")
+    private val bottom = if (controls) Band("Plan controls") else null
 
     fun begin(width: Int, height: Int): Canvas {
         content.setPosition(0, 0, width, height)
@@ -131,19 +187,35 @@ private class PlanFrost(host: Agenda, private val paper: Int) {
         canvas.drawRenderNode(content)
         // Sample beyond the join so CLAMP cannot stretch a single line of
         // type across the blur. Clip the result exactly to the fixed bars.
-        top.draw(canvas, 0, header, 0, minOf(header + overscan, visibleBottom))
-        bottom.draw(canvas, footer, visibleBottom, maxOf(footer - overscan, 0), visibleBottom)
+        top.prepare(0, minOf(header + overscan, visibleBottom))
+        val save = canvas.save()
+        canvas.clipRect(0, 0, content.width, header)
+        canvas.drawRenderNode(top.node)
+        canvas.restoreToCount(save)
+        bottom?.prepare(maxOf(footer - overscan, 0), visibleBottom)
+    }
+
+    fun drawControl(canvas: Canvas) {
+        bottom?.let { canvas.drawRenderNode(it.node) }
     }
 
     private inner class Band(name: String) {
-        val node = RenderNode(name).apply { setRenderEffect(blur) }
+        val node = RenderNode(name).apply {
+            setRenderEffect(blur)
+            pivotX = 0f
+            pivotY = 0f
+            scaleX = scale.toFloat()
+            scaleY = scale.toFloat()
+        }
 
-        fun draw(canvas: Canvas, start: Int, end: Int, sampleTop: Int, sampleBottom: Int) {
-            if (end <= start) return
+        fun prepare(sampleTop: Int, sampleBottom: Int) {
             val w = (content.width + scale - 1) / scale
             val h = (sampleBottom - sampleTop + scale - 1) / scale
-            if (w <= 0 || h <= 0) return
-            node.setPosition(0, 0, w, h)
+            if (w <= 0 || h <= 0) {
+                node.discardDisplayList()
+                return
+            }
+            node.setPosition(0, sampleTop, w, sampleTop + h)
             val layer = node.beginRecording()
             try {
                 layer.drawColor(paper)
@@ -153,18 +225,12 @@ private class PlanFrost(host: Agenda, private val paper: Int) {
             } finally {
                 node.endRecording()
             }
-            val save = canvas.save()
-            canvas.clipRect(0, start, content.width, end)
-            canvas.translate(0f, sampleTop.toFloat())
-            canvas.scale(scale.toFloat(), scale.toFloat())
-            canvas.drawRenderNode(node)
-            canvas.restoreToCount(save)
         }
     }
 
     fun release() {
         top.node.discardDisplayList()
-        bottom.node.discardDisplayList()
+        bottom?.node?.discardDisplayList()
         content.discardDisplayList()
     }
 }
