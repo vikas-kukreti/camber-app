@@ -221,7 +221,7 @@ class FocusScreenTest {
         host.focusPrefs.edit().putBoolean(hideFocusDigits, true).apply()
         val hidden = focus()
         assertTrue(hidden.nodes().none { it is SessionClock || it is TextView && it.text == "No time limit" })
-        assertEquals(listOf("Private task", "Counting up", "Private note"),
+        assertEquals(listOf("Counting up", "Private task", "Private note"),
             hidden.nodes().filterIsInstance<TextView>().take(3).map { it.text.toString() }.toList())
         val compactClock = SessionClock(host, state, session)
         val bar = host.currentTask(task.put("title", "Private task"), session, compactClock, {}, {}, {})
@@ -311,8 +311,8 @@ class FocusScreenTest {
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
         timer.layout(0, 0, width, timer.measuredHeight)
         val lines = timer.findViewWithTag<View>(TimerAction.Expand).nodes().filterIsInstance<TextView>().toList()
-        assertEquals(listOf("Write project brief", "Paused", "1:00:00"), lines.map { it.text.toString() })
-        assertEquals("Paused · Write project brief", lines.first().contentDescription)
+        assertEquals(listOf("Paused", "Write project brief", "1:00:00"), lines.map { it.text.toString() })
+        assertEquals("Paused · Write project brief", lines[1].contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
         assertEquals(Design.pauseSignal(host.dark), lines.last().currentTextColor)
         assertNotNull(timer.findViewWithTag<View>("session-rail"))

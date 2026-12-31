@@ -28,12 +28,9 @@ internal fun ViewGroup.sheetMotion(
     }
     panel.clipToOutline = true
     return Slide(panel, vertical = true, anchor = anchor) { visible ->
-        scrim.color = if (timer()) {
-            // Fade the mounted plan into its own canvas, beneath the moving
-            // timer. Keep the first 15% clear and finish by 65% on either path.
-            val alpha = (255 * ((visible - .15f) / .5f).coerceIn(0f, 1f)).roundToInt()
-            (host.paper and 0xffffff) or (alpha shl 24)
-        } else Color.argb((dim * visible).toInt(), 0, 0, 0)
+        // Dim the completed plan, including its live materials, exactly once.
+        val strength = if (timer() && host.dark) 128 else dim
+        scrim.color = Color.argb((strength * visible).roundToInt(), 0, 0, 0)
         progress?.invoke(visible)
     }
 }

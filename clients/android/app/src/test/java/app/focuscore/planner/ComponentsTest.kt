@@ -35,6 +35,63 @@ class ComponentsTest {
     }
 
     @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun editorTitleCentersBetweenUnequalActionsAndStacksOnNarrowScreens() {
+        with(Robolectric.buildActivity(Agenda::class.java).get()) {
+            val cancel = textButton("Cancel") {}.apply { pad(3, 5) }
+            val save = primaryButton("Save") {}
+            val bar = formHeader("Capture a thought", cancel, save)
+            val heading = bar.getChildAt(0) as TextView
+            val actions = cancel.parent as View
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                bar.layoutDirection = direction
+                for (width in listOf(390, 280, 390)) {
+                    bar.place(dp(width))
+                    assertEquals(bar.width.toFloat(), (heading.left + heading.right).toFloat(), 1f)
+                    assertTrue(cancel.width >= dp(48) && save.width >= dp(48))
+                    if (width == 280) assertTrue(heading.bottom <= actions.top)
+                    else {
+                        assertTrue(heading.top in actions.top until actions.bottom)
+                        assertTrue(heading.left >= bar.paddingLeft + maxOf(cancel.width, save.width) + dp(8))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun enlargedCheckTracksTheFirstTitleLineBelowTheCaption() {
+        val original = RuntimeEnvironment.getFontScale()
+        try {
+            RuntimeEnvironment.setFontScale(2f)
+            with(Robolectric.buildActivity(Agenda::class.java).get()) {
+                val title = label("Team meeting", Design.mobileTaskTitle)
+                val check = View(this)
+                val body = taskBody("Team meeting", false, true) {
+                }.apply {
+                    add(label("Up next\n45 min", Design.metadata))
+                    add(title)
+                }
+                val line = taskLine(title).apply {
+                    square(check, Design.mobileTarget)
+                    add(body, 1f, gap = 4)
+                }
+                line.place(dp(240))
+                assertTrue(title.lineCount > 1)
+                assertEquals(body.top + title.top + title.layout.getLineBottom(0) / 2, check.top + check.height / 2)
+                val task = JSONObject().put("minutes", 60).put("repeat", "daily")
+                assertEquals("1 hr · Daily", taskDetails(task, false))
+                assertTrue(taskDetails(task.put("minute", 720), false).contains("–"))
+            }
+        } finally {
+            RuntimeEnvironment.setFontScale(original)
+        }
+    }
+
+    @Test
     @Config(application = android.app.Application::class, qualifiers = "w320dp-h640dp-night-xhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun taskSeparatorFollowsTheTitleForOnePhysicalPixelAndClearsOnReuse() {
@@ -60,7 +117,7 @@ class ComponentsTest {
                 val left = if (rtl) dp(16) else start
                 val right = width - if (rtl) start else dp(16)
                 for (x in 0 until width) {
-                    val expected = if (x in left until right) Design.taskSeparator(dark) else Color.TRANSPARENT
+                    val expected = if (x in left until right) Design.divider(dark) else Color.TRANSPARENT
                     assertEquals(expected, image.getPixel(x, task.height - 1))
                     assertEquals(Color.TRANSPARENT, image.getPixel(x, task.height - 2))
                 }
@@ -214,30 +271,23 @@ class ComponentsTest {
             val host = Robolectric.buildActivity(Agenda::class.java).get()
             val dates = listOf(LocalDate.of(2026, 12, 27) to "Dec 27", LocalDate.of(2027, 1, 17) to "Jan 17, 2027")
             for ((date, detail) in dates) {
-                var cleared = false
-                val row = host.selectedDateRow(date, 2026) { cleared = true }
-                val stamp = row.getChildAt(0) as TextView
-                val action = row.getChildAt(1)
+                val stamp = host.selectedDateRow(date, LocalDate.of(2026, 12, 1))
                 for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
-                    row.layoutDirection = direction
-                    row.place(host.dp(320 - 2 * Design.mobileGutter))
+                    stamp.layoutDirection = direction
+                    stamp.place(host.dp(320 - 2 * Design.mobileGutter))
                     assertEquals("Sun, $detail", stamp.contentDescription.toString())
                     assertTrue(stamp.isAccessibilityHeading)
                     val first = stamp.text.indexOf(detail)
                     assertTrue(first >= 0)
                     assertEquals(stamp.layout.getLineForOffset(first), stamp.layout.getLineForOffset(stamp.length() - 1))
-                    assertTrue(action.height >= host.dp(48) && action.width >= host.dp(48))
-                    assertTrue(action.top >= stamp.bottom || action.left >= stamp.right || action.right <= stamp.left)
-                    // Leave just enough space beside the action for the date.
-                    row.place(action.measuredWidth + stamp.paint.measureText(detail).toInt() + host.dp(3))
+                    assertFalse(stamp.isClickable)
+                    stamp.place(stamp.paint.measureText(detail).toInt() + host.dp(3))
                     assertEquals("Sun,\n$detail", stamp.text.toString())
                     assertEquals(2, stamp.lineCount)
-                    row.place(host.dp(600))
+                    stamp.place(host.dp(600))
                     assertEquals("Sun, $detail", stamp.text.toString())
                     assertEquals(1, stamp.lineCount)
                 }
-                action.performClick()
-                assertTrue(cleared)
             }
         } finally {
             RuntimeEnvironment.setFontScale(original)

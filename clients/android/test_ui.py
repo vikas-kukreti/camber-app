@@ -624,7 +624,8 @@ def check_gesture_backdrop():
     # and dock. Sample left of the system gesture handle, at two scroll offsets.
     timer = find("Expand timer")
     tap("Open Upcoming")
-    tomorrow = find("Open Tomorrow: Idle deadline")
+    find("View next open Idle deadline")
+    later = find("Open .*: Idle deadline")
     width, height = device.window_size()
     _, top, _, bottom = find("Open Progress")
     # The dock has 5dp padding, then a 10dp gap to the system inset.
@@ -639,7 +640,7 @@ def check_gesture_backdrop():
         capture(name)
         assert find("Expand timer") == timer
         with Image.open(out / f"{name}.png") as image:
-            band = image.crop((width // 8, sample_top, width * 3 // 10, height)).convert("L")
+            band = image.crop((width // 5, sample_top, width * 2 // 5, height)).convert("L")
             samples.append(band)
             # Rows stay sharp. Even the strongest stroke must approach the
             # canvas as it passes under the gesture handle.
@@ -647,10 +648,10 @@ def check_gesture_backdrop():
             if name == "safe-area":
                 # Each day contains just one preview. The area beyond its
                 # short text should be clear all the way to the row's bottom.
-                left, top, right, bottom = tomorrow
+                left, top, right, bottom = later
                 assert abs(bottom - top - 66 * dp) <= 1
-                clear = image.crop(((left + right) // 2, top, right, bottom)).convert("RGB")
-                assert clear.getextrema() == ((canvas, canvas),) * 3, (name, tomorrow, clear.getextrema())
+                clear = image.crop((right - (right - left) // 4, top, right, bottom)).convert("RGB")
+                assert clear.getextrema() == ((canvas, canvas),) * 3, (name, later, clear.getextrema())
             for d in range(inset):
                 line = band.crop((0, band.height - d - 1, band.width, band.height - d))
                 limit = 255 * d / (inset - 2) + 2
@@ -1211,27 +1212,25 @@ def date_label(offset):
 
 
 def check_upcoming_list():
-    find("Choose date", ("content-desc",))
+    find(".*, Show month", ("content-desc",))
     tree = ET.fromstring(device.dump_hierarchy())
-    for node in tree.iter("node"):
-        description = node.get("content-desc", "")
-        assert description not in ("Previous week", "Next week", "Previous month", "Next month")
-        assert not description.endswith((", Show month", ", Show week"))
-        assert not re.fullmatch(r"\w+, \w+ \d+, \d{4}", description)
+    days = [node for node in tree.iter("node") if node.get("class") == "android.widget.Button"
+            and re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
+    assert len(days) == 7
+    assert [node.get("content-desc") for node in days if node.get("selected") == "true"] == [date_label(1)]
+    assert not any(node.get("text") == "All upcoming" or node.get("content-desc") == "Choose date"
+                   for node in tree.iter("node"))
 
 
 def open_date_picker():
     check_upcoming_list()
-    tap("Choose date")
+    tap(".*, Show month")
     find(".*, Show week", ("content-desc",))
-    find("Cancel", ("content-desc",))
     find(date_label(1))
     tree = ET.fromstring(device.dump_hierarchy())
-    days = [node for node in tree.iter("node") if node.get("package") == package
+    days = [node for node in tree.iter("node") if node.get("class") == "android.widget.Button"
             and re.fullmatch(r"\w+, \w+ \d+, \d{4}", node.get("content-desc", ""))]
-    assert len(days) == 42 and not any(node.get("selected") == "true" for node in days)
-    assert not any(node.get("text") == "No upcoming tasks" or
-                   node.get("content-desc", "").startswith("Open Tomorrow") for node in tree.iter("node"))
+    assert len(days) == 42 and sum(node.get("selected") == "true" for node in days) == 1
 
 
 def calendar_pull(predictive=False):
@@ -1264,7 +1263,7 @@ def calendar_pull(predictive=False):
     open_date_picker()
     capture("date-picker-month" if not predictive else "back-date-picker-month")
     tap(date_label(1))
-    find("All upcoming")
+    find("Tomorrow, .*")
     chosen, bounds = check("date-week", 7)
     tap(".*, Show month")
     assert check("date-header-month", 42)[0] == chosen
@@ -1276,7 +1275,7 @@ def calendar_pull(predictive=False):
     month = check("date-month", 42)
     assert month[0] == chosen
     if predictive:
-        cancel_back("All upcoming", 1, "back-month", direction=-1, stationary=("Search open tasks",))
+        cancel_back("Tomorrow, .*", 1, "back-month", direction=-1, stationary=("Search open tasks",))
         assert check("date-restored", 42) == month
         edge_back()
     else:
@@ -1292,8 +1291,8 @@ def calendar_pull(predictive=False):
         tap(date_label(8))
         future = check("date-future", 7)
         assert future[0] != chosen and future[1][1::2] == bounds[1::2]
-        find("Nothing planned for .*")
-        edge_back()
+        find("No tasks scheduled")
+        tap("Open Upcoming")
         find("Add to tomorrow")
         check_upcoming_list()
         check_tab("Upcoming")
@@ -1304,7 +1303,7 @@ def calendar_pull(predictive=False):
         assert device(packageName=package).wait_gone(timeout=15), "Back did not leave the plan"
         shell("am", "start", "-W", "-n", package + "/app.focuscore.planner.Agenda")
     else:
-        tap("All upcoming")
+        tap("Open Upcoming")
         find("Add to tomorrow")
         check_upcoming_list()
         tap("Open Today")
@@ -1672,7 +1671,7 @@ def timer_tabs():
     check_tab("Inbox")
     assert find("Your inbox is clear") == inbox
     swipe_tab("Upcoming")
-    find("No upcoming tasks")
+    find("No tasks scheduled")
     check_upcoming_list()
     check_player()
     tap("Timer options")
@@ -1697,7 +1696,7 @@ def timer_tabs():
     assert not device(text="Open day", packageName=package).exists
     tap(bar)
     tap("Open day")
-    find("All upcoming")
+    find(".*, Show month")
     check_tab("Upcoming")
     check_player()
     shell("input", "keyevent", "BACK")
@@ -1940,12 +1939,13 @@ def scenario():
     find("Task completed")
     tap("Undo")
     find("Start Write project brief")
-    # Browsing replaces the list without changing its capture destination.
+    # Browsing changes only the visible range.
     tap("Open Upcoming")
     open_date_picker()
     tap("Next month")
     find("Add to tomorrow")
-    tap("Cancel")
+    tap("Previous month")
+    tap(".*, Show week")
     check_upcoming_list()
     open_date_picker()
     shell("input", "keyevent", "BACK")
@@ -1968,7 +1968,6 @@ def scenario():
     shell("input", "swipe", width // 4, y, 3 * width // 4, y, 350)
     find(date_label(1))
     find("Add to tomorrow")
-    shell("input", "keyevent", "BACK")
     check_upcoming_list()
     tap("Open Inbox")
     find("Your inbox is clear")
@@ -2083,7 +2082,7 @@ def scenario():
     find("Next: .*")
     tap("View")
     find("Complete Plan summer trip")
-    tap("All upcoming")
+    tap("Open Upcoming")
     tap("Open Today")
     find("Start Write project brief")
     tap("Open Upcoming")
@@ -2094,10 +2093,10 @@ def scenario():
     check_upcoming_list()
     capture("upcoming-filled")
     tap("Open .*?, .*?, 1 task.*")
-    find("All upcoming")
+    find(".*, Show month")
     find("Complete Plan summer trip")
     capture("upcoming-day")
-    tap("All upcoming")
+    tap("Open Upcoming")
     check_upcoming_list()
     tap("Open .*: Plan summer trip")
     find("Complete Plan summer trip")

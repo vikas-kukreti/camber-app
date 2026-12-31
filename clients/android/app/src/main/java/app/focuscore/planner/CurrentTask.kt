@@ -14,7 +14,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.Space
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -160,6 +159,7 @@ internal fun Agenda.compactPlayer(
     val status = session.phaseLabel(clock.hideDigits)
     val caption = label(title, Design.taskTitle).apply {
         tag = "session-caption"
+        gravity = Gravity.CENTER
         contentDescription = "$status · $title"
         maxLines = if (compactHeight) 1 else 2
         ellipsize = TextUtils.TruncateAt.END
@@ -189,8 +189,23 @@ internal fun Agenda.compactPlayer(
                     AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.id, resumeNoteLabel(note.isNotBlank())))
             }
         }
-        add(caption)
-        add(playerTiming(session, status, tint, clock), gap = 2)
+        // Keep the readout in the same order around a single axis at both ends.
+        // A change in the phase's width can no longer move the clock or title.
+        clipChildren = false
+        add(label(status, Design.metadata, tint).apply {
+            tag = "session-phase"
+            gravity = Gravity.CENTER
+        })
+        add(caption, gap = 1)
+        if (clock.hideDigits) {
+            // Progress and the daily goal still need the attached clock's ticks.
+            addView(clock, LinearLayout.LayoutParams(0, 0))
+        } else {
+            clock.textSize = 15f
+            clock.paint.isFakeBoldText = true
+            clock.setTextColor(tint)
+            add(clock, gap = 1)
+        }
         if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
             tag = "session-context"
             maxLines = if (note.isNotBlank()) 2 else 1
@@ -315,58 +330,3 @@ private fun Agenda.timerOptions(
     page.show()
 }
 
-/** Reflow the two labels together instead of shrinking or clipping a long clock. */
-private fun Agenda.playerTiming(session: JSONObject, status: String, tint: Int, clock: SessionClock): LinearLayout {
-    if (clock.hideDigits) return row().apply {
-        add(label(status, Design.metadata, tint).apply { tag = "session-phase" })
-        // Keep the clock attached and visible to Android so Progress and the goal still tick.
-        addView(clock, LinearLayout.LayoutParams(0, 0))
-    }
-    val phase = label(if (status == Design.onBreak) "Remaining" else status, Design.metadata, tint).apply {
-        tag = "session-phase"
-    }
-    clock.apply {
-        textSize = 15f
-        paint.isFakeBoldText = true
-        gravity = Gravity.START
-        setTextColor(tint)
-    }
-    val gap = dp(8)
-    return object : LinearLayout(this@playerTiming) {
-        // Reserve the longer state so a pause can't move the clock to a
-        // different line or change the card's height on a narrow phone.
-        private val phaseWidth = phase.paint.run {
-            val running = when {
-                session.getBoolean("resting") -> "Remaining"
-                session.countUp -> "Counting up"
-                else -> Design.focusing
-            }
-            maxOf(measureText(Design.paused), measureText(running), measureText(phase.text.toString()))
-        }
-
-        init {
-            gravity = Gravity.TOP or Gravity.START
-            clipChildren = false
-            add(phase)
-            // The spacer takes no vertical space when the labels wrap.
-            addView(Space(context), LayoutParams(gap, 0))
-            add(clock)
-        }
-
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val available = MeasureSpec.getSize(widthMeasureSpec)
-            val time = if (session.optBoolean("preparing")) {
-                // Reserve the first live reading too, including its hour field.
-                val duration = session.getLong("end") - session.getLong("start")
-                android.text.format.DateUtils.formatElapsedTime(clockSeconds(duration, false))
-            } else clock.text.toString()
-            val together = phaseWidth + gap + clock.paint.measureText(time) + dp(2) <= available
-            orientation = if (together) HORIZONTAL else VERTICAL
-            // Reserve the actual slot as well as checking it fits. On resume
-            // the longer live phase must not run into the previous clock position.
-            // Keep the same slot when stacked: the moving title uses its edge.
-            phase.layoutParams.width = minOf(available, kotlin.math.ceil(phaseWidth).toInt())
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
-    }
-}

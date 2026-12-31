@@ -22,30 +22,33 @@ import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Seven days of repeat previews plus all explicitly dated future work. */
+/** Work after the selected agenda: one week of previews and every explicitly dated task. */
 internal class UpcomingList(private val host: Agenda, private val open: (LocalDate, String?) -> Unit) {
     val body = host.column()
     private data class Schedule(
-        val today: LocalDate, val use24h: Boolean, val activeTask: String?, val versions: List<Pair<String, String>>,
+        val today: LocalDate, val after: LocalDate, val use24h: Boolean, val activeTask: String?,
+        val versions: List<Pair<String, String>>,
     )
     private var schedule: Schedule? = null
 
-    fun bind(all: List<JSONObject>, activeTask: String? = null, today: LocalDate = LocalDate.now()): Unit = with(host) {
+    fun bind(all: List<JSONObject>, activeTask: String? = null, today: LocalDate = LocalDate.now(),
+             after: LocalDate = today): Unit = with(host) {
+        val start = maxOf(today, after)
         val tomorrow = today.plusDays(1)
         val tasks = all.filterNot { it.getBoolean("done") || it.getString("day").isEmpty() }
         // Keep focused rows in place and skip repeat expansion on timer-only updates.
-        val next = Schedule(today, DateFormat.is24HourFormat(host), activeTask,
+        val next = Schedule(today, start, DateFormat.is24HourFormat(host), activeTask,
             tasks.map { it.getString("id") to it.getString("version") })
         if (next == schedule) return@with
         schedule = next
         // The pinned player owns the active occurrence, but later repeats still belong here.
-        val byDay = tasks.filter { it.getString("id") != activeTask && it.getString("day") > today.toString() }
+        val byDay = tasks.filter { it.getString("id") != activeTask && it.getString("day") > start.toString() }
             .groupBy { LocalDate.parse(it.getString("day")) }.toSortedMap()
         val series = tasks.filter { it.getString("repeat") != "none" }
         if (series.isNotEmpty()) {
             val request = command("occurrences").put("tasks", JSONArray(series))
             for (n in 1L..7L) {
-                val day = today.plusDays(n)
+                val day = start.plusDays(n)
                 val ids = Engine.run(request.put("day", day.toString())).optJSONArray("ids") ?: continue
                 val previews = (0 until ids.length()).map { ids.getString(it) }.toSet()
                 if (previews.isNotEmpty()) byDay[day] = byDay[day].orEmpty() + series.filter { it.getString("id") in previews }
@@ -53,17 +56,14 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         }
         val focus = body.findFocus()?.tag
         body.removeAllViews()
-        val empty = byDay.isEmpty()
-        body.gravity = if (empty) Gravity.CENTER_VERTICAL else Gravity.TOP
+        if (byDay.isEmpty()) return@with
+        body.add(label("Later", Design.sectionTitle, ink).apply {
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, gap = if (compactHeight) 12 else 20)
         val shortDate = DateTimeFormatter.ofPattern("MMM d")
         val longDate = DateTimeFormatter.ofPattern("MMM d, uuuu")
         val weekday = DateTimeFormatter.ofPattern("EEEE")
         fun dateText(date: LocalDate) = date.format(if (date.year == today.year) shortDate else longDate)
-        if (empty) {
-            body.add(label("No upcoming tasks", if (compactHeight) Design.summaryTitle else Design.emptyTitle).apply {
-                gravity = Gravity.CENTER
-            })
-        }
         for ((date, list) in byDay) {
             val name = if (date == tomorrow) "Tomorrow" else date.format(weekday)
             val calendarDate = dateText(date)
@@ -92,7 +92,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, gap = 8)
                 square(disclosure(accent), Design.mobileIcon, 4)
-            }, gap = if (compactHeight) 0 else if (body.childCount == 0) 4 else 12)
+            }, gap = if (compactHeight || body.childCount == 1) 0 else 6)
             body.add(column().apply {
                 for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
                     add(taskRow(date, key, task).apply {
@@ -123,7 +123,9 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             }
             minimumHeight = taskRowHeight(details.isNotEmpty())
             gravity = Gravity.CENTER_VERTICAL
-            pad(Design.groupInset, if (compactHeight) 6 else 10)
+            val vertical = dp(if (compactHeight) 6 else 10)
+            setPaddingRelative(dp(4) * 2 + dp(Design.mobileTarget), vertical, dp(Design.groupInset), vertical)
+            detail.setTextColor(Design.taskDetail(dark))
             bind(title, details)
             titleLabel.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             detail.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
