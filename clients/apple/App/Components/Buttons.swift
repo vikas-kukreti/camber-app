@@ -45,6 +45,36 @@ struct ControlLabelStyle: LabelStyle {
     }
 }
 
+#if os(iOS)
+// Match the phone's plain date outline and calendar-plus, without a filled
+// title strip or a second, overlapping badge at small sizes.
+struct PhoneCalendarSymbol: View {
+    var schedule = false
+
+    var body: some View {
+        let unit = Design.mobileIcon / 24
+        Path { path in
+            path.addRoundedRect(in: CGRect(x: 3, y: 5, width: 18, height: 16),
+                                cornerSize: CGSize(width: 3.5, height: 3.5))
+            path.move(to: CGPoint(x: 3, y: 10))
+            path.addLine(to: CGPoint(x: 21, y: 10))
+            for x: CGFloat in [8, 16] {
+                path.move(to: CGPoint(x: x, y: 3))
+                path.addLine(to: CGPoint(x: x, y: 7))
+            }
+            if schedule {
+                path.move(to: CGPoint(x: 9.5, y: 15.5))
+                path.addLine(to: CGPoint(x: 14.5, y: 15.5))
+                path.move(to: CGPoint(x: 12, y: 13))
+                path.addLine(to: CGPoint(x: 12, y: 18))
+            }
+        }.applying(CGAffineTransform(scaleX: unit, y: unit))
+            .stroke(style: StrokeStyle(lineWidth: 1.4 * unit, lineCap: .round, lineJoin: .round))
+            .frame(width: Design.mobileIcon, height: Design.mobileIcon)
+    }
+}
+#endif
+
 // Menus and buttons use the same unboxed glyph and hit region. Inherit the
 // surrounding font unless a surface specifies a size.
 struct ControlIcon: View {
@@ -52,6 +82,16 @@ struct ControlIcon: View {
     var font: Font?
 
     var body: some View {
+        #if os(iOS)
+        if symbol == "calendar" || symbol == "calendar.badge.plus" {
+            PhoneCalendarSymbol(schedule: symbol == "calendar.badge.plus").controlTarget()
+        } else { nativeIcon }
+        #else
+        nativeIcon
+        #endif
+    }
+
+    private var nativeIcon: some View {
         Group {
             if let font { Image(systemName: symbol).font(font) }
             else { Image(systemName: symbol) }
