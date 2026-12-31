@@ -45,7 +45,7 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(choices["breakPresets"], [0, 5, 10])
 
     def test_bar_canvas_layer(self):
-        self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 50)
+        self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 25)
         self.assertEqual(self.spec["palette"]["canvas"], ["#FFFFFF", "#000000"])
 
     def test_immersive_timer_positions(self):

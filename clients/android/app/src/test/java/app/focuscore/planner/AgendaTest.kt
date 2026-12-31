@@ -140,7 +140,7 @@ class AgendaTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun planBarsBlendHalfCanvasOverBlurAndCoverUnfilteredContent() {
+    fun planBarsBlend25PercentCanvasOverBlurAndCoverUnfilteredContent() {
         // Keep the native graphics sandbox independent of the plan engine.
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         val dock = PlanDock(host) {}
@@ -176,7 +176,7 @@ class AgendaTest {
                     val covered = y < header.bottom || y >= page.footerTop
                     val expected = when {
                         y >= page.backdropBottom || !blurred && covered -> host.paper
-                        covered -> 0xff303840.toInt() // 50% black over the known backdrop
+                        covered -> 0xff485460.toInt() // 25% black over the known backdrop
                         else -> sample
                     }
                     for (x in listOf(0, page.width / 2, page.width - 1))
