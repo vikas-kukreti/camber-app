@@ -121,7 +121,10 @@ def fixed_drag(distance):
 def quick(name):
     left,top,right,bottom=find(".*",role="android.widget.EditText")
     u.device.click((left+right)//2,(top+bottom)//2)
-    wait_for_keyboard()
+    try:wait_for_keyboard()
+    except AssertionError:
+        snap(name+"-first-ime")
+        wait_for_keyboard()
     snap(name+"-entry")
     shell("input","text","H")
     find("Save task")
@@ -184,8 +187,11 @@ def previews():
 
 try:
     shell("cmd","overlay","enable-exclusive","--category","com.android.internal.systemui.navbar.gestural")
-    size(640,1420,2)
     shell("cmd","uimode","night","yes")
+    size(720,1568,1)
+    shell("wm","density",307)
+    previews()
+    size(640,1420,2)
     populate()
     snap("large-idle")
     quick("large")
@@ -201,9 +207,6 @@ try:
     snap("small-upcoming")
     populate(preparing=True)
     snap("small-paused")
-    size(720,1568,1)
-    shell("wm","density",307)
-    previews()
 except Exception:
     snap("failure")
     raise
