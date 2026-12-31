@@ -33,6 +33,7 @@ static class Theme
         Muted = Swatch(Design.Muted), CalendarMuted = Swatch(Design.CalendarMuted), Surface = Swatch(Design.Surface),
         Edge = Swatch(Design.Edge), Danger = Swatch(Design.Danger),
         TaskDetail = Swatch(Design.TaskDetail), TaskField = Swatch(Design.TaskField),
+        TaskSeparator = Swatch(Design.TaskSeparator),
         TaskPlay = Swatch(Design.TaskPlay), TaskPlayInk = Swatch(Design.TaskPlayInk),
         Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
         White = Brushes.White, Accent = Swatch(Design.FocusSignal),

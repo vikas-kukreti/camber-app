@@ -147,7 +147,7 @@ sealed partial class Agenda
                 action.ToolTip = verb;
                 AutomationProperties.SetName(action, $"{action.ToolTip}: {label}");
                 JsonNode? undoMove = null;
-                body.Children.Add(GroupRow(ActionRow(info, action), index, section.Count, GroupPadding));
+                body.Children.Add(GroupRow(ActionRow(info, action), index, section.Count, GroupPadding, taskTitle: info));
                 action.Click += async (_, _) =>
                 {
                     if (saving) return;

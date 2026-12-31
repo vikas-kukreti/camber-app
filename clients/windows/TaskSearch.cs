@@ -30,6 +30,7 @@ sealed partial class Agenda
 
     sealed record Match(JsonNode Task)
     {
+        public bool HasNext { get; set; } = true;
         public string Title => Task["title"]!.ToString();
         public string Details => TaskDetails(Task, true);
         public override string ToString() => $"{Title}, {Details}";
@@ -55,7 +56,8 @@ sealed partial class Agenda
         var results = new ListBox
         {
             Height = Math.Min(320, dialog.MaxHeight * .55),
-            Background = Surface, Foreground = Ink, BorderThickness = new Thickness(0),
+            Background = System.Windows.Media.Brushes.Transparent, Foreground = Ink, BorderThickness = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             ItemTemplate = (DataTemplate)Application.Current.FindResource("TaskMatch")
         };
         results.Resources["TaskHeading"] = Body;
@@ -76,6 +78,7 @@ sealed partial class Agenda
             var matches = state["tasks"]!.AsArray().OfType<JsonNode>()
                 .Where(t => !(bool)t["done"]! && TaskContent.Matches(t, term))
                 .Select(t => new Match(t)).ToArray();
+            if (matches.Length > 0) matches[^1].HasNext = false;
             results.ItemsSource = matches;
             // Preserve the dialog's height while typing, without presenting an
             // empty white field or a dead keyboard stop below the recovery hint.

@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using Planner.Components;
 using static Planner.Components.Theme;
 using static Planner.Components.UI;
 
@@ -564,7 +565,7 @@ sealed partial class Agenda
             if (resume && t["resumeNote"]?.ToString() is { Length: > 0 } note)
                 body.Children.Add(Text(note, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
-            var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Surface);
+            var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Brushes.Transparent);
             TrackFocus(pick, (target, t["id"]!.ToString(), "choice"));
             DescribeStart(pick, minutes);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -605,7 +606,14 @@ sealed partial class Agenda
             toggle.HorizontalAlignment = HorizontalAlignment.Left;
             AutomationProperties.SetName(toggle, toggle.Content.ToString()!);
             panel.Children.Add(toggle);
-            foreach (var t in open.Skip(1)) others.Children.Add(Choice(t, false));
+            foreach (var (index, task) in open.Index().Skip(1))
+            {
+                var pick = Choice(task, false);
+                others.Children.Add(new TaskRowBorder
+                {
+                    Child = pick, Title = (FrameworkElement)pick.Content, HasNext = index + 1 < open.Count
+                });
+            }
             panel.Children.Add(others);
         }
         var timer = Btn(preferredMinutes == 0 ? "Count up without a task" : $"Focus {preferredMinutes} min without a task",

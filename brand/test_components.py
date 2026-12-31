@@ -53,6 +53,11 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(self.spec["components"]["backdrop"]["barCanvasPercent"], 25)
         self.assertEqual(self.spec["palette"]["canvas"], ["#FFFFFF", "#000000"])
 
+    def test_inset_task_lines(self):
+        self.assertEqual(self.spec["palette"]["taskSeparator"], ["#EFEFF0", "#19191B"])
+        self.assertEqual(self.spec["metrics"]["rowGap"], 2)
+        self.assertEqual(design.component_metrics(self.spec)["groupInset"], 16)
+
     def test_desktop_toolbar_type(self):
         sizes = self.spec["metrics"]
         self.assertEqual((sizes["desktopHeadingSize"], sizes["metadata"]), (24, 14))

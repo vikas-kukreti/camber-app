@@ -1,5 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:components="clr-namespace:Planner.Components"
     xmlns:sys="clr-namespace:System;assembly=mscorlib">
     <sys:Double x:Key="DisabledActionOpacity">0.38</sys:Double>
     <!-- The surrounding frame owns focus feedback. Keep the native editing
@@ -83,11 +84,13 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
     <DataTemplate x:Key="TaskMatch">
-        <StackPanel Margin="8,6">
-            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="{DynamicResource TaskHeadingSize}" FontWeight="Normal"
-                       FontFamily="{DynamicResource TaskHeading}"/>
-            <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="{DynamicResource TaskDetailSize}"/>
-        </StackPanel>
+        <components:TaskRowBorder HasNext="{Binding HasNext}">
+            <StackPanel Margin="8,6">
+                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="{DynamicResource TaskHeadingSize}" FontWeight="Normal"
+                           FontFamily="{DynamicResource TaskHeading}"/>
+                <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="{DynamicResource TaskDetailSize}"/>
+            </StackPanel>
+        </components:TaskRowBorder>
     </DataTemplate>
     <!-- A native group and native radio buttons expose selection to UIA.
          The form already supplies the visible heading. -->
