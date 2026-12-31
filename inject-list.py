@@ -14,7 +14,7 @@ s=s.replace(start,start+'''        #if os(iOS)
             if key == "edit" {
                 editing = item
             } else if key.hasPrefix("note") {
-                item.resumeNote = String(repeating: "Check the appendix and send the revised draft. ", count: 8)
+                item.resumeNote = (1...24).map { "Line " + String($0) + ": review draft" }.joined(separator: "\\n")
                 let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
                 let session = Session(id: "test", title: item.title, task: item.id, start: now - 80000, end: now + 150000, pause: now, resting: false, preparing: false, countdown: true, rest: 5)
                 store.displayFixtureSession(session)
@@ -25,19 +25,23 @@ s=s.replace(start,start+'''        #if os(iOS)
             try? await Task.sleep(for: .milliseconds(key.hasPrefix("correct") ? 4000 : 2500))
             if key.hasSuffix("top") || key.hasSuffix("mid") || key.hasSuffix("end") {
                 func scroll(_ view: UIView) {
-                    if let list = view as? UIScrollView, list.bounds.height > 55,
+                    if let list = view as? UIScrollView, list.bounds.height > 35,
                        list.contentSize.height + list.adjustedContentInset.top + list.adjustedContentInset.bottom > list.bounds.height {
                         let start = -list.adjustedContentInset.top
                         let end = list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom
                         let y = key.hasSuffix("mid") ? (start+end)/2 : (key.hasSuffix("top") ? start : end)
+                        if key.hasPrefix("note"), let text = list as? UITextView {
+                            let offset = key.hasSuffix("mid") ? 12 * 21 : (key.hasSuffix("top") ? 0 : text.text.utf16.count)
+                            text.selectedRange = NSRange(location: min(offset,text.text.utf16.count), length: 0)
+                        }
                         list.setContentOffset(CGPoint(x: 0, y: y), animated: false)
                     }
                     for child in view.subviews { scroll(child) }
                 }
                 for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
-                    for window in scene.windows where window.isKeyWindow { scroll(window) }
+                    for window in scene.windows where !window.isHidden && window.windowLevel == .normal { scroll(window) }
                 }
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .milliseconds(700))
             }
             try? Data("ok".utf8).write(to: URL.documentsDirectory.appending(path: "ready-" + snap))
         }
