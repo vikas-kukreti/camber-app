@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   preview:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
@@ -18,6 +18,8 @@ jobs:
           echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: |
           python3 inject-list.py
+          sed -i '' 's/ARCHS: arm64/ARCHS: x86_64/' clients/apple/project.yml
+          sed -i '' 's/aarch64-apple-ios-sim/x86_64-apple-ios/g' clients/apple/build.sh
           sed 's/CODE_SIGNING_ALLOWED=NO build$/CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS=IMMERSIVE_FIXTURE build/' clients/apple/build.sh > clients/apple/verify.sh
           bash clients/apple/verify.sh iphonesimulator
       - name: Exercise planner in iPhone simulator
