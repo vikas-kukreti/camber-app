@@ -69,7 +69,7 @@
   },
   "components": {
     "backdrop": {
-      "barCanvasPercent": 50
+      "barCanvasPercent": 25
     },
     "action": {
       "actionLabelSize": 15
@@ -115,6 +115,7 @@
     "openFailed": "Couldn’t open your plan.",
     "retry": "Try again",
     "addTask": "Add task",
+    "chooseDate": "Choose date",
     "showMonth": "Show month",
     "showWeek": "Show week",
     "searchTasks": "Search open tasks",

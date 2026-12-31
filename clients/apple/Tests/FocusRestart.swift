@@ -51,7 +51,7 @@
         // Deliver actions to the rendered Agenda, not the copy retained by
         // the startup task before SwiftUI installed the new page's focus.
         enum Navigation {
-            case choose(Date), reveal(Date), back
+            case chooseDate, choose(Date), reveal(Date), back
             case suggestions(Bool, enlarged: Bool), draft(String), lift(CGFloat)
             case editor(Item?), enlargeDuration
             case sidebar(count: Int?, size: DynamicTypeSize)
@@ -353,22 +353,25 @@
         var calendar = UpcomingCalendar()
         let tomorrowDate = Date.localDay.date(from: tomorrow)!
         precondition(UpcomingCalendar.tomorrow(from: Date.localDay.date(from: today)!).day == tomorrow)
-        precondition(calendar.selected == nil && calendar.captureDay == calendar.anchor(detail: false).day)
+        precondition(calendar.selected == nil && !calendar.choosingDate && calendar.captureDay == calendar.anchor.day)
+        calendar.chooseDate()
         calendar.browse(1, expanded: false)
-        let overview = calendar.anchor(detail: false).day
-        precondition(calendar.selected == nil && overview != calendar.captureDay)
+        precondition(calendar.choosingDate && calendar.selected == nil && calendar.anchor.day != calendar.captureDay)
+        calendar.select(nil)
+        precondition(!calendar.choosingDate && calendar.anchor.day == calendar.captureDay)
+        calendar.chooseDate()
         calendar.select(tomorrowDate)
         calendar.browse(1, expanded: true)
-        precondition(calendar.anchor(detail: true).day == "2027-02-01" && calendar.captureDay == tomorrow)
+        precondition(!calendar.choosingDate && calendar.anchor.day == "2027-02-01" && calendar.captureDay == tomorrow)
         calendar.browse(-1, expanded: true)
-        precondition(calendar.anchor(detail: true).day == tomorrow && calendar.selected == tomorrow)
+        precondition(calendar.anchor.day == tomorrow && calendar.selected == tomorrow)
         let monthEnd = Date.localDay.date(from: "2027-01-31")!
         calendar.select(monthEnd)
         calendar.browse(1, expanded: true)
         calendar.browse(-1, expanded: true)
-        precondition(calendar.anchor(detail: true).day == monthEnd.day)
+        precondition(calendar.anchor.day == monthEnd.day)
         calendar.select(nil)
-        precondition(calendar.selected == nil && calendar.anchor(detail: false).day == overview)
+        precondition(calendar.selected == nil && !calendar.choosingDate && calendar.anchor.day == calendar.captureDay)
     }
 
     private func checkWeekReport() {
@@ -457,7 +460,7 @@
         precondition(Destination.inbox.navigationItem(inboxCount: 0).badge == nil)
         precondition(Design.presets == [15, 25, 45, 60] && Design.focusPresets == [5, 15, 25, 45])
         precondition(Design.breakPresets == [0, 5, 10])
-        precondition(Design.barCanvasPercent == 50)
+        precondition(Design.barCanvasPercent == 25)
         let today = "2026-12-13"
         var plan = Plan()
         precondition(!plan.intervals && plan.goal == 0)
@@ -822,7 +825,7 @@
                 return
             }
             if name == "month" {
-                // In a short window the six weeks can push every task below the fold.
+                // The date picker has no task rows.
                 precondition(ClockRenderProbe.calendarHeight == Design.weekdayHeight + 6 * Design.controlTarget)
                 return
             }
@@ -1422,10 +1425,10 @@
                 let matching = stationarySamples.allSatisfy { sample in
                     (3..<128).contains(sample.featuredField) && (3..<128).contains(sample.footer)
                 }
-                // Window-server color conversion and rounding can change
-                // the absolute levels; require partial attenuation at both edges.
+                // A 25% canvas leaves 75% of the play signal. Allow for
+                // window-server color conversion and rounding.
                 let ratio = Double(live.greenPeak) / Double(max(1, unshaded.greenPeak))
-                let tinted = (0.25...0.8).contains(ratio) && live.footer < unshaded.footer
+                let tinted = (0.60...0.90).contains(ratio) && live.footer < unshaded.footer
                 let underlap = min(timer.header, timer.footer, live.footer, settingsEdge.header) > 2
                 let legible = live.headingStep > 70 && timer.footerStep < 20 && settingsEdge.settingsStep < 20
                 print("Backdrop \(scheme): canvas/opaque=\(clearCanvas) matching=\(matching) tint=\(tinted) peak ratio=\(ratio) moving diffuse play=\(diffuse) both edges=\(underlap) sharp foreground only=\(legible)")
@@ -1828,6 +1831,10 @@
             }
             destination.wrappedValue = .upcoming
             let weekHeight = Design.weekdayHeight + Design.controlTarget
+            await waitFor { ClockRenderProbe.page == .upcoming }
+            await capturePlan("upcoming-overview", .aqua)
+            precondition(ClockRenderProbe.calendarHeight == nil && !upcoming.wrappedValue.choosingDate)
+            ClockRenderProbe.navigation.send(.chooseDate)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
             precondition(upcoming.wrappedValue.selected == nil && !calendar.expanded && calendar.progress == 0)
             await capturePlan("week", .darkAqua)
@@ -1842,13 +1849,16 @@
             calendar.finish(100, reduced: true)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight + 5 * Design.controlTarget }
             ClockRenderProbe.navigation.send(.back)
+            await waitFor { !upcoming.wrappedValue.choosingDate && ClockRenderProbe.calendarHeight == nil }
+            ClockRenderProbe.navigation.send(.chooseDate)
             await waitFor { !calendar.expanded && ClockRenderProbe.calendarHeight == weekHeight }
             let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!
             ClockRenderProbe.navigation.send(.choose(yesterday))
             await waitFor { ClockRenderProbe.detailDay == yesterday.day }
             precondition(destination.wrappedValue == .upcoming && upcoming.wrappedValue.captureDay == yesterday.day)
+            await capturePlan("upcoming-selected", .aqua)
             ClockRenderProbe.navigation.send(.back)
-            await waitFor { ClockRenderProbe.detailDay == nil && ClockRenderProbe.calendarHeight == weekHeight }
+            await waitFor { ClockRenderProbe.detailDay == nil && ClockRenderProbe.calendarHeight == nil }
             precondition(upcoming.wrappedValue.selected == nil)
             precondition(destination.wrappedValue == .upcoming)
             ClockRenderProbe.navigation.send(.back)
@@ -2067,6 +2077,8 @@
             await capturePlan("earlier", .aqua)
             destination.wrappedValue = .upcoming
             await capturePlan("upcoming", .darkAqua)
+            precondition(ClockRenderProbe.calendarHeight == nil)
+            await capturePlan("upcoming-filled", .aqua)
             let upcoming = store.upcoming()
             precondition(upcoming.open.map(\.id) == [saved.id])
             let choices = upcoming.visible(completedExpanded: false)

@@ -179,7 +179,7 @@ final class FocusShortcutTests: XCTestCase {
         capture(app, name)
         // The tree alone can't distinguish a covered planner from a blocked
         // dock. Probe the header, page, player and tabs without sending taps.
-        let labels = ["Search open tasks", "Previous week", "Back to plan", "Resume", "End session",
+        let labels = ["Search open tasks", "Choose date", "Previous week", "Back to plan", "Resume", "End session",
                       "Timer options", "Open Today", "Open Inbox", "Open Upcoming", "Open Progress"]
         let matches = app.buttons.matching(NSPredicate(format: "label IN %@ OR label BEGINSWITH 'Paused'",
                                                        labels as NSArray))
@@ -265,6 +265,42 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertFalse(editor.exists || app.buttons[start].exists)
         assertIdle()
         capture(app, "\(prefix)-05-focused-draft")
+    }
+
+    @MainActor
+    func testUpcomingGroupOpensOneDay() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        button(app, "Open Upcoming", timeout: 10).tap()
+        let field = "Add to tomorrow"
+        _ = checkEntry(app, field: field)
+        app.textFields[field].tap()
+        XCTAssertTrue(waitUntil { !app.buttons["Open Upcoming"].exists })
+        app.typeText("Review the plan")
+        button(app, field).tap()
+        let headings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow,'"))
+        guard let heading = settledTarget(headings) else {
+            captureFailure(app, "upcoming-group-missing")
+            return XCTFail("Expected an actionable Tomorrow heading")
+        }
+        XCTAssertGreaterThanOrEqual(heading.frame.height, 47)
+        XCTAssertFalse(app.buttons["Next week"].exists)
+        XCTAssertFalse(app.buttons["Previous week"].exists)
+        let before = heading.frame
+        capture(app, "320pt-upcoming-filled")
+        heading.tap()
+        _ = button(app, "Previous week")
+        XCTAssertTrue(app.buttons["Complete Review the plan"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Choose date"].exists)
+        XCTAssertFalse(headings.firstMatch.exists)
+        capture(app, "320pt-upcoming-day")
+        button(app, "All upcoming").tap()
+        _ = button(app, "Choose date")
+        XCTAssertTrue(waitUntil { headings.firstMatch.exists && headings.firstMatch.frame == before })
+        XCTAssertFalse(app.buttons["Previous week"].exists)
+        XCTAssertTrue(app.textFields[field].exists)
+        capture(app, "320pt-upcoming-return")
     }
 
     @MainActor
@@ -504,6 +540,26 @@ final class FocusShortcutTests: XCTestCase {
             XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", day)).count, 1)
             return label
         }
+        func checkOverview() {
+            let action = button(app, "Choose date")
+            XCTAssertGreaterThanOrEqual(action.frame.width, 47)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 47)
+            XCTAssertLessThanOrEqual(action.frame.maxX, button(app, "Search open tasks").frame.minX + 1)
+            for name in ["Next week", "Previous week", "Next month", "Previous month", "All upcoming"] {
+                XCTAssertFalse(app.buttons[name].exists, name)
+            }
+            XCTAssertTrue(app.staticTexts["No upcoming tasks"].exists)
+        }
+        checkOverview()
+        button(app, "Choose date").tap()
+        checkCalendar(tomorrow, selected: false)
+        XCTAssertFalse(app.staticTexts["No upcoming tasks"].exists)
+        capture(app, "\(prefix)-03-upcoming-picker")
+        button(app, "Next week").tap()
+        checkCalendar(calendar.date(byAdding: .day, value: 7, to: tomorrow)!, selected: false)
+        button(app, "Cancel").tap()
+        checkOverview()
+        button(app, "Choose date").tap()
         checkCalendar(tomorrow, selected: false)
         var field = select(tomorrow, stage: "04-upcoming-selected-date")
         // Select a spillover day when this week spans two months. The heading
@@ -555,14 +611,17 @@ final class FocusShortcutTests: XCTestCase {
             let prior = app.buttons["Open \(previous)"]
             guard settledTarget(selected) != nil,
                   prior.exists, !prior.isSelected,
-                  waitUntil({ app.buttons["Previous week"].exists == (destination == "Upcoming") }),
+                  waitUntil({ app.buttons["Choose date"].exists == (destination == "Upcoming") }),
                   !app.buttons["Back to plan"].exists,
                   readout.count == 1, readout.firstMatch.label == paused else {
                 captureFailure(app, "\(name)-failed")
                 XCTFail("Expected \(destination) with the same paused compact timer")
                 return
             }
-            if destination == "Upcoming" { _ = button(app, "Previous week") }
+            if destination == "Upcoming" {
+                _ = button(app, "Choose date")
+                XCTAssertFalse(app.buttons["Previous week"].exists)
+            }
             _ = button(app, "Resume")
             capture(app, name)
         }
@@ -575,16 +634,17 @@ final class FocusShortcutTests: XCTestCase {
         XCTAssertEqual(labels.count, 1)
         let before = labels.firstMatch.frame
         let paused = readout.firstMatch.label
-        scrollContent(app)
 
         let viewport = app.scrollViews.matching(NSPredicate(format: "isEnabled == YES")).firstMatch.frame
         let headerBottom = button(app, "Search open tasks").frame.maxY
         // The readout starts 7pt inside the compact card. Leave another
         // 16pt above the card so both lines clear the filtered footer.
         let playerTop = readout.firstMatch.frame.minY - 7
+        let needsScroll = before.maxY > playerTop - 16
+        if needsScroll { scrollContent(app) }
         guard let label = settledTarget(labels, fits: { frame in
             viewport.contains(frame) && frame.minY >= headerBottom + 12 &&
-                frame.maxY <= playerTop - 16 && frame.minY < before.minY
+                frame.maxY <= playerTop - 16 && (!needsScroll || frame.minY < before.minY)
         }) else {
             captureFailure(app, "\(name)-obstructed")
             XCTFail("No upcoming tasks must scroll fully above the paused player (top: \(playerTop))")
