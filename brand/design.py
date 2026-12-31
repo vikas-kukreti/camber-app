@@ -48,8 +48,12 @@ def validate(colors, palette, focus):
         featured = palette["featuredField"][mode]
         if mode == 1 and featured != colors["primary"]:
             raise ValueError("Dark Up next must match the forest green app icon")
-        if contrast(featured, palette["taskField"][mode]) > 1.01:
-            raise ValueError("Up next must match the lightness of task rows in each theme")
+        canvas = palette["canvas"][mode]
+        if contrast(featured, canvas) > 1.15:
+            raise ValueError("Keep the Up next fill close to the canvas")
+        # Decorative only. Tasks remain distinct by spacing and controls.
+        if not 1.08 <= contrast(palette["taskSeparator"][mode], canvas) <= 1.22:
+            raise ValueError("Task separators must stay faint against the canvas")
         for role in ("featuredInk", "featuredDetail", "featuredSignal"):
             check(palette[role][mode], featured)
         check(palette["featuredPlayInk"][mode], palette["featuredSignal"][mode])

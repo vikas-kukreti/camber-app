@@ -14,6 +14,7 @@ object Design {
     fun edge(dark: Boolean) = if (dark) 0xff353537.toInt() else 0xffE3E4E7.toInt()
     fun selection(dark: Boolean) = if (dark) 0xff28282A.toInt() else 0xffEEEEF0.toInt()
     fun taskField(dark: Boolean) = if (dark) 0xff141414.toInt() else 0xffF6F6F7.toInt()
+    fun taskSeparator(dark: Boolean) = if (dark) 0xff19191B.toInt() else 0xffEFEFF0.toInt()
     fun taskPlay(dark: Boolean) = if (dark) 0xff1D2D24.toInt() else 0xffE1EEE6.toInt()
     fun taskPlayInk(dark: Boolean) = if (dark) 0xffA2C9B2.toInt() else 0xff115C3B.toInt()
     fun actionFill(dark: Boolean) = if (dark) 0xff116B46.toInt() else 0xff116B46.toInt()

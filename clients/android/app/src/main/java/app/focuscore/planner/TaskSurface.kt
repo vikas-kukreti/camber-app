@@ -1,26 +1,48 @@
 package app.focuscore.planner
 
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.TextView
 
-/** The gap between rows exposes the canvas, including along the inside corners. */
-internal class TaskSurface(host: Surfaces, first: Boolean, last: Boolean) : GradientDrawable() {
-    init {
-        val outer = host.dp(Design.rowOuter).toFloat()
-        val inner = host.dp(Design.rowInner).toFloat()
-        val top = if (first) outer else inner
-        val bottom = if (last) outer else inner
-        cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
-        setColor(Design.taskField(host.dark))
+/** Draw inside the row so the hairline follows its motion and never consumes layout space. */
+internal class TaskSeparator(host: Surfaces, private val row: ViewGroup, private val title: TextView) : Drawable() {
+    private val paint = Paint(0).apply { color = Design.taskSeparator(host.dark) }
+    private val end = host.dp(Design.groupInset)
+    private val slot = Rect()
+
+    override fun draw(canvas: Canvas) {
+        title.getDrawingRect(slot)
+        row.offsetDescendantRectToMyCoords(title, slot)
+        val rtl = row.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val left = if (rtl) end else slot.left + title.compoundPaddingLeft
+        val right = if (rtl) slot.right - title.compoundPaddingRight else bounds.width() - end
+        if (right > left) canvas.drawRect((bounds.left + left).toFloat(), bounds.bottom - 1f,
+            (bounds.left + right).toFloat(), bounds.bottom.toFloat(), paint)
     }
+
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+internal fun ViewGroup.bindTaskSeparator(host: Surfaces, title: TextView, last: Boolean) {
+    if (last) background = null
+    else if (background !is TaskSeparator) background = TaskSeparator(host, this, title)
 }
 
 internal fun Surfaces.taskRowHeight(details: Boolean) = dp(if (details) 66 else 58)
