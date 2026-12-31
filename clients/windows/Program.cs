@@ -123,6 +123,11 @@ sealed partial class Agenda : Window
         Content = opening;
         PreviewMouseDown += (_, e) =>
         {
+            if (capturePanel.IsVisible)
+            {
+                if (e.ChangedButton == MouseButton.XButton1) { HideCapture(); e.Handled = true; }
+                return;
+            }
             if (overlay != null)
             {
                 if (e.ChangedButton == MouseButton.XButton1) { CollapseTimer(); e.Handled = true; }
@@ -134,6 +139,7 @@ sealed partial class Agenda : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            if (capturePanel.IsVisible) { CaptureKey(e); return; }
             if (overlay != null)
             {
                 if (e.Key is Key.Escape or Key.BrowserBack || e.SystemKey == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt)
@@ -150,12 +156,6 @@ sealed partial class Agenda : Window
                 return;
             }
             if (state == null || !inSettings && state["breakPrompt"] != null) return;
-            if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && capturePanel.IsVisible)
-            {
-                HideCapture();
-                e.Handled = true;
-                return;
-            }
             if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && dismissDaySummary != null)
             {
                 dismissDaySummary();
@@ -198,10 +198,9 @@ sealed partial class Agenda : Window
             {
                 if (!e.IsRepeat) Navigate((Page)(e.Key - Key.D1));
             }
-            else if (e.Key == Key.N) Editor(null, capture: inboxOpen);
-            else if (e.Key == Key.K)
+            else if (e.Key is Key.N or Key.K)
             {
-                if ((inSettings || page == Page.Progress) && session != null) SessionEntry();
+                if (e.Key == Key.K && (inSettings || page == Page.Progress) && session != null) SessionEntry();
                 else
                 {
                     if (page == Page.Progress) Navigate(Page.Today);
@@ -621,7 +620,7 @@ sealed partial class Agenda : Window
     }
     // The plan and expanded timer share the phase brushes. Reversing a
     // transition starts at the displayed color even after a control rebuild.
-    readonly SolidColorBrush phaseInk = new(), phaseField = new();
+    readonly SolidColorBrush phaseInk = new(), phaseField = new(), playerField = new();
     void UpdateSessionColors(bool animate)
     {
         if (session is not { } s) return;
@@ -641,6 +640,7 @@ sealed partial class Agenda : Window
         }
         Set(phaseInk, ink.Color);
         Set(phaseField, fill.Color);
+        Set(playerField, fill.Color);
     }
 
     // Updates can reorder tasks or replace timer controls. Keep focus on the
@@ -707,7 +707,6 @@ sealed partial class Agenda : Window
         var privacy = new MenuAction(TimeAction, ToggleTime, Symbol.Clock);
         if (!expanded)
         {
-            var grip = Glyph(Symbol.Up, signal, Design.MobileIcon);
             clock = SingleLine("", 21, signal);
             System.Windows.Documents.Typography.SetNumeralAlignment(clock, FontNumeralAlignment.Tabular);
             clock.Visibility = hideTime ? Visibility.Collapsed : Visibility.Visible;
@@ -722,7 +721,7 @@ sealed partial class Agenda : Window
             details.Children.Add(status);
             details.Children.Add(task);
             var track = ElapsedBar(signal, timed, out miniProgress);
-            var expand = expandTimer = RowButton(PlayerDetails(clock, grip, details, track), Expand);
+            var expand = expandTimer = RowButton(PlayerDetails(clock, details, track), Expand);
             expand.Foreground = signal;
             Track(expand, "expand");
             expand.ToolTip = $"{Design.ExpandTimer}: {description}";
@@ -760,10 +759,10 @@ sealed partial class Agenda : Window
                 Track(resume, "note");
                 card.Children.Add(resume);
             }
-            card.Children.Add(PlayerStrip(clock, grip, details, expand, toggle, finish, more));
-            var surface = Card(card, phaseField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
+            card.Children.Add(PlayerStrip(clock, expand, toggle, finish, more));
+            var surface = Card(card, playerField, new Thickness(0), margin: new Thickness(0, 10, 0, 0));
             compactParts = new(surface, status, task, hideTime ? null : clock, timed ? track : null, toggle, finish,
-                [grip, more], Note: card.Children.OfType<Button>().FirstOrDefault());
+                [more], Note: card.Children.OfType<Button>().FirstOrDefault());
             return surface;
         }
         var layout = new DockPanel { Background = Paper };
@@ -932,7 +931,6 @@ sealed partial class Agenda : Window
         if (state["breakPrompt"] is { } prompt)
         {
             dismissDaySummary = null;
-            capturePanel.Visibility = Visibility.Collapsed;
             timerRow.Child = null;
             player.Child = null;
             scene.Child = NextTask(prompt.ToString(), tasks);
@@ -1234,13 +1232,12 @@ sealed partial class Agenda : Window
         return TaskContent.Describe(task, string.Join(" · ", parts), showResume: !featuredMinutes.HasValue || !compact);
     }
 
-    void Editor(JsonNode? t, bool capture = false)
+    void Editor(JsonNode t)
     {
-        if (t == null && adding) return;
         var body = new StackPanel();
         var actions = new DockPanel();
         var footer = new StackPanel();
-        var dialog = Sheet(t == null ? Design.NewTask : Design.EditTask, body, this, footer, animate: true);
+        var dialog = Sheet(Design.EditTask, body, this, footer, animate: true);
         static Rect WorkArea(Window window)
         {
             var area = Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle).WorkingArea;
@@ -1277,20 +1274,19 @@ sealed partial class Agenda : Window
             error.Text = "";
         }
         void ClearValidation(object? sender, RoutedEventArgs _) => ClearError(sender);
-        var draftDay = capture ? "" : DayKey(captureDate);
-        var draft = t == null ? drafts.GetValueOrDefault(draftDay, "") : "";
-        var title = Sized(new TextBox { Text = t?["title"]?.ToString() ?? draft,
+        var draftDay = DayKey(captureDate);
+        var title = Sized(new TextBox { Text = t["title"]!.ToString(),
             FontFamily = Body, FontWeight = FontWeights.Normal }, Design.TaskTitle);
         Field(body, "Task", title);
         var fields = new TaskFields(body, t, Reveal, ClearError);
-        var resumeNote = new TextBox { Text = t?["resumeNote"]?.ToString() ?? "", AcceptsReturn = true,
+        var resumeNote = new TextBox { Text = t["resumeNote"]?.ToString() ?? "", AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        if (t != null && resumeNote.Text.Length > 0)
+        if (resumeNote.Text.Length > 0)
         {
             Field(body, Design.ResumeNote, resumeNote);
             resumeNote.TextChanged += ClearValidation;
         }
-        var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t?["day"]?.ToString() ?? draftDay,
+        var date = new DatePicker { SelectedDate = DateTime.TryParseExact(t["day"]?.ToString() ?? draftDay,
             "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? dt : null };
         var details = new StackPanel();
         var schedule = Card(details, padding: new Thickness(Design.GroupInset, 4, Design.GroupInset, Design.GroupInset),
@@ -1303,12 +1299,12 @@ sealed partial class Agenda : Window
                 System.Windows.Automation.AutomationProperties.SetLabeledBy(field,
                     System.Windows.Automation.AutomationProperties.GetLabeledBy(date));
         };
-        var start = new TextBox { Text = t?["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
+        var start = new TextBox { Text = t["minute"] is { } m ? DateTime.Today.AddMinutes((int)m).ToString("HH:mm") : "" };
         Field(details, "Start · HH:mm or leave empty for Anytime", start, Symbol.Clock);
-        var duration = new TextBox { Text = (int?)t?["minutes"] > 0 ? t!["minutes"]!.ToString() : "" };
+        var duration = new TextBox { Text = (int?)t["minutes"] > 0 ? t["minutes"]!.ToString() : "" };
         DurationField(details, duration);
         var repeat = new ComboBox { ItemsSource = RepeatRules.Select(rule => new { Value = rule, Label = RepeatName(rule) }),
-            DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = t?["repeat"]?.ToString() ?? "none" };
+            DisplayMemberPath = "Label", SelectedValuePath = "Value", SelectedValue = t["repeat"]?.ToString() ?? "none" };
         repeat.SelectionChanged += (_, _) => { if (repeat.SelectedIndex > 0) date.SelectedDate ??= captureDate; };
         start.TextChanged += (_, _) => { if (!string.IsNullOrWhiteSpace(start.Text)) date.SelectedDate ??= captureDate; };
         date.SelectedDateChanged += (_, _) =>
@@ -1316,57 +1312,6 @@ sealed partial class Agenda : Window
             if (date.SelectedDate == null) { repeat.SelectedIndex = 0; start.Clear(); }
         };
         Field(details, "Repeat", repeat, Symbol.Repeat);
-        JsonNode? parsed = null;
-        if (t == null)
-        {
-            schedule.Visibility = Visibility.Collapsed;
-            var past = Text("", Design.Metadata, Danger);
-            void ReviewDate()
-            {
-                var key = parsed?["day"]?.ToString() ?? date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                past.Text = key != null && IsPast(key)
-                    ? $"Saving to {DateTime.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture):D} will add an overdue task."
-                    : "";
-                past.Visibility = past.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-            }
-            date.SelectedDateChanged += (_, _) => ReviewDate();
-            var summary = Btn("", null, Surface);
-            summary.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-            summary.Margin = new Thickness(0, 8, 0, 0);
-            summary.ToolTip = "Review date, time, estimate and repeat. Use a leading \\ to keep a literal title.";
-            System.Windows.Automation.AutomationProperties.SetHelpText(summary, summary.ToolTip.ToString());
-            void Preview()
-            {
-                if (schedule.Visibility == Visibility.Visible) return;
-                parsed = ParseCapture(title.Text, draftDay);
-                var value = Text(parsed["error"]?.ToString() ?? TaskDetails(parsed, true));
-                value.Margin = new Thickness(8, 0, 8, 0);
-                summary.Content = ReadingRow(value, Glyph(Symbol.Calendar, Muted), value, Glyph(Symbol.Down, Muted));
-                System.Windows.Automation.AutomationProperties.SetName(summary, $"{Design.TaskOptions}: {value.Text}");
-                ReviewDate();
-            }
-            title.TextChanged += (_, _) => Preview();
-            Preview();
-            summary.Click += (_, _) =>
-            {
-                summary.Visibility = Visibility.Collapsed;
-                schedule.Visibility = Visibility.Visible;
-                if (parsed != null && parsed["error"] == null)
-                {
-                    title.Text = parsed["title"]!.ToString();
-                    date.SelectedDate = DateTime.TryParseExact(parsed["day"]!.ToString(), "yyyy-MM-dd",
-                        CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDay) ? parsedDay : null;
-                    start.Text = parsed["minute"] is { } slot ? DateTime.Today.AddMinutes((int)slot).ToString("HH:mm") : "";
-                    duration.Text = (int)parsed["minutes"]! > 0 ? parsed["minutes"]!.ToString() : "";
-                    repeat.SelectedValue = parsed["repeat"]!.ToString();
-                }
-                parsed = null;
-                ReviewDate();
-                Reveal(date);
-            };
-            body.Children.Add(summary);
-            body.Children.Add(past);
-        }
         body.Children.Add(schedule);
         title.TextChanged += ClearValidation;
         start.TextChanged += ClearValidation;
@@ -1408,8 +1353,7 @@ sealed partial class Agenda : Window
         {
             if (submitting) return;
             if (string.IsNullOrWhiteSpace(title.Text)) { Invalid(title, "Enter a task name."); return; }
-            if (parsed?["error"] is { } issue) { Invalid(title, issue.ToString()); return; }
-            var name = parsed?["title"]?.ToString() ?? title.Text.Trim();
+            var name = title.Text.Trim();
             if (TaskContent.NameTooLong(name)) { Invalid(title, Design.ShortenTitle); return; }
             if (TaskContent.NotesTooLong(TaskContent.CleanNotes(resumeNote.Text)))
             { Invalid(resumeNote, "Shorten the resume note to 16 KB or less."); return; }
@@ -1425,31 +1369,27 @@ sealed partial class Agenda : Window
             int minutes = 0;
             if (!string.IsNullOrWhiteSpace(duration.Text) && (!int.TryParse(duration.Text, out minutes) || minutes < 1 || minutes > 1440))
             { Invalid(duration, Design.DurationRange); return; }
-            bool copy = t != null && !state!["tasks"]!.AsArray().OfType<JsonNode>().Any(item =>
+            bool copy = !state!["tasks"]!.AsArray().OfType<JsonNode>().Any(item =>
                 item["id"]!.ToString() == t["id"]!.ToString() && item["version"]!.ToString() == t["version"]!.ToString());
             if (copy && !Confirm(dialog, Design.SaveCopy + "?", Design.TaskChanged, Design.SaveCopy, Design.KeepEditing)) return;
             var task = new
             {
-                id = copy ? "" : t?["id"]?.ToString() ?? "",
-                version = copy ? "" : t?["version"]?.ToString() ?? "",
+                id = copy ? "" : t["id"]!.ToString(),
+                version = copy ? "" : t["version"]!.ToString(),
                 title = name,
                 notes = fields.Notes,
                 resumeNote = TaskContent.CleanNotes(resumeNote.Text),
                 subtasks = fields.Subtasks,
-                day = parsed?["day"]?.ToString() ?? date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
-                minute = (int?)parsed?["minute"] ?? minute,
-                minutes = (int?)parsed?["minutes"] ?? minutes,
-                repeat = parsed?["repeat"]?.ToString() ?? repeat.SelectedValue ?? "none"
+                day = date.SelectedDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
+                minute, minutes, repeat = repeat.SelectedValue ?? "none"
             };
             if (await Commit(new { op = "save", task }))
             {
-                if (draft.Length > 0) ClearDraft(draftDay, draft);
                 if (task.day == "" && inboxOpen) viewport.ScrollToTop();
                 else if (task.day == "") ShowNotice("Saved to Inbox", "View", () => OpenDestination(null));
-                else if (copy || inboxOpen || page == Page.Progress || task.day != draftDay && task.day != t?["day"]?.ToString()) Destination(task.day);
+                else if (copy || inboxOpen || page == Page.Progress || task.day != draftDay && task.day != t["day"]?.ToString()) Destination(task.day);
             }
         }, Accent, Paper);
-        if (t != null)
         {
             var delete = Btn("Delete task", async () =>
             {

@@ -2,6 +2,8 @@
 #:include ../PlanNavigation.cs
 #:include ../Design.cs
 #:include ../FocusPlan.cs
+#:include ../TaskContent.cs
+#:include ../ComposerSchedule.cs
 #:include ../Components/WorkspaceLayout.cs
 #:include ../Components/ImmersiveLayout.cs
 
@@ -16,9 +18,9 @@ static void Check(bool ok, string scenario)
 
 foreach (var (width, sidebar, gutter, player) in new[]
 {
-    (564, 80, 16, PlayerLayout.Stacked),
-    (580, 80, 16, PlayerLayout.Stacked),
-    (583, 80, 16, PlayerLayout.Stacked),
+    (564, 80, 16, PlayerLayout.Compact),
+    (580, 80, 16, PlayerLayout.Compact),
+    (583, 80, 16, PlayerLayout.Compact),
     (584, 80, 16, PlayerLayout.Compact),
     (610, 80, 16, PlayerLayout.Compact),
     (631, 80, 16, PlayerLayout.Compact),
@@ -38,13 +40,78 @@ foreach (var (width, sidebar, gutter, player) in new[]
     var layout = WorkspaceLayout.At(width);
     Check(layout.Sidebar == sidebar && layout.Gutter == gutter, $"Sidebar at {width}");
     Check(layout.Compact == (width < 700) && layout.Inset == (width < 700 ? 16 : 12), $"Inset at {width}");
-    Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter) == player, $"Player at {width}");
+    Check(WorkspaceLayout.PlayerAt(width - sidebar - 2 * gutter, 200) == player, $"Player at {width}");
 }
-Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
+Check(WorkspaceLayout.TransportTarget - 6 == Design.DesktopTarget, "44-unit circular player controls");
+// Face widths exclude the two 3-unit hit gutters. Exercise both the normal
+// pair and the tightly fitted Resume and Finish task at enlarged text sizes.
+foreach (var (expanded, label) in new[] { (168d, 40d), (168, 71), (168, 81), (176, 106), (178, 123), (236, 159.5) })
+{
+    const double compact = Design.DesktopTarget, padding = 14, icon = 21, gap = 6;
+    double required = icon + gap + label + 2 * padding;
+    var opening = new (double Icon, double Opacity)[1001];
+    for (int step = 0; step <= 1000; step++)
+    {
+        double fraction = step / 1000d;
+        double width = compact + (expanded - compact) * TransportMotion.Growth(fraction);
+        var motion = opening[step] = TransportMotion.Reveal(fraction, compact, expanded, required);
+        Check(width >= required || motion == (0, 0), "Center the icon until the padded group fits");
+        if (motion.Opacity > 0)
+        {
+            double left = (width - icon - gap - label) / 2;
+            Check(motion.Icon == 1 && left >= padding && left + icon + gap + label <= width - padding,
+                "Every visible verb has the complete gap and both insets");
+        }
+        if (step == 0) continue;
+        var previous = opening[step - 1];
+        Check(motion.Icon - previous.Icon is >= 0 and < .01 && motion.Opacity - previous.Opacity is >= 0 and < .01,
+            "Glyph travel and verb fade stay continuous");
+    }
+    Check(opening[0] == (0, 0) && opening[^1] == (1, 1), "Transport reaches both native layouts");
+    for (int step = 1000; step >= 0; step--)
+        Check(TransportMotion.Reveal(step / 1000d, compact, expanded, required) == opening[step],
+            "Collapsing retraces the same frames");
+}
+Check(WorkspaceLayout.PlayerAt(452, 262) == PlayerLayout.Compact &&
+    WorkspaceLayout.PlayerAt(452, 263) == PlayerLayout.Stacked, "Wrap only when enlarged text needs the space");
 Check(Design.RailWidth - 2 * Design.RailInset - 1 >= Design.DesktopTarget,
     "Keep full rail targets clear of the trailing border");
 Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");
 Check(Design.HeaderCanvasPercent == 50, "50% canvas opacity above the header blur");
+Check(WorkspaceLayout.AtScrollEdge(742.9166666666674, 243, 986, -120) &&
+    !WorkspaceLayout.AtScrollEdge(742.9166666666674, 243, 986, 120),
+    "At 225% text, route downward wheel to the card after Subtasks.ScrollToEnd, but keep upward scrolling local");
+Check(WorkspaceLayout.AtScrollEdge(.0833, 243, 986, 120) &&
+    !WorkspaceLayout.AtScrollEdge(742, 243, 986, -120) &&
+    !WorkspaceLayout.AtScrollEdge(1, 243, 986, 120),
+    "Allow fractional rounding at either edge while preserving a full DIP of text scrolling");
+Check(WorkspaceLayout.AtScrollEdge(0, 243, 243, -120) && WorkspaceLayout.AtScrollEdge(0, 243, 243, 120),
+    "A field with no overflow passes both wheel directions to the card");
+Check(TaskContent.CaptureSubtasks("  Review  \r\n \r\nReply\n").SequenceEqual(
+    [new Subtask("Review", false), new Subtask("Reply", false)]), "Composer preserves one unchecked step per nonempty line");
+Check(TaskContent.CaptureSubtasks(string.Concat(Enumerable.Repeat("Item\r\n", 65))).Length > TaskContent.MaxSubtasks,
+    "Retain all entered steps for validation instead of truncating them");
+var steps = string.Join("\r\n", Enumerable.Range(1, TaskContent.MaxSubtasks).Select(index => $"Step {index}"));
+Check(TaskContent.CaptureSubtasks(steps)[^1] == new Subtask($"Step {TaskContent.MaxSubtasks}", false),
+    "Keep the last line of a long subtask list on submission");
+Check(ComposerSchedule.Read("", "25", "none").Preview == "", "An estimate alone keeps the resting card compact");
+var briefing = ComposerSchedule.Read("09:00", "", "daily");
+Check(briefing.Minute == 540 && briefing.Preview == "09:00 · Daily", "Preview a parsed recurring task");
+Check(ComposerSchedule.Read("9:00", "15", "daily").Preview == "09:00–09:15 · Daily",
+    "Preview edits using the same clock and estimate used to save");
+Check(ComposerSchedule.Read("", "", "weekdays").Preview == "Weekdays", "Repeat without a time");
+Check(ComposerSchedule.Read("00:00", "", "none").Preview == "00:00", "Midnight is a time");
+Check(ComposerSchedule.Read("23:50", "25", "weekly").Preview == "23:50–00:15 next day · Weekly",
+    "Preview an overnight interval");
+Check(ComposerSchedule.Read("09:30", "1440", "none").Preview == "09:30–09:30 next day",
+    "Allow a full-day estimate");
+Check(ComposerSchedule.Read("25:30", "", "none").InvalidTime &&
+    ComposerSchedule.Read("09:00:12", "", "none").InvalidTime, "Reject invalid times and seconds that would be lost");
+foreach (var invalid in new[] { "0", "-1", "1441", "1.5", "abc" })
+    Check(ComposerSchedule.Read("09:00", invalid, "none").Minutes < 0, "Block invalid estimates");
+Check(ComposerSchedule.Read("09:00", "1441", "daily").Minutes < 0 &&
+    ComposerSchedule.Read("09:00", "1440", "daily").Preview == "09:00–09:00 next day · Daily",
+    "Correct an out-of-range estimate while keeping the time and repeat");
 Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
 Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
 foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),

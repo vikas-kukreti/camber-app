@@ -142,8 +142,9 @@ on pause, breaks and stop. Your existing Do Not Disturb settings stay in
 place. On Apple devices and Windows, use the system Focus or notification
 settings for quiet time. These preferences are local to each device.
 
-For quick entry above the list, press **Command-N** on Mac or **Ctrl-K** on Windows.
-On Windows, **Ctrl-N** opens the full task editor.
+To add a task from a list, press **Command-N** on Mac or **Ctrl-N** or **Ctrl-K** on Windows.
+Type a name in the floating card. Choose a date, estimate or details if needed.
+Press **Return** to save and add another task, or click the arrow to save and close.
 
 ## Zero web wrappers. Just your day in order.
 

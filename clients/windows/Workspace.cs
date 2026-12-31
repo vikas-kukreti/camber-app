@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using Planner.Components;
 using static Planner.Components.Theme;
 using static Planner.Components.UI;
 
@@ -20,7 +21,7 @@ sealed partial class Agenda
 {
     readonly ScrollViewer viewport = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly Border scene = new();
-    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = Secondary,
+    readonly Border notice = new() { Visibility = Visibility.Collapsed, Background = NoticeFill,
         BorderBrush = Edge, BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 3, 8, 3),
         Margin = new Thickness(0, 6, 0, 0) };
@@ -218,7 +219,7 @@ sealed partial class Agenda
         {
             addTask = SymbolButton(Symbol.Add, Design.AddTask, ShowCapture, Accent, Paper, out addLabel);
             addTask.Resources["ActionFocusInset"] = new Thickness(2);
-            AutomationProperties.SetAcceleratorKey(addTask, "Ctrl+K");
+            AutomationProperties.SetAcceleratorKey(addTask, "Ctrl+N");
             TrackFocus(addTask, "quick entry");
             actions.Children.Add(addTask);
             if (session == null && location.OffersFocusShortcut)
@@ -564,7 +565,7 @@ sealed partial class Agenda
             if (resume && t["resumeNote"]?.ToString() is { Length: > 0 } note)
                 body.Children.Add(Text(note, Design.Metadata, suggested ? White : Muted));
             line.Children.Add(body);
-            var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Surface);
+            var pick = Btn(line, () => Act("start", t), suggested ? ActionFill : Brushes.Transparent);
             TrackFocus(pick, (target, t["id"]!.ToString(), "choice"));
             DescribeStart(pick, minutes);
             pick.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -605,7 +606,14 @@ sealed partial class Agenda
             toggle.HorizontalAlignment = HorizontalAlignment.Left;
             AutomationProperties.SetName(toggle, toggle.Content.ToString()!);
             panel.Children.Add(toggle);
-            foreach (var t in open.Skip(1)) others.Children.Add(Choice(t, false));
+            foreach (var (index, task) in open.Index().Skip(1))
+            {
+                var pick = Choice(task, false);
+                others.Children.Add(new TaskRowBorder
+                {
+                    Child = pick, Title = (FrameworkElement)pick.Content, HasNext = index + 1 < open.Count
+                });
+            }
             panel.Children.Add(others);
         }
         var timer = Btn(preferredMinutes == 0 ? "Count up without a task" : $"Focus {preferredMinutes} min without a task",
@@ -618,7 +626,7 @@ sealed partial class Agenda
         {
             if (!await Send(new { op = "dismissBreak", target })) return;
             Navigate(Page.Today);
-            Editor(null);
+            ShowCapture();
         }, Brushes.Transparent, Accent);
         add.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(add);

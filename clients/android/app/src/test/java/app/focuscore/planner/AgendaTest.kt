@@ -382,6 +382,10 @@ class AgendaTest {
         assertEquals(listOf("Warm up", "Studio", "Unscheduled"), tags.filter { it.first == tomorrow }.map { it.second })
         assertEquals(7, tags.count { it.second == "Warm up" })
         assertEquals(tomorrow.plusDays(14) to "Book tickets", tags.last())
+        assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up").background is TaskSeparator)
+        assertTrue(list.findViewWithTag<View>(tomorrow to "Studio").background is TaskSeparator)
+        assertNull(list.findViewWithTag<View>(tomorrow to "Unscheduled").background)
+        assertNull(list.findViewWithTag<View>(tomorrow.plusDays(1) to "Warm up").background)
         assertTrue(list.findViewWithTag<View>(tomorrow to "Warm up").stateDescription?.endsWith("Daily") == true)
         assertEquals("Weekly preview", task("Standup", tomorrow, repeat = "weekly").repeatLabel(true))
         schedule.bind(tasks, "Warm up")
@@ -2829,7 +2833,9 @@ class AgendaTest {
                 assertTrue(play.layoutParams.width >= activity.dp(60))
             } else {
                 assertEquals(Design.taskPlay(activity.dark), playFill(play))
-                assertEquals(Design.taskField(activity.dark), (row.background as TaskSurface).color!!.defaultColor)
+                val group = row.parent as ViewGroup
+                if (group.indexOfChild(row) == group.childCount - 1) assertNull(row.background)
+                else assertTrue(row.background is TaskSeparator)
                 assertEquals(activity.dp(Design.mobileTarget), play.layoutParams.width)
             }
         }
@@ -2851,6 +2857,8 @@ class AgendaTest {
         assertEquals(0, params.marginStart)
         assertEquals(0, params.marginEnd)
         assertEquals(activity.dp(Design.rowGap), params.topMargin)
+        assertTrue(section.getChildAt(0).background is TaskSeparator)
+        assertNull(section.getChildAt(section.childCount - 1).background)
         assertTrue(root.tree().filterIsInstance<TextView>().none { it.text.endsWith(" planned") })
         assertTrue(action("Finish task") == null && action("Complete Outline") != null)
         assertEquals(activity.muted, (switch as ImageButton).imageTintList!!.defaultColor)
@@ -3336,6 +3344,9 @@ class AgendaTest {
             .put(JSONObject().put("id", "timed").put("title", "Timed task")
                 .put("day", today.toString()).put("minute", 600).put("minutes", 25)
                 .put("repeat", "none").put("done", false))
+            .put(JSONObject().put("id", "later").put("title", "Later task")
+                .put("day", today.toString()).put("minutes", 10)
+                .put("repeat", "none").put("done", false))
             .put(JSONObject().put("id", "inbox").put("title", "Inbox idea")
                 .put("day", "").put("minutes", 25)
                 .put("repeat", "none").put("done", false))
@@ -3365,6 +3376,8 @@ class AgendaTest {
         val toggle = nodes.filterIsInstance<TextView>().first { it.text == Design.chooseAnother }
         toggle.performClick()
         assertTrue(visibleInTree(timed))
+        assertTrue(nodes.single { it.contentDescription?.startsWith("Start Timed task,") == true }.background is TaskSeparator)
+        assertNull(nodes.single { it.contentDescription?.startsWith("Start Later task,") == true }.background)
         assertEquals(Design.hideOtherTasks, toggle.text.toString())
         toggle.performClick()
         assertTrue(!visibleInTree(timed))

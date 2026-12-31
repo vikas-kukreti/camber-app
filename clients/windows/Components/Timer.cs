@@ -58,26 +58,32 @@ static partial class UI
         _ => null
     };
 
-    // Reserve both verbs and all secondary actions so the primary target
-    // never shifts when a session pauses, resumes or enters a break.
+    // Keep the same command, automation name and glyph at both sizes.
     internal static (Button Toggle, Button Finish) TransportButtons(bool running, bool expanded, Action toggle,
         bool task, bool rest, Action finish)
     {
-        var primary = SymbolButton(running ? Symbol.Pause : Symbol.Play,
+        Button Transport(string icon, string name, Action action, Brush fill, Brush ink)
+        {
+            if (expanded) return SymbolButton(icon, name, action, fill, ink);
+            var button = IconButton(icon, name, action, ink, fill: fill);
+            button.Width = button.Height = WorkspaceLayout.TransportTarget;
+            return button;
+        }
+        var primary = Transport(running ? Symbol.Pause : Symbol.Play,
             running ? Design.PauseTimer : Design.ResumeTimer, toggle, Accent, Paper);
         // Keep the canvas-colored ring just inside the filled transport.
         primary.Resources["ActionFocusInset"] = new Thickness(2);
-        var other = SymbolButton(task ? Symbol.Check : rest ? Symbol.Skip : Symbol.Stop,
+        var other = Transport(task ? Symbol.Check : rest ? Symbol.Skip : Symbol.Stop,
             task ? Design.FinishTask : rest ? Design.SkipBreak : Design.EndSession, finish, Secondary, Ink);
-        other.BorderThickness = new Thickness(0);
         if (task)
         {
             other.ToolTip = "Mark the task complete and end the timer";
             AutomationProperties.SetHelpText(other, other.ToolTip.ToString());
         }
-        primary.MinHeight = other.MinHeight = expanded ? 54 : 48;
         if (expanded)
         {
+            primary.MinHeight = other.MinHeight = 54;
+            other.BorderThickness = new Thickness(0);
             void Fit()
             {
                 // Reserve the full button including its icon, gap, padding and
@@ -155,74 +161,49 @@ static partial class UI
         return body;
     }
 
-    internal static Grid PlayerDetails(TextBlock clock, FrameworkElement grip, StackPanel details, Grid track)
+    internal static Grid PlayerDetails(TextBlock clock, StackPanel details, Grid track)
     {
-        var content = ReadingRow(details, grip, details, clock);
+        var content = ReadingRow(details, details, clock);
+        details.Margin = new Thickness(0, 0, Design.ControlGap, 0);
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         content.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetRow(track, 1);
-        Grid.SetColumn(track, 1);
         Grid.SetColumnSpan(track, 2);
-        track.Margin = new Thickness(4, 4, 4, 0);
         content.Children.Add(track);
         return content;
     }
 
-    internal static Grid PlayerStrip(TextBlock clock, FrameworkElement grip, StackPanel details, Button expand,
-        Button toggle, Button finish, Button more)
+    internal static Grid PlayerStrip(TextBlock clock, Button expand, Button toggle, Button finish, Button more)
     {
+        more.Width = more.Height = WorkspaceLayout.TransportTarget;
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            Children = { toggle, finish } };
-        var strip = ReadingRow(expand, expand, actions, more);
-        more.VerticalAlignment = VerticalAlignment.Center;
+            Children = { toggle, finish, more } };
+        var strip = ReadingRow(expand, expand, actions);
         strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         strip.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        // A compact action has a 21-unit icon, six-unit gap, four-unit
-        // padding on each side and three-unit internal hit gutters.
-        const int chrome = 21 + 6 + 2 * (4 + 3);
-        double primary = 0, secondary = 0, minimum = 0, stackedClock = 0;
+        double textWidth = 0;
         void Measure()
         {
-            primary = WidestLabel(Design.ActionLabelSize, Design.PauseTimer, Design.ResumeTimer);
-            secondary = WidestLabel(Design.ActionLabelSize, Design.FinishTask, Design.SkipBreak, Design.EndSession);
-            // Count up can reach two-digit hours; a paused break uses a
-            // longer phase but only minutes and seconds.
-            var counting = WidestLabel(Design.Metadata, "Counting up  ");
-            var longClock = counting + WidestLabel(18, "88:88:88");
-            stackedClock = counting + WidestLabel(21, "88:88:88") + Design.MobileIcon + Design.DesktopTarget + 2 * 8 + 4 + 6 + 12;
-            var pausedBreak = WidestLabel(Design.Metadata, "Break paused  ") + WidestLabel(18, "88:88");
-            var compactActions = primary + secondary + 2 * chrome + Design.DesktopTarget;
-            minimum = Math.Max(longClock, pausedBreak) + compactActions + 40;
+            // Reserve a full phase and two-digit hours across phase changes.
+            textWidth = WidestLabel(Design.Metadata, "Starting focus", "Starting break", "Counting up", "Break paused");
+            if (clock.Visibility != Visibility.Collapsed) textWidth += WidestLabel(21, "88:88:88");
             if (strip.ActualWidth > 0) Arrange(strip.ActualWidth);
         }
         void Arrange(double width)
         {
-            var mode = WorkspaceLayout.PlayerAt(width);
-            bool stacked = mode == PlayerLayout.Stacked || width < minimum;
-            bool compact = !stacked && (mode == PlayerLayout.Compact || width < minimum + 48);
-            var padding = stacked ? 12 : compact ? 4 : 7;
-            toggle.Padding = finish.Padding = new Thickness(padding, 4, padding, 4);
-            toggle.MinWidth = Math.Max(compact ? 96 : 106, primary + chrome + 2 * (padding - 4));
-            finish.MinWidth = Math.Max(compact ? 120 : 132, secondary + chrome + 2 * (padding - 4));
-            // More moves beside the clock when the transport is below it.
-            // At the largest scale use the chevron's space for the clock.
-            bool wideClock = stacked && width < stackedClock;
-            bool compactClock = compact || wideClock;
-            clock.FontSize = TypeSize(compactClock ? 18 : 21);
-            grip.Visibility = wideClock ? Visibility.Collapsed : Visibility.Visible;
-            Grid.SetRowSpan(grip, 2);
-            details.Margin = compactClock ? new Thickness(3, 0, 4, 0) : new Thickness(6, 0, 6, 0);
-            clock.Margin = wideClock ? new Thickness(0) : details.Margin;
-            expand.Padding = new Thickness(compactClock ? 0 : 4, 0, 0, 0);
-            expand.Margin = new Thickness(wideClock ? 7 : compact ? 2 : 8, 5, 0, stacked ? 0 : 5);
-            more.Margin = new Thickness(0, 0, wideClock ? 0 : compact ? 4 : 8, 0);
+            var mode = WorkspaceLayout.PlayerAt(width, textWidth);
+            bool stacked = mode == PlayerLayout.Stacked;
+            clock.FontSize = TypeSize(stacked && width < textWidth + 40 ? 18 : 21);
+            expand.Padding = new Thickness(5, 0, 6, 0);
+            expand.Margin = new Thickness(8, 7, stacked ? 7 : 0, stacked ? 0 : 7);
             Grid.SetRow(actions, stacked ? 1 : 0);
             Grid.SetColumn(actions, stacked ? 0 : 1);
             Grid.SetColumnSpan(expand, stacked ? 2 : 1);
-            Grid.SetColumnSpan(actions, stacked ? 3 : 1);
+            Grid.SetColumnSpan(actions, stacked ? 2 : 1);
             actions.HorizontalAlignment = stacked ? HorizontalAlignment.Center : HorizontalAlignment.Right;
-            actions.Margin = new Thickness(0, stacked ? 2 : 0, 0, stacked ? 5 : 0);
+            actions.Margin = stacked ? new Thickness(0, 2, 0, 5) :
+                new Thickness(0, 0, mode == PlayerLayout.Compact ? 4 : 6, 0);
         }
         Measure();
         OnTypeChange(strip, Measure);

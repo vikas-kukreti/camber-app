@@ -624,7 +624,7 @@ def check_gesture_backdrop():
     # and dock. Sample left of the system gesture handle, at two scroll offsets.
     timer = find("Expand timer")
     tap("Open Upcoming")
-    find("Open Tomorrow: Idle deadline")
+    tomorrow = find("Open Tomorrow: Idle deadline")
     width, height = device.window_size()
     _, top, _, bottom = find("Open Progress")
     # The dock has 5dp padding, then a 10dp gap to the system inset.
@@ -644,13 +644,21 @@ def check_gesture_backdrop():
             # Rows stay sharp. Even the strongest stroke must approach the
             # canvas as it passes under the gesture handle.
             canvas = 255 if image.convert("L").getpixel((2, height // 2)) > 128 else 0
+            if name == "safe-area":
+                # Each day contains just one preview. The area beyond its
+                # short text should be clear all the way to the row's bottom.
+                left, top, right, bottom = tomorrow
+                assert abs(bottom - top - 66 * dp) <= 1
+                clear = image.crop(((left + right) // 2, top, right, bottom)).convert("RGB")
+                assert clear.getextrema() == ((canvas, canvas),) * 3, (name, tomorrow, clear.getextrema())
             for d in range(inset):
                 line = band.crop((0, band.height - d - 1, band.width, band.height - d))
                 limit = 255 * d / (inset - 2) + 2
                 assert max(abs(value - canvas) for value in line.getextrema()) <= limit, (name, d)
     delta = ImageChops.difference(*samples)
     edge = delta.crop((0, delta.height - inset, delta.width, delta.height))
-    assert edge.getextrema()[1] > 2, "Rows stopped at gesture inset"
+    # Require moving text in the inset; a faint separator alone can't pass.
+    assert sum(edge.histogram()[32:]) >= round(dp * dp), "No scrolling text in gesture inset"
     # Move the first task behind the heading as well as the bottom controls.
     shell("input", "swipe", width // 2, height // 2, width // 2, height // 4, 950)
     capture("safe-area-header")
@@ -1150,6 +1158,8 @@ def long_agenda():
                     previous = top, last
                 capture(f"agenda-{theme}-end")
                 assert confirmed, (theme, "Agenda did not reach a stable end", previous)
+                # The final nine ordinary rows are fully clear of both overlays.
+                check_task_group(f"agenda-{theme}-end", titles[8:-1], night=theme == "dark")
                 last = find("Start Write project brief")
                 assert last == previous[1], (theme, previous, last)
                 assert last[3] + 16 * dp <= add[1] and find("Open Progress") == dock
@@ -1485,6 +1495,7 @@ def inbox_details():
     tap("Save")
     find("1/2 subtasks · Notes")
     capture("inbox-two")
+    check_task_group("inbox-two", ("Pack a bag", "Plan summer trip"))
     for title in ("Pack a bag", "Plan summer trip"):
         toggle = find("Complete " + title)
         schedule = find("Schedule " + title + " for Today")
@@ -1516,6 +1527,67 @@ def inbox_details():
     find("Complete Plan summer trip")
 
 
+def check_task_group(name, tasks, *, night=False, featured=None):
+    """Check a complete group or a visible suffix ending at its last task."""
+    tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
+    actions = {verb + task: task for task in tasks for verb in ("Complete ", "View next open ")}
+    rows = {actions[child.get("content-desc")]: row for row in tree.iter("node") for child in row
+            if child.get("content-desc") in actions}
+    assert rows.keys() == set(tasks), (name, rows.keys(), tasks)
+    density = int(shell("wm", "density").split()[-1]) / 160
+
+    def px(dp):
+        return int(dp * density + .5)
+
+    def bounds(node):
+        return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+
+    # At rest, API 34 can leave a blue value of 1 beside the line, while
+    # API 36 sometimes reports 26 instead of 27 on it. Allow one RGB level
+    # per channel, with no tolerance in the position or width of the line.
+    def check_pixels(task, box, expected=None):
+        actual = image.crop(box)
+        if expected is None:
+            expected = Image.new("RGB", actual.size, canvas)
+        delta = ImageChops.difference(actual, expected)
+        mismatch = delta.point(lambda value: max(0, value - 1)).getbbox()
+        assert mismatch is None, (name, task, box, mismatch, delta.getextrema())
+
+    canvas = (0, 0, 0) if night else (255, 255, 255)
+    separator = (25, 25, 27) if night else (239, 239, 240)
+    with Image.open(out / f"{name}.png") as screen:
+        image = screen.convert("RGB")
+    previous = None
+    for i, task in enumerate(sorted(rows, key=lambda t: bounds(rows[t])[1])):
+        row = rows[task]
+        left, top, right, bottom = bounds(row)
+        body = next(child for child in row if any(n.get("text") == task for n in child))
+        label = next(n for n in body if n.get("text") == task)
+        start, _, text_end, _ = bounds(label)
+        assert left == image.width - right == px(18), (name, task, bounds(row))
+        assert start == left + px(4) + px(48) + px(4), (name, task, start)
+        if task == featured:
+            assert i == 0 and bottom - top >= px(108)
+            assert image.getpixel((image.width // 2, bottom - 1)) == ((3, 24, 12) if night else (241, 248, 243))
+            previous = bottom
+            continue
+        if previous is not None:
+            assert top - previous == px(12 if featured and i == 1 else 2), (name, task, previous, top)
+            if featured and i == 1:
+                check_pixels(task, (left, previous, right, top))
+        minimum = px(66 if len(body) > 1 else 58)
+        assert bottom - top == max(minimum, bounds(body)[3] - bounds(body)[1] + 2 * px(4)), (name, task, bounds(row))
+        # Check the clear column beside the title, then every pixel across
+        # the bottom padding and 2dp gap, including after the final task.
+        check_pixels(task, (text_end + 1, top, text_end + 2, bottom - 1))
+        pad = px(4)
+        expected = Image.new("RGB", (right - left, pad + px(2)), canvas)
+        if i < len(rows) - 1:
+            expected.paste(separator, (start - left, pad - 1, right - left - px(16), pad))
+        check_pixels(task, (left, bottom - pad, right, bottom + px(2)), expected)
+        previous = bottom
+
+
 def check_agenda(name):
     title = check_tab("Today")
     settings = find("More options", ("content-desc",), role="android.widget.ImageButton")
@@ -1528,17 +1600,17 @@ def check_agenda(name):
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)
         night = name == "10-night"
-        surface = (20, 20, 20) if night else (246, 246, 247)
+        surface = (0, 0, 0) if night else (255, 255, 255)
         controls = [find("Open " + label, ("content-desc",)) for label in ("Today", "Inbox.*", "Upcoming", "Progress")]
         inset = (controls[0][3] - controls[0][1]) * 5 / 48
         assert abs(controls[0][0] - title[0] - inset) <= 2, (controls, title)
         assert all(a[2] <= b[0] and a[1::2] == b[1::2] for a, b in zip(controls, controls[1:]))
-        previous = None
         tasks = ("Review design notes", "Water the plants", "Write project brief")
         rows = sorted(((find("Start " + task, role="android.widget.ImageButton"), task)
                        for task in tasks), key=lambda row: row[0][1])
         duration = "45 min" if rows[0][1] == "Write project brief" else "25 min timer"
         find(r"Up next\s+·\s+" + duration, ("text",))
+        check_task_group(name, tasks, night=night, featured=rows[0][1])
         for index, (bounds, task) in enumerate(rows):
             play = image.crop(bounds).convert("RGB")
             colors = dict((rgb, n) for n, rgb in play.getcolors(play.width * play.height))
@@ -1555,15 +1627,8 @@ def check_agenda(name):
                             r, g, b = play.getpixel((x, y))
                             assert (r, g, b) == field, (name, task, x, y, (r, g, b))
             else:
-                # Check both the larger gap after Up next and the 2dp row seams.
-                gap = [y for y in range(previous[3], bounds[1])
-                       if image.getpixel((image.width // 2, y)) == canvas]
-                if index == 1:
-                    assert abs(len(gap) - play.height / 4) <= 2, (name, gap)
-                else:
-                    assert abs(len(gap) - play.height / 24) <= 1, (name, gap)
+                assert play.width == play.height == controls[0][3] - controls[0][1]
                 assert .35 < colors.get(surface, 0) / (play.width * play.height) < .65
-            previous = bounds
 
 
 def timer_tabs():
@@ -1992,9 +2057,10 @@ def scenario():
     title = find("Plan summer trip", ("text",))
     assert title[0] - repeat[2] >= 6, (repeat, title)
     capture("09-repeat-preview")
+    check_task_group("09-repeat-preview", ("Plan summer trip",))
     with Image.open(out / "09-repeat-preview.png") as image:
         icon = image.crop(repeat)
-        assert icon.convert("RGB").getpixel((icon.width // 8, icon.height // 2)) == (246, 246, 247)
+        assert icon.convert("RGB").getpixel((icon.width // 8, icon.height // 2)) == (255, 255, 255)
     tap("View task")
     find("Complete Plan summer trip")
     tap("Plan summer trip")

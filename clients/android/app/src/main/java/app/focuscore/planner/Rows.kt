@@ -1,5 +1,6 @@
 package app.focuscore.planner
 
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -50,9 +51,9 @@ internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.meta
     }
 }
 
-/** A native list keeps keyboard selection and row recycling for search and action sheets. */
+/** Search and Suggestions keep the native gap and selector. Each task draws its own inset line. */
 internal fun Surfaces.resultList() = ListView(this).apply {
-    divider = ColorDrawable(stroke)
+    divider = ColorDrawable(Color.TRANSPARENT)
     dividerHeight = dp(1)
     selector = shape(secondary, 12)
     isSoundEffectsEnabled = false
@@ -103,8 +104,9 @@ internal class ActionRow(private val host: Surfaces) : LinearLayout(host) {
         }
     }
 
-    fun bind(title: String, details: String, action: String, icon: Int) {
+    fun bind(title: String, details: String, action: String, icon: Int, last: Boolean) {
         labels.bind(title, details)
+        bindTaskSeparator(host, labels.titleLabel, last)
         glyph.setImageDrawable(host.icon(icon, host.accent))
         contentDescription = "$action: $title, $details"
     }

@@ -33,6 +33,7 @@ static class Theme
         Muted = Swatch(Design.Muted), CalendarMuted = Swatch(Design.CalendarMuted), Surface = Swatch(Design.Surface),
         Edge = Swatch(Design.Edge), Danger = Swatch(Design.Danger),
         TaskDetail = Swatch(Design.TaskDetail), TaskField = Swatch(Design.TaskField),
+        TaskSeparator = Swatch(Design.TaskSeparator),
         TaskPlay = Swatch(Design.TaskPlay), TaskPlayInk = Swatch(Design.TaskPlayInk),
         Secondary = Swatch(Design.Selection), ActionFill = Swatch(Design.ActionFill),
         White = Brushes.White, Accent = Swatch(Design.FocusSignal),
@@ -44,7 +45,11 @@ static class Theme
     internal static readonly SolidColorBrush ImmersiveTopic = Swatch(Design.ImmersiveTopic),
         ImmersiveDigits = Swatch(Design.ImmersiveDigits);
     // Separate brushes keep the input, glyphs and focus ring fully opaque.
-    internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge);
+    internal static readonly SolidColorBrush CaptureFill = Swatch(Design.Surface), CaptureEdge = Swatch(Design.Edge),
+        NoticeFill = Swatch(Design.Selection);
+    internal static readonly SolidColorBrush ComposerPaper = Swatch(dark => dark ? Design.Surface(true) : Design.Canvas(false)),
+        ComposerFill = Swatch(dark => dark ? Design.Selection(true) : Design.Surface(false)),
+        ComposerSelection = Swatch(Design.FocusSignal, .11);
 
     internal static readonly FontFamily Body = new(new Uri("pack://application:,,,/"), "./font/#Google Sans, Segoe UI");
 

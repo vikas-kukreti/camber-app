@@ -15,6 +15,7 @@ static class Design
     public static string Edge(bool dark) => dark ? "#353537" : "#E3E4E7";
     public static string Selection(bool dark) => dark ? "#28282A" : "#EEEEF0";
     public static string TaskField(bool dark) => dark ? "#141414" : "#F6F6F7";
+    public static string TaskSeparator(bool dark) => dark ? "#19191B" : "#EFEFF0";
     public static string TaskPlay(bool dark) => dark ? "#1D2D24" : "#E1EEE6";
     public static string TaskPlayInk(bool dark) => dark ? "#A2C9B2" : "#115C3B";
     public static string ActionFill(bool dark) => dark ? "#116B46" : "#116B46";

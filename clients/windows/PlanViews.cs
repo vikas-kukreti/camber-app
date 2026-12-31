@@ -79,7 +79,8 @@ sealed partial class Agenda
                 var row = RowButton(info, () => RevealTask(id, date), GroupPadding);
                 TrackFocus(row, (key, id));
                 AutomationProperties.SetName(row, $"{label}, {stamp}, {task["title"]} {details}".TrimEnd());
-                list.Children.Add(GroupRow(active ? TaskActions(row, ActivePhase(session!)) : row, index, scheduled.Count));
+                list.Children.Add(GroupRow(active ? TaskActions(row, ActivePhase(session!)) : row, index, scheduled.Count,
+                    taskTitle: info));
             }
         }
         if (list.Children.Count == 0)

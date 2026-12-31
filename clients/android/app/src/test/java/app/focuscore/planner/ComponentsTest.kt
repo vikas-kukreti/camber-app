@@ -1,5 +1,7 @@
 package app.focuscore.planner
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
@@ -30,6 +32,44 @@ class ComponentsTest {
         measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w320dp-h640dp-night-xhdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun taskSeparatorFollowsTheTitleForOnePhysicalPixelAndClearsOnReuse() {
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        with(host) {
+            val title = label("Read", Design.mobileTaskTitle)
+            val task = row().apply {
+                pad(4)
+                square(View(host), Design.mobileTarget)
+                add(taskBody("Read", preview = false, dense = true) {}.apply { add(title) }, 1f, gap = 4)
+                minimumHeight = taskRowHeight(false)
+            }
+            val width = dp(320 - 2 * Design.mobileGutter)
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                task.layoutDirection = direction
+                task.bindTaskSeparator(host, title, last = false)
+                task.place(width)
+                assertEquals(taskRowHeight(false), task.height)
+                val image = Bitmap.createBitmap(width, task.height, Bitmap.Config.ARGB_8888)
+                task.draw(Canvas(image))
+                val rtl = direction == View.LAYOUT_DIRECTION_RTL
+                val start = dp(4) + dp(Design.mobileTarget) + dp(4)
+                val left = if (rtl) dp(16) else start
+                val right = width - if (rtl) start else dp(16)
+                for (x in 0 until width) {
+                    val expected = if (x in left until right) Design.taskSeparator(dark) else Color.TRANSPARENT
+                    assertEquals(expected, image.getPixel(x, task.height - 1))
+                    assertEquals(Color.TRANSPARENT, image.getPixel(x, task.height - 2))
+                }
+                task.bindTaskSeparator(host, title, last = true)
+                task.place(width)
+                assertEquals(null, task.background)
+                assertEquals(taskRowHeight(false), task.height)
+            }
+        }
     }
 
     @Test

@@ -8,35 +8,35 @@ The shared [specification](design.json) generates `Design` for SwiftUI, Android 
 
 | Family | Shared behavior | Native variants |
 | --- | --- | --- |
-| Navigation | Today, Inbox, Upcoming, Progress in that order. Selection, keyboard focus and hover remain distinguishable. | On phones, one moving selection in a fixed dock. On desktop, a solid sidebar with an icon rail, a trailing Inbox count and bottom utilities. |
+| Navigation | Today, Inbox, Upcoming, Progress in that order. Selection, keyboard focus and hover remain distinguishable. | On phones, one moving selection in a fixed dock. On desktop, a system material sidebar with an opaque fallback, an icon rail, a trailing Inbox count and bottom utilities. |
 | Actions | A primary action uses the focus accent, a secondary action a quiet surface, a destructive action the danger color. Preserve names and hit areas when showing just the symbol. | Touch targets are at least 48. Desktop targets are at least 44 with keyboard focus, shortcuts and hover feedback. |
-| Task group | The same title and detail columns serve ordinary, active, overdue, repeating, completed and featured tasks. Give each item its own fill. Only the outside corners use the large radius. | Use the phone's 18-unit title and the desktop's 17-unit title. Desktop keeps the running occurrence first on Today. |
-| Capture | The text field takes remaining width. Clock and disclosure have separate targets. Changing destination preserves each draft. | On desktop, the toolbar action and keyboard shortcut reveal inline entry above the list. Phones keep capture near the dock. |
-| Player | Reserve both action widths through phase changes. Change the glyph and verb together. Keep focus, break, pause and hidden-time states distinct. Interpolate between measured layouts. | On desktop, use standard, compact or stacked controls according to the available width. Expand inside the existing window. |
+| Task group | Ordinary tasks have transparent backgrounds. Draw a one-pixel `taskSeparator` between siblings, aligned with the title and inset 16 units at the trailing edge. Keep the 2-unit gaps and the solid Up next fill. | Use the phone's 18-unit title and the desktop's 17-unit title. Desktop keeps the running occurrence first on Today. |
+| Capture | The name field takes the remaining width. Changing destination preserves each draft. | On desktop, the toolbar action and keyboard shortcut open a floating card with a submit arrow and date, estimate and details controls. Phones keep capture near the dock. |
+| Player | Reserve both action widths through phase changes. Change the glyph and verb together. Keep focus, break, pause and hidden-time states distinct. Interpolate between measured layouts. | Compact desktop controls use icons with tooltips and accessible names. Expand the player inside the existing window to reveal the labels. |
 | Immersive timer | Present the current session over pure black. The topic and clock share one position. Move once every `immersiveShiftSeconds` through `immersivePositions`. Never reveal hidden digits. | Hide native chrome for the presentation only. Tap, click, Escape, Back or the accessible exit restores the timer. |
 | Form | Show a label, current value and any validation. Keep the primary action reachable as content grows. Use system pickers and menus. | Desktop supports Tab, Escape, Return and resize. On phones allow scrolling above the keyboard, respecting the bottom safe area. |
 | Presets | `presets` = 15, 25, 45 and 60 minutes for task estimates. `focusPresets` = 5, 15, 25 and 45 minutes for a session. `breakPresets` = Off, 5 and 10 minutes. | Wrap choices when needed. A focus override leaves the estimate unchanged. Keep selection readable by assistive technology. |
-| Backdrop | Draw live blur, a single `canvas` layer at `headerCanvasPercent` (50%) for the header or `barCanvasPercent` (25%) for other tinted bars, then sharp controls. Block clicks through controls. | Exclude desktop sidebars. On phones, clip footer material to the floating controls and fade the bottom system inset to canvas. Keep opaque accessibility fallbacks. |
+| Backdrop | Draw live blur, a single `canvas` layer at `headerCanvasPercent` (50%) for the header or `barCanvasPercent` (25%) for other tinted surfaces, then sharp controls. Block clicks through controls. | Clip the bottom material to each floating surface and keep gaps clear. Use a separate system material for the desktop sidebar. On phones fade the bottom system inset to canvas. Keep opaque accessibility fallbacks. |
 
 ## Native implementations
 
 | Use | [SwiftUI](../clients/apple/App/Components) | [Android Views](../clients/android/app/src/main/java/app/focuscore/planner) | [WPF](../clients/windows/Components) |
 | --- | --- | --- | --- |
 | Destination and action | `NavigationItem`, `SidebarButton`, `IconButton`, `Press` | `PlanDock`, `navigationButton`, `SymbolButton`, `primaryButton` | `NavigationPane`, `NavigationItem`, `Btn`, `IconButton` |
-| Task and search result | `TaskRow`, `GroupedRowSurface`, `DetailRow` | `TaskSurface`, `CompletionButton`, `DetailRow`, `ActionRow` | `TaskRow`, `GroupRow`, `ReadingRow` |
-| Capture and focus shortcut | `QuickCapture`, `floatingCapsule` | `CaptureBar`, `floatingControls` | `InlineInput`, `FloatingField` |
+| Task and search result | `TaskRow`, `GroupedRowSurface`, `DetailRow` | `TaskSeparator`, `CompletionButton`, `DetailRow`, `ActionRow` | `TaskRow`, `TaskRowBorder`, `GroupRow`, `ReadingRow` |
+| Capture and focus shortcut | `MacComposer`, `QuickCapture`, `floatingCapsule` | `CaptureBar`, `floatingControls` | `ComposerTitle`, `ComposerChip`, `ComposerField` |
 | Timer | `MobilePlayer`, `TimerActions`, `PlayerRow`, `TimerProgress` | `TimerHandle`, `TimerPanel`, `TimerChange` | `PlayerStrip`, `TransportButtons`, `ClockLine`, `ElapsedBar` |
 | Immersive timer | `ImmersiveMode`, `ImmersiveTimer`, `ImmersivePlacement` | `ImmersiveTimer`, `SessionClock` | `ImmersiveWindow`, `ImmersiveLayout` |
 | Editor and settings | `fieldSurface`, `DurationPresets`, `ChoiceSegments`, `PageControls` | `field`, `PresetGroup`, `switchRow`, `validationFor` | `Field`, `MinutePresets`, `SettingSwitch`, `Sheet` |
-| Scrolling backdrop | `ScrollStage`, `MacBackdrop`, `BarCanvas` | `BarFrame`, `PlanFrost` | `ScrollBackdrop` in `PlanBackdrop.cs` |
+| Scrolling backdrop | `ScrollStage`, `MacBarMaterial`, `BarCanvas` | `BarFrame`, `PlanFrost` | `ScrollBackdrop` in `PlanBackdrop.cs` |
 
-For example, [SwiftUI search](../clients/apple/App/Inbox.swift) and [Upcoming](../clients/apple/App/Upcoming.swift) supply group positions to the same row surface. [Android task and focus pages](../clients/android/app/src/main/java/app/focuscore/planner/TaskPages.kt) supply the appropriate options to `PresetGroup`. [Windows capture](../clients/windows/DayActions.cs) and [search](../clients/windows/TaskSearch.cs) supply different accessories to `InlineInput`. Keep these variants together when adding a new state.
+For example, [SwiftUI search](../clients/apple/App/Inbox.swift) and [Upcoming](../clients/apple/App/Upcoming.swift) supply group positions to the same row surface. [Android task and focus pages](../clients/android/app/src/main/java/app/focuscore/planner/TaskPages.kt) supply the appropriate options to `PresetGroup`. [Windows capture](../clients/windows/TaskComposer.cs) uses the same [composer controls](../clients/windows/Components/Composer.cs) for dates, estimates and details. Keep these variants together when adding a new state.
 
 ## Sizing and accessibility
 
 Treat type sizes as defaults. Use the platform’s text scaling, native line height and baseline metrics. For the desktop toolbar, use `desktopHeadingSize` semibold and place the date at `metadata` below Today. On phones use `dayTitle` (32 in a compact layout) and `pageTitle`. Set actions at `actionLabelSize`. Allow the title, metadata, inline validation and action rows to grow independently. A minimum hit area never limits text height.
 
-Measure the widest applicable phase, clock and action verbs before placing the task title. At 520 units use regular spacing. Below that, remove surplus gaps. If a 472-unit compact player cannot accommodate the actual content, put the actions on their own line. Keep the phase, digits, verbs and a recognizable title visible. Expose the entire title to assistive technology.
+Measure the widest applicable phase, clock and icon targets before placing the task title. At 520 units use regular spacing. Below that, remove surplus gaps. Fit one row at 448 units at regular type. If larger type needs more room, put the actions on their own line. Expose the entire title and action names to assistive technology.
 
 | Interaction | Semantics and recovery |
 | --- | --- |

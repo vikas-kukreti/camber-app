@@ -14,10 +14,10 @@ sealed partial class Agenda
 
     // Filter the overflow behind each fixed bar, leaving the native scrolling
     // area unobstructed for focus, keyboard paging and hit testing.
-    void ScrollBackdrop(Grid pane, ScrollViewer scroll, StackPanel content,
-        FrameworkElement top, FrameworkElement? bottom = null)
+    void ScrollBackdrop(Grid pane, StackPanel content, FrameworkElement top, FrameworkElement bottom)
     {
-        bool enabled = false;
+        var scroll = viewport;
+        bool accelerated = false, enabled = false;
         Action Slice(FrameworkElement bar)
         {
             const double radius = 36;
@@ -27,28 +27,61 @@ sealed partial class Agenda
                 Background = brush, Margin = new Thickness(-radius),
                 Effect = new BlurEffect { Radius = radius, RenderingBias = RenderingBias.Performance }
             };
-            // Tint only the live sample. Both layers stay inside the existing
-            // bar clip, below the controls and outside the scrolling viewport.
+            // Paper behind the filtered layer prevents sharp text bleeding
+            // through its transparent areas. The tint sits above the blur.
             var canvas = new Border
             {
-                Background = Paper, IsHitTestVisible = false,
+                Background = Paper,
                 Opacity = (bar == top ? Design.HeaderCanvasPercent : Design.BarCanvasPercent) / 100d
             };
-            var clip = new Grid { ClipToBounds = true, Background = Paper, Children = { sample, canvas } };
+            var filtered = new Grid { Background = Paper, Children = { sample, canvas } };
+            var clip = new Grid { ClipToBounds = true, IsHitTestVisible = false };
+            if (bar == bottom)
+            {
+                // Continue the unfiltered list through all margins and corners.
+                // Both projections share the same live, overscanned viewbox.
+                clip.Children.Add(new Border { Background = brush, Margin = sample.Margin });
+                var feedback = new RectangleGeometry();
+                var timer = new RectangleGeometry();
+                filtered.Clip = new GeometryGroup { Children = { feedback, timer } };
+                void Fit(RectangleGeometry shape, Border? surface)
+                {
+                    if (surface?.Visibility != Visibility.Visible || !surface.IsDescendantOf(pane))
+                    {
+                        shape.Rect = Rect.Empty;
+                        return;
+                    }
+                    shape.Rect = new Rect(surface.TranslatePoint(new Point(), clip), surface.RenderSize);
+                    shape.RadiusX = shape.RadiusY = surface.CornerRadius.TopLeft;
+                }
+                void FitControls()
+                {
+                    Fit(feedback, notice);
+                    Fit(timer, timerRow.Child as Border);
+                }
+                clip.SizeChanged += (_, _) => FitControls();
+                clip.IsVisibleChanged += (_, _) => FitControls();
+                notice.SizeChanged += (_, _) => FitControls();
+                player.SizeChanged += (_, _) => FitControls();
+                bottom.SizeChanged += (_, _) => FitControls();
+            }
+            clip.Children.Add(filtered);
             Panel.SetZIndex(clip, -1);
             Grid.SetRow(clip, Grid.GetRow(bar));
             pane.Children.Add(clip);
-            bar.SizeChanged += (_, _) => UpdateSlice();
+            clip.SizeChanged += (_, _) => UpdateSlice();
             return UpdateSlice;
             void UpdateSlice()
             {
                 bool overlaps = bar == top ? scroll.VerticalOffset > 0 :
                     scroll.VerticalOffset < scroll.ScrollableHeight;
-                if (!enabled || !overlaps || clip.ActualHeight == 0 || !content.IsVisible ||
+                // The bottom gaps use a plain VisualBrush even on tier zero.
+                // Only the header has no visible list when blur is disabled.
+                if ((!enabled && bar == top) || !overlaps || clip.ActualHeight == 0 || !content.IsVisible ||
                     VisualTreeHelper.GetParent(content) is not UIElement host)
                 {
                     brush.Visual = null;
-                    sample.Visibility = canvas.Visibility = Visibility.Hidden;
+                    filtered.Visibility = Visibility.Hidden;
                     return;
                 }
                 // Absolute VisualBrush coordinates already include the
@@ -57,18 +90,23 @@ sealed partial class Agenda
                 brush.Viewbox = new Rect(origin.X, origin.Y,
                     clip.ActualWidth + 2 * radius, clip.ActualHeight + 2 * radius);
                 brush.Visual = content;
-                sample.Visibility = canvas.Visibility = Visibility.Visible;
+                // With transparency off the solid controls still leave the
+                // unfiltered projection visible between their rounded edges.
+                sample.Visibility = canvas.Visibility = enabled ? Visibility.Visible : Visibility.Hidden;
+                filtered.Visibility = Visibility.Visible;
             }
         }
         Action update = Slice(top);
-        if (bottom != null) update += Slice(bottom);
+        update += Slice(bottom);
         void Refresh()
         {
-            enabled = !SystemParameters.HighContrast && RenderCapability.Tier > 0 &&
+            accelerated = RenderCapability.Tier > 0;
+            enabled = accelerated && !SystemParameters.HighContrast &&
                 Microsoft.Win32.Registry.GetValue(
                     @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                     "EnableTransparency", 1) is not 0;
-            if (scroll == viewport) CaptureFill.Opacity = CaptureEdge.Opacity = enabled ? .6 : 1;
+            SidebarMaterial(enabled);
+            CaptureFill.Opacity = CaptureEdge.Opacity = NoticeFill.Opacity = playerField.Opacity = enabled ? .6 : 1;
             update();
         }
         pane.Loaded += (_, _) =>
@@ -77,7 +115,7 @@ sealed partial class Agenda
             Refresh();
         };
         pane.Unloaded += (_, _) => refreshBackdrop -= Refresh;
-        pane.IsVisibleChanged += (_, _) => update();
+        content.IsVisibleChanged += (_, _) => update();
         pane.SizeChanged += (_, _) => update();
         scroll.ScrollChanged += (_, _) => update();
         pane.MouseWheel += (_, e) =>

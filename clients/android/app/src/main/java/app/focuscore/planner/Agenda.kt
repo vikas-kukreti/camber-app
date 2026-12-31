@@ -2038,7 +2038,7 @@ class Agenda : Surfaces() {
                     }
                 item.bind(
                     switching = session != null, primary = id == next,
-                    first = index == 0, last = index == items.lastIndex,
+                    last = index == items.lastIndex,
                 )
                 if (entry != null && log != null) item.work?.bindWork(entry, log, clock)
                 if (group.getChildAt(index) === item.view) continue
@@ -2084,20 +2084,21 @@ class Agenda : Surfaces() {
     private val denseRows get() = resources.configuration.run { screenWidthDp < 350 || fontScale > 1.15f }
 
     private inner class TaskRow(
-        val view: View, val task: JSONObject, val title: TextView, val caption: PairedCaption,
+        val view: ViewGroup, val task: JSONObject, val title: TextView, val caption: PairedCaption,
         val play: ImageButton?, val work: TextView?, val metadata: TextView?,
         val completion: CompletionButton?, val resume: TextView?,
     ) {
         private var style: RowStyle? = null
 
-        fun bind(switching: Boolean, primary: Boolean, first: Boolean, last: Boolean) {
+        fun bind(switching: Boolean, primary: Boolean, last: Boolean) {
             val mode = if (primary) focusDefault else null
-            val next = RowStyle(mode, switching, first, last)
+            val next = RowStyle(mode, switching, last)
             if (style == next) return
             val previous = style
             style = next
             val feature = primary && !compactHeight
-            view.background = if (primary) featuredSurface() else TaskSurface(this@Agenda, first, last)
+            if (primary) view.background = featuredSurface()
+            else view.bindTaskSeparator(this@Agenda, title, last)
             view.minimumHeight = if (feature) dp(if (denseRows) 92 else 108)
                 else taskRowHeight(metadata != null || work != null || task.optString("resumeNote").isNotBlank())
             if (play == null) return
@@ -2140,7 +2141,7 @@ class Agenda : Surfaces() {
         }
     }
 
-    private data class RowStyle(val mode: FocusDefault?, val switching: Boolean, val first: Boolean, val last: Boolean)
+    private data class RowStyle(val mode: FocusDefault?, val switching: Boolean, val last: Boolean)
 
     private fun taskRow(t: JSONObject, preview: Boolean,
                         inbox: Boolean, selected: LocalDate, worked: Boolean): TaskRow {

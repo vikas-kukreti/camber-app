@@ -8,6 +8,42 @@ using static Planner.Components.Theme;
 
 namespace Planner.Components;
 
+// Draw in the existing row, outside its layout and tab order. The title's
+// arranged origin includes the button template, check column and any padding.
+// WPF mirrors both this local coordinate space and its content for RTL.
+public sealed class TaskRowBorder : Border
+{
+    public static readonly DependencyProperty HasNextProperty = DependencyProperty.Register(
+        nameof(HasNext), typeof(bool), typeof(TaskRowBorder),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsRender));
+    public bool HasNext
+    {
+        get => (bool)GetValue(HasNextProperty);
+        set => SetValue(HasNextProperty, value);
+    }
+    internal FrameworkElement? Title { get; init; }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        if (!HasNext || (Title ?? Child) is not FrameworkElement title || !title.IsDescendantOf(this)) return;
+        var start = title.TransformToAncestor(this).TransformBounds(new Rect(title.RenderSize)).Left;
+        var end = ActualWidth - Design.GroupInset;
+        if (end <= start) return;
+        double pixel = 1 / VisualTreeHelper.GetDpi(this).DpiScaleY;
+        double y = ActualHeight - pixel;
+        dc.PushGuidelineSet(new GuidelineSet([start, end], [y, ActualHeight]));
+        dc.DrawRectangle(TaskSeparator, null, new Rect(start, y, end - start, pixel));
+        dc.Pop();
+    }
+}
+
 static partial class UI
 {
     internal static double WidestLabel(int size, params string[] choices)
@@ -66,16 +102,18 @@ static partial class UI
     internal static Thickness GroupPadding => new(Design.GroupInset, Design.GroupVerticalInset,
         Design.GroupInset, Design.GroupVerticalInset);
 
-    internal static Border GroupRow(UIElement child, int index, int count, Thickness padding = default)
+    internal static Border GroupRow(UIElement child, int index, int count, Thickness padding = default,
+        FrameworkElement? taskTitle = null)
     {
         var top = index == 0 ? Design.RowOuter : Design.RowInner;
         var bottom = index == count - 1 ? Design.RowOuter : Design.RowInner;
-        return new Border
-        {
-            Child = child, Background = TaskField, Padding = padding,
-            CornerRadius = new CornerRadius(top, top, bottom, bottom),
-            Margin = new Thickness(0, index == 0 ? 0 : Design.RowGap, 0, 0)
-        };
+        Border row = taskTitle == null ? new Border { Background = TaskField } :
+            new TaskRowBorder { Background = Brushes.Transparent, Title = taskTitle, HasNext = index + 1 < count };
+        row.Child = child;
+        row.Padding = padding;
+        row.CornerRadius = new CornerRadius(top, top, bottom, bottom);
+        row.Margin = new Thickness(0, index == 0 ? 0 : Design.RowGap, 0, 0);
+        return row;
     }
 
     // The edit and schedule columns trade space. Their combined width stays
@@ -147,7 +185,8 @@ static partial class UI
     internal static Border TaskRow(int index, int count, FrameworkElement leading, Button edit,
         Button? schedule, FrameworkElement? trailing) =>
         GroupRow(TaskActions(edit, trailing, leading, schedule), index, count,
-            new Thickness(6, 4, trailing is TimerDisclosure ? 6 : 10, 4));
+            new Thickness(6, 4, trailing is TimerDisclosure ? 6 : 10, 4),
+            (FrameworkElement)edit.Content);
 
     internal static Border Card(UIElement content, Brush? fill = null, Thickness? padding = null,
         double radius = Design.CardRadius, Thickness margin = default) => new()

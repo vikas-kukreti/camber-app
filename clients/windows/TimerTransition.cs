@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Planner.Components;
 using static Planner.Components.Theme;
 
 namespace Planner;
@@ -224,7 +225,8 @@ sealed partial class Agenda
             surface.Height += (lift - t) * (Bounds(small.Surface).Y - Bounds(big.Surface).Y);
             var radius = Design.CardRadius * (1 - t);
             dc.DrawRoundedRectangle(Paper, null, surface, radius, radius);
-            dc.PushOpacity(1 - t);
+            // Start at the compact tint; the phase brush itself stays opaque.
+            dc.PushOpacity((1 - t) * Mix(owner.playerField.Opacity, 1, Math.Min(1, t * 6)));
             dc.DrawRoundedRectangle(owner.phaseField, null, surface, radius, radius);
             dc.Pop();
             var departure = Math.Max(0, 1 - 6 * t);
@@ -298,19 +300,47 @@ sealed partial class Agenda
                     Paint(timing, box, arrival);
                 }
             }
-            void Transport(Button a, Button b)
+            // Widen around the join so the two faces always retain their
+            // gap. Move the pair together if a narrow pane runs out of room.
+            var growth = TransportMotion.Growth(widen);
+            var primary = Between(Bounds(small.Primary), Bounds(big.Primary), widen, t * t, growth);
+            var finish = Between(Bounds(small.Finish), Bounds(big.Finish), widen, t * t, growth);
+            finish.X = Math.Min(finish.X, surface.Right - Design.ControlGap - finish.Width);
+            primary.X = finish.Left - primary.Width;
+            void Transport(Button a, Button b, Rect rectangle)
             {
-                var rectangle = Between(Bounds(a), Bounds(b), widen, t * t, widen);
                 rectangle.Inflate(-3, -3);
                 dc.DrawRoundedRectangle(b.Background, null, rectangle, 26, 26);
-                var iconLabel = (FrameworkElement)b.Content;
-                Paint(iconLabel, Between(Bounds((FrameworkElement)a.Content), Bounds(iconLabel), widen, t * t, widen));
+                if (a.BorderThickness.Left > 0)
+                {
+                    dc.PushOpacity(1 - widen);
+                    dc.DrawRoundedRectangle(null, new Pen(a.BorderBrush, a.BorderThickness.Left), rectangle, 26, 26);
+                    dc.Pop();
+                }
+                var pair = (StackPanel)b.Content;
+                var icon = (FrameworkElement)pair.Children[0];
+                var label = (TextBlock)pair.Children[1];
+                var end = Bounds(b);
+                var required = pair.ActualWidth + b.Padding.Left + b.Padding.Right;
+                var (offset, opacity) = TransportMotion.Reveal(widen, a.ActualWidth - 6, end.Width - 6, required);
+                double x = rectangle.X + rectangle.Width / 2, y = rectangle.Y + rectangle.Height / 2;
+                double dx = x - (end.X + end.Width / 2), dy = y - (end.Y + end.Height / 2);
+                var glyph = Bounds(icon);
+                glyph.X = Mix(x - glyph.Width / 2, glyph.X + dx, offset);
+                glyph.Y += dy;
+                Paint(icon, glyph);
+                var text = Bounds(label);
+                text.Offset(dx, dy);
+                Paint(label, text, opacity);
             }
-            Transport(small.Primary, big.Primary);
-            Transport(small.Finish, big.Finish);
+            Transport(small.Primary, big.Primary, primary);
+            Transport(small.Finish, big.Finish, finish);
             var secondary = Bounds(big.Secondary!);
-            secondary.Y += (Bounds(small.Primary).Bottom - Bounds(big.Primary).Bottom) * (1 - t * t);
-            Paint(big.Secondary!, secondary, arrival);
+            secondary.Y += primary.Bottom - Bounds(big.Primary).Bottom;
+            // Stacked secondary actions can still be crossing the bottom
+            // edge when the first row is clear. Fade the group in together.
+            var clearance = Math.Clamp((surface.Bottom - secondary.Bottom) / Design.ControlGap, 0, 1);
+            Paint(big.Secondary!, secondary, arrival * clearance);
         }
     }
 }

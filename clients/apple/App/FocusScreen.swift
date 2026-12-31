@@ -38,6 +38,11 @@ struct FocusScreen: View {
                 .contentTransition(.identity)
                 .accessibilityLabel(session.timeDescription(seconds))
                 .playerPart(.digits, full: true)
+                #if FOCUS_SMOKE_TEST
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    ClockRenderProbe.fullDigits = $0
+                }
+                #endif
             if !session.countUp {
                 TimerProgress(session: session, remaining: remaining)
                     .frame(maxWidth: 300, minHeight: 3, maxHeight: 3)
@@ -70,6 +75,11 @@ struct FocusScreen: View {
                 VStack(spacing: 4) {
                     Text(Design.breakHint)
                         .font(typeSize.formFont(Design.sectionHeading, size: Design.sectionTitle))
+                        #if FOCUS_SMOKE_TEST
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            ClockRenderProbe.fullBreakHint = $0
+                        }
+                        #endif
                     if let next = store.breakPreview {
                         Text("\(Design.nextUp) · \(next)")
                             .font(typeSize.formFont(Design.detailLabel, size: Design.metadata))
@@ -108,6 +118,11 @@ struct FocusScreen: View {
                     .transition(.identity).opacity(live ? 1 : 0)
                 Text(detail).font(typeSize.formFont(.subheadline, size: Design.metadata))
                     .foregroundStyle(Design.muted(scheme)).transition(.identity)
+                    #if FOCUS_SMOKE_TEST
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        ClockRenderProbe.fullDetail = $0
+                    }
+                    #endif
             }
         }.multilineTextAlignment(.center)
             .padding(.horizontal, Design.mobileGutter).padding(.vertical, wide ? 4 : 20)
@@ -147,7 +162,7 @@ struct PinnedFocusActions: View {
 
     var body: some View {
         if let task = FocusScreen.pinnedTask(store.plan, session: session, size: typeSize) {
-            FocusActions(store: store, session: session, task: task)
+            FocusActions(store: store, session: session, task: task, pinned: true)
         }
     }
 }
@@ -157,9 +172,29 @@ private struct FocusActions: View {
     let session: Session
     let task: Item?
     var wide = false
+    var pinned = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.liveTimerFace) private var live
+
+    // Include both insets in AdaptiveRow's fit measurement. The whole
+    // label moves to a separate row if the two padded controls cannot fit.
+    private func secondary<Content: View>(_ name: String, @ViewBuilder label: () -> Content) -> some View {
+        label().fixedSize()
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.secondaryLabels[name] = $0
+            }
+            #endif
+            .padding(.horizontal, Design.groupInset)
+            .frame(maxWidth: .infinity, minHeight: Design.controlTarget, maxHeight: .infinity)
+            .background { if pinned { MacBarMaterial().clipShape(Capsule()) } }
+            #if FOCUS_SMOKE_TEST
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                ClockRenderProbe.secondaryTargets[name] = $0
+            }
+            #endif
+    }
 
     var body: some View {
         VStack(spacing: 4) {
@@ -170,24 +205,26 @@ private struct FocusActions: View {
                 AdaptiveRow(spacing: 10, alignment: .center, measureFit: true) {
                     if let task {
                         Button { store.timerSheet = .note(task, session) } label: {
-                            Label(task.resumeNoteAction, systemImage: "note.text")
-                                .labelStyle(ControlLabelStyle())
-                                .frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                            secondary(task.resumeNoteAction) {
+                                Label(task.resumeNoteAction, systemImage: "note.text").labelStyle(ControlLabelStyle())
+                            }
                         }
                     }
                     Button { store.stop(session) } label: {
-                        VStack(spacing: 2) {
-                            HStack(spacing: 7) {
-                                TransportIcon(symbol: "stop", primary: false)
-                                Text(Design.endSession)
+                        secondary(Design.endSession) {
+                            VStack(spacing: 2) {
+                                HStack(spacing: 7) {
+                                    TransportIcon(symbol: "stop", primary: false)
+                                    Text(Design.endSession)
+                                }
+                                Text("Keep task open").font(typeSize.formFont(.caption, size: 12))
                             }
-                            Text("Keep task open").font(typeSize.formFont(.caption, size: 12))
-                        }.frame(maxWidth: .infinity, minHeight: Design.controlTarget)
+                        }
                     }.accessibilityLabel(session.stopLabel).help(session.stopLabel)
                 }.foregroundStyle(Design.muted(scheme))
             }
         }.font(typeSize.formFont(Design.actionLabel, size: Design.actionLabelSize))
-            .buttonStyle(Press()).frame(maxWidth: 400)
+            .buttonStyle(Press()).frame(maxWidth: typeSize.isAccessibilitySize ? 472 : 400)
             #if FOCUS_SMOKE_TEST
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                 ClockRenderProbe.fullActions = $0
