@@ -493,6 +493,9 @@ class Agenda : Surfaces() {
         pendingJot = saved?.getBundle("jot")
         pages.addView(plan.root)
         navigation.addView(pages)
+        // A recreated activity may inherit the previous instance's Recents
+        // policy. Reconcile it after the first clean, unlocked frame.
+        if (saved != null && Build.VERSION.SDK_INT >= 33) protectRecents(true)
         setContentView(navigation)
         navigation.viewTreeObserver.addOnPreDrawListener {
             if (privateFrame()) {
