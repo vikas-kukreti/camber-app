@@ -32,6 +32,7 @@ static class Design
     public static string Danger(bool dark) => dark ? "#FFB4AB" : "#A23425";
     public const int DayTitle = 34;
     public const int PageTitle = 30;
+    public const int DesktopHeadingSize = 24;
     public const int EmptyTitle = 28;
     public const int SummaryTitle = 20;
     public const int SectionTitle = 16;

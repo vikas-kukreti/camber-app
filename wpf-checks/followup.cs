@@ -5,6 +5,29 @@
             if(hideTime){Log("Restored hidden time on launch");ToggleTime();}
             int failures=0;
             void Check(bool value,string msg){if(!value){Log("FAIL "+msg);failures++;}}
+            Rect? fixedSearch=null;
+            void CheckHeader(string label,bool compare=false){
+                var title=All(header).OfType<TextBlock>().First(b=>b.IsVisible);
+                var search=All(header).OfType<Button>().Single(b=>Name(b)==Design.SearchTasks);
+                var a=Box(title);var b=Box(search);
+                Check(title.FontSize==TypeSize(24)&&title.Foreground==Ink,"title size/ink "+label);
+                Check(All(header).OfType<Button>().Where(btn=>btn.IsVisible).All(btn=>btn.ActualHeight>=44&&btn.ActualWidth>=44),"command targets "+label);
+                if(compare){
+                    fixedSearch??=b;
+                    Check(b==fixedSearch,"search anchored "+label);
+                }
+                if(page==Page.Today&&!inSettings){
+                    var date=((StackPanel)title.Parent).Children.OfType<TextBlock>().Last();
+                    var d=Box(date);
+                    Log($"Geometry {label}: heading={a} date={d} search={b} task={Box(rows).Y}");
+                    Check(d.X==a.X&&d.Top-a.Bottom==2&&date.FontSize==TypeSize(14)&&date.Foreground==Muted,"date below heading "+label);
+                    Check(d.Height<TypeSize(22),"single-line date "+label);
+                    if(fixtureScale==1){
+                        Check(Box(rows).Y>=74&&Box(rows).Y<=76,"first task "+label);
+                        Check(Math.Abs((b.Top+b.Bottom-a.Top-d.Bottom)/2)<=1,"centered toolbar "+label);
+                    }
+                }else Log($"Geometry {label}: heading={a} search={b}");
+            }
             string Name(DependencyObject b)=>System.Windows.Automation.AutomationProperties.GetName(b);
             string ContentText(TextBlock t)=>new System.Windows.Documents.TextRange(t.ContentStart,t.ContentEnd).Text;
             IEnumerable<DependencyObject> All(DependencyObject obj){
@@ -90,10 +113,10 @@
             Navigate(Page.Today);
             foreach(string text in new[]{"Send project summary","Book the train 15m","Return books","Call home 15m","Review the budget","Work on presentation 30m","Get groceries","Drop off the package","Pick up supplies","Water plants","Plan the next review","Ask for feedback","Call the team","Schedule check-in","Read meeting notes","Write tomorrow's brief"})Add(text,Today);
             await Resize(1100);Snap("today");Log($"header={Box(header)}, rows={Box(rows)}, sidebar={Box(sidebar)}");
-            Check(Box(rows).Y>=66&&Box(rows).Y<=80,"first row");
-            await Resize(740);Snap("default");
-            await Resize(564,1,490);Snap("narrow");
-            await Resize(564,2.25,650);Snap("enlarged");
+            CheckHeader("wide");
+            await Resize(740);Snap("default");CheckHeader("default");
+            await Resize(564,1,490);Snap("narrow");CheckHeader("narrow");
+            await Resize(564,2.25,650);Snap("enlarged");CheckHeader("enlarged");
             await Resize(740);
             async Task Bars(string key,double offset){
                 viewport.ScrollToVerticalOffset(offset);await Task.Delay(220);
@@ -210,10 +233,11 @@
                 KeyStroke((byte)(0x31+(int)dest),true);await Task.Delay(220);
                 Check(page==dest&&!inSettings&&Box(compactParts!.Primary)==initialRect,"Pause anchored Ctrl+"+((int)dest+1));
                 Log($"Ctrl+{(int)dest+1} {page} pause={Box(compactParts!.Primary)}");
+                CheckHeader(dest.ToString(),true);
                 Snap("live-"+dest);
             }
             KeyStroke(0xBC,true);await Task.Delay(200);Check(inSettings&&Box(compactParts!.Primary)==initialRect,"Pause anchored Settings");
-            Log($"Ctrl+, Settings={inSettings} pause={Box(compactParts!.Primary)}");Escape();
+            Log($"Ctrl+, Settings={inSettings} pause={Box(compactParts!.Primary)}");CheckHeader("Settings",true);Escape();
             await Resize(740);
             PhaseFixture(3600);await Task.Delay(75);Snap("pause-phase");await Task.Delay(270);await Motion("paused");
             await Resize(564,1.5,620);await Motion("stacked");

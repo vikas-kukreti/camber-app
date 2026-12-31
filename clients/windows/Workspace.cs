@@ -187,24 +187,26 @@ sealed partial class Agenda
 
     void PageHeader(string name)
     {
-        var heading = Text(name, Design.PageTitle);
+        var heading = Text(name, Design.DesktopHeadingSize);
         CommandRow(heading, calendar: DateAction());
     }
 
-    // Measure labels at the current Windows text scale. Lose the secondary
-    // caption before shortening the date, and keep full targets at every size.
+    // The date has its own line below Today. Center the commands against
+    // the whole heading and preserve their hit areas as captions shorten.
     void CommandRow(TextBlock heading, Button? summary = null, bool today = false, Button? back = null, Button? calendar = null)
     {
         AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level1);
-        var title = heading.Text;
+        heading.FontWeight = FontWeights.SemiBold;
+        var titles = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading } };
+        var titleSlot = new Border { Child = titles };
         var full = selected.ToString("dddd, MMMM\u00a0d");
         var abbreviated = selected.ToString("ddd, MMM\u00a0d");
-        var date = new System.Windows.Documents.Run { Foreground = Muted, FontWeight = FontWeights.Normal };
-        if (today)
+        var shortDate = selected.ToString("MMM\u00a0d");
+        var date = today ? Text(full, Design.Metadata, Muted) : null;
+        if (date != null)
         {
-            SizeRun(date, Design.Metadata);
-            heading.Inlines.Add(date);
-            AutomationProperties.SetName(heading, $"{title}, {full}");
+            date.Margin = new Thickness(0, 2, 0, 0);
+            titles.Children.Add(date);
         }
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         bool capture = !inSettings && page != Page.Progress;
@@ -234,7 +236,7 @@ sealed partial class Agenda
         if (calendar != null) actions.Children.Add(calendar);
         if (summary != null) actions.Children.Add(summary);
         actions.Children.Add(SearchButton());
-        var row = ReadingRow(heading, back, heading, actions);
+        var row = ReadingRow(titleSlot, back, titleSlot, actions);
         row.Margin = new Thickness(0, 0, 0, 12);
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -243,14 +245,19 @@ sealed partial class Agenda
         {
             var width = viewport.ActualWidth;
             var minimum = Design.DesktopTarget;
-            var titleWidth = WidestLabel(today ? Design.DayTitle : back == null ? Design.PageTitle : Design.EmptyTitle, title) + 16;
+            // Reserve Today's two lines on every destination so commands
+            // stay on the same centerline when the active tab changes.
+            titleSlot.MinHeight = Math.Ceiling(TypeSize(Design.DesktopHeadingSize + Design.Metadata) * 1.28) + 2;
+            var titleWidth = WidestLabel(Design.DesktopHeadingSize, heading.Text) + 6;
+            if (today) titleWidth = Math.Max(titleWidth, WidestLabel(Design.Metadata, shortDate));
+            titleWidth += 16;
             var reserve = actions.Children.Count * minimum + (focus == null ? 0 : minimum + Design.ControlGap + 2);
-            double dateWidth = today ? WidestLabel(Design.Metadata, "\u2003" + selected.ToString("MMM\u00a0d")) : 0;
-            bool stack = width < titleWidth + dateWidth + reserve + (back == null ? 0 : minimum);
+            bool stack = width < titleWidth + reserve + (back == null ? 0 : minimum);
             Grid.SetRow(actions, stack ? 1 : 0);
             Grid.SetColumn(actions, stack ? 0 : row.ColumnDefinitions.Count - 1);
             Grid.SetColumnSpan(actions, stack ? row.ColumnDefinitions.Count : 1);
-            Grid.SetColumnSpan(heading, stack ? 2 : 1);
+            Grid.SetColumnSpan(titleSlot, stack ? 2 : 1);
+            actions.Margin = stack ? new Thickness(0, 6, 0, 0) : new Thickness(0);
             var spare = width - reserve - (stack ? 0 : titleWidth + (back == null ? 0 : minimum));
             void Label(Button action, TextBlock label)
             {
@@ -260,26 +267,17 @@ sealed partial class Agenda
                 label.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
                 action.Padding = new Thickness(show ? 10 : 0, 0, show ? 10 : 0, 0);
             }
-            // Keep the current date visible even in the rail layout.
-            if (!stack) spare -= dateWidth;
             if (addTask != null && addLabel != null) Label(addTask, addLabel);
-            if (!stack) spare += dateWidth;
-            if (today)
-            {
-                double room = stack ? width - titleWidth : spare;
-                string value = "";
-                foreach (var stamp in new[] { full, abbreviated, selected.ToString("MMM\u00a0d") })
-                {
-                    var required = WidestLabel(Design.Metadata, "\u2003" + stamp);
-                    if (room < required) continue;
-                    value = "\u2003" + stamp;
-                    if (!stack) spare -= required;
-                    break;
-                }
-                if (date.Text != value) date.Text = value;
-                heading.ToolTip = full;
-            }
             if (focus != null && focusLabel != null) Label(focus, focusLabel);
+            if (date != null)
+            {
+                double room = stack ? width : titleWidth + spare - 16;
+                var value = room >= WidestLabel(Design.Metadata, full) ? full :
+                    room >= WidestLabel(Design.Metadata, abbreviated) ? abbreviated : shortDate;
+                if (date.Text != value) date.Text = value;
+                date.ToolTip = full;
+                AutomationProperties.SetName(date, full);
+            }
         }
         OnArrangePlan(Fit);
         header.Children.Add(row);
@@ -297,8 +295,7 @@ sealed partial class Agenda
 
     void DayHeader(string planned, JsonNode log)
     {
-        // Give the date and totals above moving content a little more
-        // contrast than metadata on a solid row.
+        // Keep the expanded summary legible over scrolling content.
         static TextBlock Detail(string value)
         {
             var text = Text(value, Design.Metadata);
@@ -308,8 +305,7 @@ sealed partial class Agenda
         var today = page == Page.Today;
         var format = selected.Year == DateTime.Today.Year ? "MMM\u00a0d" : "MMM\u00a0d, yyyy";
         var heading = today ? "Today" : selected.ToString("ddd, " + format);
-        var title = Text(heading, today ? Design.DayTitle : Design.EmptyTitle);
-        if (today) title.FontWeight = FontWeights.SemiBold;
+        var title = Text(heading, Design.DesktopHeadingSize);
         var details = Detail("");
         var summary = DaySummary(planned, log, details);
         Button? back = null;

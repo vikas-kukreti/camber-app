@@ -254,9 +254,10 @@ sealed partial class Agenda
                 Paint(a, new Rect(box.TopLeft, start.Size), Math.Max(0, 1 - 3 * t));
                 // Reveal a wrapped or previously truncated title as space
                 // opens up. Keep the glyph proportions of the final layout.
-                var scale = Mix(a.FontSize / b.FontSize, 1, spread);
+                var scale = Math.Min(Mix(a.FontSize / b.FontSize, 1, spread), box.Width / Math.Max(1, end.Width));
                 dc.PushClip(new RectangleGeometry(box));
-                Paint(b, new Rect(box.X, box.Y, end.Width * scale, end.Height * scale), Math.Clamp(3 * t - 1, 0, 1));
+                var y = box.Y + Math.Max(0, box.Height - end.Height * scale) / 2;
+                Paint(b, new Rect(box.X, y, end.Width * scale, end.Height * scale), Math.Clamp(3 * t - 1, 0, 1));
                 dc.Pop();
                 return box;
             }
@@ -264,6 +265,10 @@ sealed partial class Agenda
             var scroll = (ScrollViewer)summary.Parent;
             var clip = Between(Bounds(small.Surface), Bounds(scroll), t, lift, t);
             clip.Height = Mix(Bounds(small.Surface).Bottom, Bounds(scroll).Bottom, t) - clip.Y;
+            var clockBox = small.Clock != null && big.Clock != null
+                ? Between(Bounds(small.Clock), Bounds(big.Clock), spread, t, spread) : Rect.Empty;
+            if (!clockBox.IsEmpty && t > .33)
+                clip.Height = Math.Clamp(clockBox.Top - clip.Y - 2, 0, clip.Height);
             dc.PushClip(new RectangleGeometry(clip));
             Label(small.Phase, big.Phase);
             var topic = Label(small.Topic, big.Topic);
@@ -271,15 +276,16 @@ sealed partial class Agenda
             foreach (var element in summary.Children.OfType<FrameworkElement>().Skip(2))
             {
                 var box = Bounds(element);
-                box.Y += topic.Bottom - Bounds(big.Topic).Bottom;
+                box.Y += scroll.VerticalOffset > 0 ? clip.Bottom - Bounds(scroll).Bottom :
+                    topic.Bottom - Bounds(big.Topic).Bottom;
                 Paint(element, box, arrival);
             }
             dc.Pop();
-            if (small.Clock is { } clock && big.Clock is { } digits)
+            if (!clockBox.IsEmpty && big.Clock is { } digits)
             {
                 var signal = owner.phaseInk.Color;
                 var tint = new SolidColorBrush(signal + (Ink.Color - signal) * (float)t);
-                Paint(digits, Between(Bounds(clock), Bounds(digits), spread, t, spread), tint: tint);
+                Paint(digits, clockBox, tint: tint);
             }
             if (small.Strip is { } strip && big.Strip is { } bar)
             {

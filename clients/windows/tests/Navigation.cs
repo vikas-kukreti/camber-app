@@ -38,6 +38,7 @@ foreach (var (width, sidebar, gutter, player) in new[]
 Check(WorkspaceLayout.PlayerAt(471.9) == PlayerLayout.Stacked, "Keep the narrow player stacked");
 Check(Design.BarCanvasPercent == 25, "25% canvas opacity above the live bar blur");
 Check(Design.HeaderCanvasPercent == 50, "50% canvas opacity above the header blur");
+Check(Design.DesktopHeadingSize == 24 && Design.Metadata == 14, "Desktop heading and date sizes");
 Check(Design.ImmersiveShiftSeconds == 60 && Design.ImmersiveInset == 24, "Immersive cadence and safe margin");
 foreach (var (width, height, w, h) in new[] { (1920d, 1080d, 320d, 186d), (480d, 320d, 299d, 194d),
     (420.5, 830.5, 266.5, 333.5), (848d, 472d, 560d, 278d) })
