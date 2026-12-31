@@ -1512,10 +1512,33 @@ struct Agenda: View {
             let latest = store.notice!
             precondition(latest.completed && latest.undo?.id == open.id && latest.id != notice.id)
             try? await Task.sleep(for: .milliseconds(105))
+            store.fixtureUndoDelay = true
             store.undoNotice(latest)
+            precondition(!store.fixtureUndoDelay && store.undoingCompletion[task.id] == latest.undo?.version && store.plan.tasks.contains(where: { $0.id == task.id && $0.done }))
             try? await Task.sleep(for: .seconds(2))
-            precondition(store.notice == nil && store.plan.tasks.contains(where: { $0.id == task.id && !$0.done }))
+            precondition(store.error.isEmpty && store.notice == nil && store.undoingCompletion.isEmpty && store.plan.tasks.contains(where: { $0.id == task.id && !$0.done }))
             await mark("reversed")
+            guard ProcessInfo.processInfo.arguments.contains("-rejectOnce") else { return }
+            let restored = store.plan.tasks.first(where: { $0.id == task.id && !$0.done })!
+            store.act("done", restored)
+            for _ in 0..<400 {
+                if store.notice?.undo?.id == restored.id { break }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            let retry = store.notice!
+            precondition(retry.completed && retry.undo?.id == task.id)
+            try? await Task.sleep(for: .milliseconds(70))
+            store.fixtureUndoDelay = true
+            store.fixtureUndoReject = true
+            store.undoNotice(retry)
+            precondition(!store.fixtureUndoReject)
+            try? await Task.sleep(for: .seconds(3))
+            precondition(store.error == "Test: Undo failed" && store.undoingCompletion.isEmpty && store.plan.tasks.contains(where: { $0.id == task.id && $0.done }))
+            await mark("rejected")
+            store.error = ""
+            try? await Task.sleep(for: .seconds(2))
+            precondition(store.plan.tasks.contains(where: { $0.id == task.id && $0.done }))
+            await mark("dismissed")
         }
         .onChange(of: destination) { _, page in
             closeCapture()
@@ -2844,6 +2867,9 @@ struct Agenda: View {
         } else if let index, key.key == .space || key.key == .return {
             let choice = choices[index]
             let task = choice.task
+            #if os(iOS)
+            if phone && destination == .day && store.undoingCompletion[task.id] == task.version { return .handled }
+            #endif
             if let day = choice.projectedDay ?? (previews.contains(task.id) ? task.day : nil) {
                 if let date = Date.localDay.date(from: day) { choose(date) }
             } else if key.key == .space { toggle(task) }
@@ -2870,7 +2896,8 @@ struct Agenda: View {
                                        log: DayLog, height: CGFloat, compact: Bool) -> some View {
         #if os(iOS)
         if phone && destination == .day {
-            TodayList(sections: sections, animate: destination == self.destination && !expanded && !reduceMotion
+            let today = store.plan.session == nil ? sections.previewingUndo(store.undoingCompletion) : sections
+            TodayList(sections: today, animate: destination == self.destination && !expanded && !reduceMotion
                       && store.plan.session == nil) { visible in
                 taskGroups(destination, visible, detail: detail, log: log, height: height, compact: compact)
             }
@@ -2987,6 +3014,9 @@ struct Agenda: View {
             ForEach(tasks, id: \.agendaRowID) { task in
                 let preview = previews.contains(task.id)
                 let minutes = featured ? store.startLength(task) : nil
+                #if os(iOS)
+                let undoing = phone && destination == .day && store.undoingCompletion[task.id] == task.version
+                #endif
                 TaskRow(
                     task: task, preview: preview, overdue: overdue,
                     schedule: destination == .inbox ? "Today" : nil,
@@ -3016,6 +3046,7 @@ struct Agenda: View {
                     }, active: active
                 )
                 #if os(iOS)
+                .disabled(undoing).allowsHitTesting(!undoing).accessibilityHidden(undoing)
                 .modifier(RowMove(id: preview ? "preview:\(upcoming.selected ?? ""):\(task.id)" : task.id))
                 #endif
                 .id(task.agendaRowID)

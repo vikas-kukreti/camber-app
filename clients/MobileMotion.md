@@ -14,7 +14,7 @@ Follow these priorities in order when revisiting phone interactions. Keep the na
 
 On iPhone, animate the book, lamp rays and check within the illustration’s current bounds. Anchor the book at the desk line (125 of 144 artwork units). The header and footer can change size during the first layout. All layers must adopt the new bounds together so the book stays on the desk.
 
-When Today changes between an illustration and a list of tasks, fade out the old content in the first half of the 260 ms transition. Fade in the new content in the second half. Keep task movement within each layout so a completing task cannot travel through the heading. Leave the dock and Undo outside this transition. With Reduce Motion, switch directly.
+On iPhone, keep one Today list mounted when switching between tasks and an illustration. Fade out the old content for 130 ms, replace it at zero opacity, then fade in the new content for 130 ms. A rapid Undo cancels the pending replacement and restores the list from its current opacity. Keep task movement within each layout so a completing task cannot travel through the heading. Show the notice in place above Add task and animate the completion check there. The dock stays still throughout. With Reduce Motion, switch directly.
 
 ## P1 — One timer from compact to fullscreen
 

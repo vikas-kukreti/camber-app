@@ -416,6 +416,12 @@ final class Store: ObservableObject {
         var completed = false
     }
     @Published var notice: Notice?
+    var fixtureUndoDelay = false
+    var fixtureUndoReject = false
+    #if os(iOS)
+    // Presentation only. The engine still owns completion and task versions.
+    @Published private(set) var undoingCompletion: [String: String] = [:]
+    #endif
     private let commands = DispatchQueue(label: "plan.actions", qos: .userInitiated)
     private var wasBackgrounded = false
     private var pathMonitor: NWPathMonitor?
@@ -691,8 +697,14 @@ final class Store: ObservableObject {
         }
         let pendingKey = pending
         let payload = fields.merging(["op": op, "today": Date.now.day]) { _, new in new }
+        let delayed = fixtureUndoDelay && op == "done"
+        let rejected = fixtureUndoReject && delayed
+        if delayed { fixtureUndoDelay = false; fixtureUndoReject = false }
         commands.async {
-            let result = Store.call(payload)
+            if delayed { Thread.sleep(forTimeInterval: 0.45) }
+            let result: Result<Plan, Error> = rejected
+                ? .failure(NSError(domain: "Plan", code: 1, userInfo: [NSLocalizedDescriptionKey: "Test: Undo failed"]))
+                : Store.call(payload)
             DispatchQueue.main.async {
                 if let pendingKey { self.pendingControls.remove(pendingKey) }
                 switch result {
@@ -722,6 +734,22 @@ final class Store: ObservableObject {
 
     func undoNotice(_ value: Notice, returnedToInbox: @escaping () -> Void = {}) {
         guard notice?.id == value.id, let task = value.undo else { return }
+        #if os(iOS)
+        if value.completed, task.done, task.repeat == "none", task.day == Date.now.day {
+            // Reverse Today on the tap, before the command queue or the plan
+            // observer responds. A rejected command must retire the preview too.
+            guard !pendingControls.contains("row:" + task.id) else { return }
+            undoingCompletion[task.id] = task.version
+            notice = nil
+            send("done", ["target": task.id, "version": task.version], success: {
+                self.undoingCompletion[task.id] = nil
+            }, failure: { message in
+                self.undoingCompletion[task.id] = nil
+                self.error = message
+            })
+            return
+        }
+        #endif
         notice = nil
         if value.completed {
             act(task.repeat == "none" ? "done" : "undoRepeat", task)

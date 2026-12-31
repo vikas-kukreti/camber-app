@@ -39,7 +39,11 @@ jobs:
             rec=$!
             sleep 3
             xcrun simctl launch --terminate-running-process "$device" app.focuscore.planner -holdCompletion "$@"
-            for stage in launch returned added finished undone reversed; do
+            stages=(launch returned added finished undone reversed)
+            if [[ "$name" == light || "$name" == dark ]]; then
+              stages+=(rejected dismissed)
+            fi
+            for stage in "${stages[@]}"; do
               marker="$dir/Documents/opening-$stage"
               for i in {1..90}; do
                 [[ -s "$marker" ]] && break
@@ -51,16 +55,18 @@ jobs:
                 wait "$rec" || true
                 exit 1
               fi
+              if [[ "$stage" == reversed ]]; then
+                kill -INT "$rec"
+                wait "$rec" || true
+              fi
               mv "$marker" "screens/$name-$stage.txt"
             done
-            kill -INT "$rec"
-            wait "$rec" || true
             test -s "screens/$name.mp4"
             xcrun simctl terminate "$device" app.focuscore.planner
           }
           xcrun simctl ui "$device" content_size accessibility-large
-          capture light light -enlarged
-          capture dark dark -enlarged -countUp
+          capture light light -enlarged -rejectOnce
+          capture dark dark -enlarged -countUp -rejectOnce
           capture reduced light -enlarged -reduced
           capture reduced-dark dark -enlarged -reduced
           xcrun simctl ui "$device" content_size large
