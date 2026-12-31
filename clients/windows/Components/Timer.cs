@@ -248,14 +248,15 @@ static partial class UI
 
         var pause = Glyph(Symbol.Pause, signal, Design.Metadata);
         pause.Margin = new Thickness(-2, 0, 0, -2);
+        var marker = new InlineUIContainer(pause);
         bool shortened = false;
         void Fit()
         {
-            var shorten = caption.ActualWidth < WidestLabel(Design.Metadata, phase);
+            var shorten = caption.Parent is StackPanel panel && panel.ActualWidth < WidestLabel(Design.Metadata, phase);
             if (shorten == shortened) return;
             shortened = shorten;
             caption.Inlines.Clear();
-            if (shorten) caption.Inlines.Add(new InlineUIContainer(pause));
+            if (shorten) caption.Inlines.Add(marker);
             caption.Inlines.Add(shorten ? compact : phase);
             AutomationProperties.SetName(caption, phase);
         }

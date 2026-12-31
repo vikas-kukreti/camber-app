@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -22,16 +24,42 @@ sealed partial class Agenda
     Action? afterCollapse;
     TimerParts? compactParts, expandedParts;
     sealed record TimerParts(FrameworkElement Surface, TextBlock Phase, TextBlock Topic,
-        FrameworkElement? Clock, Grid? Strip, Button Primary, Button Finish, FrameworkElement[] Extras);
+        FrameworkElement? Clock, Grid? Strip, Button Primary, Button Finish, FrameworkElement[] Extras,
+        StackPanel? Summary = null, StackPanel? Secondary = null, TextBlock? Timing = null);
 
     void Expand()
     {
         if (session == null || compactParts == null || overlay != null) return;
         timerOpener = Keyboard.FocusedElement as Control;
         overlay = new Border { Child = TimerCard(session, true), Background = Paper };
+        EnableTimerDrag(overlay);
         stage.Children.Add(overlay);
         TimerVisibility();
         MoveTimer(true);
+    }
+
+    // Keep the existing pull-down gesture. The scroll view gets first
+    // refusal when a long note is away from its top edge.
+    void EnableTimerDrag(Border page)
+    {
+        Point? origin = null;
+        page.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            origin = null;
+            for (var node = e.OriginalSource as Visual; node != null; node = VisualTreeHelper.GetParent(node) as Visual)
+                if (node is ButtonBase or ScrollBar or ScrollViewer { VerticalOffset: > 0 }) return;
+            origin = e.GetPosition(stage);
+        };
+        page.PreviewMouseMove += (_, e) =>
+        {
+            if (origin is not Point start || e.LeftButton != MouseButtonState.Pressed || travel != null) return;
+            var delta = e.GetPosition(stage) - start;
+            if (delta.Length < SystemParameters.MinimumVerticalDragDistance) return;
+            origin = null;
+            if (delta.Y <= Math.Abs(delta.X) || !SystemParameters.ClientAreaAnimation) return;
+            BeginTravel(false);
+            travel?.Drag(start);
+        };
     }
 
     void CollapseTimer(Action? then = null)
@@ -48,18 +76,22 @@ sealed partial class Agenda
             FinishTravel(open);
             return;
         }
-        if (travel == null)
-        {
-            travel = new TimerFrame(this) { Focusable = true };
-            stage.Children.Add(travel);
-            plan.Visibility = Visibility.Visible;
-            TimerVisibility();
-            plan.IsHitTestVisible = overlay.IsHitTestVisible = false;
-            timerRow.Opacity = overlay.Opacity = 0;
-            travel.Focus();
-            stage.UpdateLayout();
-        }
-        travel.Settle(open);
+        if (travel == null) BeginTravel(open);
+        travel?.Settle(open);
+    }
+
+    void BeginTravel(bool open)
+    {
+        if (overlay == null) return;
+        travel = new TimerFrame(this) { Focusable = true, Position = open ? 0 : 1 };
+        stage.Children.Add(travel);
+        plan.Visibility = Visibility.Visible;
+        TimerVisibility();
+        plan.IsHitTestVisible = overlay.IsHitTestVisible = false;
+        timerRow.BeginAnimation(OpacityProperty, null);
+        timerRow.Opacity = overlay.Opacity = 0;
+        travel.Focus();
+        stage.UpdateLayout();
     }
 
     void FinishTravel(bool open)
@@ -99,14 +131,19 @@ sealed partial class Agenda
         static readonly DependencyProperty PositionProperty = DependencyProperty.Register(
             nameof(Position), typeof(double), typeof(TimerFrame),
             new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.AffectsRender));
-        internal double Position => (double)GetValue(PositionProperty);
+        internal double Position
+        {
+            get => (double)GetValue(PositionProperty);
+            set => SetValue(PositionProperty, value);
+        }
         bool opening;
         int generation;
 
         public void Settle(bool open)
         {
-            double from = generation == 0 ? (open ? 0 : 1) : Position;
+            double from = Position;
             var current = ++generation;
+            if (IsMouseCaptured) ReleaseMouseCapture();
             opening = open;
             double to = open ? 1 : 0;
             var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(Design.TabMs * Math.Abs(to - from)))
@@ -120,6 +157,23 @@ sealed partial class Agenda
             BeginAnimation(PositionProperty, animation);
         }
 
+        internal void Drag(Point start)
+        {
+            if (!CaptureMouse()) { Settle(true); return; }
+            void Follow(Point point) => Position = 1 - Math.Clamp((point.Y - start.Y) / ActualHeight, 0, 1);
+            Follow(Mouse.GetPosition(this));
+            MouseMove += (_, e) => { if (IsMouseCaptured) Follow(e.GetPosition(this)); };
+            MouseLeftButtonUp += (_, e) =>
+            {
+                if (!IsMouseCaptured) return;
+                e.Handled = true;
+                Follow(e.GetPosition(this));
+                bool keep = Position > .77;
+                Settle(keep);
+            };
+            LostMouseCapture += (_, _) => { if (generation == 0) Settle(true); };
+        }
+
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
         {
             e.Handled = true;
@@ -130,10 +184,11 @@ sealed partial class Agenda
         {
             if (owner.travel != this || owner.compactParts is not { } small || owner.expandedParts is not { } big) return;
             double t = Position;
-            double Mix(double a, double b) => a + (b - a) * t;
+            static double Mix(double a, double b, double ratio) => a + (b - a) * ratio;
             Rect Bounds(FrameworkElement element) => element.TransformToAncestor(owner.stage)
                 .TransformBounds(new Rect(element.RenderSize));
-            Rect Between(Rect a, Rect b) => new(Mix(a.X, b.X), Mix(a.Y, b.Y), Mix(a.Width, b.Width), Mix(a.Height, b.Height));
+            static Rect Between(Rect a, Rect b, double horizontal, double vertical, double size) =>
+                new(Mix(a.X, b.X, horizontal), Mix(a.Y, b.Y, vertical), Mix(a.Width, b.Width, size), Mix(a.Height, b.Height, size));
             void Paint(FrameworkElement element, Rect target, double opacity = 1)
             {
                 if (opacity <= 0 || !element.IsVisible || target.IsEmpty || element.ActualWidth <= 0 || element.ActualHeight <= 0) return;
@@ -148,52 +203,85 @@ sealed partial class Agenda
             }
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
             owner.plan.Opacity = 1 - Math.Min(1, t * 2);
-            var surface = Between(Bounds(small.Surface), Bounds(big.Surface));
+            // Give each row vertical clearance before expanding its width or
+            // crossing the next column. Use the same paths in both directions.
+            double lift = t + Math.Min(t, .17) * (1 - t);
+            double spread = Math.Max(0, (t - .23) / .77);
+            double widen = Math.Max(0, (t - .39) / .61);
+            var surface = Between(Bounds(small.Surface), Bounds(big.Surface), t, lift, t);
+            surface.Height += (lift - t) * (Bounds(small.Surface).Y - Bounds(big.Surface).Y);
             var radius = Design.CardRadius * (1 - t);
             dc.DrawRoundedRectangle(Paper, null, surface, radius, radius);
             dc.PushOpacity(1 - t);
             dc.DrawRoundedRectangle(owner.phaseField, null, surface, radius, radius);
             dc.Pop();
-            foreach (var element in small.Extras) Paint(element, Bounds(element), Math.Max(0, 1 - 6 * t));
+            foreach (var element in small.Extras)
+            {
+                var box = Bounds(element);
+                if (element is Button && element != small.Extras[1]) box.Y += surface.Y - Bounds(small.Surface).Y;
+                Paint(element, box, Math.Max(0, 1 - 6 * t));
+            }
             foreach (var element in big.Extras) Paint(element, Bounds(element), Math.Max(0, 3 * t - 2));
 
-            void Label(TextBlock a, TextBlock b)
+            Rect Label(TextBlock a, TextBlock b)
             {
                 var start = Bounds(a);
                 var end = Bounds(b);
                 var natural = end.Width * a.FontSize / b.FontSize;
                 if (a.Text == b.Text && natural <= start.Width + 1 && end.Height <= b.FontSize * 1.6)
                 {
-                    Paint(b, Between(new Rect(start.X, start.Y, natural, start.Height), end));
-                    return;
+                    var target = Between(new Rect(start.X, start.Y, natural, start.Height), end, spread, lift, spread);
+                    Paint(b, target);
+                    return target;
                 }
                 // Long or different labels (e.g. break preview → break title)
                 // change at zero opacity, never printing over one another.
-                var box = Between(start, end);
+                var box = Between(start, end, spread, lift, spread);
                 Paint(a, new Rect(box.TopLeft, start.Size), Math.Max(0, 1 - 3 * t));
                 Paint(b, box, Math.Clamp(3 * t - 1, 0, 1));
+                return box;
             }
+            var summary = big.Summary!;
+            var scroll = (ScrollViewer)summary.Parent;
+            var clip = Between(Bounds(small.Surface), Bounds(scroll), t, lift, t);
+            clip.Height = Mix(Bounds(small.Surface).Bottom, Bounds(scroll).Bottom, t) - clip.Y;
+            dc.PushClip(new RectangleGeometry(clip));
             Label(small.Phase, big.Phase);
-            Label(small.Topic, big.Topic);
+            var topic = Label(small.Topic, big.Topic);
+            var arrival = Math.Max(0, 3 * t - 2);
+            foreach (var element in summary.Children.OfType<FrameworkElement>().Skip(2))
+            {
+                var box = Bounds(element);
+                box.Y += topic.Bottom - Bounds(big.Topic).Bottom;
+                Paint(element, box, arrival);
+            }
+            dc.Pop();
             if (small.Clock is { } clock && big.Clock is { } digits)
-                Paint(digits, Between(Bounds(clock), Bounds(digits)));
+                Paint(digits, Between(Bounds(clock), Bounds(digits), spread, t, spread));
             if (small.Strip is { } strip && big.Strip is { } bar)
             {
-                var rail = Between(Bounds(strip), Bounds(bar));
-                var primary = Between(Bounds(small.Primary), Bounds(big.Primary));
-                if (rail.Bottom > primary.Top - 2) rail.Width = Math.Max(0, Math.Min(rail.Width, primary.Left - rail.Left - 2));
+                var rail = Between(Bounds(strip), Bounds(bar), widen, t, widen);
                 Paint(bar, rail);
+                if (big.Timing is { } timing)
+                {
+                    var box = Bounds(timing);
+                    box.Y += rail.Y - Bounds(bar).Y;
+                    Paint(timing, box, arrival);
+                }
             }
             void Transport(Button a, Button b)
             {
-                var rectangle = Between(Bounds(a), Bounds(b));
+                var rectangle = Between(Bounds(a), Bounds(b), widen, t * t, widen);
                 rectangle.Inflate(-3, -3);
                 dc.DrawRoundedRectangle(b.Background, null, rectangle, 26, 26);
                 var iconLabel = (FrameworkElement)b.Content;
-                Paint(iconLabel, Between(Bounds((FrameworkElement)a.Content), Bounds(iconLabel)));
+                Paint(iconLabel, Between(Bounds((FrameworkElement)a.Content), Bounds(iconLabel), widen, t * t, widen));
             }
             Transport(small.Primary, big.Primary);
             Transport(small.Finish, big.Finish);
+            var secondary = Bounds(big.Secondary!);
+            secondary.Y += (Bounds(small.Primary).Bottom - Bounds(big.Primary).Bottom) * (1 - t * t);
+            Paint(big.Secondary!, secondary, arrival);
         }
     }
 }

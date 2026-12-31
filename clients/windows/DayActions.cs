@@ -165,7 +165,7 @@ sealed partial class Agenda
             captureOpen = captureTitle.Text.Length != 0;
             capturePanel.Visibility = captureOpen ? Visibility.Visible : Visibility.Collapsed;
         }
-        var name = inboxOpen ? Design.AddToInbox : location.Overview ? Design.AddToTomorrow :
+        var name = inboxOpen ? Design.AddToInbox : location.PlanningTomorrow ? Design.AddToTomorrow :
             page == Page.Today ? Design.AddTask : captureDate.Year == DateTime.Today.Year
                 ? $"Add to {captureDate:MMM d}" : $"Add to {captureDate:MMM d, yyyy}";
         placeholder!.Text = name;

@@ -59,9 +59,16 @@ sealed partial class Agenda
 
     void AllUpcoming() => ShowLocation(navigation.Back(overview: true));
 
+    void ChooseDate()
+    {
+        navigation.ChooseDate(Origin());
+        ShowLocation(new(location, 0, true, "Calendar month"));
+    }
+
     void Back()
     {
         if (inSettings) LeaveSettings(restore: true);
+        else if (location.ChoosingDate) AllUpcoming();
         else if (location.Month) toggleMonth?.Invoke();
         else if (navigation.CanGoBack) ShowLocation(navigation.Back());
     }
@@ -85,7 +92,7 @@ sealed partial class Agenda
     {
         var origin = Origin();
         if (inSettings && (!LeaveSettings() || destination == page || state?["breakPrompt"] != null)) return;
-        if (destination == Page.Upcoming && location.Agenda != null) { AllUpcoming(); return; }
+        if (destination == Page.Upcoming && (location.Agenda != null || location.ChoosingDate)) { AllUpcoming(); return; }
         if (page == destination && destination != Page.Today) { viewport.ScrollToTop(); return; }
         if (destination == Page.Progress)
         {
@@ -112,6 +119,7 @@ sealed partial class Agenda
         })
         {
             var item = sidebar.Add(target.ToString(), path, () => Navigate(target));
+            AutomationProperties.SetAcceleratorKey(item, $"Ctrl+{(int)target + 1}");
             updateSidebar += open => item.Select(!inSettings && page == target, target == Page.Inbox ? open : 0);
         }
         sidebar.Add("Suggestions", Symbol.Bulb, Suggestions, utility: true, hint: "Suggestions for Today");

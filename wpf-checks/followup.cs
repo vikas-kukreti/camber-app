@@ -28,6 +28,9 @@
                 var parsed=ParseCapture(title,date);
                 Accept(Call(new {op="save",task=parsed}));
             }
+            Navigate(Page.Upcoming);await Resize(740);Snap("empty-upcoming");
+            Check(calendarPanel.Child==null&&location.Overview&&All(rows).OfType<TextBlock>().Any(t=>t.Text=="No upcoming tasks"),"empty overview");
+            Navigate(Page.Today);
             Add("Review proposal at 11:30pm 45m",DayKey(DateTime.Today.AddDays(-1)));
             Add("Prepare an agenda for the design review 45m",Today);
             Add("Collect samples 15m","");
@@ -51,6 +54,40 @@
             }
             void Click(Button b) { b.Focus();b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
             void Escape() => RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+            void KeyStroke(byte key, bool ctrl=false,bool shift=false){
+                if(ctrl)NativeKey(0x11,0,0,UIntPtr.Zero);
+                if(shift)NativeKey(0x10,0,0,UIntPtr.Zero);
+                NativeKey(key,0,0,UIntPtr.Zero);NativeKey(key,0,2,UIntPtr.Zero);
+                if(shift)NativeKey(0x10,0,2,UIntPtr.Zero);
+                if(ctrl)NativeKey(0x11,0,2,UIntPtr.Zero);
+            }
+            Activate();settingsItem.Focus();KeyStroke(0x33,true);await Task.Delay(270);
+            Log($"Ctrl+3 selected {page} active={IsActive}");
+            Check(location.Overview,"Ctrl+3 opens Upcoming");
+            if(!location.Overview)Navigate(Page.Upcoming);
+            foreach(var scale in new[]{1,2.25}){
+                string suffix=scale==1?"":"-225";
+                await Resize(scale==1?1100:564,scale);Snap("overview"+suffix);
+                Check(calendarPanel.Child==null&&location.Overview&&placeholder!.Text==Design.AddToTomorrow,"upcoming list");
+                var choose=All(header).OfType<Button>().Single(b=>Name(b)==Design.ChooseDate);choose.Focus();
+                KeyStroke(0x0D);await Task.Delay(230);
+                Check(location.ChoosingDate&&location.Month&&calendarPanel.Child!=null&&rows.Children.Count==0,"Enter chooses month");
+                if(!location.ChoosingDate){Click(choose);await Task.Delay(200);}
+                Snap("choose"+suffix);
+                var date=DateTime.Today.AddDays(1);
+                var dayButton=All(calendarPanel).OfType<Button>().Single(b=>Name(b)==date.ToLongDateString());
+                dayButton.Focus();KeyStroke(0x0D);await Task.Delay(270);Snap("selected"+suffix);
+                Check(location.Agenda==date&&!location.Month,"calendar Enter restores week");
+                KeyStroke(0x1B);await Task.Delay(240);Snap("back"+suffix);
+                Check(location.Overview&&calendarPanel.Child==null,"Escape to overview");
+                if(!location.Overview)AllUpcoming();
+                KeyStroke(0x4D,true,true);await Task.Delay(380);Snap("month"+suffix);
+                Check(location.ChoosingDate&&location.Month,"Ctrl+Shift+M month");
+                Escape();await Task.Delay(210);
+                Check(location.Overview&&!location.Month,"Escape month to overview");
+                Log($"Upcoming {scale}x keyboard date choose/select/back and month complete at {location}");
+            }
+            Navigate(Page.Today);
             foreach(string text in new[]{"Send project summary","Book the train 15m","Return books","Call home 15m","Review the budget","Work on presentation 30m","Get groceries","Drop off the package","Pick up supplies","Water plants","Plan the next review","Ask for feedback","Call the team","Schedule check-in","Read meeting notes","Write tomorrow's brief"})Add(text,Today);
             await Resize(1100);Snap("today");Log($"header={Box(header)}, rows={Box(rows)}, sidebar={Box(sidebar)}");
             Check(Box(rows).Y>=66&&Box(rows).Y<=80,"first row");
@@ -64,18 +101,28 @@
                 var clips=pane.Children.OfType<Grid>().Where(g=>Panel.GetZIndex(g)<0&&g.ClipToBounds&&g.ActualHeight>0).ToArray();
                 var tint=clips.Select(g=>(Border)g.Children[1]).ToArray();
                 Log($"{key}: {string.Join(" / ",clips.Select(c=>Box(c).ToString()))} offset {viewport.VerticalOffset} active={tint.Count(c=>c.IsVisible)}");
-                Check(tint.Length>0&&tint.All(c=>c.Opacity==.25&&c.IsVisible),"bar sample "+key);
+                Check(tint.Length>0&&tint.Select((c,i)=>c.Opacity==(i==0 ? .5 : .25)&&c.IsVisible).All(v=>v),"bar sample "+key);
                 Snap(key);
+                var labels=All(header).OfType<TextBlock>().Concat(new[]{placeholder!}).Where(b=>b.IsVisible).ToList();
+                foreach(var tx in labels)tx.Opacity=0;
+                Snap(key+"-underlay");
+                foreach(var tx in labels)tx.Opacity=1;
                 foreach(var c in tint)c.Opacity=0;Snap(key+"-blur");
-                foreach(var c in tint)c.Opacity=.25;
+                foreach(var c in tint)c.Opacity=c==tint[0] ? .5 : .25;
                 fixtureOpaque=true;ApplyAppearance();await Task.Delay(100);
                 Check(tint.All(c=>!c.IsVisible)&&CaptureFill.Opacity==1,"opaque");Snap(key+"-opaque");
                 fixtureOpaque=false;ApplyAppearance();await Task.Delay(120);
                 Check(tint.All(c=>c.IsVisible)&&CaptureFill.Opacity==.6,"restore");Snap(key+"-restored");
-                foreach(var tx in All(header).OfType<TextBlock>().Concat(new[]{placeholder!}).Where(b=>b.IsVisible))
+                foreach(var tx in labels)
                     Log($"  {ContentText(tx)} {Box(tx)} {tx.Foreground}");
             }
             await Bars("scroll",75);
+            await Bars("scroll-second",48);
+            KeyStroke(0x4B,true);await Task.Delay(245);
+            Check(capturePanel.IsVisible&&captureTitle.IsKeyboardFocused,"Ctrl+K focuses capture");
+            captureTitle.Text="File project notes";KeyStroke(0x0D);await Task.Delay(400);
+            Check(captureTitle.Text==""&&captureTitle.IsKeyboardFocused&&capturePanel.IsVisible,"Enter repeats");
+            DismissNotice();Escape();
             Click(addTask!);await Task.Delay(200);Snap("capture");
             await Bars("prompt",80);
             captureTitle.Text="Unsaved draft";Escape();Check(!capturePanel.IsVisible,"Escape hides capture");
@@ -83,6 +130,7 @@
             Click(settingsItem);await Task.Delay(230);Snap("settings");
             Check(settingsBody!=null&&!capturePanel.IsVisible&&Name(settingsItem).Contains("selected"),"Settings selected");
             await Bars("settings-scroll",208);
+            await Bars("settings-scroll-second",250);
             await Resize(564,1.5);Snap("settings-large");
             await Resize(1100);Settings(true);await Task.Delay(270);Snap("sync");
             var url=All(settingsBody!).OfType<TextBox>().Single();
@@ -108,7 +156,8 @@
                 Snap(key+"-compact");
                 Click(expandTimer!);await Task.Delay(95);
                 Log($"{key} click travel={travel?.Position}");Snap(key+"-click");
-                Escape();await Task.Delay(410);Check(overlay==null&&plan.IsVisible,"reverse");
+                var pos=travel?.Position;Escape();Log($"reverse displayed={pos} first={travel?.Position}");
+                await Task.Delay(410);Check(overlay==null&&plan.IsVisible,"reverse");
                 Snap(key+"-reversed");
                 Click(expandTimer!);await Task.Delay(480);Snap(key+"-expanded");
                 Check(overlay!=null&&!plan.IsVisible&&backToPlan!.IsKeyboardFocused,"expanded focus");
@@ -116,7 +165,7 @@
                 await Task.Delay(390);Snap(key+"-returned");
                 Check(overlay==null&&expandTimer!.IsKeyboardFocused,"restore expand focus");
                 Click(expandTimer!);
-                foreach(double fraction in new[]{.04,.12,.25,.5,.75,.94}){
+                foreach(double fraction in new[]{.04,.12,.25,.38,.5,.75,.94}){
                     travel!.Frame(fraction);Snap($"{key}-{(int)(fraction*100):00}");
                 }
                 FinishTravel(false);
@@ -125,6 +174,7 @@
             await Resize(740);
             PhaseFixture(3600);await Task.Delay(300);await Motion("paused");
             await Resize(564,1.5,620);await Motion("stacked");
+            await Resize(564,2.25,650);await Motion("enlarged");
             await Resize(740);Click(settingsItem);await Task.Delay(250);Snap("settings-player");
             await Bars("settings-player-scroll",204);
             Settings(true);await Task.Delay(220);var token=All(settingsBody!).OfType<PasswordBox>().Single();token.Password="test-only";

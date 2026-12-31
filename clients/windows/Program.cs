@@ -170,7 +170,7 @@ sealed partial class Agenda : Window
                 e.Handled = true;
                 return;
             }
-            if (inSettings && (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.K or Key.N or Key.F ||
+            if (inSettings && (Keyboard.Modifiers == ModifierKeys.Control && (e.Key == Key.N || e.Key == Key.K && session == null) ||
                 Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.M))
             {
                 e.Handled = true;
@@ -181,6 +181,12 @@ sealed partial class Agenda : Window
                 if (e.Key == Key.M)
                 {
                     if (page != Page.Upcoming) Navigate(Page.Upcoming);
+                    if (location.Overview)
+                    {
+                        ChooseDate();
+                        e.Handled = true;
+                        return;
+                    }
                     toggleMonth?.Invoke();
                     viewport.ScrollToTop();
                 }
@@ -195,7 +201,7 @@ sealed partial class Agenda : Window
             else if (e.Key == Key.N) Editor(null, capture: inboxOpen);
             else if (e.Key == Key.K)
             {
-                if (page == Page.Progress && session != null) SessionEntry();
+                if ((inSettings || page == Page.Progress) && session != null) SessionEntry();
                 else
                 {
                     if (page == Page.Progress) Navigate(Page.Today);
@@ -472,7 +478,7 @@ sealed partial class Agenda : Window
             // what was displayed, even when the session itself hasn't changed.
             var upcoming = BreakPreview(session);
             if (change || edited || !JsonNode.DeepEquals(previous, session) || expandedNext != upcoming)
-                overlay.Child = TimerCard(session, true, change, upcoming);
+                overlay.Child = TimerCard(session, true, upcoming);
         }
         TimerVisibility();
         if (change && plannerVisible && session != null) Appear(timerRow);
@@ -667,10 +673,10 @@ sealed partial class Agenda : Window
         return FocusPlan.UpNext(s, DayKey(end), () => SuggestFocus(end)["task"]?.ToString(), hideTime);
     }
 
-    FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal = true) =>
-        TimerCard(s, expanded, reveal, BreakPreview(s));
+    FrameworkElement TimerCard(JsonNode s, bool expanded) =>
+        TimerCard(s, expanded, BreakPreview(s));
 
-    FrameworkElement TimerCard(JsonNode s, bool expanded, bool reveal, string? upcoming)
+    FrameworkElement TimerCard(JsonNode s, bool expanded, string? upcoming)
     {
         void Track(Control button, string action) => TrackFocus(button, (s["id"]!.ToString(), expanded, action));
         bool running = s["pause"] == null, rest = (bool)s["resting"]!;
@@ -760,7 +766,7 @@ sealed partial class Agenda : Window
         var stack = new StackPanel();
         var back = BackToPlan(() => CollapseTimer());
         Track(back, "back");
-        var capture = SymbolButton(Symbol.Add, "Capture a distraction", () => SessionEntry(), Paper, Accent);
+        var capture = SymbolButton(Symbol.Add, "Capture a distraction", () => SessionEntry(), Paper, Accent, out var captureLabel);
         capture.ToolTip = "Save to Inbox (Ctrl+K)";
         var eye = IconButton(Symbol.Eye, Design.ImmersiveMode, ink: Muted);
         eye.Click += (_, _) => EnterImmersive(s, eye);
@@ -772,6 +778,16 @@ sealed partial class Agenda : Window
         Track(eye, "immersive");
         Track(options, "more");
         var toolbar = ReadingRow(back, back, capture, eye, options);
+        void FitToolbar()
+        {
+            var required = WidestLabel(Design.ActionLabelSize, Design.BackToPlan) +
+                WidestLabel(Design.ActionLabelSize, captureLabel.Text) + 2 * (61 + Design.DesktopTarget) + 40;
+            var compact = toolbar.ActualWidth < required;
+            captureLabel.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            capture.Padding = compact ? new Thickness(0) : back.Padding;
+        }
+        toolbar.SizeChanged += (_, _) => FitToolbar();
+        OnTypeChange(toolbar, FitToolbar);
         Docked(layout, toolbar, Dock.Top);
         var recovery = SyncRecovery(expanded: true);
         Track(recovery, "sync");
@@ -877,7 +893,7 @@ sealed partial class Agenda : Window
         var body = ExpandedPlayer(stack, digits, timing, controls, secondary, EndAndKeepOpen);
         layout.Children.Add(body);
         expandedParts = new(layout, phase, heading, digits, elapsedBar, toggle, finish,
-            [toolbar, recovery, secondary, .. timing.Children.OfType<TextBlock>(), .. stack.Children.OfType<FrameworkElement>().Skip(2)]);
+            [toolbar, recovery], stack, secondary, timing.Children.OfType<TextBlock>().FirstOrDefault());
         backToPlan = back;
         return layout;
     }
@@ -925,7 +941,7 @@ sealed partial class Agenda : Window
         var series = page == Page.Upcoming
             ? tasks.Where(t => !(bool)t["done"]! && t["repeat"]!.ToString() != "none").ToArray()
             : Array.Empty<JsonNode>();
-        if (inboxOpen || page == Page.Progress || location.Overview)
+        if (inboxOpen || page == Page.Progress || location.PlanningTomorrow)
         {
             scene.Child = null;
             if (page == Page.Progress) DrawProgress();
@@ -933,9 +949,9 @@ sealed partial class Agenda : Window
             {
                 PageHeader(page.ToString());
                 if (inboxOpen) DrawInbox(inbox, pinned);
+                else if (location.ChoosingDate) DrawCalendar(tasks, series);
                 else
                 {
-                    DrawCalendar(tasks, series);
                     DrawUpcoming(rows, DateTime.Today,
                         tasks.Where(t => !(bool)t["done"]! && t["day"]!.ToString() != ""), series, pinned);
                 }
@@ -1148,11 +1164,8 @@ sealed partial class Agenda : Window
             {
                 var feature = Card(ReadingRow(edit, leading, edit, trailing), FeaturedField,
                     new Thickness(6, 4, 8, 4), Design.BannerRadius);
-                OnArrangePlan(() =>
-                {
-                    feature.MinHeight = 80;
-                    feature.Margin = new Thickness(0, 0, 0, 8);
-                });
+                feature.MinHeight = 80;
+                feature.Margin = new Thickness(0, 0, 0, 8);
                 rows.Children.Add(feature);
             }
             else groupRows.Children.Add(TaskRow(groupRows.Children.Count, counts[group], leading, edit, move, trailing));

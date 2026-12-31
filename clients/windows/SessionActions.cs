@@ -122,7 +122,7 @@ sealed partial class Agenda
         StoreTimerPreference("HideTime", hideTime ? 1 : 0);
         RefreshTrayTitle();
         refreshSettings?.Invoke();
-        if (overlay != null && session != null) overlay.Child = TimerCard(session, true, false);
+        if (overlay != null && session != null) overlay.Child = TimerCard(session, true);
         needsDraw = true;
         TimerVisibility();
     }

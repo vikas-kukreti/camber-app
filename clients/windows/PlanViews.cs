@@ -64,6 +64,7 @@ sealed partial class Agenda
             var count = scheduled.Count == 1 ? "1 task" : $"{scheduled.Count} tasks";
             var estimate = minutes == 0 ? "" : $", {PlannedDuration(minutes)} planned";
             AutomationProperties.SetName(head, $"Open {label}, {stamp}, {count}{estimate}");
+            AutomationProperties.SetHeadingLevel(head, AutomationHeadingLevel.Level2);
             list.Children.Add(head);
             foreach (var (index, task) in scheduled.OrderBy(t => (int?)t["minute"] ?? 1440).Index())
             {

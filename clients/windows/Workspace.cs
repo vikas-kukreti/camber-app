@@ -176,10 +176,20 @@ sealed partial class Agenda
         return search;
     }
 
+    Button? DateAction()
+    {
+        if (inSettings || !location.PlanningTomorrow) return null;
+        var button = location.ChoosingDate
+            ? IconButton(Symbol.Close, "Cancel", AllUpcoming)
+            : IconButton(Symbol.Calendar, Design.ChooseDate, ChooseDate);
+        TrackFocus(button, location.ChoosingDate ? "Cancel" : Design.ChooseDate);
+        return button;
+    }
+
     void PageHeader(string name)
     {
         var heading = Text(name, Design.PageTitle);
-        CommandRow(heading);
+        CommandRow(heading, calendar: DateAction());
     }
 
     // Measure labels at the current Windows text scale. Lose the secondary
@@ -190,7 +200,7 @@ sealed partial class Agenda
         var title = heading.Text;
         var full = selected.ToString("dddd, MMMM\u00a0d");
         var abbreviated = selected.ToString("ddd, MMM\u00a0d");
-        var date = new System.Windows.Documents.Run { Foreground = Ink };
+        var date = new System.Windows.Documents.Run { Foreground = Muted, FontWeight = FontWeights.Normal };
         if (today)
         {
             SizeRun(date, Design.Metadata);
@@ -242,25 +252,28 @@ sealed partial class Agenda
             Grid.SetColumnSpan(actions, stack ? row.ColumnDefinitions.Count : 1);
             Grid.SetColumnSpan(heading, stack ? 2 : 1);
             var spare = width - reserve - (stack ? 0 : titleWidth + (back == null ? 0 : minimum));
-            bool Label(Button action, TextBlock label)
+            void Label(Button action, TextBlock label)
             {
                 var extra = WidestLabel(Design.ActionLabelSize, label.Text) + 21 + 6 + 26 - minimum;
                 bool show = spare >= extra;
                 if (show) spare -= extra;
                 label.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
                 action.Padding = new Thickness(show ? 10 : 0, 0, show ? 10 : 0, 0);
-                return show;
             }
+            // Keep the current date visible even in the rail layout.
+            double dateWidth = today && !stack ? WidestLabel(Design.Metadata, "\u2003" + selected.ToString("MMM\u00a0d")) : 0;
+            spare -= dateWidth;
             if (addTask != null && addLabel != null) Label(addTask, addLabel);
+            spare += dateWidth;
             if (today)
             {
                 double room = stack ? width - titleWidth : spare;
                 string value = "";
-                foreach (var stamp in new[] { full, abbreviated })
+                foreach (var stamp in new[] { full, abbreviated, selected.ToString("MMM\u00a0d") })
                 {
-                    var required = WidestLabel(Design.Metadata, "   " + stamp);
+                    var required = WidestLabel(Design.Metadata, "\u2003" + stamp);
                     if (room < required) continue;
-                    value = "   " + stamp;
+                    value = "\u2003" + stamp;
                     if (!stack) spare -= required;
                     break;
                 }
