@@ -2170,88 +2170,17 @@
             verifyCondition(backdropsReady, "Live strips did not finish updating their appearance")
             verifyCondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
-        if ProcessInfo.processInfo.environment["PLAN_PREVIEW"] == "1" {
-            let sample = [
-                (0, "Write the project brief", 25), (0, "Review the design sketches", 20),
-                (0, "Share notes with the team", 10), (0, "Book a train ticket", 5),
-                (0, "Water the plants", 5), (0, "Read a chapter", 20),
-                (1, "Send the revised brief", 15), (1, "Prepare for the workshop", 30),
-                (2, "Order new notebooks", 5), (3, "Review the launch plan", 25),
-                (3, "Call Alex", 10), (5, "Organize travel receipts", 10)
-            ]
-            for (n, title, minutes) in sample {
-                let date = Calendar.current.date(byAdding: .day, value: n, to: Date.now)!
-                store.save(Item(title: title, day: date.day, minutes: minutes)) {}
-            }
-            await waitFor { store.plan.tasks.count == sample.count }
-            store.notice = nil
-            ClockRenderProbe.transparency.send(.transparent)
-            window.makeKeyAndOrderFront(nil)
-            for (w,h) in [(560,480), (699,628), (700,628), (735,628), (960,700)] {
-                window.setContentSize(NSSize(width:CGFloat(w),height:CGFloat(h)))
-                await capturePlan("preview-today-\(w)", .aqua)
-                await capturePlan("preview-dark-\(w)", .darkAqua)
-                if w == 560 {
-                    ClockRenderProbe.requestSidebarFocus.send(Destination.day.rawValue)
-                    ClockRenderProbe.previewSidebarHover.send(Destination.inbox.rawValue)
-                    await capturePlan("rail-focus", .aqua)
-                    ClockRenderProbe.previewSidebarHover.send(nil)
-                    ClockRenderProbe.requestSidebarFocus.send(nil)
-                }
-                destination.wrappedValue = .upcoming
-                await capturePlan("preview-upcoming-\(w)", .aqua)
-                await capturePlan("preview-dark-upcoming-\(w)", .darkAqua)
-                let picker = headerFrame(ClockRenderProbe.dateButton)
-                click(NSPoint(x: picker.midX, y: window.frame.height - picker.midY))
-                await capturePlan("preview-choose-\(w)", .aqua)
-                click(NSPoint(x: picker.midX, y: window.frame.height - picker.midY))
-                await capturePlan("preview-cancel-\(w)", .aqua)
-                print("Returned at",w,"picker focus",ClockRenderProbe.dateActionFocused,
-                      "sidebar",ClockRenderProbe.sidebarFocus as Any)
-                destination.wrappedValue = .day
-            }
-            await capturePlan("preview-planner", .aqua)
-            let entry = headerFrame(ClockRenderProbe.addButton)
-            click(NSPoint(x: entry.midX, y: window.frame.height - entry.midY))
-            await capturePlan("preview-add", .aqua)
-            sendEscape()
-            await capturePlan("preview-escape", .aqua)
-            let task = store.plan.tasks.first { $0.title == sample[0].1 }!
-            let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
-            let session = Session(id:"preview",title:task.title,task:task.id,start:now-480_000,
-                                  end:now+1_020_000,pause:nil,resting:false,preparing:false,countdown:true,rest:5)
-            store.displayFixtureSession(session)
-            await capturePlan("preview-player", .aqua, settle: 500)
-            NotificationCenter.default.post(name:.settingsRequest,object:nil)
-            await capturePlan("preview-settings", .aqua)
-            await capturePlan("preview-settings-dark", .darkAqua)
-            for n in [0,5,25,50,25,5,0] {
-                ClockRenderProbe.navigation.send(.lift(CGFloat(n) / 100))
-                await capturePlan("preview-settings-motion-\(n)", .aqua, settle: 130)
-                print("Settings frame",n,ClockRenderProbe.settingsForm)
-            }
-            click(NSPoint(x: Design.sidebarWidth / 2, y: window.frame.height - 72))
-            await capturePlan("preview-after-settings", .aqua)
-            for (w,h) in [(583,580),(584,580),(631,580),(632,580),(699,628),(700,628),(960,700),(560,480),(735,628)] {
-                let appearance:NSAppearance.Name = w == 735 ? .darkAqua : .aqua
-                window.setContentSize(NSSize(width:CGFloat(w),height:CGFloat(h)))
-                await capturePlan("preview-start-\(w)",appearance)
-                if ![960,560,735].contains(w) { continue }
-                for n in [5, 12, 23, 33, 45, 50, 61, 75, 82, 94, 99, 50, 0] {
-                    ClockRenderProbe.navigation.send(.lift(CGFloat(n) / 100))
-                    await capturePlan("preview-lift-\(w)-\(n)",appearance,settle:100)
-                    print("Flight", w, n, ClockRenderProbe.flight)
-                }
-                click(playerClickPoint())
-                await capturePlan("preview-click-\(w)",appearance,settle:110)
-                print("Click",w, ClockRenderProbe.travel, ClockRenderProbe.moving)
-                await capturePlan("preview-expanded-\(w)",appearance,settle:500)
-                sendEscape()
-                await capturePlan("preview-return-\(w)",appearance,settle:490)
-            }
+        if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
+            store.save(Item(title: "First task", day: Date.now.day)) {}
+            store.save(Item(title: "Reschedule", day: Date.now.day)) {}
+            store.send("goal", ["minutes": 60])
+            store.send("keepOpen", ["value": true])
+            store.send("intervals", ["value": true])
+            await waitFor { store.plan.tasks.count == 2 && store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
+            await desktopCases()
+            print("Isolated desktop timer tests finished")
             exit(0)
         }
-
         if !restarting {
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
