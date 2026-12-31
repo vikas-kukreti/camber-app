@@ -514,6 +514,9 @@ struct OpenDay: View {
                 let amount = focused < 60_000 ? "<1 min" : Design.durationText(Int(focused / 60_000))
                 Text("\(amount) focused" + (today ? " today" : ""))
                     .font(Design.detailLabel).foregroundStyle(Design.muted(scheme))
+                    #if os(iOS)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    #endif
             }
             if today && completed == 0 {
                 Button(action: start) {
