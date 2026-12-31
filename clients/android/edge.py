@@ -9,7 +9,13 @@ try:
     shell("cmd","uimode","night","no")
     shell("am","start","-W","-n",package+"/app.focuscore.planner.Agenda")
     find("Add task")
-    time.sleep(3)
+    # Wait for the boot-time system overlay to hand the window back.
+    deadline=time.monotonic()+30
+    while time.monotonic()<deadline:
+        l,t,r,b=find("Open Progress")
+        if 1800-b==77: break
+        time.sleep(.4)
+    assert 1800-b==77,(t,b)
     capture("01-empty")
     check_canvas("01-empty",255)
     long_agenda()
