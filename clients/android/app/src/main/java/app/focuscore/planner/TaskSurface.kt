@@ -9,7 +9,9 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Build
+import android.text.Layout
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -19,10 +21,12 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.ceil
 
-/** Draw inside the row so the hairline follows its motion and never consumes layout space. */
+/** Draw inside the row so the divider follows its motion and never consumes layout space. */
 internal class TaskSeparator(host: Surfaces, private val row: ViewGroup, private val title: TextView) : Drawable() {
     private val paint = Paint(0).apply { color = Design.divider(host.dark) }
+    private val thickness = host.dp(1).coerceAtLeast(1)
     private val end = host.dp(Design.groupInset)
     private val slot = Rect()
 
@@ -32,7 +36,7 @@ internal class TaskSeparator(host: Surfaces, private val row: ViewGroup, private
         val rtl = row.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val left = if (rtl) end else slot.left + title.compoundPaddingLeft
         val right = if (rtl) slot.right - title.compoundPaddingRight else bounds.width() - end
-        if (right > left) canvas.drawRect((bounds.left + left).toFloat(), bounds.bottom - 1f,
+        if (right > left) canvas.drawRect((bounds.left + left).toFloat(), (bounds.bottom - thickness).toFloat(),
             (bounds.left + right).toFloat(), bounds.bottom.toFloat(), paint)
     }
 
@@ -46,9 +50,55 @@ internal fun ViewGroup.bindTaskSeparator(host: Surfaces, title: TextView, last: 
     else if (background !is TaskSeparator) background = TaskSeparator(host, this, title)
 }
 
+/** The two-dp gap belongs to the list; the title-aligned rule stays inside the upper row. */
+internal fun ViewGroup.bindTaskSurface(host: Surfaces, title: TextView, first: Boolean, last: Boolean) {
+    val top = host.dp(if (first) Design.rowOuter else Design.rowInner).toFloat()
+    val bottom = host.dp(if (last) Design.rowOuter else Design.rowInner).toFloat()
+    val fill = GradientDrawable().apply {
+        setColor(Design.taskField(host.dark))
+        cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+    }
+    background = if (last) fill else LayerDrawable(arrayOf(fill, TaskSeparator(host, this, title)))
+}
+
 internal fun Surfaces.taskRowHeight(details: Boolean) = dp(if (details) 66 else 58)
 
 internal fun Surfaces.featuredSurface() = shape(Design.featuredField(dark), Design.bannerRadius)
+
+/** Keep the accessible task details and the live work reading independent, even inline. */
+@android.annotation.SuppressLint("ViewConstructor")
+internal class TaskHistory(host: Surfaces, private val details: TextView, private val work: TextView) : LinearLayout(host) {
+    private val gap = host.dp(4)
+    private val dot = host.label(" · ", Design.metadata, Design.featuredDetail(host.dark)).apply {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    var featured = false
+        set(value) {
+            if (field != value) {
+                field = value
+                requestLayout()
+            }
+        }
+
+    init {
+        gravity = Gravity.TOP or Gravity.START
+        addView(details, LayoutParams(-2, -2))
+        addView(dot, LayoutParams(-2, -2))
+        addView(work, LayoutParams(-2, -2))
+    }
+
+    private fun TextView.lineWidth() = ceil(Layout.getDesiredWidth(text, paint)).toInt()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Each TextView rounds its own width up, including inline note icons.
+        val inline = featured && details.visibility == VISIBLE &&
+            details.lineWidth() + dot.lineWidth() + work.lineWidth() <= MeasureSpec.getSize(widthMeasureSpec)
+        orientation = if (inline) HORIZONTAL else VERTICAL
+        dot.visibility = if (inline) VISIBLE else GONE
+        (work.layoutParams as LayoutParams).topMargin = if (inline || details.visibility == GONE) 0 else gap
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
 
 /** At enlarged sizes the first line of the name anchors the check, even
  * when Up next wraps above it or the actions stack beside it. */
@@ -152,7 +202,7 @@ internal fun Surfaces.bindTaskPlay(
         dense -> Design.compactPlay
         else -> Design.featuredPlay
     }
-    val tint = if (switching) muted else if (primary) Design.featuredPlayInk(dark) else Design.taskPlayInk(dark)
+    val tint = if (primary) Design.featuredPlayInk(dark) else Design.taskPlayInk(dark)
     play.contentDescription = if (switching) "Switch focus to $title" else "Start $title"
     play.tooltipText = if (primary) "${play.contentDescription} · $timing" else play.contentDescription
     if (Build.VERSION.SDK_INT >= 30) play.stateDescription = timing

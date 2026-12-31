@@ -52,50 +52,93 @@ class PlanDockTest {
     }
 
     @Test
-    @Config(application = android.app.Application::class, qualifiers = "w390dp-h844dp-xhdpi")
+    @Config(application = android.app.Application::class, qualifiers = "w375dp-h816dp-xhdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun directJumpsFadeTheWholeCaptionInsideTheCapsule() {
         val scale = RuntimeEnvironment.getFontScale()
         try {
-            for ((width, font) in listOf(390 to 1f, 320 to 2f)) {
+            for ((width, font) in listOf(375 to 1f, 390 to 1f, 320 to 1f, 320 to 2f)) {
                 RuntimeEnvironment.setFontScale(font)
                 val host = Robolectric.buildActivity(Agenda::class.java).get()
                 for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                     val dock = PlanDock(host) {}.apply {
                         layoutDirection = direction
-                        measure(View.MeasureSpec.makeMeasureSpec(host.dp(width - 36), View.MeasureSpec.EXACTLY),
+                        measure(View.MeasureSpec.makeMeasureSpec(host.dp(width - 2 * Design.mobileGutter), View.MeasureSpec.EXACTLY),
                             View.MeasureSpec.makeMeasureSpec(host.dp(58), View.MeasureSpec.EXACTLY))
                         layout(0, 0, measuredWidth, measuredHeight)
                     }
-                    val tabs = PlanTab.entries.map { dock.getChildAt(it.ordinal) as ViewGroup }
+                    val tabs = PlanTab.entries.map { dock.getChildAt(it.ordinal) as SymbolButton }
+                    val targets = tabs.map { it.left to it.right }
+                    val anchors = PlanTab.entries.map { destination ->
+                        dock.transition(destination, destination, 1f)
+                        val pill = dock.pill()
+                        val tab = tabs[destination.ordinal]
+                        val left = minOf(tab.glyph.x, tab.caption.x)
+                        val right = maxOf(tab.glyph.x + tab.glyph.width, tab.caption.x + tab.caption.width)
+                        assertEquals(pill.centerX(), tab.left + (left + right) * .5f, .01f)
+                        assertTrue(left >= -.01f && right <= tab.width + .01f)
+                        assertEquals(1f, tab.caption.alpha, .001f)
+                        assertTrue(tab.caption.width - tab.caption.paddingStart >=
+                            tab.caption.paint.measureText(destination.title))
+                        assertTrue(tabs.all { it.width >= host.dp(48) && it.height >= host.dp(48) })
+                        pill
+                    }
+                    val pitch = (anchors.last().centerX() - anchors.first().centerX()) / tabs.lastIndex
+                    anchors.forEachIndexed { i, pill ->
+                        assertEquals(anchors.first().centerX() + i * pitch, pill.centerX(), .01f)
+                        assertEquals(anchors.first().width(), pill.width(), .01f)
+                    }
+                    if (width >= 375) {
+                        for (from in PlanTab.entries) for (to in PlanTab.entries) {
+                            for (step in 0..20) {
+                                dock.transition(from, to, step / 20f, settling = true)
+                                assertEquals(targets, tabs.map { it.left to it.right })
+                                tabs.forEachIndexed { i, tab ->
+                                    val departing = i == from.ordinal && step < 20
+                                    val arriving = i == to.ordinal && step > 0
+                                    if (!departing && !arriving) {
+                                        assertEquals(anchors[i].centerX(),
+                                            tab.left + tab.glyph.x + tab.glyph.width * .5f, .01f)
+                                    }
+                                }
+                            }
+                        }
+                    }
                     for (from in listOf(PlanTab.Day, PlanTab.Progress)) {
                         val to = if (from == PlanTab.Day) PlanTab.Progress else PlanTab.Day
                         dock.transition(from, from, 1f)
-                        val targets = tabs.map { it.left to it.right }
+                        val start = dock.pill()
+                        val gestureTargets = tabs.map { it.left to it.right }
+                        val opacities = mutableListOf<Float>()
                         for (step in 0..100) {
                             val t = step / 100f
                             dock.transition(from, to, t)
                             val frame = dock.pill()
-                            assertEquals(targets, tabs.map { it.left to it.right })
+                            assertEquals(start.width(), frame.width(), .01f)
+                            assertEquals(gestureTargets, tabs.map { it.left to it.right })
+                            val owner = if (step < 50) from else to
+                            opacities.add(tabs[owner.ordinal].caption.alpha)
                             for ((i, tab) in tabs.withIndex()) {
-                                val icon = tab.getChildAt(0)
-                                val word = tab.getChildAt(1) as TextView
-                                val left = tab.left + minOf(icon.x, word.x)
-                                val right = tab.left + maxOf(icon.x + icon.width, word.x + word.width)
-                                val room = minOf(left - frame.left, frame.right - right)
-                                val inset = ((frame.width() - icon.width - word.width) / 2)
-                                    .coerceIn(host.dp(4).toFloat(), host.dp(10).toFloat())
-                                val owner = if (step < 50) from else to
-                                val expected = if (i == owner.ordinal) (room / inset).coerceIn(0f, 1f) else 0f
+                                val word = tab.caption
                                 val message = "$width/$direction $from → $to at $step%: ${word.text}"
-                                assertEquals(message, expected, word.alpha, .001f)
-                                if (expected > 0f) {
+                                if (i != owner.ordinal || step == 50) assertEquals(message, 0f, word.alpha, 0f)
+                                if (word.alpha > 0f) {
+                                    val icon = tab.glyph
                                     assertEquals(View.VISIBLE, word.visibility)
                                     assertEquals(0, word.layout.getEllipsisCount(0))
+                                    assertEquals(message, 1, word.lineCount)
+                                    assertEquals(message, word.length(), word.layout.getLineEnd(0))
+                                    val left = tab.left + minOf(icon.x, word.x)
+                                    val right = tab.left + maxOf(icon.x + icon.width, word.x + word.width)
+                                    assertTrue(message, left >= frame.left - .01f && right <= frame.right + .01f)
                                 }
                                 if (i == owner.ordinal && (step == 0 || step == 100))
                                     assertEquals(message, 1f, word.alpha, 0f)
                             }
+                        }
+                        for (fade in listOf(opacities.take(51), opacities.takeLast(51).reversed())) {
+                            assertTrue(fade.any { it > 0f && it < 1f })
+                            assertTrue(fade.zipWithNext().all { (a, b) -> a >= b })
                         }
                     }
                 }

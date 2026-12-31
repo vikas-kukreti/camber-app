@@ -2,16 +2,13 @@ package app.focuscore.planner
 
 import android.graphics.Color
 import android.os.Build
-import android.text.SpannableString
-import android.text.Spanned
 import android.text.format.DateFormat
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
@@ -58,6 +55,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
         body.removeAllViews()
         if (byDay.isEmpty()) return@with
         body.add(label("Later", Design.sectionTitle, ink).apply {
+            paint.isFakeBoldText = true
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }, gap = if (compactHeight) 12 else 20)
         val shortDate = DateTimeFormatter.ofPattern("MMM d")
@@ -71,23 +69,13 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             val minutes = list.sumOf { it.getInt("minutes") }
             body.add(row().apply {
                 tag = if (date == tomorrow) "tomorrow" else date
-                // Keep the full date target, with the label 5dp closer to
-                // its first task. Neither control extends into the other.
-                setPadding(0, dp(6) + dp(5), 0, dp(6) - dp(5))
+                pad(0, 6)
                 actionTarget(radius = Design.fieldRadius) { open(date, null) }
                 if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
                 val count = if (list.size == 1) "1 task" else "${list.size} tasks"
                 val total = if (minutes > 0) ", ${durationText(minutes)} planned" else ""
                 contentDescription = "Open $name, $calendarDate, $count$total"
-                // Let the whole date move below the heading. Keep ordinary spaces in the spoken label.
-                add(label(name, Design.sectionTitle, accent).apply {
-                    val caption = calendarDate.replace(' ', '\u00a0')
-                    text = SpannableString("$name  $caption").apply {
-                        val start = name.length
-                        setSpan(ForegroundColorSpan(muted), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                        setSpan(RelativeSizeSpan(Design.metadata.toFloat() / Design.sectionTitle), start, length,
-                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
+                add(agendaDate(name, calendarDate, accent).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, 1f)
                 if (list.size > 1 && minutes > 0) add(label(plannedDuration(minutes), Design.metadata, muted).apply {
@@ -96,28 +84,41 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
                 square(disclosure(accent), Design.mobileIcon, 4)
             }, gap = if (compactHeight || body.childCount == 1) 0 else 6)
             body.add(column().apply {
+                val mixed = list.any { it.getString("day") == date.toString() } ||
+                    list.any { it.getString("repeat") != list.first().getString("repeat") }
                 for ((index, task) in list.sortedBy { it.optInt("minute", 1440) }.withIndex()) {
-                    add(taskRow(date, key, task, first = index == 0).apply {
-                        bindTaskSeparator(host, titleLabel, last = index == list.lastIndex)
-                    }, gap = if (index == 0) 0 else Design.rowGap)
+                    add(taskRow(date, key, task, mixed, first = index == 0, last = index == list.lastIndex),
+                        gap = if (index == 0) 0 else Design.rowGap)
                 }
             })
         }
         if (focus != null) body.findViewWithTag<View>(focus)?.requestFocus()
     }
 
-    private fun taskRow(date: LocalDate, key: String, task: JSONObject, first: Boolean): DetailRow = with(host) {
+    private fun taskRow(date: LocalDate, key: String, task: JSONObject, mixed: Boolean,
+                        first: Boolean, last: Boolean): LinearLayout = with(host) {
         val id = task.getString("id")
         val title = task.getString("title")
         val time = if (task.isNull("minute")) null else clockText(LocalTime.ofSecondOfDay(task.getInt("minute") * 60L))
         val estimate = task.getInt("minutes").takeIf { it > 0 }?.let(::durationText)
-        val repeat = task.repeatLabel(date.toString() != task.getString("day"))
-        val details = listOfNotNull(time, estimate, repeat).joinToString(" · ")
-        DetailRow(host, Design.mobileTaskTitle, gap = 3).apply {
+        val preview = date.toString() != task.getString("day")
+        val details = listOfNotNull(time, estimate, task.repeatLabel(preview && mixed)).joinToString(" · ")
+        val labels = DetailRow(host, Design.mobileTaskTitle, gap = 3).apply {
+            detail.setTextColor(Design.taskDetail(dark))
+            bind(title, details)
+            titleLabel.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            detail.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val item = if (!preview) labels else row().apply {
+            addView(symbol(R.drawable.repeat, muted).apply { scaleType = ImageView.ScaleType.CENTER },
+                LinearLayout.LayoutParams(dp(Design.mobileTarget), dp(Design.mobileIcon)))
+            add(labels, 1f, gap = 4)
+        }
+        item.apply {
             tag = date to id
             actionTarget(radius = Design.rowOuter) { open(date, id) }
             val action = "Open $key: $title" + if (time == null) "" else ", $time"
-            val extra = listOfNotNull(estimate, repeat).joinToString(", ")
+            val extra = listOfNotNull(estimate, task.repeatLabel(preview)).joinToString(", ")
             contentDescription = action
             if (extra.isNotEmpty()) {
                 if (Build.VERSION.SDK_INT >= 30) stateDescription = extra
@@ -126,14 +127,9 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             minimumHeight = taskRowHeight(details.isNotEmpty())
             gravity = Gravity.CENTER_VERTICAL
             val vertical = dp(if (compactHeight) 6 else 10)
-            // Move the first title closer to its date without changing row
-            // height, separator position or the bounds of either target.
-            val lift = if (first) dp(6) else 0
-            setPaddingRelative(dp(4) * 2 + dp(Design.mobileTarget), vertical - lift, dp(Design.groupInset), vertical + lift)
-            detail.setTextColor(Design.taskDetail(dark))
-            bind(title, details)
-            titleLabel.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            detail.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val start = if (preview) dp(4) else dp(4) * 2 + dp(Design.mobileTarget)
+            setPaddingRelative(start, vertical, dp(Design.groupInset), vertical)
+            bindTaskSurface(host, labels.titleLabel, first, last)
         }
     }
 }

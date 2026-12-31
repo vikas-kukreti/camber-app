@@ -341,7 +341,11 @@ class TimerMotionTest {
                     toggle.caption.alpha = 1f
                     val contents = changedPixels(pixels, base, 360)
                     assertFalse(info, contents.isEmpty)
-                    val face = (0 until 360).filter { base[contents.centerY() * 360 + it] == host.accent }
+                    // The elapsed cap can share the button's scanline and color during lift.
+                    val face = (0 until 360).filter { x ->
+                        base[contents.centerY() * 360 + x] == host.accent &&
+                            frames.none { it.contains(x, contents.centerY()) }
+                    }
                     assertTrue(info, face.isNotEmpty())
                     if (face.size < required - 2) {
                         assertEquals("centered glyph: $info", (face.first() + face.last() + 1) * .5f,
