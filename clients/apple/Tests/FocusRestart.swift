@@ -135,9 +135,9 @@
             windowLabels[label, default: 0] += 1
         }
         static func menu(_ icon: NSImage, label: String, phase: String, title: String) {
-            verifyCondition(icon.isTemplate && icon.size.width > 0)
+            precondition(icon.isTemplate && icon.size.width > 0)
             let key = "\(phase)-\(title)-\(label.count)"
-            verifyCondition(widths[key, default: icon.size.width] == icon.size.width, "Menu digits moved")
+            precondition(widths[key, default: icon.size.width] == icon.size.width, "Menu digits moved")
             widths[key] = icon.size.width
             menuLabels.insert(label)
         }
@@ -163,7 +163,7 @@
         init(_ pixels: UnsafePointer<UInt8>, width: Int, height: Int, frame: CGRect, headerHeight: CGFloat) {
             var samples = [Double]()
             let columns = Int(frame.width), rows = Int(frame.height)
-            verifyCondition(columns > 0 && rows > 0 && frame.minX >= 0 && frame.minY >= 0 &&
+            precondition(columns > 0 && rows > 0 && frame.minX >= 0 && frame.minY >= 0 &&
                          frame.maxX <= 735 && frame.maxY <= headerHeight && headerHeight < 628)
             self.columns = columns
             self.rows = rows
@@ -177,7 +177,7 @@
         }
 
         func contrast(reference: DatePatch, dark: Bool) -> Double {
-            verifyCondition(reference.columns == columns && reference.rows == rows)
+            precondition(reference.columns == columns && reference.rows == rows)
             let cutoff = dark ? reference.values.max()! * 0.94 : reference.values.min()! * 1.06
             var worst = 21.0
             for (i, ref) in reference.values.enumerated() {
@@ -202,7 +202,7 @@
         let scale = CGFloat(width) / window.width
         let x0 = max(0, Int(frame.minX * scale)), x1 = min(width, Int(frame.maxX * scale))
         let y0 = max(0, Int(frame.minY * scale)), y1 = min(height, Int(frame.maxY * scale))
-        verifyCondition(x1 > x0 && y1 > y0)
+        precondition(x1 > x0 && y1 > y0)
         var samples = [Double]()
         for y in y0..<y1 {
             for x in x0..<x1 {
@@ -212,7 +212,7 @@
         }
         samples.sort()
         let rank = 10
-        verifyCondition(samples.count >= rank)
+        precondition(samples.count >= rank)
         let field = samples[samples.count / 2]
         let ink = samples[dark ? samples.count - rank : rank - 1]
         return dark ? (ink + 0.05) / (field + 0.05) : (field + 0.05) / (ink + 0.05)
@@ -283,7 +283,7 @@
             }
             // Stay in the padding below the command targets and date.
             let lowerY = Int(headerHeight.rounded()) - 6
-            verifyCondition(lowerY >= 10 && lowerY + 3 < bottom)
+            precondition(lowerY >= 10 && lowerY + 3 < bottom)
             self.lowerY = lowerY
             header = distance(right - 215, lowerY)
             shiftedHeader = distance(right - 215, 9)
@@ -338,15 +338,15 @@
             Item(id: "closed", day: tomorrow, minutes: 90, done: true),
             Item(id: active.task, day: tomorrow, minutes: 60, repeat: "daily"),
         ]
-        verifyCondition(AgendaSections(plan, destination: .upcoming, day: saturday, today: today).open.map(\.id) == [active.task])
+        precondition(AgendaSections(plan, destination: .upcoming, day: saturday, today: today).open.map(\.id) == [active.task])
         let running = AgendaSections(plan, destination: .upcoming, day: saturday, today: today,
                                      futureRepeats: [saturday: [active.task]])
-        verifyCondition(running.open.map(\.id) == [active.task] && running.upcoming.map(\.id) == [tomorrow, saturday])
+        precondition(running.open.map(\.id) == [active.task] && running.upcoming.map(\.id) == [tomorrow, saturday])
         let previews = running.visible(completedExpanded: false)
-        verifyCondition(previews.count == 2 && previews[0].task.id == active.task && previews[0].projectedDay == nil)
-        verifyCondition(previews[1].task.id == active.task && previews[1].projectedDay == saturday)
+        precondition(previews.count == 2 && previews[0].task.id == active.task && previews[0].projectedDay == nil)
+        precondition(previews[1].task.id == active.task && previews[1].projectedDay == saturday)
         let activeDay = AgendaSections(plan, destination: .day, day: tomorrow, today: today, planning: true)
-        verifyCondition(activeDay.current?.id == active.task && activeDay.visible(completedExpanded: false).count == 1)
+        precondition(activeDay.current?.id == active.task && activeDay.visible(completedExpanded: false).count == 1)
         plan.tasks.removeAll { $0.id == active.task }
         plan.tasks += [
             Item(id: "later", day: "2027-03-01", minute: 0),
@@ -357,50 +357,50 @@
         ]
         let sections = AgendaSections(plan, destination: .upcoming, day: saturday, today: today,
                                       futureRepeats: [tomorrow: ["series"], saturday: ["series"]])
-        verifyCondition(sections.upcoming.map(\.id) == [tomorrow, saturday, "2027-03-01"])
-        verifyCondition(sections.upcoming.map(\.minutes) == [70, 50, 0])
-        verifyCondition(sections.open.map(\.id) == ["series", "afternoon", "anytime", "midnight", "later"])
+        precondition(sections.upcoming.map(\.id) == [tomorrow, saturday, "2027-03-01"])
+        precondition(sections.upcoming.map(\.minutes) == [70, 50, 0])
+        precondition(sections.open.map(\.id) == ["series", "afternoon", "anytime", "midnight", "later"])
         let choices = sections.visible(completedExpanded: true)
-        verifyCondition(choices.map(\.task.id) == ["series", "afternoon", "anytime", "midnight", "series", "later"])
-        verifyCondition(Set(choices.map(\.id)).count == choices.count)
-        verifyCondition(choices.compactMap(\.projectedDay) == [saturday] && choices[4].task.day == tomorrow)
-        verifyCondition(choices[0].task.recurrenceLabel(preview: false) == "Daily")
-        verifyCondition(choices[4].task.recurrenceLabel(preview: true) == "Daily preview")
+        precondition(choices.map(\.task.id) == ["series", "afternoon", "anytime", "midnight", "series", "later"])
+        precondition(Set(choices.map(\.id)).count == choices.count)
+        precondition(choices.compactMap(\.projectedDay) == [saturday] && choices[4].task.day == tomorrow)
+        precondition(choices[0].task.recurrenceLabel(preview: false) == "Daily")
+        precondition(choices[4].task.recurrenceLabel(preview: true) == "Daily preview")
         plan.session = nil
         let selected = AgendaSections(plan, destination: .day, day: saturday, today: today,
                                       previews: ["series"], suggested: "midnight", planning: true)
-        verifyCondition(selected.featured == nil && selected.overdue.isEmpty)
-        verifyCondition(selected.visible(completedExpanded: false).map(\.id) == ["midnight", "series"])
+        precondition(selected.featured == nil && selected.overdue.isEmpty)
+        precondition(selected.visible(completedExpanded: false).map(\.id) == ["midnight", "series"])
         let past = AgendaSections(plan, destination: .day, day: "2026-12-30", today: today)
-        verifyCondition(past.featured == nil && past.remaining.map(\.id) == ["past"])
+        precondition(past.featured == nil && past.remaining.map(\.id) == ["past"])
         let sameDay = AgendaSections(plan, destination: .day, day: today, today: today, planning: true)
-        verifyCondition(sameDay.featured == nil && sameDay.overdue.isEmpty && sameDay.remaining.map(\.id) == ["today"])
+        precondition(sameDay.featured == nil && sameDay.overdue.isEmpty && sameDay.remaining.map(\.id) == ["today"])
         var calendar = UpcomingCalendar()
         let tomorrowDate = Date.localDay.date(from: tomorrow)!
-        verifyCondition(UpcomingCalendar.tomorrow(from: Date.localDay.date(from: today)!).day == tomorrow)
-        verifyCondition(calendar.selected == nil && !calendar.choosingDate && calendar.captureDay == calendar.anchor.day)
+        precondition(UpcomingCalendar.tomorrow(from: Date.localDay.date(from: today)!).day == tomorrow)
+        precondition(calendar.selected == nil && !calendar.choosingDate && calendar.captureDay == calendar.anchor.day)
         calendar.chooseDate()
         calendar.browse(1, expanded: true)
-        verifyCondition(calendar.choosingDate && calendar.selected == nil && calendar.anchor.day != calendar.captureDay)
+        precondition(calendar.choosingDate && calendar.selected == nil && calendar.anchor.day != calendar.captureDay)
         calendar.browse(-1, expanded: true)
-        verifyCondition(calendar.anchor.day == calendar.captureDay)
+        precondition(calendar.anchor.day == calendar.captureDay)
         calendar.browse(1, expanded: false)
-        verifyCondition(calendar.choosingDate && calendar.selected == nil && calendar.anchor.day != calendar.captureDay)
+        precondition(calendar.choosingDate && calendar.selected == nil && calendar.anchor.day != calendar.captureDay)
         calendar.select(nil)
-        verifyCondition(!calendar.choosingDate && calendar.anchor.day == calendar.captureDay)
+        precondition(!calendar.choosingDate && calendar.anchor.day == calendar.captureDay)
         calendar.chooseDate()
         calendar.select(tomorrowDate)
         calendar.browse(1, expanded: true)
-        verifyCondition(!calendar.choosingDate && calendar.anchor.day == "2027-02-01" && calendar.captureDay == tomorrow)
+        precondition(!calendar.choosingDate && calendar.anchor.day == "2027-02-01" && calendar.captureDay == tomorrow)
         calendar.browse(-1, expanded: true)
-        verifyCondition(calendar.anchor.day == tomorrow && calendar.selected == tomorrow)
+        precondition(calendar.anchor.day == tomorrow && calendar.selected == tomorrow)
         let monthEnd = Date.localDay.date(from: "2027-01-31")!
         calendar.select(monthEnd)
         calendar.browse(1, expanded: true)
         calendar.browse(-1, expanded: true)
-        verifyCondition(calendar.anchor.day == monthEnd.day)
+        precondition(calendar.anchor.day == monthEnd.day)
         calendar.select(nil)
-        verifyCondition(calendar.selected == nil && !calendar.choosingDate && calendar.anchor.day == calendar.captureDay)
+        precondition(calendar.selected == nil && !calendar.choosingDate && calendar.anchor.day == calendar.captureDay)
     }
 
     private func checkWeekReport() {
@@ -417,12 +417,12 @@
         let tasks = [Item(id: "single", day: second.day, done: true), Item(id: "read", day: second.day)]
         let days = [WeekReport.Day(date: first, log: before), WeekReport.Day(date: second, log: after)]
         let week = WeekReport(days: days, tasks: tasks)
-        verifyCondition(week.total == 110_000 && week.completed == 2)
-        verifyCondition(week.rows.map(\.id) == ["read", ""] && week.rows[0].milliseconds == 80_000)
-        verifyCondition(week.rows[0].running && !week.rows[1].running)
+        precondition(week.total == 110_000 && week.completed == 2)
+        precondition(week.rows.map(\.id) == ["read", ""] && week.rows[0].milliseconds == 80_000)
+        precondition(week.rows[0].running && !week.rows[1].running)
         let filtered = WeekReport(days: [days[0]], tasks: tasks)
-        verifyCondition(filtered.total == 60_000 && filtered.completed == 1)
-        verifyCondition(filtered.rows.count == 1 && !filtered.rows[0].running)
+        precondition(filtered.total == 60_000 && filtered.completed == 1)
+        precondition(filtered.rows.count == 1 && !filtered.rows[0].running)
     }
 
     private func checkImmersiveAccessibility() {
@@ -433,29 +433,29 @@
         }
 
         let focus = timer(), rest = timer(resting: true)
-        verifyCondition(focus.immersiveTopic == rest.immersiveTopic)
-        verifyCondition(focus.immersiveAccessibilityValue(seconds: nil) == "Focusing, Task: Break")
-        verifyCondition(rest.immersiveAccessibilityValue(seconds: nil) == "Break")
-        verifyCondition(timer(paused: true).immersiveAccessibilityValue(seconds: nil) == "Focus, Paused, Task: Break")
-        verifyCondition(timer(resting: true, paused: true).immersiveAccessibilityValue(seconds: nil) == "Break, Paused")
+        precondition(focus.immersiveTopic == rest.immersiveTopic)
+        precondition(focus.immersiveAccessibilityValue(seconds: nil) == "Focusing, Task: Break")
+        precondition(rest.immersiveAccessibilityValue(seconds: nil) == "Break")
+        precondition(timer(paused: true).immersiveAccessibilityValue(seconds: nil) == "Focus, Paused, Task: Break")
+        precondition(timer(resting: true, paused: true).immersiveAccessibilityValue(seconds: nil) == "Break, Paused")
         let lead = timer(preparing: true)
-        verifyCondition(lead.immersiveAccessibilityValue(seconds: nil) == "Preparing to focus, Task: Break")
-        verifyCondition(timer(resting: true, preparing: true).immersiveAccessibilityValue(seconds: nil) == "Preparing for a break")
-        verifyCondition(lead.immersiveAccessibilityValue(seconds: 4) == "Preparing to focus, Task: Break, \(TimerStyle.remainingDescription(4))")
+        precondition(lead.immersiveAccessibilityValue(seconds: nil) == "Preparing to focus, Task: Break")
+        precondition(timer(resting: true, preparing: true).immersiveAccessibilityValue(seconds: nil) == "Preparing for a break")
+        precondition(lead.immersiveAccessibilityValue(seconds: 4) == "Preparing to focus, Task: Break, \(TimerStyle.remainingDescription(4))")
         for tick in [95, 94] {
-            verifyCondition(focus.immersiveAccessibilityValue(seconds: tick) == "Focusing, Task: Break, \(TimerStyle.remainingDescription(tick))")
-            verifyCondition(rest.immersiveAccessibilityValue(seconds: tick) == "Break, \(TimerStyle.remainingDescription(tick))")
+            precondition(focus.immersiveAccessibilityValue(seconds: tick) == "Focusing, Task: Break, \(TimerStyle.remainingDescription(tick))")
+            precondition(rest.immersiveAccessibilityValue(seconds: tick) == "Break, \(TimerStyle.remainingDescription(tick))")
         }
         var free = timer(free: true)
         free.countUp = true
-        verifyCondition(free.immersiveAccessibilityValue(seconds: 8) == "Focusing, \(TimerStyle.elapsedDescription(8))")
-        verifyCondition(free.immersiveAccessibilityValue(seconds: nil) == "Focusing")
+        precondition(free.immersiveAccessibilityValue(seconds: 8) == "Focusing, \(TimerStyle.elapsedDescription(8))")
+        precondition(free.immersiveAccessibilityValue(seconds: nil) == "Focusing")
     }
 
     private func checkFocusOptions() {
         checkImmersiveAccessibility()
         checkWeekReport()
-        verifyCondition(Design.immersiveShiftSeconds == 60 && Design.immersivePositions.count == 9)
+        precondition(Design.immersiveShiftSeconds == 60 && Design.immersivePositions.count == 9)
         for safe in [CGSize(width: 320, height: 568), CGSize(width: 660, height: 294),
                      CGSize(width: 1440, height: 880)] {
             let bounds = CGRect(origin: .zero, size: safe)
@@ -464,13 +464,13 @@
             var centers = [CGPoint]()
             for index in 0..<9 {
                 let center = ImmersivePlacement(step: index).center(in: bounds, size: size)
-                verifyCondition(!centers.contains(center))
-                verifyCondition(abs(center.x - bounds.midX) <= (bounds.width - size.width) / 2 + 0.01)
-                verifyCondition(abs(center.y - bounds.midY) <= (bounds.height - size.height) / 2 + 0.01)
+                precondition(!centers.contains(center))
+                precondition(abs(center.x - bounds.midX) <= (bounds.width - size.width) / 2 + 0.01)
+                precondition(abs(center.y - bounds.midY) <= (bounds.height - size.height) / 2 + 0.01)
                 centers.append(center)
             }
-            verifyCondition(centers.first == CGPoint(x: bounds.midX, y: bounds.midY))
-            verifyCondition(ImmersivePlacement(step: 9).center(in: bounds, size: size) == centers.first)
+            precondition(centers.first == CGPoint(x: bounds.midX, y: bounds.midY))
+            precondition(ImmersivePlacement(step: 9).center(in: bounds, size: size) == centers.first)
         }
         for (width, sidebar, content) in [(560, 80, 448), (583, 80, 471), (584, 80, 472),
                                           (631, 80, 519), (632, 80, 520), (691, 80, 579), (692, 80, 580),
@@ -478,73 +478,73 @@
                                           (746, 187, 519), (747, 187, 520), (899, 187, 672), (900, 221, 623),
                                           (1099, 221, 822), (1100, 240, 796), (1440, 240, 840)] {
             let layout = DesktopLayout(width: CGFloat(width))
-            verifyCondition(layout.sidebar == CGFloat(sidebar) && layout.content == CGFloat(content))
-            verifyCondition(layout.contentLeading - layout.sidebar == CGFloat(width) - layout.contentTrailing)
+            precondition(layout.sidebar == CGFloat(sidebar) && layout.content == CGFloat(content))
+            precondition(layout.contentLeading - layout.sidebar == CGFloat(width) - layout.contentTrailing)
             let size = PlayerSize(width: layout.content)
-            verifyCondition(size == (content < 472 ? .stacked : content < 520 ? .compact : .standard))
+            precondition(size == (content < 472 ? .stacked : content < 520 ? .compact : .standard))
         }
         let inbox = Destination.inbox.navigationItem(inboxCount: 123)
-        verifyCondition(inbox.name == "Inbox, 123 open" && inbox.badge == "123")
+        precondition(inbox.name == "Inbox, 123 open" && inbox.badge == "123")
         let capped = Destination.inbox.navigationItem(inboxCount: 1200)
-        verifyCondition(capped.badge == "999+" && capped.name == "Inbox, 1200 open")
-        verifyCondition(Destination.inbox.navigationItem(inboxCount: 0).badge == nil)
-        verifyCondition(Design.presets == [15, 25, 45, 60] && Design.focusPresets == [5, 15, 25, 45])
-        verifyCondition(Design.breakPresets == [0, 5, 10])
-        verifyCondition(Design.headerCanvasPercent == 50 && Design.barCanvasPercent == 25)
-        verifyCondition(Design.desktopHeadingSize == 24 && Design.metadata == 14)
+        precondition(capped.badge == "999+" && capped.name == "Inbox, 1200 open")
+        precondition(Destination.inbox.navigationItem(inboxCount: 0).badge == nil)
+        precondition(Design.presets == [15, 25, 45, 60] && Design.focusPresets == [5, 15, 25, 45])
+        precondition(Design.breakPresets == [0, 5, 10])
+        precondition(Design.headerCanvasPercent == 50 && Design.barCanvasPercent == 25)
+        precondition(Design.desktopHeadingSize == 24 && Design.metadata == 14)
         let today = "2026-12-13"
         var plan = Plan()
-        verifyCondition(!plan.intervals && plan.goal == 0)
+        precondition(!plan.intervals && plan.goal == 0)
         plan.tasks = [
             Item(id: "late", day: "2026-12-12"), Item(id: "timed", day: today, minute: 540),
             Item(id: "closed", day: today, done: true), Item(id: "open", day: today), Item(id: "inbox")
         ]
-        verifyCondition(plan.anytimeSuggestion(today: today)?.id == "open")
+        precondition(plan.anytimeSuggestion(today: today)?.id == "open")
         let home = AgendaSections(plan, destination: .day, day: today, today: today)
-        verifyCondition(!home.finished && home.splitRemaining == nil)
+        precondition(!home.finished && home.splitRemaining == nil)
         var mixed = plan
         mixed.tasks.insert(Item(id: "noon", day: today, minute: 720), at: 2)
         let groups = AgendaSections(mixed, destination: .day, day: today, today: today).splitRemaining
-        verifyCondition(groups?.scheduled.map(\.id) == ["noon"] && groups?.anytime.map(\.id) == ["open"])
+        precondition(groups?.scheduled.map(\.id) == ["noon"] && groups?.anytime.map(\.id) == ["open"])
         mixed.tasks = home.completed
-        verifyCondition(AgendaSections(mixed, destination: .day, day: today, today: today).finished)
+        precondition(AgendaSections(mixed, destination: .day, day: today, today: today).finished)
         mixed.tasks += home.overdue
-        verifyCondition(!AgendaSections(mixed, destination: .day, day: today, today: today).finished)
-        verifyCondition(home.visible(completedExpanded: false).map(\.id) == ["timed", "late", "open"])
-        verifyCondition(home.overdue.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
-        verifyCondition(home.visible(completedExpanded: true).map(\.id) == ["timed", "late", "open", "completed:closed"])
+        precondition(!AgendaSections(mixed, destination: .day, day: today, today: today).finished)
+        precondition(home.visible(completedExpanded: false).map(\.id) == ["timed", "late", "open"])
+        precondition(home.overdue.map(\.id) == ["late"] && home.completed.map(\.id) == ["closed"])
+        precondition(home.visible(completedExpanded: true).map(\.id) == ["timed", "late", "open", "completed:closed"])
         let ranked = AgendaSections(plan, destination: .day, day: today, today: today, suggested: "open")
-        verifyCondition(ranked.visible(completedExpanded: false).map(\.id) == ["open", "late", "timed"])
+        precondition(ranked.visible(completedExpanded: false).map(\.id) == ["open", "late", "timed"])
         let tomorrow = AgendaSections(plan, destination: .day, day: "2026-12-14", today: today)
-        verifyCondition(tomorrow.overdue.isEmpty)
+        precondition(tomorrow.overdue.isEmpty)
         let rollover = AgendaSections(plan, destination: .day, day: "2026-12-14", today: "2026-12-14")
-        verifyCondition(rollover.featured == nil && rollover.open.isEmpty)
-        verifyCondition(rollover.visible(completedExpanded: false).map(\.id) == ["late", "timed", "open"])
-        verifyCondition(plan.nextChoices(today: today, suggested: "open").first?.id == ranked.open.first?.id)
+        precondition(rollover.featured == nil && rollover.open.isEmpty)
+        precondition(rollover.visible(completedExpanded: false).map(\.id) == ["late", "timed", "open"])
+        precondition(plan.nextChoices(today: today, suggested: "open").first?.id == ranked.open.first?.id)
         let quick = Store.parseCapture("Buy groceries tomorrow at 6pm", day: today, today: today)
-        verifyCondition(quick.title == "Buy groceries" && quick.day == "2026-12-14" && quick.minute == 1080)
-        verifyCondition(quick.minutes == 0 && quick.timeRange == "18:00" && quick.details == "18:00")
+        precondition(quick.title == "Buy groceries" && quick.day == "2026-12-14" && quick.minute == 1080)
+        precondition(quick.minutes == 0 && quick.timeRange == "18:00" && quick.details == "18:00")
         let estimate = Store.parseCapture("Write 45m", day: today, today: today)
-        verifyCondition(estimate.title == "Write" && estimate.minutes == 45 && estimate.day == today)
-        verifyCondition(Store.parseCapture("Read", day: "", today: today).day.isEmpty)
+        precondition(estimate.title == "Write" && estimate.minutes == 45 && estimate.day == today)
+        precondition(Store.parseCapture("Read", day: "", today: today).day.isEmpty)
         let upcomingDay = Calendar.current.date(byAdding: .day, value: 1, to: Date.now)!.day
-        verifyCondition(Design.captureLabel(day: upcomingDay, upcoming: true) == "Add to tomorrow")
-        verifyCondition(Design.captureLabel(day: upcomingDay).hasPrefix("Add to "))
-        verifyCondition(Design.captureLabel(day: Date.now.day) == Design.addTask)
-        verifyCondition(Design.captureLabel(day: Date.now.day, selected: true).hasPrefix("Add to "))
-        verifyCondition(Design.captureLabel(day: "") == Design.addToInbox)
+        precondition(Design.captureLabel(day: upcomingDay, upcoming: true) == "Add to tomorrow")
+        precondition(Design.captureLabel(day: upcomingDay).hasPrefix("Add to "))
+        precondition(Design.captureLabel(day: Date.now.day) == Design.addTask)
+        precondition(Design.captureLabel(day: Date.now.day, selected: true).hasPrefix("Add to "))
+        precondition(Design.captureLabel(day: "") == Design.addToInbox)
         let pastDay = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
-        verifyCondition(Store.parseCapture("Review", day: pastDay).needsDateReview)
-        verifyCondition(!Store.parseCapture("Review", day: upcomingDay).needsDateReview)
-        verifyCondition(!Store.parseCapture("Review", day: "").needsDateReview)
+        precondition(Store.parseCapture("Review", day: pastDay).needsDateReview)
+        precondition(!Store.parseCapture("Review", day: upcomingDay).needsDateReview)
+        precondition(!Store.parseCapture("Review", day: "").needsDateReview)
         plan.continueTask = "open"
-        verifyCondition(plan.nextChoices(today: today).map(\.id) == ["open", "timed", "late"])
+        precondition(plan.nextChoices(today: today).map(\.id) == ["open", "timed", "late"])
         plan.continueTask = "inbox"
-        verifyCondition(plan.nextChoices(today: today).first?.id == "inbox")
+        precondition(plan.nextChoices(today: today).first?.id == "inbox")
         plan.intervals = true
-        verifyCondition(plan.focusPreview(60) == "60 min focus + 2 × 5 min breaks")
-        verifyCondition(plan.focusPreview(1440) == "1440 min focus + 48 × 5 min breaks")
-        verifyCondition(plan.focusPreview(60, skipBreaks: true) == "60 min focus · No break")
+        precondition(plan.focusPreview(60) == "60 min focus + 2 × 5 min breaks")
+        precondition(plan.focusPreview(1440) == "1440 min focus + 48 × 5 min breaks")
+        precondition(plan.focusPreview(60, skipBreaks: true) == "60 min focus · No break")
 
         let now = Date(timeIntervalSince1970: 0)
         func session(_ id: String, start: Int, end: Int, resting: Bool = false, paused: Bool = false) -> Session {
@@ -555,65 +555,65 @@
             return try! JSONDecoder().decode(Session.self, from: Data(json.utf8))
         }
         plan.session = session("first", start: 5, end: 1805)
-        verifyCondition(plan.session?.immersiveTopic == "Writing")
-        verifyCondition(plan.session?.desktopPhase(hideTime: true) == "Starting focus")
-        verifyCondition(plan.session?.desktopPhase(hideTime: false) == Design.focusIn)
-        verifyCondition(plan.session?.desktopRowPhase == "Starting focus")
-        verifyCondition(plan.session?.toggleSymbol == "pause.fill" && plan.session?.toggleLabel == "Pause")
-        verifyCondition(plan.session?.finishSymbol == "checkmark" && plan.session?.finishLabel == Design.finishTask)
+        precondition(plan.session?.immersiveTopic == "Writing")
+        precondition(plan.session?.desktopPhase(hideTime: true) == "Starting focus")
+        precondition(plan.session?.desktopPhase(hideTime: false) == Design.focusIn)
+        precondition(plan.session?.desktopRowPhase == "Starting focus")
+        precondition(plan.session?.toggleSymbol == "pause.fill" && plan.session?.toggleLabel == "Pause")
+        precondition(plan.session?.finishSymbol == "checkmark" && plan.session?.finishLabel == Design.finishTask)
         checkUpcoming(active: plan.session!)
-        verifyCondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
+        precondition(plan.session?.remainingFocus == 0 && plan.session?.keepOpen == false)
         let active = Item(id: "open", day: today)
-        verifyCondition(plan.session?.isActive(active) == true)
+        precondition(plan.session?.isActive(active) == true)
         let focusing = AgendaSections(plan, destination: .day, day: today, today: today)
-        verifyCondition(focusing.open.map(\.id) == ["timed"] && focusing.featured == nil)
-        verifyCondition(focusing.current?.id == "open" && !focusing.finished)
-        verifyCondition(focusing.visible(completedExpanded: false).map(\.id) == ["open", "late", "timed"])
+        precondition(focusing.open.map(\.id) == ["timed"] && focusing.featured == nil)
+        precondition(focusing.current?.id == "open" && !focusing.finished)
+        precondition(focusing.visible(completedExpanded: false).map(\.id) == ["open", "late", "timed"])
         var only = Plan()
         only.tasks = [Item(id: "open", day: pastDay, minutes: 60, repeat: "daily")]
         only.session = plan.session
         let activeLate = AgendaSections(only, destination: .day, day: Date.now.day, today: Date.now.day)
-        verifyCondition(activeLate.current?.day == pastDay && activeLate.overdue.isEmpty && activeLate.featured == nil)
-        verifyCondition(activeLate.visible(completedExpanded: true).map(\.id) == ["open"])
+        precondition(activeLate.current?.day == pastDay && activeLate.overdue.isEmpty && activeLate.featured == nil)
+        precondition(activeLate.visible(completedExpanded: true).map(\.id) == ["open"])
         only.tasks = [Item(id: "open")]
         let activeInbox = AgendaSections(only, destination: .inbox, day: today, today: today)
-        verifyCondition(activeInbox.current?.id == "open" && activeInbox.visible(completedExpanded: true).count == 1)
-        verifyCondition(plan.session?.isActive(Item(id: "open", day: today, done: true)) == false)
-        verifyCondition(plan.session?.isActive(Item(id: "other", day: today)) == false)
+        precondition(activeInbox.current?.id == "open" && activeInbox.visible(completedExpanded: true).count == 1)
+        precondition(plan.session?.isActive(Item(id: "open", day: today, done: true)) == false)
+        precondition(plan.session?.isActive(Item(id: "other", day: today)) == false)
         plan.session?.remainingFocus = 15
         let chain = AnytimeReminders.timerRequests(plan, now: now)
         let times = chain.map { ($0.trigger as! UNTimeIntervalNotificationTrigger).timeInterval }
-        verifyCondition(times == [1810, 2115, 3020, 3320])
-        verifyCondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
+        precondition(times == [1810, 2115, 3020, 3320])
+        precondition(chain.map(\.content.title) == [Design.breakTitle, "Focus resumes", Design.breakTitle, Design.breakComplete])
         plan.session = session("first-rest", start: 1810, end: 2110, resting: true)
-        verifyCondition(plan.session?.immersiveTopic == "Break" && plan.session?.rootID == "first")
-        verifyCondition(plan.session?.desktopPhase(hideTime: false) == Design.breakIn)
-        verifyCondition(plan.session?.desktopPhase(hideTime: true) == "Starting break")
-        verifyCondition(plan.session?.desktopRowPhase == "Starting break")
-        verifyCondition(AgendaSections(plan, destination: .day, day: today, today: today).current == nil)
-        verifyCondition(plan.session?.finishSymbol == "forward.end" && plan.session?.finishLabel == Design.skipBreak)
-        verifyCondition(plan.session?.isActive(active) == false)
+        precondition(plan.session?.immersiveTopic == "Break" && plan.session?.rootID == "first")
+        precondition(plan.session?.desktopPhase(hideTime: false) == Design.breakIn)
+        precondition(plan.session?.desktopPhase(hideTime: true) == "Starting break")
+        precondition(plan.session?.desktopRowPhase == "Starting break")
+        precondition(AgendaSections(plan, destination: .day, day: today, today: today).current == nil)
+        precondition(plan.session?.finishSymbol == "forward.end" && plan.session?.finishLabel == Design.skipBreak)
+        precondition(plan.session?.isActive(active) == false)
         plan.session?.remainingFocus = 15
-        verifyCondition(plan.session?.isActive(active) == true)
-        verifyCondition(plan.session?.rootID == "first")
-        verifyCondition(plan.afterBreak(plan.session!) == "Writing")
-        verifyCondition(plan.session?.breakCaption(hideTime: true, next: "Writing") == "\(Design.nextUp) · Writing")
-        verifyCondition(plan.session?.breakCaption(hideTime: true, next: nil) == nil)
-        verifyCondition(plan.session?.breakCaption(hideTime: false, next: "Writing")?.contains("15 min") == true)
+        precondition(plan.session?.isActive(active) == true)
+        precondition(plan.session?.rootID == "first")
+        precondition(plan.afterBreak(plan.session!) == "Writing")
+        precondition(plan.session?.breakCaption(hideTime: true, next: "Writing") == "\(Design.nextUp) · Writing")
+        precondition(plan.session?.breakCaption(hideTime: true, next: nil) == nil)
+        precondition(plan.session?.breakCaption(hideTime: false, next: "Writing")?.contains("15 min") == true)
         let preparing = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(1805))
-        verifyCondition(preparing.map(\.identifier) == chain.map(\.identifier))
+        precondition(preparing.map(\.identifier) == chain.map(\.identifier))
         plan.session = session("first:15", start: 2115, end: 3015)
-        verifyCondition(plan.session?.rootID == "first")
+        precondition(plan.session?.rootID == "first")
         let continuation = AnytimeReminders.timerRequests(plan, now: now.addingTimeInterval(2110))
-        verifyCondition(continuation.map(\.identifier) == chain.dropFirst().map(\.identifier))
+        precondition(continuation.map(\.identifier) == chain.dropFirst().map(\.identifier))
         plan.session = session("first", start: 5, end: 1805, paused: true)
-        verifyCondition(plan.session?.toggleSymbol == "play.fill" && plan.session?.toggleLabel == "Resume")
-        verifyCondition(AnytimeReminders.timerRequests(plan, now: now).isEmpty)
+        precondition(plan.session?.toggleSymbol == "play.fill" && plan.session?.toggleLabel == "Resume")
+        precondition(AnytimeReminders.timerRequests(plan, now: now).isEmpty)
         for rest in [false, true] {
             let waiting = session("waiting", start: 5, end: 305, resting: rest, paused: true)
             let expected = rest ? "Paused before break" : "Paused before focus"
-            verifyCondition(waiting.frozen == 4 && waiting.desktopRowPhase == expected)
-            verifyCondition(waiting.desktopPhase(hideTime: false) == expected && waiting.desktopPhase(hideTime: true) == expected)
+            precondition(waiting.frozen == 4 && waiting.desktopRowPhase == expected)
+            precondition(waiting.desktopPhase(hideTime: false) == expected && waiting.desktopPhase(hideTime: true) == expected)
         }
 
         plan.session = session("first", start: 5, end: 1805)
@@ -625,10 +625,10 @@
         }
         let reminders = AnytimeReminders.requests(plan, now: morning, excluding: nil)
         let budget = AnytimeReminders.budget(fullDay, anytime: reminders, slots: 64)
-        verifyCondition(fullDay.count == 96 && Set(budget.map(\.identifier)).count == 64 && budget.count == 64)
-        verifyCondition(budget.first?.identifier == fullDay.first?.identifier)
-        verifyCondition(budget.contains { $0.identifier == fullDay.last?.identifier })
-        verifyCondition(budget.contains { $0.identifier == "anytime." + today })
+        precondition(fullDay.count == 96 && Set(budget.map(\.identifier)).count == 64 && budget.count == 64)
+        precondition(budget.first?.identifier == fullDay.first?.identifier)
+        precondition(budget.contains { $0.identifier == fullDay.last?.identifier })
+        precondition(budget.contains { $0.identifier == "anytime." + today })
     }
 
     // Run in the actual SwiftUI window with the menu bar item installed. A timeout in the
@@ -660,28 +660,28 @@
             }
         }
         await waitFor { store.plan.serial > 0 }
-        verifyCondition(store.plan.keepOpen, "New plans should leave a task open after focus")
+        precondition(store.plan.keepOpen, "New plans should leave a task open after focus")
         checkFocusOptions()
         var sample = Plan()
         sample.anytime = ["2026-12-12": 1, "2026-12-13": 2, "2026-12-14": 1]
         let morning = Date.localDay.date(from: "2026-12-13")!
         let requests = AnytimeReminders.requests(sample, now: morning, excluding: nil)
-        verifyCondition(store.plan.reminder == 540 && requests.count == 2)
+        precondition(store.plan.reminder == 540 && requests.count == 2)
         let trigger = requests[0].trigger as! UNCalendarNotificationTrigger
-        verifyCondition(trigger.dateComponents.hour == 9 && trigger.dateComponents.minute == 0 && !trigger.repeats)
-        verifyCondition(requests[0].content.title == "2 Anytime tasks today")
+        precondition(trigger.dateComponents.hour == 9 && trigger.dateComponents.minute == 0 && !trigger.repeats)
+        precondition(requests[0].content.title == "2 Anytime tasks today")
         sample.reminder = 525
         let later = AnytimeReminders.requests(sample, now: morning.addingTimeInterval(9 * 3600), excluding: nil)
-        verifyCondition(later.count == 1 && later[0].identifier == "anytime.2026-12-14")
+        precondition(later.count == 1 && later[0].identifier == "anytime.2026-12-14")
         sample.reminder = -1
-        verifyCondition(AnytimeReminders.requests(sample, now: morning, excluding: nil).isEmpty)
+        precondition(AnytimeReminders.requests(sample, now: morning, excluding: nil).isEmpty)
         for name in ["cue_focus", "cue_break", "cue_complete"] {
-            verifyCondition(Bundle.main.url(forResource: name, withExtension: "wav") != nil, "Missing timer sound")
+            precondition(Bundle.main.url(forResource: name, withExtension: "wav") != nil, "Missing timer sound")
         }
         for layer in ["desk", "plan", "done", "open", "closed", "check", "rays", "header"] {
             for suffix in ["", "_dark"] {
                 let file = "companion_" + layer + suffix
-                verifyCondition(Bundle.main.url(forResource: file, withExtension: "png") != nil, "Missing \(file)")
+                precondition(Bundle.main.url(forResource: file, withExtension: "png") != nil, "Missing \(file)")
             }
         }
         // Reopen through the same SwiftUI scene as the menu bar's Open plan action.
@@ -701,9 +701,9 @@
             await waitFor { NSApp.keyWindow?.occlusionState.contains(.visible) == true }
             return NSApp.keyWindow!
         }
-        verifyCondition(TimerStyle.clockText(3599) == "59:59")
-        verifyCondition(TimerStyle.clockText(3600) == "1:00:00")
-        verifyCondition(TimerStyle.clockText(86400) == "24:00:00")
+        precondition(TimerStyle.clockText(3599) == "59:59")
+        precondition(TimerStyle.clockText(3600) == "1:00:00")
+        precondition(TimerStyle.clockText(86400) == "24:00:00")
         let restarting = ProcessInfo.processInfo.arguments.contains("--restart")
         let window = await activatePlan()
         var samplesByName = [String: EdgeSample]()
@@ -718,56 +718,56 @@
             let expected: SidebarPresentation = layout.sidebar == Design.railWidth ? .rail : stacked ? .stacked : .inline
             print("Sidebar:", layout.sidebar, rows, "measured:", sidebar.width, sidebar.presentation, sidebar.typeSize)
             print("Sidebar labels:", sidebar.labels, "badge:", sidebar.count ?? "none", sidebar.badge)
-            verifyCondition(sidebar.width == layout.sidebar && sidebar.presentation == expected && sidebar.typeSize == size)
-            verifyCondition(rows.count == 6)
+            precondition(sidebar.width == layout.sidebar && sidebar.presentation == expected && sidebar.typeSize == size)
+            precondition(rows.count == 6)
             for row in rows {
-                verifyCondition(row.width >= Design.desktopTarget && row.height >= Design.desktopTarget)
-                verifyCondition(abs(row.midX - rows[0].midX) <= 1 && abs(row.width - rows[0].width) <= 1)
+                precondition(row.width >= Design.desktopTarget && row.height >= Design.desktopTarget)
+                precondition(abs(row.midX - rows[0].midX) <= 1 && abs(row.width - rows[0].width) <= 1)
             }
             for (previous, next) in zip(rows, rows.dropFirst()) {
-                verifyCondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
+                precondition(next.minY >= previous.maxY + Design.sidebarItemGap - 1)
             }
             if expected == .rail {
-                verifyCondition(sidebar.width == 80 && sidebar.labels.isEmpty && sidebar.badge.isEmpty)
-                verifyCondition(sidebar.icons.count == titles.count)
+                precondition(sidebar.width == 80 && sidebar.labels.isEmpty && sidebar.badge.isEmpty)
+                precondition(sidebar.icons.count == titles.count)
                 for (title, row) in zip(titles, rows) {
                     guard let icon = sidebar.icons[title] else { preconditionFailure("Missing rail icon: \(title)") }
-                    verifyCondition(abs(row.midX - sidebar.width / 2) <= 1 && row.width == 48)
-                    verifyCondition(row.minX == Design.railInset && row.maxX == sidebar.width - Design.railInset)
-                    verifyCondition(row.contains(icon))
-                    verifyCondition(abs(icon.midX - row.midX) <= 1 && abs(icon.midY - row.midY) <= 1)
+                    precondition(abs(row.midX - sidebar.width / 2) <= 1 && row.width == 48)
+                    precondition(row.minX == Design.railInset && row.maxX == sidebar.width - Design.railInset)
+                    precondition(row.contains(icon))
+                    precondition(abs(icon.midX - row.midX) <= 1 && abs(icon.midY - row.midY) <= 1)
                 }
                 // Both frames are in window points, measured up from the bottom.
                 let topOfFirstButton = sidebar.bottom - rows[0].minY
                 for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                     guard let button = window.standardWindowButton(kind) else { preconditionFailure("Missing window control") }
                     let rect = button.convert(button.bounds, to: nil)
-                    verifyCondition(!rect.isEmpty && rect.minX >= 0 && rect.maxX <= sidebar.width - 1)
-                    verifyCondition(rect.minY > topOfFirstButton)
+                    precondition(!rect.isEmpty && rect.minX >= 0 && rect.maxX <= sidebar.width - 1)
+                    precondition(rect.minY > topOfFirstButton)
                 }
             }
             if let badge {
                 let labels = sidebar.labels
                 let count = sidebar.badge
-                verifyCondition(sidebar.count == badge && !count.isEmpty && labels.count == titles.count)
+                precondition(sidebar.count == badge && !count.isEmpty && labels.count == titles.count)
                 let inbox = labels["Inbox"]!
                 let suggestions = labels["Suggestions"]!
                 let row = sidebar.rows["Inbox"]!
-                verifyCondition(row.insetBy(dx: -1, dy: -1).contains(count))
-                verifyCondition(count.minX >= inbox.maxX + Design.controlGap - 1)
-                verifyCondition(abs(count.midY - inbox.midY) <= 3)
-                if !stacked { verifyCondition(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1) }
+                precondition(row.insetBy(dx: -1, dy: -1).contains(count))
+                precondition(count.minX >= inbox.maxX + Design.controlGap - 1)
+                precondition(abs(count.midY - inbox.midY) <= 3)
+                if !stacked { precondition(abs(count.maxX - (row.maxX - Design.sidebarInset)) <= 1) }
                 for title in titles {
                     let label = labels[title]!
                     let button = sidebar.rows[title]!
-                    verifyCondition(!label.isEmpty)
-                    verifyCondition(button.insetBy(dx: -1, dy: -1).contains(label))
-                    verifyCondition(abs(label.height - labels["Today"]!.height) <= 1, "Wrapped sidebar label: \(title)")
+                    precondition(!label.isEmpty)
+                    precondition(button.insetBy(dx: -1, dy: -1).contains(label))
+                    precondition(abs(label.height - labels["Today"]!.height) <= 1, "Wrapped sidebar label: \(title)")
                     if stacked {
                         let line = title == "Inbox" ? label.union(count) : label
-                        verifyCondition(abs(line.midX - button.midX) <= 1 && label.minY >= button.minY + 16)
+                        precondition(abs(line.midX - button.midX) <= 1 && label.minY >= button.minY + 16)
                     } else {
-                        verifyCondition(abs(label.minX - suggestions.minX) <= 1)
+                        precondition(abs(label.minX - suggestions.minX) <= 1)
                     }
                 }
             }
@@ -793,16 +793,16 @@
                   let zoom = window.standardWindowButton(.zoomButton) else {
                 preconditionFailure("Missing window frame or zoom button")
             }
-            verifyCondition(window.isMovable && !window.ignoresMouseEvents && window.attachedSheet == nil)
+            precondition(window.isMovable && !window.ignoresMouseEvents && window.attachedSheet == nil)
             let responder = window.firstResponder
             let lights = zoom.convert(zoom.bounds, to: nil)
             let title = headerFrame(ClockRenderProbe.titleFrame)
             let commands = headerFrame(ClockRenderProbe.commandFrame)
             let gap = commands.minX - title.maxX
-            verifyCondition(gap >= Design.desktopTarget && title.minX > lights.maxX)
+            precondition(gap >= Design.desktopTarget && title.minX > lights.maxX)
             let point = NSPoint(x: title.maxX + gap / 2, y: lights.midY)
             let top = NSPoint(x: point.x, y: window.frame.height - point.y)
-            verifyCondition(top.y > 0 && top.y < ClockRenderProbe.headerHeight &&
+            precondition(top.y > 0 && top.y < ClockRenderProbe.headerHeight &&
                          !headerFrame(ClockRenderProbe.dateFrame).contains(top))
             // hitTest takes superview coordinates. Start above SwiftUI so
             // native title bar overlays participate just as they do on click.
@@ -825,8 +825,8 @@
             }
             print("Toolbar drag:", window.frame.width, top, "gap:", gap, "hit path:", path,
                   "first responder:", responder.map { String(describing: type(of: $0)) } ?? "none")
-            verifyCondition(hit.window === window && !hit.isHiddenOrHasHiddenAncestor && movable)
-            verifyCondition(window.firstResponder === responder)
+            precondition(hit.window === window && !hit.isHiddenOrHasHiddenAncestor && movable)
+            precondition(window.firstResponder === responder)
         }
 
         func capturePlan(_ name: String, _ appearance: NSAppearance.Name, settle: Int = 330, sheet: Bool = false) async {
@@ -844,7 +844,7 @@
             // Let the appearance change and finite entrance animations settle.
             let artwork = name == "empty" || name.hasPrefix("finished")
             try! await Task.sleep(for: .milliseconds(artwork ? 950 : settle))
-            if name.hasPrefix("break-preparing") { print("Settled", name) }; let dark = appearance == .darkAqua
+            let dark = appearance == .darkAqua
             let back = name.hasPrefix("settings-scroll-")
             let shifted = name.hasPrefix("idle-under-header-")
             let liveScroll = ["scroll-light", "scroll-dark", "scroll-dark-next"].contains(name) ||
@@ -878,10 +878,10 @@
                 process.arguments = ["-x"] + arguments + [file.path]
                 try! process.run()
                 process.waitUntilExit()
-                verifyCondition(process.terminationStatus == 0)
+                precondition(process.terminationStatus == 0)
             }
             if immersive {
-                verifyCondition(target !== window && target.screen === window.screen && target.frame == window.screen!.frame)
+                precondition(target !== window && target.screen === window.screen && target.frame == window.screen!.frame)
             }
             // Preserve both unmodified PNGs before checking either of them.
             let display = immersive && captureDisplay
@@ -922,12 +922,12 @@
                 if !covered { backdropsReady = false }
             }
             if name == "settings" {
-                verifyCondition(window.isKeyWindow && window.attachedSheet == nil)
+                precondition(window.isKeyWindow && window.attachedSheet == nil)
                 return
             }
             if name == "month" {
                 // The date picker has no task rows.
-                verifyCondition(ClockRenderProbe.calendarHeight == Design.weekdayHeight + 6 * Design.controlTarget)
+                precondition(ClockRenderProbe.calendarHeight == Design.weekdayHeight + 6 * Design.controlTarget)
                 return
             }
             // Verify the first task and compact timer have a tinted surface,
@@ -951,7 +951,7 @@
                 let inset = Int(Design.immersiveInset * CGFloat(width) / target.frame.width) - 2
                 var left = width, right = 0, top = height, bottom = 0, peak = 0
                 let composite = display ? readPixels(url) : nil
-                if let composite { verifyCondition(composite.width == width && composite.height == height) }
+                if let composite { precondition(composite.width == width && composite.height == height) }
                 let screen = composite?.data?.assumingMemoryBound(to: UInt8.self)
                 var indicator = RecordingIndicator()
                 withExtendedLifetime((context, composite)) {
@@ -960,7 +960,7 @@
                             let index = 4 * (y * width + x)
                             let r = Int(pixels[index]), g = Int(pixels[index + 1]), b = Int(pixels[index + 2])
                             let value = max(r, g, b)
-                            verifyCondition(pixels[index + 3] == 255 && value - min(r, g, b) <= 10)
+                            precondition(pixels[index + 3] == 255 && value - min(r, g, b) <= 10)
                             if let screen {
                                 let sr = Int(screen[index]), sg = Int(screen[index + 1]), sb = Int(screen[index + 2])
                                 if max(abs(sr - r), abs(sg - g), abs(sb - b)) > 2 {
@@ -978,15 +978,15 @@
                     }
                 }
                 print("Fullscreen \(name) \(width)×\(height):", left, top, right, bottom, "peak:", peak, "recording indicator pixels:", indicator.count)
-                verifyCondition(indicator.complete, "Unexpected shape or shading of the macOS recording indicator")
-                verifyCondition(left >= inset && top >= inset && right < width - inset && bottom < height - inset)
-                verifyCondition(store.hideTime ? (145...185).contains(peak) : peak > 200)
+                precondition(indicator.complete, "Unexpected shape or shading of the macOS recording indicator")
+                precondition(left >= inset && top >= inset && right < width - inset && bottom < height - inset)
+                precondition(store.hideTime ? (145...185).contains(peak) : peak > 200)
                 if ["immersive-center", "immersive-before-minute", "immersive-recentered", "immersive-paused"].contains(name) {
-                    verifyCondition(abs(left + right - width) < width / 10 && abs(top + bottom - height) < height / 8)
+                    precondition(abs(left + right - width) < width / 10 && abs(top + bottom - height) < height / 8)
                 } else if name == "immersive-moved" || name == "immersive-minute" {
-                    verifyCondition(left + right < width && top + bottom < height)
+                    precondition(left + right < width && top + bottom < height)
                 } else if name == "immersive-paused-moved" {
-                    verifyCondition(left + right > width && top + bottom > height)
+                    precondition(left + right > width && top + bottom > height)
                 }
                 return
             }
@@ -998,7 +998,7 @@
             }
             let inbox = name.hasPrefix("inbox-opaque-") || name.hasPrefix("inbox-live-")
             if back || inbox || name == "capture-dark" {
-                if inbox { verifyCondition(ClockRenderProbe.captureLabel == Design.addToInbox) }
+                if inbox { precondition(ClockRenderProbe.captureLabel == Design.addToInbox) }
                 let reference = back ? ClockRenderProbe.titleFrame : ClockRenderProbe.capturePrompt
                 let ratio = withExtendedLifetime(context) {
                     textContrast(pixels, width: width, height: height, window: target.frame.size,
@@ -1031,42 +1031,42 @@
                 var parts = [title, commands]
                 if ClockRenderProbe.selectedTab == Destination.day.rawValue {
                     let date = ClockRenderProbe.dateFrame
-                    verifyCondition(abs(title.minX - date.minX) <= 1 && abs(date.minY - title.maxY - 2) <= 1)
-                    verifyCondition(date.height < title.height && date.maxY <= ClockRenderProbe.headerHeight - 7)
+                    precondition(abs(title.minX - date.minX) <= 1 && abs(date.minY - title.maxY - 2) <= 1)
+                    precondition(date.height < title.height && date.maxY <= ClockRenderProbe.headerHeight - 7)
                     parts.append(date)
                 }
                 print("Header \(name):", parts, "available:", pane)
                 for (index, frame) in parts.enumerated() {
-                    verifyCondition(!frame.isEmpty && frame.minX >= -1 && frame.maxX <= pane + 1 &&
+                    precondition(!frame.isEmpty && frame.minX >= -1 && frame.maxX <= pane + 1 &&
                                  frame.minY >= 0 && frame.maxY <= ClockRenderProbe.headerHeight)
-                    verifyCondition(!parts.dropFirst(index + 1).contains { $0.intersects(frame) })
+                    precondition(!parts.dropFirst(index + 1).contains { $0.intersects(frame) })
                 }
                 if let size = ClockRenderProbe.sidebar?.typeSize, size.isAccessibilitySize {
                     // Check the rendered type and layout, independently of the
                     // injected environment value. The parent used to stay at 24 pt.
                     let today = ClockRenderProbe.selectedTab == Destination.day.rawValue
                     let lastLine = today ? ClockRenderProbe.dateFrame : title
-                    verifyCondition(title.height >= size.desktopPointSize(Design.desktopHeadingSize))
-                    if today { verifyCondition(lastLine.height >= size.desktopPointSize(Design.metadata)) }
-                    verifyCondition(commands.minY >= lastLine.maxY + 3 && abs(commands.maxX - pane) <= 1)
-                    verifyCondition(commands.height >= Design.desktopTarget)
+                    precondition(title.height >= size.desktopPointSize(Design.desktopHeadingSize))
+                    if today { precondition(lastLine.height >= size.desktopPointSize(Design.metadata)) }
+                    precondition(commands.minY >= lastLine.maxY + 3 && abs(commands.maxX - pane) <= 1)
+                    precondition(commands.height >= Design.desktopTarget)
                     if !settings.wrappedValue && destination.wrappedValue != .progress {
                         let button = ClockRenderProbe.addButton
                         let label = ClockRenderProbe.addLabel
                         print("Enlarged toolbar:", size, "Add:", button, "text:", label)
-                        verifyCondition(commands.insetBy(dx: -1, dy: -1).contains(button))
-                        verifyCondition(button.height >= Design.desktopTarget && button.width > Design.desktopTarget)
-                        verifyCondition(button.insetBy(dx: 4, dy: 4).contains(label))
-                        verifyCondition(label.height >= size.desktopPointSize(Design.actionLabelSize))
+                        precondition(commands.insetBy(dx: -1, dy: -1).contains(button))
+                        precondition(button.height >= Design.desktopTarget && button.width > Design.desktopTarget)
+                        precondition(button.insetBy(dx: 4, dy: 4).contains(label))
+                        precondition(label.height >= size.desktopPointSize(Design.actionLabelSize))
                     }
                     if ClockRenderProbe.inlineEntry {
                         let field = ClockRenderProbe.captureField
-                        verifyCondition(field.minY >= commands.maxY + 4 && field.maxY <= ClockRenderProbe.headerHeight)
+                        precondition(field.minY >= commands.maxY + 4 && field.maxY <= ClockRenderProbe.headerHeight)
                     }
                 }
                 if name == "sidebar-compact" || name == "sidebar-narrow" {
-                    verifyCondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
-                    verifyCondition(title.width >= 58 && title.width < 70)
+                    precondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
+                    precondition(title.width >= 58 && title.width < 70)
                 }
             }
             if name == "today" || name == "sidebar-compact" || name == "sidebar-narrow" || name == "sidebar-wide" {
@@ -1074,7 +1074,7 @@
                 let x = Int((layout.contentLeading + 24) * CGFloat(width) / window.frame.width)
                 let heading = headerFrame(ClockRenderProbe.titleFrame)
                 let block = ClockRenderProbe.titleFrame.union(ClockRenderProbe.dateFrame)
-                verifyCondition(abs(block.midY - ClockRenderProbe.commandFrame.midY) <= 1)
+                precondition(abs(block.midY - ClockRenderProbe.commandFrame.midY) <= 1)
                 let firstInk = withExtendedLifetime(context) {
                     (Int(heading.minY)..<Int(heading.maxY)).first { y in
                         let start = y * height / Int(window.frame.height) * width
@@ -1093,10 +1093,10 @@
                     }
                 }
                 print("First row in \(name):", firstRow as Any, "heading ink:", firstInk as Any, "toolbar:", heading)
-                verifyCondition((18...24).contains(firstInk ?? 0) && (68...80).contains(firstRow ?? 0))
-                verifyCondition(ClockRenderProbe.titleFrame.maxX < ClockRenderProbe.addButton.minX)
-                verifyCondition(ClockRenderProbe.addButton.height >= Design.desktopTarget)
-                verifyCondition(!ClockRenderProbe.inlineEntry)
+                precondition((18...24).contains(firstInk ?? 0) && (68...80).contains(firstRow ?? 0))
+                precondition(ClockRenderProbe.titleFrame.maxX < ClockRenderProbe.addButton.minX)
+                precondition(ClockRenderProbe.addButton.height >= Design.desktopTarget)
+                precondition(!ClockRenderProbe.inlineEntry)
             }
             let featured = name == "today" || name.hasPrefix("sidebar-")
             let tinted = name == "active" || featured
@@ -1123,7 +1123,7 @@
                 return matches
             }
             print("Foreground samples in \(name), dark: \(dark): \(samples)")
-            verifyCondition(samples > (tinted ? 3000 : 350))
+            precondition(samples > (tinted ? 3000 : 350))
         }
         func sidebarInteractions() async {
             // Establish focus in the real window independently of the host's
@@ -1134,7 +1134,7 @@
             ClockRenderProbe.previewSidebarHover.send(Destination.inbox.rawValue)
             await waitFor { ClockRenderProbe.sidebarFocus == Destination.day.rawValue }
             await capturePlan("sidebar-selected-focus-hover", .aqua, settle: 240)
-            verifyCondition(ClockRenderProbe.sidebarFocus == Destination.day.rawValue && destination.wrappedValue == .day)
+            precondition(ClockRenderProbe.sidebarFocus == Destination.day.rawValue && destination.wrappedValue == .day)
             ClockRenderProbe.previewSidebarHover.send(nil)
             let draft = "Review the launch plan"
             ClockRenderProbe.navigation.send(.draft(draft))
@@ -1157,15 +1157,15 @@
                 } else {
                     await waitFor { settings.wrappedValue && ClockRenderProbe.selectedTab == "Settings" }
                     await capturePlan("settings-enlarged", .darkAqua, settle: 220)
-                    verifyCondition(window.attachedSheet == nil && ClockRenderProbe.sidebarFocus == utility)
+                    precondition(window.attachedSheet == nil && ClockRenderProbe.sidebarFocus == utility)
                     sendEscape()
                     await waitFor { !settings.wrappedValue && ClockRenderProbe.selectedTab == Destination.day.rawValue }
                 }
                 await waitFor { window.isKeyWindow && (ClockRenderProbe.sidebarFocus == utility || ClockRenderProbe.captureFocused) }
                 await capturePlan("sidebar-return-\(utility.lowercased())", utility == "Settings" ? .darkAqua : .aqua)
                 print("Sidebar return:", utility, "focus:", ClockRenderProbe.sidebarFocus as Any)
-                verifyCondition(destination.wrappedValue == .day && ClockRenderProbe.selectedTab == Destination.day.rawValue)
-                verifyCondition(ClockRenderProbe.draft == draft)
+                precondition(destination.wrappedValue == .day && ClockRenderProbe.selectedTab == Destination.day.rawValue)
+                precondition(ClockRenderProbe.draft == draft)
             }
             ClockRenderProbe.requestSidebarFocus.send(nil)
             ClockRenderProbe.navigation.send(.draft(""))
@@ -1174,7 +1174,7 @@
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("sidebar-reflow-560", .aqua)
             checkSidebar(size: .accessibility5)
-            verifyCondition(window.frame.width == 560 && ClockRenderProbe.selectedTab == Destination.day.rawValue)
+            precondition(window.frame.width == 560 && ClockRenderProbe.selectedTab == Destination.day.rawValue)
             func check(_ name: String, label: String, dark: Bool) async {
                 await waitFor { ClockRenderProbe.page == destination.wrappedValue && !ClockRenderProbe.captureFocused }
                 NotificationCenter.default.post(name: .newTaskRequest, object: nil)
@@ -1184,10 +1184,10 @@
                 let field = ClockRenderProbe.captureField
                 let text = ClockRenderProbe.capturePrompt
                 print("Enlarged capture:", label, text, "field:", field)
-                verifyCondition(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
-                verifyCondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
-                verifyCondition(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
-                verifyCondition(field.maxX <= DesktopLayout(width: window.frame.width).content + 1)
+                precondition(ClockRenderProbe.captureLabel == label && ClockRenderProbe.draft.isEmpty)
+                precondition(field.insetBy(dx: -1, dy: -1).contains(text) && text.height > 25)
+                precondition(text.minX >= field.minX + Design.desktopTarget - 1 && text.maxX <= field.maxX - 8)
+                precondition(field.maxX <= DesktopLayout(width: window.frame.width).content + 1)
                 sendEscape()
                 await waitFor { !ClockRenderProbe.captureFocused }
             }
@@ -1245,9 +1245,9 @@
             let today = Date.now.day
             let sections = AgendaSections(store.plan, destination: .day, day: today, today: today)
             let rows = sections.visible(completedExpanded: true)
-            verifyCondition(ClockRenderProbe.page == .day && store.plan.session?.task == task.id)
-            verifyCondition(sections.current?.day == task.day && rows.first?.id == task.id)
-            verifyCondition(rows.filter { $0.task.id == task.id }.count == 1)
+            precondition(ClockRenderProbe.page == .day && store.plan.session?.task == task.id)
+            precondition(sections.current?.day == task.day && rows.first?.id == task.id)
+            precondition(rows.filter { $0.task.id == task.id }.count == 1)
         }
 
         // Ask AppKit where it would route a click on a covered play control.
@@ -1312,19 +1312,17 @@
             let center = NSPoint(x: heading.midX, y: ClockRenderProbe.sidebar!.bottom - heading.midY)
             let target = clip.convert(center, from: nil)
             let distance: CGFloat = 40
-            verifyCondition(scrollBy(distance))
+            precondition(scrollBy(distance))
             try! await Task.sleep(for: .milliseconds(100))
             window.contentView?.layoutSubtreeIfNeeded()
             let offset = clip.bounds.origin
             let point = clip.convert(target, to: nil)
             print("Upcoming click:", day, "clip:", origin, "→", offset, "window:", center, "→", point,
                   "heading probe:", ClockRenderProbe.groupFrames[day] as Any)
-            verifyCondition(abs(abs(offset.y - origin.y) - distance) <= 1 && clip.bounds.contains(target))
-            verifyCondition(abs(point.y - center.y - distance) <= 1)
-            await capturePlan("scrolled-upcoming", .aqua, settle: 180)
+            precondition(abs(abs(offset.y - origin.y) - distance) <= 1 && clip.bounds.contains(target))
+            precondition(abs(point.y - center.y - distance) <= 1)
             click(point)
             await waitForUpcomingFocus(day: day)
-            await capturePlan("scrolled-detail", .aqua, settle: 220)
             sendKey("\u{F701}", 125, flags: [.function, .numericPad])
             await waitFor { ClockRenderProbe.selectedRow == task }
             func checkEscape() async {
@@ -1332,13 +1330,12 @@
                 await waitForUpcomingFocus(group: day)
                 try! await Task.sleep(for: .milliseconds(Design.arrivalMs))
                 window.contentView?.layoutSubtreeIfNeeded()
-                await capturePlan("scrolled-return", .aqua, settle: 180)
                 let returned = clip.convert(target, to: nil)
                 print("Upcoming return:", day, "focus:", ClockRenderProbe.groupFocus as Any,
                       "clip:", clip.bounds.origin, "window:", returned, "heading probe:", ClockRenderProbe.groupFrames[day] as Any)
-                verifyCondition(ClockRenderProbe.groupFocus == day && ClockRenderProbe.sidebarFocus == nil)
-                verifyCondition(scrollView(in: window) === scroll && abs(clip.bounds.origin.y - offset.y) <= 1)
-                verifyCondition(abs(returned.y - point.y) <= 1 && abs(returned.x - point.x) <= 1)
+                precondition(ClockRenderProbe.groupFocus == day && ClockRenderProbe.sidebarFocus == nil)
+                precondition(scrollView(in: window) === scroll && abs(clip.bounds.origin.y - offset.y) <= 1)
+                precondition(abs(returned.y - point.y) <= 1 && abs(returned.x - point.x) <= 1)
             }
             await checkEscape()
             sendKey("\r", 36)
@@ -1348,7 +1345,7 @@
         func playerClickPoint() -> NSPoint {
             let time = ClockRenderProbe.stripTime
             let footer = ClockRenderProbe.playerFooter
-            verifyCondition(!time.isEmpty && footer.contains(time))
+            precondition(!time.isEmpty && footer.contains(time))
             // SwiftUI's global origin can exclude the title bar. Use the
             // physical bottom edge shared by the footer and AppKit instead.
             return NSPoint(x: time.midX, y: footer.maxY - time.midY)
@@ -1384,7 +1381,7 @@
                 store.send("delete", ["target": added.id, "version": added.version])
                 await waitFor { !store.plan.tasks.contains { $0.id == added.id } }
             }
-            verifyCondition(ClockRenderProbe.captureFocused && store.plan.session == nil)
+            precondition(ClockRenderProbe.captureFocused && store.plan.session == nil)
             print("Quick entry: click, Escape, draft restoration and consecutive Return submissions")
         }
 
@@ -1434,17 +1431,17 @@
             await capturePlan("focus-controls", .aqua, settle: 460, sheet: true)
             await capturePlan("focus-controls-dark", .darkAqua, sheet: true)
             let standardPreview = ClockRenderProbe.durationPreview
-            verifyCondition(standardPreview.height > 0 && standardPreview.maxY < ClockRenderProbe.durationStart.minY)
+            precondition(standardPreview.height > 0 && standardPreview.maxY < ClockRenderProbe.durationStart.minY)
             ClockRenderProbe.navigation.send(.enlargeDuration)
             await capturePlan("focus-controls-enlarged", .darkAqua, sheet: true)
-            verifyCondition(scrollBy(1000, in: window.attachedSheet), "Enlarged duration form must scroll")
+            precondition(scrollBy(1000, in: window.attachedSheet), "Enlarged duration form must scroll")
             await capturePlan("focus-controls-enlarged-end", .aqua, sheet: true)
             let largePreview = ClockRenderProbe.durationPreview
             print("Duration preview:", standardPreview, "→", largePreview)
-            verifyCondition(largePreview.height > 2.5 * standardPreview.height && largePreview.minY > 0)
-            verifyCondition(largePreview.height <= 4.25 * standardPreview.height && largePreview.width < 320,
+            precondition(largePreview.height > 2.5 * standardPreview.height && largePreview.minY > 0)
+            precondition(largePreview.height <= 4.25 * standardPreview.height && largePreview.width < 320,
                          "Expected one centered line for focus and one for all 48 breaks")
-            verifyCondition(largePreview.maxY < ClockRenderProbe.durationStart.minY)
+            precondition(largePreview.maxY < ClockRenderProbe.durationStart.minY)
             store.choosingDuration = false
             await waitFor { window.attachedSheet == nil }
             // Show the hours field in the compact clock while the saved
@@ -1453,14 +1450,14 @@
             await waitFor { store.plan.session?.task == task.id }
             let session = store.plan.session!
             let current = AgendaSections(store.plan, destination: .day, day: today, today: today)
-            verifyCondition(current.current == task && current.visible(completedExpanded: true).count == 1)
+            precondition(current.current == task && current.visible(completedExpanded: true).count == 1)
             await capturePlan("preparing", .darkAqua)
-            verifyCondition(ClockRenderProbe.rowPhase == Session.startingFocus)
+            precondition(ClockRenderProbe.rowPhase == Session.startingFocus)
             let calendarButton = ClockRenderProbe.scheduleFrame
             let standardPhase = ClockRenderProbe.rowPhaseFrame
             store.hideTime = true
             await capturePlan("preparing-hidden", .darkAqua)
-            verifyCondition(ClockRenderProbe.rowPhase == Session.startingFocus)
+            precondition(ClockRenderProbe.rowPhase == Session.startingFocus)
             store.hideTime = false
             await waitFor { store.plan.session?.preparing == false }
             await capturePlan("active-sole-dark", .darkAqua)
@@ -1468,34 +1465,34 @@
             let pause = ClockRenderProbe.pauseFrame
             func checkSchedule() {
                 let frame = ClockRenderProbe.scheduleFrame
-                print("Active calendar:", ClockRenderProbe.rowPhase, frame, "initial:", calendarButton, "actual phase", store.plan.session?.desktopRowPhase as Any, "frame", ClockRenderProbe.rowPhaseFrame)
-                verifyCondition(ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase)
-                verifyCondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
-                verifyCondition(frame.size == calendarButton.size && abs(frame.midX - calendarButton.midX) <= 1)
-                verifyCondition(ClockRenderProbe.rowPhaseFrame.minX >= frame.maxX + Design.groupActionGap - 1)
+                print("Active calendar:", ClockRenderProbe.rowPhase, frame, "initial:", calendarButton)
+                precondition(ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase)
+                precondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
+                precondition(frame.size == calendarButton.size && abs(frame.midX - calendarButton.midX) <= 1)
+                precondition(ClockRenderProbe.rowPhaseFrame.minX >= frame.maxX + Design.groupActionGap - 1)
             }
             checkSchedule()
             print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
-            verifyCondition((60...72).contains(strip.height) && strip.width == DesktopLayout(width: window.frame.width).content)
-            verifyCondition(PlayerSize(width: strip.width) == .compact)
+            precondition((60...72).contains(strip.height) && strip.width == DesktopLayout(width: window.frame.width).content)
+            precondition(PlayerSize(width: strip.width) == .compact)
             func checkAnchor() {
                 let button = ClockRenderProbe.pauseFrame
                 print("Compact toggle:", button, "in", ClockRenderProbe.player)
-                verifyCondition(ClockRenderProbe.player == strip && !button.isEmpty)
-                verifyCondition(button.size == pause.size)
-                verifyCondition(abs(pause.midX - button.midX) <= 1 && abs(pause.midY - button.midY) <= 1)
+                precondition(ClockRenderProbe.player == strip && !button.isEmpty)
+                precondition(button.size == pause.size)
+                precondition(abs(pause.midX - button.midX) <= 1 && abs(pause.midY - button.midY) <= 1)
             }
             await capturePlan("active-sole-light", .aqua)
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("active-min", .darkAqua)
-            verifyCondition(ClockRenderProbe.player.width == 448 && ClockRenderProbe.player.height > strip.height)
+            precondition(ClockRenderProbe.player.width == 448 && ClockRenderProbe.player.height > strip.height)
             let stackedPlayer = ClockRenderProbe.player
             click(playerClickPoint())
             await waitFor { expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 1 }
             await capturePlan("active-min-expanded", .darkAqua)
             sendEscape()
             await waitFor { !expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
-            verifyCondition(ClockRenderProbe.player == stackedPlayer && store.plan.session?.id == session.id)
+            precondition(ClockRenderProbe.player == stackedPlayer && store.plan.session?.id == session.id)
             window.setContentSize(NSSize(width: 1120, height: 660))
             await capturePlan("active-wide", .aqua)
             window.setContentSize(NSSize(width: 735, height: 628))
@@ -1540,14 +1537,14 @@
             let todayCommands = ClockRenderProbe.commandFrame
             func checkCommandPosition() {
                 let frame = ClockRenderProbe.commandFrame
-                verifyCondition(abs(frame.maxX - todayCommands.maxX) <= 1 && abs(frame.midY - todayCommands.midY) <= 1)
-                verifyCondition(frame.height >= Design.desktopTarget)
+                precondition(abs(frame.maxX - todayCommands.maxX) <= 1 && abs(frame.midY - todayCommands.midY) <= 1)
+                precondition(frame.height >= Design.desktopTarget)
             }
             for page in [Destination.inbox, .upcoming, .progress] {
                 destination.wrappedValue = page
                 await capturePlan("active-\(page.rawValue.lowercased())", .darkAqua)
-                verifyCondition(store.plan.session?.id == session.id)
-                verifyCondition(!ClockRenderProbe.inlineEntry)
+                precondition(store.plan.session?.id == session.id)
+                precondition(!ClockRenderProbe.inlineEntry)
                 checkCommandPosition()
                 checkAnchor()
             }
@@ -1555,10 +1552,10 @@
             await waitFor { settings.wrappedValue }
             await capturePlan("settings-light", .aqua)
             await capturePlan("settings-dark", .darkAqua)
-            verifyCondition(ClockRenderProbe.selectedTab == "Settings" && window.attachedSheet == nil)
-            verifyCondition(!ClockRenderProbe.inlineEntry)
+            precondition(ClockRenderProbe.selectedTab == "Settings" && window.attachedSheet == nil)
+            precondition(!ClockRenderProbe.inlineEntry)
             checkCommandPosition()
-            verifyCondition(store.plan.session?.id == session.id)
+            precondition(store.plan.session?.id == session.id)
             checkAnchor()
             // Compare the document and the native clip while the plan is
             // disabled. A legacy scroller used to shift Settings by 8 pt.
@@ -1568,16 +1565,16 @@
                 let form = ClockRenderProbe.settingsForm
                 let layout = DesktopLayout(width: window.frame.width)
                 let legacy = scroll.scrollerStyle == .legacy && scroll.hasVerticalScroller
-                verifyCondition(abs(form.minX - layout.contentLeading) <= 1 && form.width == layout.content)
+                precondition(abs(form.minX - layout.contentLeading) <= 1 && form.width == layout.content)
                 func checkStationary() {
-                    verifyCondition(ClockRenderProbe.settingsForm == form && scroll.contentView.bounds == clip)
+                    precondition(ClockRenderProbe.settingsForm == form && scroll.contentView.bounds == clip)
                     if legacy {
-                        verifyCondition(scroll.hasVerticalScroller && scroll.verticalScroller?.isHidden == false)
+                        precondition(scroll.hasVerticalScroller && scroll.verticalScroller?.isHidden == false)
                     }
                 }
                 ClockRenderProbe.navigation.send(.lift(0.05))
                 await capturePlan("settings-lift-5-\(Int(window.frame.width))", .darkAqua, settle: 180)
-                verifyCondition(abs(ClockRenderProbe.travel - 0.05) < 0.001)
+                precondition(abs(ClockRenderProbe.travel - 0.05) < 0.001)
                 checkStationary()
                 ClockRenderProbe.navigation.send(.lift(0))
                 await waitFor { !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
@@ -1588,7 +1585,7 @@
             // centered switch (223 pt) and stale document from the sweep (255 pt).
             for (delta, name) in [(245, "settings-scroll"), (-22, "settings-scroll-switch"),
                                   (32, "settings-scroll-switch-4")] {
-                verifyCondition(scrollBy(CGFloat(delta)), "Settings must scroll below its header")
+                precondition(scrollBy(CGFloat(delta)), "Settings must scroll below its header")
                 await capturePlan("\(name)-light", .aqua)
                 let clip = scrollView(in: window)!.contentView
                 let start = clip.bounds.origin
@@ -1605,15 +1602,15 @@
             sendEscape()
             await waitFor { !expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
             await capturePlan("settings-timer-return", .aqua)
-            verifyCondition(settings.wrappedValue && ClockRenderProbe.selectedTab == "Settings")
-            verifyCondition(store.plan.session?.id == session.id && settingsClip.bounds.origin == settingsOffset)
+            precondition(settings.wrappedValue && ClockRenderProbe.selectedTab == "Settings")
+            precondition(store.plan.session?.id == session.id && settingsClip.bounds.origin == settingsOffset)
             checkAnchor()
             window.setContentSize(NSSize(width: 960, height: 677))
             await capturePlan("settings-wide", .darkAqua)
             await checkSettingsLift()
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("settings-rail", .darkAqua)
-            verifyCondition(ClockRenderProbe.selectedTab == "Settings" && ClockRenderProbe.sidebar?.presentation == .rail)
+            precondition(ClockRenderProbe.selectedTab == "Settings" && ClockRenderProbe.sidebar?.presentation == .rail)
             checkSidebar()
             await checkSettingsLift()
             window.setContentSize(NSSize(width: 735, height: 628))
@@ -1642,7 +1639,7 @@
             NSApp.sendEvent(down)
             await capturePlan("keyboard-first", .darkAqua)
             print("Keyboard selection after Down:", ClockRenderProbe.selectedRow as Any, "expected", task.id)
-            if let selected = ClockRenderProbe.selectedRow { verifyCondition(selected == task.id) }
+            if let selected = ClockRenderProbe.selectedRow { precondition(selected == task.id) }
             ClockRenderProbe.navigation.send(.suggestions(true, enlarged: false))
             await capturePlan("suggestions-dark", .darkAqua, settle: 450, sheet: true)
             await capturePlan("suggestions-light", .aqua, sheet: true)
@@ -1652,17 +1649,17 @@
             let enlarged = ClockRenderProbe.suggestionTitle
             let moveButton = ClockRenderProbe.suggestionMove
             print("Suggestion title:", normalLine, "→", enlarged, "action:", moveButton)
-            verifyCondition(normalLine > 0 && enlarged.height > normalLine * 1.2)
-            verifyCondition(moveButton.minX > enlarged.maxX && moveButton.minY < enlarged.maxY)
-            verifyCondition(scrollBy(260, in: window.attachedSheet))
+            precondition(normalLine > 0 && enlarged.height > normalLine * 1.2)
+            precondition(moveButton.minX > enlarged.maxX && moveButton.minY < enlarged.maxY)
+            precondition(scrollBy(260, in: window.attachedSheet))
             await capturePlan("suggestions-enlarged-scroll", .darkAqua, sheet: true)
             let wrapped = ClockRenderProbe.longSuggestionTitle
             let trailing = ClockRenderProbe.longSuggestionMove
             print("Wrapped suggestion:", wrapped, "calendar:", trailing, "column:", ClockRenderProbe.suggestionMove)
-            verifyCondition(wrapped.height > enlarged.height * 1.8 && trailing.minX >= wrapped.maxX)
-            verifyCondition(trailing.width >= Design.desktopTarget && trailing.height >= Design.desktopTarget)
-            verifyCondition(abs(trailing.midX - ClockRenderProbe.suggestionMove.midX) <= 1)
-            verifyCondition(trailing.midY > wrapped.minY && trailing.midY < wrapped.maxY)
+            precondition(wrapped.height > enlarged.height * 1.8 && trailing.minX >= wrapped.maxX)
+            precondition(trailing.width >= Design.desktopTarget && trailing.height >= Design.desktopTarget)
+            precondition(abs(trailing.midX - ClockRenderProbe.suggestionMove.midX) <= 1)
+            precondition(trailing.midY > wrapped.minY && trailing.midY < wrapped.maxY)
             ClockRenderProbe.navigation.send(.suggestions(false, enlarged: false))
             await waitFor { window.attachedSheet == nil }
             let rows = store.plan.tasks.filter { $0.day == today }
@@ -1682,7 +1679,7 @@
             // under the live player at the identical list offset here.
             let timerClip = scrollView(in: window)!.contentView
             let timerOffset = timerClip.bounds.origin
-            verifyCondition(ClockRenderProbe.playerFooterHeight >= strip.height + 20)
+            precondition(ClockRenderProbe.playerFooterHeight >= strip.height + 20)
             ClockRenderProbe.transparency.send(.unshaded)
             await capturePlan("scroll-unshaded-light", .aqua)
             await capturePlan("scroll-unshaded-dark", .darkAqua)
@@ -1717,23 +1714,23 @@
             let clear = ClockRenderProbe.lastRowClear(in: scroll, id: last.id)
             print("Maximum scroll reached:", atEnd, "last row clear:", clear)
             if !atEnd || !clear { edgesVerified = false }
-            verifyCondition(store.notice?.id == move.id && store.plan.session?.id == session.id)
+            precondition(store.notice?.id == move.id && store.plan.session?.id == session.id)
             checkAnchor()
             store.undoNotice(move)
             await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
-            verifyCondition(store.plan.session?.id == session.id)
+            precondition(store.plan.session?.id == session.id)
             let draft = "Review the launch plan"
             ClockRenderProbe.navigation.send(.draft(draft))
             await capturePlan("draft-live", .aqua)
             checkAnchor()
             window.setContentSize(NSSize(width: 560, height: 480))
             await capturePlan("draft-live-min", .aqua)
-            verifyCondition(ClockRenderProbe.draft == draft && store.plan.session?.id == session.id)
+            precondition(ClockRenderProbe.draft == draft && store.plan.session?.id == session.id)
             ClockRenderProbe.navigation.send(.back)
             window.setContentSize(NSSize(width: 735, height: 628))
             store.stop(session)
             await waitFor { store.plan.session == nil }
-            verifyCondition(store.plan.tasks.contains { $0 == task })
+            precondition(store.plan.tasks.contains { $0 == task })
             ClockRenderProbe.scroll.send("top")
             await capturePlan("ended", .darkAqua)
             store.notice = nil
@@ -1851,7 +1848,7 @@
             await waitFor { ClockRenderProbe.page == .inbox }
             store.act("finish", inboxTask, session: store.plan.session!)
             await waitFor { store.plan.session == nil && store.notice?.undo?.id == inboxTask.id }
-            verifyCondition(store.plan.tasks.contains { $0.id == inboxTask.id && $0.done })
+            precondition(store.plan.tasks.contains { $0.id == inboxTask.id && $0.done })
             await capturePlan("inbox-finished-task", .aqua)
             store.undoNotice(store.notice!)
             await waitFor { store.plan.tasks.contains { $0.id == inboxTask.id && !$0.done } }
@@ -1882,7 +1879,7 @@
                                preparing: false, countdown: true, rest: 0)
             store.displayFixtureSession(hour)
             await capturePlan("hour-520", .darkAqua, settle: 480)
-            verifyCondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: Design.playerWrapWidth, height: strip.height))
+            precondition(store.menuClock.label == "1:00:00" && ClockRenderProbe.player == CGSize(width: Design.playerWrapWidth, height: strip.height))
             ClockRenderProbe.navigation.send(.draft(draft))
             for width in [560, 583, 584, 631, 632, 699, 700, 735, 740, 746, 747, 899, 900, 1099, 1100, 1200] {
                 window.setContentSize(NSSize(width: CGFloat(width), height: 628))
@@ -1890,18 +1887,18 @@
                 let layout = DesktopLayout(width: window.frame.width)
                 let buttons = [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]
                 print("Hour at", width, "player:", ClockRenderProbe.player, "actions:", buttons)
-                verifyCondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
+                precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
                 let time = ClockRenderProbe.stripTime
-                verifyCondition(ClockRenderProbe.player.width == layout.content && !time.isEmpty)
-                verifyCondition(buttons.allSatisfy { !$0.intersects(time) && $0.minX >= layout.contentLeading &&
+                precondition(ClockRenderProbe.player.width == layout.content && !time.isEmpty)
+                precondition(buttons.allSatisfy { !$0.intersects(time) && $0.minX >= layout.contentLeading &&
                     $0.maxX <= layout.contentTrailing })
-                verifyCondition(buttons.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget })
-                verifyCondition(buttons[0].maxX <= buttons[1].minX && buttons[1].maxX <= buttons[2].minX)
+                precondition(buttons.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget })
+                precondition(buttons[0].maxX <= buttons[1].minX && buttons[1].maxX <= buttons[2].minX)
                 if layout.content < Design.playerCompactWidth {
-                    verifyCondition(ClockRenderProbe.player.height > strip.height && buttons.allSatisfy { $0.minY >= time.maxY })
+                    precondition(ClockRenderProbe.player.height > strip.height && buttons.allSatisfy { $0.minY >= time.maxY })
                 } else {
-                    verifyCondition(ClockRenderProbe.player.height == strip.height && time.maxX <= buttons[0].minX)
-                    verifyCondition(abs(buttons[2].maxX - (layout.contentTrailing - 6)) <= 1)
+                    precondition(ClockRenderProbe.player.height == strip.height && time.maxX <= buttons[0].minX)
+                    precondition(abs(buttons[2].maxX - (layout.contentTrailing - 6)) <= 1)
                 }
                 checkSidebar()
             }
@@ -1959,8 +1956,8 @@
                 print("Captured", name, "origin:", clip.bounds.origin, "top:", edgeOffset(list, top: true),
                       "active row and bars:", bounds as Any)
                 guard let (row, header, footer) = bounds else { preconditionFailure("Missing active task or bars") }
-                verifyCondition(atTop() && row.height >= Design.desktopTarget)
-                verifyCondition(row.maxY <= header.minY && row.minY > footer.maxY, "Clipped active task")
+                precondition(atTop() && row.height >= Design.desktopTarget)
+                precondition(row.maxY <= header.minY && row.minY > footer.maxY, "Clipped active task")
                 checkSidebar(size: .accessibility2, badge: "999+", stacked: width == 700)
             }
             for width in [700, 900, 1200] {
@@ -1976,30 +1973,30 @@
                 let schedule = ClockRenderProbe.scheduleFrame
                 print("Enlarged hour:", width, time, player, actions)
                 print("Enlarged row:", width, "phase:", standardPhase, "→", phase, "calendar:", schedule)
-                verifyCondition(phase.height > standardPhase.height * 1.2)
-                verifyCondition(schedule.width >= Design.desktopTarget && schedule.height >= Design.desktopTarget)
-                verifyCondition(phase.minX >= schedule.maxX + Design.groupActionGap - 1)
-                verifyCondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
-                verifyCondition(player.width == layout.content && !time.isEmpty)
-                verifyCondition(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget &&
+                precondition(phase.height > standardPhase.height * 1.2)
+                precondition(schedule.width >= Design.desktopTarget && schedule.height >= Design.desktopTarget)
+                precondition(phase.minX >= schedule.maxX + Design.groupActionGap - 1)
+                precondition(ClockRenderProbe.draft == draft && store.menuClock.label == "1:00:00")
+                precondition(player.width == layout.content && !time.isEmpty)
+                precondition(actions.allSatisfy { $0.height >= Design.desktopTarget && $0.width >= Design.desktopTarget &&
                     $0.minX >= layout.contentLeading && $0.maxX <= layout.contentTrailing && !$0.intersects(time) })
-                verifyCondition(actions[0].maxX <= actions[1].minX && actions[1].maxX <= actions[2].minX)
+                precondition(actions[0].maxX <= actions[1].minX && actions[1].maxX <= actions[2].minX)
                 if width == 700 {
-                    verifyCondition(actions[0].minY >= time.maxY)
+                    precondition(actions[0].minY >= time.maxY)
                 } else {
-                    verifyCondition(time.maxX <= actions[0].minX && actions[0].minY < time.maxY)
+                    precondition(time.maxX <= actions[0].minX && actions[0].minY < time.maxY)
                 }
                 store.displayFixtureSession(resumedHour)
                 await captureEnlarged(width, running: true)
                 print("Enlarged running:", width, ClockRenderProbe.rowPhaseFrame, ClockRenderProbe.scheduleFrame,
                       ClockRenderProbe.player, ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame)
-                verifyCondition(ClockRenderProbe.rowPhase == resumedHour.desktopRowPhase)
-                verifyCondition(abs(ClockRenderProbe.scheduleFrame.midX - schedule.midX) <= 1)
-                verifyCondition(abs(ClockRenderProbe.rowPhaseFrame.midX - phase.midX) <= 1)
-                verifyCondition(ClockRenderProbe.rowPhaseFrame.size == phase.size)
-                verifyCondition(ClockRenderProbe.player == player)
+                precondition(ClockRenderProbe.rowPhase == resumedHour.desktopRowPhase)
+                precondition(abs(ClockRenderProbe.scheduleFrame.midX - schedule.midX) <= 1)
+                precondition(abs(ClockRenderProbe.rowPhaseFrame.midX - phase.midX) <= 1)
+                precondition(ClockRenderProbe.rowPhaseFrame.size == phase.size)
+                precondition(ClockRenderProbe.player == player)
                 for (before, after) in zip(actions, [ClockRenderProbe.pauseFrame, ClockRenderProbe.finishFrame, ClockRenderProbe.moreFrame]) {
-                    verifyCondition(abs(before.midX - after.midX) <= 1 && abs(before.midY - after.midY) <= 1)
+                    precondition(abs(before.midX - after.midX) <= 1 && abs(before.midY - after.midY) <= 1)
                 }
             }
             window.setContentSize(NSSize(width: 700, height: 660))
@@ -2008,8 +2005,8 @@
             await capturePlan("expanded-enlarged-hour", .darkAqua, settle: 460)
             let full = ClockRenderProbe.fullActions
             print("Enlarged hour:", ClockRenderProbe.fullTitle, "controls:", full)
-            verifyCondition(ClockRenderProbe.fullTitle.height > 0 && ClockRenderProbe.fullTitle.maxY < full.minY)
-            verifyCondition(full.height >= 2 * Design.desktopTarget && ClockRenderProbe.draft == draft)
+            precondition(ClockRenderProbe.fullTitle.height > 0 && ClockRenderProbe.fullTitle.maxY < full.minY)
+            precondition(full.height >= 2 * Design.desktopTarget && ClockRenderProbe.draft == draft)
             if full.maxY > window.frame.height - 32, scrollBy(1000) {
                 await capturePlan("expanded-enlarged-actions", .aqua, settle: 240)
             }
@@ -2024,20 +2021,20 @@
             let note = ClockRenderProbe.fullNote
             let pinned = ClockRenderProbe.fullActions
             print("Resume note:", note, "step:", ClockRenderProbe.fullStep, "controls:", pinned)
-            verifyCondition(note.height > 6 * standardPhase.height && note.minY >= ClockRenderProbe.fullTitle.maxY)
-            verifyCondition(pinned.height >= 2 * Design.desktopTarget && pinned.maxY <= window.frame.height)
-            verifyCondition(scrollBy(145))
+            precondition(note.height > 6 * standardPhase.height && note.minY >= ClockRenderProbe.fullTitle.maxY)
+            precondition(pinned.height >= 2 * Design.desktopTarget && pinned.maxY <= window.frame.height)
+            precondition(scrollBy(145))
             await capturePlan("expanded-enlarged-note-middle", .aqua, settle: 220)
             let middle = ClockRenderProbe.fullNote
-            verifyCondition(middle.minY < note.minY && middle.height == note.height)
-            verifyCondition(ClockRenderProbe.fullActions == pinned)
-            verifyCondition(scrollBy(1000))
+            precondition(middle.minY < note.minY && middle.height == note.height)
+            precondition(ClockRenderProbe.fullActions == pinned)
+            precondition(scrollBy(1000))
             await capturePlan("expanded-enlarged-note-end", .darkAqua, settle: 280)
             let step = ClockRenderProbe.fullStep
             print("Resume note end:", ClockRenderProbe.fullNote, "step:", step, "controls:", ClockRenderProbe.fullActions)
-            verifyCondition(ClockRenderProbe.fullNote.minY < note.minY && ClockRenderProbe.fullNote.maxY <= step.minY)
-            verifyCondition(step.height >= Design.desktopTarget && step.minY >= Design.desktopTarget && step.maxY < pinned.minY)
-            verifyCondition(ClockRenderProbe.fullActions == pinned && ClockRenderProbe.draft == draft)
+            precondition(ClockRenderProbe.fullNote.minY < note.minY && ClockRenderProbe.fullNote.maxY <= step.minY)
+            precondition(step.height >= Design.desktopTarget && step.minY >= Design.desktopTarget && step.maxY < pinned.minY)
+            precondition(ClockRenderProbe.fullActions == pinned && ClockRenderProbe.draft == draft)
             expanded.wrappedValue = false
             ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
             ClockRenderProbe.navigation.send(.draft(""))
@@ -2055,17 +2052,17 @@
                 await capturePlan(name, .darkAqua, settle: 180)
                 let flight = ClockRenderProbe.flight
                 print("Player travel \(name):", ClockRenderProbe.travel, flight)
-                verifyCondition(flight.count == 6 && abs(ClockRenderProbe.travel - CGFloat(fraction)) < 0.001)
-                verifyCondition(flight.allSatisfy { !$0.isEmpty })
+                precondition(flight.count == 6 && abs(ClockRenderProbe.travel - CGFloat(fraction)) < 0.001)
+                precondition(flight.allSatisfy { !$0.isEmpty })
                 for i in flight.indices {
-                    verifyCondition(!flight.dropFirst(i + 1).contains { $0.intersects(flight[i]) })
+                    precondition(!flight.dropFirst(i + 1).contains { $0.intersects(flight[i]) })
                 }
                 if name == "lift" { midpoint = flight }
-                if name == "lift-reversed" { verifyCondition(midpoint == flight) }
+                if name == "lift-reversed" { precondition(midpoint == flight) }
             }
             store.hideTime = true
             await capturePlan("lift-hidden", .darkAqua, settle: 180)
-            verifyCondition(ClockRenderProbe.flight.count == 4)
+            precondition(ClockRenderProbe.flight.count == 4)
             ClockRenderProbe.navigation.send(.lift(0))
             store.hideTime = false
             await waitFor { !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
@@ -2077,15 +2074,15 @@
             await waitFor { expanded.wrappedValue && ClockRenderProbe.travel >= 0.4 }
             await capturePlan("click-opening", .darkAqua, settle: 20)
             let turn = ClockRenderProbe.travel
-            verifyCondition(turn < 1 && ClockRenderProbe.moving)
+            precondition(turn < 1 && ClockRenderProbe.moving)
             sendEscape()
             await waitFor { !expanded.wrappedValue && ClockRenderProbe.travel < turn - 0.1 }
             await capturePlan("click-reversing", .darkAqua, settle: 20)
-            verifyCondition(ClockRenderProbe.moving && ClockRenderProbe.travel > 0)
+            precondition(ClockRenderProbe.moving && ClockRenderProbe.travel > 0)
             click(point)
             await waitFor { expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 1 }
             ClockRenderProbe.slowTravel = false
-            verifyCondition(store.plan.session?.id == elapsed.id)
+            precondition(store.plan.session?.id == elapsed.id)
             await capturePlan("elapsed-expanded", .darkAqua, settle: 480)
             sendEscape()
             await waitFor { !expanded.wrappedValue && !ClockRenderProbe.moving && ClockRenderProbe.travel == 0 }
@@ -2102,11 +2099,9 @@
             await capturePlan("break-preparing-hidden-expanded", .aqua, settle: 480)
             expanded.wrappedValue = false
             await capturePlan("break-preparing-hidden", .darkAqua, settle: 480)
-            verifyCondition(ClockRenderProbe.rowPhase == Session.startingBreak)
+            precondition(ClockRenderProbe.rowPhase == Session.startingBreak)
             checkSchedule()
-            print("Revealing break", ClockRenderProbe.moving, ClockRenderProbe.travel)
             store.hideTime = false
-            print("Revealed break", ClockRenderProbe.moving, ClockRenderProbe.travel)
             await capturePlan("break-preparing", .aqua)
             checkSchedule()
             checkAnchor()
@@ -2123,16 +2118,16 @@
                     store.hideTime = hidden
                     await capturePlan(name + (hidden ? "-hidden" : ""), hidden ? .darkAqua : .aqua, settle: 350)
                     print("Paused preparation:", name, hidden, ClockRenderProbe.stripPhase, ClockRenderProbe.rowPhase)
-                    verifyCondition(ClockRenderProbe.stripPhase == expected && ClockRenderProbe.rowPhase == expected)
+                    precondition(ClockRenderProbe.stripPhase == expected && ClockRenderProbe.rowPhase == expected)
                     if !hidden {
-                        verifyCondition(store.menuClock.label == "00:04")
+                        precondition(store.menuClock.label == "00:04")
                         checkAnchor()
                     }
                     checkSchedule()
                 }
                 expanded.wrappedValue = true
                 await capturePlan(name + "-hidden-expanded", .aqua, settle: 460)
-                verifyCondition(ClockRenderProbe.fullPhase == expected)
+                precondition(ClockRenderProbe.fullPhase == expected)
                 expanded.wrappedValue = false
                 store.hideTime = false
             }
@@ -2144,16 +2139,16 @@
                                    resting: true, preparing: false, countdown: true, rest: 5)
                 rest.remainingFocus = 30
                 store.displayFixtureSession(rest)
-                verifyCondition(rest.finishLabel == Design.skipBreak && rest.toggleLabel == (paused ? Design.resumeTimer : Design.pauseTimer))
+                precondition(rest.finishLabel == Design.skipBreak && rest.toggleLabel == (paused ? Design.resumeTimer : Design.pauseTimer))
                 // A running break automatically opens the expanded player.
                 // A paused break stays where the user left it.
                 if paused {
-                    verifyCondition(rest.desktopPhase(hideTime: true) == "Break paused" && rest.desktopPhase(hideTime: false) == "Break paused")
+                    precondition(rest.desktopPhase(hideTime: true) == "Break paused" && rest.desktopPhase(hideTime: false) == "Break paused")
                     await capturePlan(name, .darkAqua, settle: 480)
                     let frozen = ClockRenderProbe.stripDigits
                     print("Break clock:", breakDigits, "→", frozen)
-                    verifyCondition(!breakDigits.isEmpty && frozen.size == breakDigits.size)
-                    verifyCondition(abs(frozen.minX - breakDigits.minX) <= 1 && abs(frozen.minY - breakDigits.minY) <= 1)
+                    precondition(!breakDigits.isEmpty && frozen.size == breakDigits.size)
+                    precondition(abs(frozen.minX - breakDigits.minX) <= 1 && abs(frozen.minY - breakDigits.minY) <= 1)
                     checkAnchor()
                     checkSchedule()
                 }
@@ -2171,7 +2166,7 @@
                                end: now + 1_440_000, pause: nil, resting: false,
                                preparing: false, countdown: true, rest: 5)
             store.displayFixtureSession(free)
-            verifyCondition(free.immersiveTopic == "Focus")
+            precondition(free.immersiveTopic == "Focus")
             await capturePlan("free-focus", .darkAqua, settle: 480)
             checkAnchor()
             store.immersive.present(store, session: free)
@@ -2179,165 +2174,33 @@
             store.hideTime = true
             await capturePlan("immersive-hidden", .aqua)
             store.displayFixtureSession(hour)
-            verifyCondition(!store.immersive.isPresented && store.hideTime)
+            precondition(!store.immersive.isPresented && store.hideTime)
             store.hideTime = false
             store.immersive.present(store, session: hour)
             await capturePlan("immersive-paused", .darkAqua)
             ClockRenderProbe.immersiveStep.send(2)
             await capturePlan("immersive-paused-moved", .darkAqua, settle: 440)
-            verifyCondition(store.menuClock.label == "1:00:00")
+            precondition(store.menuClock.label == "1:00:00")
             store.displayFixtureSession(nil)
-            verifyCondition(!store.immersive.isPresented)
+            precondition(!store.immersive.isPresented)
             ClockRenderProbe.transparency.send(.system)
             restoreAppearance()
             // Keep all diagnostic captures if the host cannot render the strips.
-            verifyCondition(phasesVerified, "Expected player reds 9 → intermediate → 30 → intermediate → 9")
-            verifyCondition(contrastVerified, "Date, Settings or quick capture fell below 4.5:1")
-            verifyCondition(backdropsReady, "Live strips did not finish updating their appearance")
-            verifyCondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
-        }
-        if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
-            let title = "DSA 1H Every Day"
-            let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!.day
-            store.save(Item(title: title, day: yesterday, minutes: 60, repeat: "daily")) {}
-            await waitFor { store.plan.tasks.count == 1 }
-            let task = store.plan.tasks.first!
-            store.notice = nil
-            ClockRenderProbe.transparency.send(.transparent)
-            window.setContentSize(NSSize(width: 735, height: 628))
-            let now = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset
-            var elapsed = Session(id: "fixture", title: title, task: task.id, start: now - 720_000,
-                                  end: now + 1_080_000, pause: nil, resting: false,
-                                  preparing: false, countdown: true, rest: 5)
-            elapsed.remainingFocus = 30
-            store.displayFixtureSession(elapsed)
-            await capturePlan("elapsed", .darkAqua, settle: 500)
-            let calendarButton = ClockRenderProbe.scheduleFrame
-            let strip = ClockRenderProbe.player
-            let pause = ClockRenderProbe.pauseFrame
-            func checkSchedule() {
-                let frame = ClockRenderProbe.scheduleFrame
-                print("Active calendar:", ClockRenderProbe.rowPhase, frame, "initial:", calendarButton, "actual phase", store.plan.session?.desktopRowPhase as Any, "frame", ClockRenderProbe.rowPhaseFrame)
-                verifyCondition(ClockRenderProbe.rowPhase == store.plan.session?.desktopRowPhase)
-                verifyCondition(frame.width >= Design.desktopTarget && frame.height >= Design.desktopTarget)
-                verifyCondition(frame.size == calendarButton.size && abs(frame.midX - calendarButton.midX) <= 1)
-                verifyCondition(ClockRenderProbe.rowPhaseFrame.minX >= frame.maxX + Design.groupActionGap - 1)
-            }
-            checkSchedule()
-            print("Compact player:", strip, "at", window.frame.size, "Pause:", pause)
-            verifyCondition((60...72).contains(strip.height) && strip.width == DesktopLayout(width: window.frame.width).content)
-            verifyCondition(PlayerSize(width: strip.width) == .compact)
-            func checkAnchor() {
-                let button = ClockRenderProbe.pauseFrame
-                print("Compact toggle:", button, "in", ClockRenderProbe.player)
-                verifyCondition(ClockRenderProbe.player == strip && !button.isEmpty)
-                verifyCondition(button.size == pause.size)
-                verifyCondition(abs(pause.midX - button.midX) <= 1 && abs(pause.midY - button.midY) <= 1)
-            }
-            let breakStart = Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset + 5_000
-            var preparingRest = Session(id: "fixture-rest", title: title, task: task.id, start: breakStart,
-                                        end: breakStart + 300_000, pause: nil, resting: true,
-                                        preparing: true, countdown: true, rest: 5)
-            preparingRest.remainingFocus = 30
-            store.hideTime = true
-            store.displayFixtureSession(preparingRest)
-            await waitFor { expanded.wrappedValue }
-            await capturePlan("break-preparing-hidden-expanded", .aqua, settle: 480)
-            expanded.wrappedValue = false
-            await capturePlan("break-preparing-hidden", .darkAqua, settle: 480)
-            verifyCondition(ClockRenderProbe.rowPhase == Session.startingBreak)
-            checkSchedule()
-            print("Revealing break", ClockRenderProbe.moving, ClockRenderProbe.travel)
-            store.hideTime = false
-            print("Revealed break", ClockRenderProbe.moving, ClockRenderProbe.travel)
-            await capturePlan("break-preparing", .aqua)
-            checkSchedule()
-            checkAnchor()
-            for isBreak in [false, true] {
-                var waiting = Session(id: isBreak ? "fixture-rest" : "fixture", title: title, task: task.id,
-                                      start: breakStart, end: breakStart + (isBreak ? 300_000 : 1_800_000),
-                                      pause: breakStart - 4_000, resting: isBreak, preparing: true,
-                                      countdown: true, rest: 5)
-                waiting.remainingFocus = 30
-                store.displayFixtureSession(waiting)
-                let name = (isBreak ? "break" : "focus") + "-preparing-paused"
-                let expected = isBreak ? "Paused before break" : "Paused before focus"
-                for hidden in [false, true] {
-                    store.hideTime = hidden
-                    await capturePlan(name + (hidden ? "-hidden" : ""), hidden ? .darkAqua : .aqua, settle: 350)
-                    print("Paused preparation:", name, hidden, ClockRenderProbe.stripPhase, ClockRenderProbe.rowPhase)
-                    verifyCondition(ClockRenderProbe.stripPhase == expected && ClockRenderProbe.rowPhase == expected)
-                    if !hidden {
-                        verifyCondition(store.menuClock.label == "00:04")
-                        checkAnchor()
-                    }
-                    checkSchedule()
-                }
-                expanded.wrappedValue = true
-                await capturePlan(name + "-hidden-expanded", .aqua, settle: 460)
-                verifyCondition(ClockRenderProbe.fullPhase == expected)
-                expanded.wrappedValue = false
-                store.hideTime = false
-            }
-            var breakDigits = CGRect.zero
-            for paused in [false, true] {
-                let name = paused ? "break-paused" : "break"
-                var rest = Session(id: "fixture-rest", title: title, task: task.id, start: now - 120_000,
-                                   end: now + 180_000, pause: paused ? Int64(Date.now.timeIntervalSince1970 * 1000) + store.plan.offset : nil,
-                                   resting: true, preparing: false, countdown: true, rest: 5)
-                rest.remainingFocus = 30
-                store.displayFixtureSession(rest)
-                verifyCondition(rest.finishLabel == Design.skipBreak && rest.toggleLabel == (paused ? Design.resumeTimer : Design.pauseTimer))
-                // A running break automatically opens the expanded player.
-                // A paused break stays where the user left it.
-                if paused {
-                    verifyCondition(rest.desktopPhase(hideTime: true) == "Break paused" && rest.desktopPhase(hideTime: false) == "Break paused")
-                    await capturePlan(name, .darkAqua, settle: 480)
-                    let frozen = ClockRenderProbe.stripDigits
-                    print("Break clock:", breakDigits, "→", frozen)
-                    verifyCondition(!breakDigits.isEmpty && frozen.size == breakDigits.size)
-                    verifyCondition(abs(frozen.minX - breakDigits.minX) <= 1 && abs(frozen.minY - breakDigits.minY) <= 1)
-                    checkAnchor()
-                    checkSchedule()
-                }
-                expanded.wrappedValue = true
-                await capturePlan(name + "-expanded", .aqua, settle: 480)
-                await capturePlan(name + "-expanded-dark", .darkAqua)
-                window.setContentSize(NSSize(width: 560, height: 480))
-                await capturePlan(name + "-short", .aqua)
-                window.setContentSize(NSSize(width: 560, height: 690))
-                ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .accessibility2))
-                await capturePlan(name + "-large", .darkAqua)
-                ClockRenderProbe.navigation.send(.sidebar(count: nil, size: .large))
-                window.setContentSize(NSSize(width: 735, height: 628))
-                await capturePlan(name + "-restored", .aqua)
-                expanded.wrappedValue = false
-                if !paused {
-                    await capturePlan(name, .darkAqua, settle: 480)
-                    breakDigits = ClockRenderProbe.stripDigits
-                    checkAnchor()
-                    checkSchedule()
-                }
-            }
-            await capturePlan("break-still", .aqua, settle: 470)
-            for n in [12, 50, 82, 90, 96, 50, 0] {
-                ClockRenderProbe.navigation.send(.lift(CGFloat(n)/100))
-                await capturePlan("break-motion-\(n)", .aqua, settle: 160)
-                print("Break motion", n, ClockRenderProbe.flight)
-            }
-            print("Break check complete")
-            exit(0)
+            precondition(phasesVerified, "Expected player reds 9 → intermediate → 30 → intermediate → 9")
+            precondition(contrastVerified, "Date, Settings or quick capture fell below 4.5:1")
+            precondition(backdropsReady, "Live strips did not finish updating their appearance")
+            precondition(edgesVerified, "Live blur, canvas, covered hits or final row clearance failed")
         }
         if !restarting {
             await capturePlan("empty", .aqua)
             store.save(Item(title: "First task", day: Date.now.day)) {}
             store.send("goal", ["minutes": 60])
             await waitFor { store.plan.tasks.count == 1 && store.plan.goal == 60 }
-            verifyCondition(store.plan.tasks[0].minutes == 0 && store.plan.tasks[0].details.isEmpty)
+            precondition(store.plan.tasks[0].minutes == 0 && store.plan.tasks[0].details.isEmpty)
             let recommended = store.suggestFocus()
-            verifyCondition(recommended?.task == store.plan.tasks[0].id && recommended?.minutes == 25)
-            verifyCondition(recommended?.reason.isEmpty == false)
-            verifyCondition(destination.wrappedValue == .day && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
+            precondition(recommended?.task == store.plan.tasks[0].id && recommended?.minutes == 25)
+            precondition(recommended?.reason.isEmpty == false)
+            precondition(destination.wrappedValue == .day && !calendar.expanded && ClockRenderProbe.calendarHeight == nil)
             await capturePlan("today", .aqua)
             if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
                 let initial = window.frame
@@ -2361,19 +2224,19 @@
                 ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility1))
                 await capturePlan("sidebar-enlarged", .darkAqua)
                 let enlargedSidebar = checkSidebar(size: .accessibility1, badge: "999+")
-                verifyCondition(enlargedSidebar.labels["Inbox"]!.width > regular.width * 1.15)
+                precondition(enlargedSidebar.labels["Inbox"]!.width > regular.width * 1.15)
                 let largeHeights = textHeights(enlargedSidebar)
                 print("Heading, date, Add, title, caption, prompt, badge heights:", baseHeights, "→", largeHeights)
                 for (base, large) in zip(baseHeights, largeHeights) {
-                    verifyCondition(base > 0 && large > base * 1.15)
+                    precondition(base > 0 && large > base * 1.15)
                 }
                 let play = ClockRenderProbe.featuredPlay
-                verifyCondition(play.minX > ClockRenderProbe.featuredCaption.maxX && play.minY < ClockRenderProbe.featuredTitle.maxY)
+                precondition(play.minX > ClockRenderProbe.featuredCaption.maxX && play.minY < ClockRenderProbe.featuredTitle.maxY)
                 await sidebarInteractions()
                 ClockRenderProbe.navigation.send(.sidebar(count: 1200, size: .accessibility5))
                 await capturePlan("sidebar-reflow", .aqua)
                 let reflow = checkSidebar(size: .accessibility5, badge: "999+", stacked: true)
-                verifyCondition(reflow.labels["Suggestions"]!.height > regular.height * 1.6)
+                precondition(reflow.labels["Suggestions"]!.height > regular.height * 1.6)
                 window.setContentSize(NSSize(width: 700, height: 480))
                 await capturePlan("sidebar-reflow-min", .darkAqua, settle: 220)
                 checkSidebar(size: .accessibility5, badge: "999+", stacked: true)
@@ -2387,7 +2250,7 @@
                     window.setContentSize(NSSize(width: CGFloat(width), height: 628))
                     await capturePlan("sidebar-duration-\(width)", width == 691 ? .darkAqua : .aqua)
                     checkSidebar()
-                    verifyCondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
+                    precondition(ClockRenderProbe.addButton.width > Design.desktopTarget)
                 }
                 window.setContentSize(NSSize(width: Design.sidebarWidth + 40 + 580, height: 660))
                 await capturePlan("sidebar-long-duration", .aqua)
@@ -2407,25 +2270,25 @@
             let monthHeight = weekHeight + 5 * Design.controlTarget
             await waitFor { ClockRenderProbe.page == .upcoming && !ClockRenderProbe.dateButton.isEmpty }
             await capturePlan("upcoming-overview", .aqua)
-            verifyCondition(ClockRenderProbe.calendarHeight == nil && !upcoming.wrappedValue.choosingDate)
+            precondition(ClockRenderProbe.calendarHeight == nil && !upcoming.wrappedValue.choosingDate)
             let pickerButton = headerFrame(ClockRenderProbe.dateButton)
-            verifyCondition(min(pickerButton.width, pickerButton.height) >= Design.desktopTarget)
+            precondition(min(pickerButton.width, pickerButton.height) >= Design.desktopTarget)
             click(NSPoint(x: pickerButton.midX, y: window.frame.height - pickerButton.midY))
             await waitFor { ClockRenderProbe.calendarHeight == monthHeight }
-            verifyCondition(calendar.expanded && calendar.progress == 1 && upcoming.wrappedValue.selected == nil)
-            verifyCondition(upcoming.wrappedValue.anchor.day == UpcomingCalendar.tomorrow().day)
+            precondition(calendar.expanded && calendar.progress == 1 && upcoming.wrappedValue.selected == nil)
+            precondition(upcoming.wrappedValue.anchor.day == UpcomingCalendar.tomorrow().day)
             await capturePlan("month", .darkAqua)
             NotificationCenter.default.post(name: .monthRequest, object: nil)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
-            verifyCondition(upcoming.wrappedValue.selected == nil && !calendar.expanded && calendar.progress == 0)
+            precondition(upcoming.wrappedValue.selected == nil && !calendar.expanded && calendar.progress == 0)
             await capturePlan("week", .darkAqua)
             NotificationCenter.default.post(name: .monthRequest, object: nil)
             await waitFor { ClockRenderProbe.calendarHeight == monthHeight }
-            verifyCondition(calendar.expanded && calendar.progress == 1)
+            precondition(calendar.expanded && calendar.progress == 1)
             calendar.finish(-100, reduced: true)
             await waitFor { ClockRenderProbe.calendarHeight == weekHeight }
             calendar.finish(-100, reduced: true)
-            verifyCondition(!calendar.expanded && calendar.progress == 0 && ClockRenderProbe.calendarHeight == weekHeight)
+            precondition(!calendar.expanded && calendar.progress == 0 && ClockRenderProbe.calendarHeight == weekHeight)
             calendar.finish(100, reduced: true)
             await waitFor { ClockRenderProbe.calendarHeight == monthHeight }
             // Reproduce the stale Today ring even with Keyboard Navigation off.
@@ -2457,26 +2320,26 @@
             await waitForUpcomingFocus()
             NotificationCenter.default.post(name: .monthRequest, object: nil)
             await waitFor { calendar.expanded && ClockRenderProbe.calendarHeight == monthHeight }
-            verifyCondition(upcoming.wrappedValue.choosingDate && upcoming.wrappedValue.selected == nil)
+            precondition(upcoming.wrappedValue.choosingDate && upcoming.wrappedValue.selected == nil)
             let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date.now)!
             ClockRenderProbe.navigation.send(.choose(yesterday))
             await waitForUpcomingFocus(day: yesterday.day)
-            verifyCondition(destination.wrappedValue == .upcoming && upcoming.wrappedValue.captureDay == yesterday.day)
+            precondition(destination.wrappedValue == .upcoming && upcoming.wrappedValue.captureDay == yesterday.day)
             await capturePlan("upcoming-selected", .aqua)
             ClockRenderProbe.navigation.send(.back)
             await waitForUpcomingFocus()
-            verifyCondition(upcoming.wrappedValue.selected == nil)
-            verifyCondition(destination.wrappedValue == .upcoming)
+            precondition(upcoming.wrappedValue.selected == nil)
+            precondition(destination.wrappedValue == .upcoming)
             ClockRenderProbe.navigation.send(.back)
             await waitFor { ClockRenderProbe.page == .day && ClockRenderProbe.calendarHeight == nil }
-            verifyCondition(destination.wrappedValue == .day)
+            precondition(destination.wrappedValue == .day)
             destination.wrappedValue = .progress
             await waitFor { ClockRenderProbe.page == .progress }
             ClockRenderProbe.navigation.send(.reveal(yesterday))
             await waitFor { ClockRenderProbe.detailDay == yesterday.day }
             ClockRenderProbe.navigation.send(.back)
             await waitFor { ClockRenderProbe.page == .progress && ClockRenderProbe.detailDay == nil }
-            verifyCondition(upcoming.wrappedValue.selected == nil)
+            precondition(upcoming.wrappedValue.selected == nil)
             destination.wrappedValue = .day
             await waitFor { ClockRenderProbe.page == .day }
             restoreAppearance()
@@ -2484,10 +2347,10 @@
         }
         await waitFor { store.plan.session != nil }
         let id = store.plan.session!.id
-        verifyCondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
-        verifyCondition(store.menuClock.remaining > 0)
+        precondition(store.plan.tasks.count == 1 && store.plan.session?.pause == nil)
+        precondition(store.menuClock.remaining > 0)
         if !restarting {
-            verifyCondition(store.plan.session!.preparing && store.menuClock.remaining <= 5)
+            precondition(store.plan.session!.preparing && store.menuClock.remaining <= 5)
             try! await Task.sleep(for: .seconds(1))
             await waitFor { store.plan.session?.preparing == false && store.menuClock.remaining > 1490 }
             for cycle in 1...2 {
@@ -2501,13 +2364,13 @@
             await capturePlan("settings", .darkAqua)
             settings.wrappedValue = false
             restoreAppearance()
-            verifyCondition(window.frame == frame && store.plan.session?.id == id && store.plan.session?.pause == nil)
+            precondition(window.frame == frame && store.plan.session?.id == id && store.plan.session?.pause == nil)
             window.miniaturize(nil)
             await waitFor { window.isMiniaturized && !window.occlusionState.contains(.visible) }
             let frozenWindow = store.menuClock.window.remaining
             let before = store.menuClock.remaining
             await waitFor { before - store.menuClock.remaining >= 1.5 }
-            verifyCondition(store.menuClock.window.remaining == frozenWindow)
+            precondition(store.menuClock.window.remaining == frozenWindow)
             window.deminiaturize(nil)
             await waitFor {
                 window.occlusionState.contains(.visible) && store.menuClock.window.remaining == store.menuClock.remaining
@@ -2536,7 +2399,7 @@
                     await capturePlan("immersive-center", .aqua)
                     if captureDisplay {
                         let period = Design.immersiveShiftSeconds
-                        verifyCondition(store.menuClock.remaining > Double(period + 10))
+                        precondition(store.menuClock.remaining > Double(period + 10))
                         let beforeShift = store.menuClock.remaining
                         let sampledAt = ProcessInfo.processInfo.systemUptime
                         // Leave room for a crossed-tick recapture before the move.
@@ -2544,9 +2407,9 @@
                         await capturePlan("immersive-before-minute", .aqua)
                         try! await clock.sleep(until: entered + .seconds(period))
                         await capturePlan("immersive-minute", .aqua, settle: 650)
-                        verifyCondition(store.plan.session?.id == id && store.immersive.isPresented)
+                        precondition(store.plan.session?.id == id && store.immersive.isPresented)
                         let elapsed = ProcessInfo.processInfo.systemUptime - sampledAt
-                        verifyCondition(abs(beforeShift - store.menuClock.remaining - elapsed) < 2)
+                        precondition(abs(beforeShift - store.menuClock.remaining - elapsed) < 2)
                         // Return to center before exercising the explicit step independently.
                         ClockRenderProbe.immersiveStep.send(0)
                         await capturePlan("immersive-recentered", .darkAqua, settle: 440)
@@ -2560,34 +2423,34 @@
                         isARepeat: false, keyCode: 53)!
                     NSApp.postEvent(escape, atStart: true)
                     await waitFor { !store.immersive.isPresented && window.isKeyWindow }
-                    verifyCondition(NSApp.presentationOptions == before && store.hideTime == hidden)
-                    verifyCondition(window.frame == frame && expanded.wrappedValue && store.plan.session?.id == id)
+                    precondition(NSApp.presentationOptions == before && store.hideTime == hidden)
+                    precondition(window.frame == frame && expanded.wrappedValue && store.plan.session?.id == id)
                 }
             }
             try! await Task.sleep(for: .seconds(3))
             if let planWindow {
-                verifyCondition(planWindow.isKeyWindow && !planWindow.styleMask.contains(.fullScreen))
-                verifyCondition(planWindow.frame == frame && planWindow.isOnActiveSpace)
+                precondition(planWindow.isKeyWindow && !planWindow.styleMask.contains(.fullScreen))
+                precondition(planWindow.frame == frame && planWindow.isOnActiveSpace)
             }
-            verifyCondition(store.menuClock.label != initial)
+            precondition(store.menuClock.label != initial)
             store.send("pause", ["target": id])
             await waitFor { store.plan.session?.pause != nil }
             let paused = store.menuClock.label
             let frozen = store.menuClock.remaining
-            verifyCondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
+            precondition(paused == TimerStyle.clockText(store.plan.session!.frozen!))
             try! await Task.sleep(for: .milliseconds(1300))
-            verifyCondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
-            verifyCondition(store.menuClock.window.remaining == frozen)
+            precondition(store.menuClock.label == paused && store.menuClock.remaining == frozen)
+            precondition(store.menuClock.window.remaining == frozen)
             if let planWindow {
                 expanded.wrappedValue = false
                 await waitFor { !ClockRenderProbe.expanded }
                 await waitFor { planWindow.isKeyWindow && planWindow.occlusionState.contains(.visible) }
-                verifyCondition(planWindow.frame == frame && !planWindow.styleMask.contains(.fullScreen))
-                verifyCondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
+                precondition(planWindow.frame == frame && !planWindow.styleMask.contains(.fullScreen))
+                precondition(store.plan.session?.pause != nil && store.menuClock.label == paused)
                 await TimerAccessibility.checkMenu(store.menuClock, paused: true)
                 if switchPrompt {
                     try! await Task.sleep(for: .milliseconds(1100))
-                    verifyCondition(store.menuClock.remaining == frozen)
+                    precondition(store.menuClock.remaining == frozen)
                     await TimerAccessibility.checkMenu(store.menuClock, paused: true)
                 }
             }
@@ -2604,15 +2467,15 @@
                 }
                 await waitFor { ClockRenderProbe.menuLabels.contains(tick) && ClockRenderProbe.windowLabels[tick] != nil }
                 print("Resumed tick \(index): \(tick), current \(store.menuClock.label), compact renders \(ClockRenderProbe.windowLabels[tick]!)")
-                verifyCondition(store.menuClock.label == tick, "A display missed a countdown tick")
+                precondition(store.menuClock.label == tick, "A display missed a countdown tick")
                 if index <= 2 { await TimerAccessibility.checkMenu(store.menuClock, paused: false) }
                 // Allow incidental layout passes, but catch the former 80–165 evaluations per tick.
-                verifyCondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
-                verifyCondition(planWindow.occlusionState.contains(.visible), "Resumed timer is obscured")
+                precondition(ClockRenderProbe.windowLabels[tick]! < 10, "Repeated layout of the compact timer")
+                precondition(planWindow.occlusionState.contains(.visible), "Resumed timer is obscured")
                 if switchPrompt && index == 5 {
                     await TimerAccessibility.pressSwitchButton(task: "Review notes", confirm: false)
                     await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }
-                    verifyCondition(store.plan.session?.id == id)
+                    precondition(store.plan.session?.id == id)
                 }
                 previous = tick
             }
@@ -2625,7 +2488,7 @@
                     if let button = view as? NSButton, button.title == "Cancel" { return button.keyEquivalent == "\u{1b}" }
                     return view.subviews.contains(where: hasEscape)
                 }
-                verifyCondition(hasEscape(sheet.contentView!), "Escape must cancel the switch confirmation")
+                precondition(hasEscape(sheet.contentView!), "Escape must cancel the switch confirmation")
                 let escape = NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
@@ -2634,7 +2497,7 @@
                 )!
                 NSApp.sendEvent(escape)
                 await waitFor { planWindow.attachedSheet == nil && planWindow.isKeyWindow }
-                verifyCondition(store.plan.session?.id == id && store.plan.session?.pause == nil)
+                precondition(store.plan.session?.id == id && store.plan.session?.pause == nil)
                 print("Escape dismissed Switch focus, restored the plan window and kept the timer running")
             }
         }
@@ -2658,19 +2521,19 @@
             task.notes = "  Review\ncomplexity  "
             task.subtasks = [Subtask(title: " Read ", done: true), Subtask(title: "Practice"), Subtask()]
             task.moveToInbox()
-            verifyCondition(task.repeat == "none" && task.day.isEmpty)
+            precondition(task.repeat == "none" && task.day.isEmpty)
             task.setRepeat("daily", defaultDay: start.day)
             store.save(task) {}
             await waitFor { store.plan.tasks.count == 2 }
             let saved = store.plan.tasks.first { $0.title == "DSA" }!
-            verifyCondition(saved.day == start.day && saved.minutes == 60 && saved.repeat == "daily")
-            verifyCondition(saved.notes == "Review\ncomplexity" && saved.matches("COMPLEXITY"))
-            verifyCondition(saved.subtasks == task.cleaned.subtasks && saved.matches("practice"))
+            precondition(saved.day == start.day && saved.minutes == 60 && saved.repeat == "daily")
+            precondition(saved.notes == "Review\ncomplexity" && saved.matches("COMPLEXITY"))
+            precondition(saved.subtasks == task.cleaned.subtasks && saved.matches("practice"))
             store.act("done", saved)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == nextDay && !$0.done } }
             let following = store.plan.tasks.first { $0.id == saved.id }!
-            verifyCondition(following.notes == saved.notes && following.subtasks.map(\.title) == ["Read", "Practice"])
-            verifyCondition(!following.subtasks.contains(where: \.done))
+            precondition(following.notes == saved.notes && following.subtasks.map(\.title) == ["Read", "Practice"])
+            precondition(!following.subtasks.contains(where: \.done))
             await waitFor { store.notice?.undo?.id == saved.id && store.notice?.destination == nextDay }
             store.undoNotice(store.notice!)
             await waitFor { store.plan.tasks.contains { $0.id == saved.id && $0.day == start.day && !$0.done } }
@@ -2683,14 +2546,14 @@
             await capturePlan("earlier", .aqua)
             destination.wrappedValue = .upcoming
             await capturePlan("upcoming", .darkAqua)
-            verifyCondition(ClockRenderProbe.calendarHeight == nil)
+            precondition(ClockRenderProbe.calendarHeight == nil)
             await capturePlan("upcoming-filled", .aqua)
             let upcoming = store.upcoming()
-            verifyCondition(upcoming.open.map(\.id) == [saved.id])
+            precondition(upcoming.open.map(\.id) == [saved.id])
             let choices = upcoming.visible(completedExpanded: false)
-            verifyCondition(choices.count == 7 && Set(choices.map(\.id)).count == 7)
-            verifyCondition(choices[0].projectedDay == nil && choices[1].projectedDay == nextDay)
-            verifyCondition(choices.dropFirst().allSatisfy { $0.task.id == saved.id && $0.projectedDay != nil })
+            precondition(choices.count == 7 && Set(choices.map(\.id)).count == 7)
+            precondition(choices[0].projectedDay == nil && choices[1].projectedDay == nextDay)
+            precondition(choices.dropFirst().allSatisfy { $0.task.id == saved.id && $0.projectedDay != nil })
             await checkGroupReturn(choices[2].projectedDay!, task: saved.id)
             destination.wrappedValue = .progress
             await capturePlan("progress", .aqua)
@@ -2699,28 +2562,28 @@
             store.save(Item(title: "Month end", day: "2025-02-28", repeat: "monthly", anchor: 31)) {}
             await waitFor { store.plan.tasks.contains { $0.title == "Month end" } }
             let monthly = store.plan.tasks.first { $0.title == "Month end" }!
-            verifyCondition(monthly.anchor == 31)
+            precondition(monthly.anchor == 31)
             store.act("moveToday", monthly)
             await waitFor { store.notice?.undo?.id == monthly.id }
-            verifyCondition(store.notice?.undo?.anchor == 31)
+            precondition(store.notice?.undo?.anchor == 31)
             store.undoNotice(store.notice!)
             await waitFor { store.plan.tasks.contains { $0.id == monthly.id && $0.day == monthly.day } }
             let restoredMonthly = store.plan.tasks.first { $0.id == monthly.id }!
-            verifyCondition(restoredMonthly.anchor == 31)
+            precondition(restoredMonthly.anchor == 31)
             store.send("delete", ["target": monthly.id, "version": restoredMonthly.version])
             store.act("moveToday", late)
             await waitFor { store.notice?.undo?.id == late.id }
             let move = store.notice!
             let moved = store.plan.tasks.first { $0.id == late.id }!
-            verifyCondition(moved.day == Date.now.day && moved.version != late.version)
+            precondition(moved.day == Date.now.day && moved.version != late.version)
             var expected = late
             expected.version = moved.version
-            verifyCondition(move.message == Design.movedToToday && !move.completed && move.undo == expected)
+            precondition(move.message == Design.movedToToday && !move.completed && move.undo == expected)
             store.undoNotice(move)
             await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.day == yesterday } }
             let restored = store.plan.tasks.first { $0.id == late.id }!
             expected.version = restored.version
-            verifyCondition(restored == expected && store.notice == nil)
+            precondition(restored == expected && store.notice == nil)
             store.act("moveToday", restored)
             await waitFor { store.notice?.undo?.id == late.id }
             let stale = store.notice!
@@ -2728,25 +2591,25 @@
             changed.notes = "A later edit"
             store.save(changed) {}
             await waitFor { store.plan.tasks.contains { $0.id == late.id && $0.notes == changed.notes } }
-            verifyCondition(store.notice == nil)
+            precondition(store.notice == nil)
             store.show(stale)
-            verifyCondition(store.notice == nil, "A delayed move must not offer undo over a newer edit")
+            precondition(store.notice == nil, "A delayed move must not offer undo over a newer edit")
             store.undoNotice(stale)
             store.send("goal", ["minutes": 60])
             store.send("keepOpen", ["value": true])
             store.send("intervals", ["value": true])
             await waitFor { store.plan.goal == 60 && store.plan.keepOpen && store.plan.intervals }
-            verifyCondition(store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day && $0.notes == changed.notes })
+            precondition(store.plan.tasks.contains { $0.id == late.id && $0.day == Date.now.day && $0.notes == changed.notes })
             if !window.isKeyWindow { _ = await activatePlan() }
             let original = store.plan.tasks.first { $0.title == "First task" }!
             store.startConfigured(original, minutes: 45, skipBreaks: true, success: {}, failure: { store.error = $0 })
             await waitFor { store.plan.session?.task == original.id }
             let configured = store.plan.session!
-            verifyCondition(configured.end - configured.start == 45 * 60_000)
-            verifyCondition(configured.rest == 0 && configured.remainingFocus == 0 && store.plan.rest == 5)
-            verifyCondition(store.plan.tasks.contains { $0.id == original.id && $0.minutes == original.minutes })
+            precondition(configured.end - configured.start == 45 * 60_000)
+            precondition(configured.rest == 0 && configured.remainingFocus == 0 && store.plan.rest == 5)
+            precondition(store.plan.tasks.contains { $0.id == original.id && $0.minutes == original.minutes })
             let next = store.plan.tasks.first { $0.id == saved.id }!
-            verifyCondition(next.subtasks == saved.subtasks)
+            precondition(next.subtasks == saved.subtasks)
             if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
                 destination.wrappedValue = .upcoming
                 await waitFor { ClockRenderProbe.page == .upcoming }
@@ -2754,19 +2617,19 @@
             prompt(next)
             await TimerAccessibility.pressSwitchButton(task: next.title, confirm: true)
             await waitFor { store.plan.session?.task == next.id }
-            verifyCondition(store.plan.tasks.contains { $0.id == original.id && !$0.done })
+            precondition(store.plan.tasks.contains { $0.id == original.id && !$0.done })
             let focused = store.plan.session!
-            verifyCondition(focused.keepOpen && focused.remainingFocus == 30)
+            precondition(focused.keepOpen && focused.remainingFocus == 30)
             if ProcessInfo.processInfo.environment["TEST_SCREENS"] != nil {
                 await capturePlan("upcoming-running-task", .aqua)
                 print("Upcoming preparation:", ClockRenderProbe.upcomingDetails)
                 let details = ClockRenderProbe.upcomingDetails
-                verifyCondition(details.hasPrefix(Session.startingFocus + " · " + Design.durationText(next.minutes)))
-                verifyCondition(focused.desktopPhase(hideTime: false) == Design.focusIn)
+                precondition(details.hasPrefix(Session.startingFocus + " · " + Design.durationText(next.minutes)))
+                precondition(focused.desktopPhase(hideTime: false) == Design.focusIn)
                 store.hideTime = true
                 await capturePlan("upcoming-preparing-hidden", .darkAqua)
                 print("Upcoming hidden preparation:", ClockRenderProbe.upcomingDetails)
-                verifyCondition(ClockRenderProbe.upcomingDetails == details)
+                precondition(ClockRenderProbe.upcomingDetails == details)
                 store.hideTime = false
                 destination.wrappedValue = .day
                 await capturePlan("today-from-upcoming", .aqua)
@@ -2774,28 +2637,28 @@
             }
             store.act("step", next, session: focused)
             await waitFor { store.plan.tasks.contains { $0.id == next.id && $0.subtasks.allSatisfy(\.done) && !$0.done } }
-            verifyCondition(store.plan.session?.id == focused.id)
+            precondition(store.plan.session?.id == focused.id)
             store.stop(focused)
             await waitFor { store.plan.session == nil }
             store.start(original, minutes: 5)
             await waitFor { store.plan.session?.task == original.id }
             let short = store.plan.session!
-            verifyCondition(short.end - short.start == 300_000 && short.keepOpen)
+            precondition(short.end - short.start == 300_000 && short.keepOpen)
             store.stop(short)
             await waitFor { store.plan.session == nil }
             store.start(original, minutes: 0)
             await waitFor { store.plan.session?.countUp == true }
             let watch = store.plan.session!
-            verifyCondition(!watch.preparing && watch.end == 0 && AnytimeReminders.timerRequests(store.plan, now: .now).isEmpty)
+            precondition(!watch.preparing && watch.end == 0 && AnytimeReminders.timerRequests(store.plan, now: .now).isEmpty)
             store.save(Item(title: "Follow up tomorrow")) {}
             await waitFor { store.plan.tasks.contains { $0.title == "Follow up tomorrow" && $0.day.isEmpty } }
             store.send("resumeNote", ["target": original.id, "version": original.version, "value": "  Draft the ending  "])
             await waitFor { store.plan.tasks.contains { $0.id == original.id && $0.resumeNote == "Draft the ending" } }
-            verifyCondition(store.plan.session?.id == watch.id)
+            precondition(store.plan.session?.id == watch.id)
             await waitFor { store.menuClock.remaining >= 1 }
             store.send("pause", ["target": watch.id])
             await waitFor { store.plan.session?.pause != nil }
-            verifyCondition(store.plan.session!.frozen == Int(store.menuClock.remaining))
+            precondition(store.plan.session!.frozen == Int(store.menuClock.remaining))
             store.hideTime = true
             expanded.wrappedValue = true
             await capturePlan("quiet", .darkAqua)
@@ -2807,24 +2670,15 @@
             store.stop(watch)
             await waitFor { store.plan.session == nil }
             let report = WeekReport(days: [.init(date: .now, log: store.dayLog(.now))], tasks: store.plan.tasks)
-            verifyCondition(report.rows.contains { $0.id == original.id && $0.milliseconds > 0 })
-            verifyCondition(report.total == report.rows.reduce(Int64(0)) { $0 + $1.milliseconds })
+            precondition(report.rows.contains { $0.id == original.id && $0.milliseconds > 0 })
+            precondition(report.total == report.rows.reduce(Int64(0)) { $0 + $1.milliseconds })
             store.startConfigured(nil, minutes: 35, skipBreaks: false, success: {}, failure: { store.error = $0 })
             await waitFor { store.plan.session?.task == "" }
-            verifyCondition(store.plan.session?.remainingFocus == 5 && store.plan.session?.rest == 5)
+            precondition(store.plan.session?.remainingFocus == 5 && store.plan.session?.rest == 5)
             print("AX Switch focus started the selected task and kept the original open")
             await desktopCases()
         }
         print(restarting ? "Restored focus, paused, resumed, finished and reopened" : "Started first task")
         exit(0)
     }
-#endif
-
-#if FOCUS_SMOKE_TEST
-private func verifyCondition(_ condition: Bool, _ message: @autoclosure () -> String = "", line: Int = #line) {
-    if !condition {
-        print("Failed assertion at line", line, message())
-        fatalError("Native verification failed")
-    }
-}
 #endif
