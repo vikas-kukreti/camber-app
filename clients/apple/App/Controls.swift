@@ -896,6 +896,15 @@ struct MoveToToday: View {
     }
 }
 
+// The completion ring follows the first line of the task name when actions
+// move below the text. Captions and metadata can each span multiple lines.
+private extension VerticalAlignment {
+    enum TaskName: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+    static let taskName = VerticalAlignment(TaskName.self)
+}
+
 struct TaskRow: View {
     private static let leadingInset: CGFloat = 4
     static var titleInset: CGFloat { leadingInset + Design.controlTarget + Design.taskGap }
@@ -924,6 +933,9 @@ struct TaskRow: View {
     }
     #else
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = 21
+    private var playWidth: CGFloat {
+        featured ? (small ? 54 : Design.mobileTarget + 2 * Design.controlGap) : Design.mobileTarget
+    }
     #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -997,6 +1009,11 @@ struct TaskRow: View {
                                    : typeSize.formFont(Design.taskHeading, size: Design.taskTitle))
                     .lineSpacing(2).strikethrough(task.done)
                     .foregroundStyle(titleInk)
+                    #if os(iOS)
+                    .alignmentGuide(.taskName) {
+                        ($0.height - ($0[.lastTextBaseline] - $0[.firstTextBaseline])) / 2
+                    }
+                    #endif
                     .accessibilityLabel("\(action): \(task.title)")
                     #if FOCUS_SMOKE_TEST
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
@@ -1038,7 +1055,11 @@ struct TaskRow: View {
                 .foregroundStyle(Design.featuredPlayInk(scheme)).offset(x: 1)
                 .frame(width: size, height: size)
                 .background(Design.featuredSignal(scheme), in: Circle())
+                #if os(iOS)
+                .frame(width: playWidth, height: target)
+                #else
                 .frame(width: target, height: target)
+                #endif
                 #if FOCUS_SMOKE_TEST
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                     ClockRenderProbe.featuredPlay = $0
@@ -1062,7 +1083,7 @@ struct TaskRow: View {
                 Button { act("schedule") } label: {
                     Group {
                         if small && (target != "Today" || typeSize.isAccessibilitySize) {
-                            Image(systemName: "calendar.badge.plus").controlSymbol()
+                            PhoneCalendarSymbol(schedule: true)
                         } else {
                             Text(target).font(Design.actionLabel)
                         }
@@ -1151,7 +1172,7 @@ struct TaskRow: View {
         #else
         let stacked = typeSize.isAccessibilitySize
         #endif
-        return HStack(alignment: stacked ? .top : .center, spacing: Design.taskGap) {
+        return HStack(alignment: stacked ? .taskName : .center, spacing: Design.taskGap) {
             if active?.resting == true {
                 Image(systemName: "clock").font(.title2).controlSymbol().foregroundStyle(muted)
                     .frame(width: Design.controlTarget, height: Design.controlTarget)
@@ -1163,7 +1184,7 @@ struct TaskRow: View {
                 CompletionButton(name: task.title, done: task.done) { act("done") }
                     .foregroundStyle(muted)
             }
-            AdaptiveRow(spacing: Design.taskGap, measureFit: true) {
+            AdaptiveRow(spacing: Design.taskGap, alignment: .trailing, measureFit: true) {
                 title
                 if !task.done { actions }
             }
@@ -1173,7 +1194,7 @@ struct TaskRow: View {
             .padding(.trailing, active != nil || preview || task.done ? Design.groupInset : 10)
             .padding(.vertical, featured ? 7 : rowHeight > 52 ? 6 : 2)
             #else
-            .padding(.trailing, featured ? (small ? 12 : 18) : 8)
+            .padding(.trailing, Design.controlGap + (Design.mobileTarget - playWidth) / 2)
             .padding(.vertical, featured ? 12 : 6)
             #endif
     }

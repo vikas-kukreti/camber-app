@@ -91,8 +91,13 @@ private struct PlayerActionPath {
     let pause: CGRect
     let finish: CGRect
     let readout: CGRect
-    let spread: CGFloat
+    private let turn: CGFloat
+    private let widened: CGFloat
     private let startsAboveActions: Bool
+    private static func smooth(_ value: CGFloat) -> CGFloat {
+        let t = min(1, max(0, value))
+        return t * t * (3 - 2 * t)
+    }
 
     init(pause: CGRect, finish: CGRect, fullPause: CGRect, fullFinish: CGRect,
          readout: CGRect, fullReadout: CGRect, fraction p: CGFloat) {
@@ -103,9 +108,9 @@ private struct PlayerActionPath {
         let needed = max(0, readout.maxY + 6 + step - pause.minY)
         let room = fullPause.minY - fullReadout.maxY - 6
         let clear = room > 0 ? needed / (needed + room) : 0
-        let turn = max(stacked ? 0.4 : 0, clear)
-        let t = max(0, (p - turn) / (1 - turn))
-        spread = t * t * (3 - 2 * t)
+        turn = max(stacked ? 0.4 : 0, clear)
+        widened = turn + 0.75 * (1 - turn)
+        let spread = Self.smooth((p - turn) / (widened - turn))
 
         // Once the widths start changing, the gap from Pause to Finish
         // equals the final stack spacing, even with wrapped button labels.
@@ -113,7 +118,19 @@ private struct PlayerActionPath {
         self.pause = playerRect(pause, fullPause, x: spread, y: p).offsetBy(dx: 0, dy: -lift)
         self.finish = playerRect(finish, fullFinish, x: spread, y: p)
         startsAboveActions = readout.maxY <= pause.minY
-        self.readout = playerRect(readout, fullReadout, x: startsAboveActions ? p : spread, y: p)
+        let center = room <= 0 ? spread : startsAboveActions ? p : Self.smooth((p - turn) / (0.55 * (1 - turn)))
+        self.readout = playerRect(readout, fullReadout, x: center, y: p)
+    }
+
+    func reveal(_ p: CGFloat, required: CGSize, expanded: CGFloat, current: CGRect) -> CGFloat {
+        let start = Design.mobileTarget
+        let share = min(1, max(0.5, (required.width + 20 - start) / max(1, expanded - start)))
+        // After its midpoint smoothstep is at least its input. Even the longest
+        // verb will fit at `ready`, with time left for the symbol and label.
+        let ready = turn + (widened - turn) * share
+        let progress = Self.smooth((p - ready) / min(0.26, 1 - ready))
+        let available = current.height - 8 * (1 - p)
+        return min(progress, available / max(1, required.height))
     }
 
     func clearance(_ rect: CGRect) -> CGFloat {
@@ -123,11 +140,12 @@ private struct PlayerActionPath {
     // Long titles and clocks showing hours can fill the compact column. Let
     // them use the adjacent space as soon as they rise past the controls.
     func textFrame(_ rect: CGRect, rtl: Bool) -> CGRect {
-        guard !startsAboveActions else { return rect }
-        let room = rtl ? rect.maxX - pause.maxX : pause.minX - rect.minX
-        let overlap = min(rect.width, max(0, rect.width + 4 - room)) * (1 - clearance(rect))
-        return CGRect(x: rect.minX + (rtl ? overlap : 0), y: rect.minY,
-                      width: rect.width - overlap, height: rect.height)
+        let center = readout.midX
+        let room = rtl ? center - pause.maxX : pause.minX - center
+        let available = max(0, 2 * (room - 4))
+        let overflow = startsAboveActions ? 0 : max(0, rect.width - available) * (1 - clearance(rect))
+        let width = rect.width - overflow
+        return CGRect(x: center - width / 2, y: rect.minY, width: width, height: rect.height)
     }
 }
 
@@ -212,7 +230,7 @@ struct MobilePlayer: View {
     private var phaseLabel: some View {
         Text(phase).font(Design.actionLabel.weight(.medium))
             .lineLimit(session.pausedPreparation == nil ? 1 : 2).minimumScaleFactor(0.6)
-            .multilineTextAlignment(viewport == nil ? .leading : .center)
+            .multilineTextAlignment(.center)
             .contentTransition(.identity).foregroundStyle(signal)
             .animation(animate ? Design.phaseMotion : nil, value: phase)
     }
@@ -333,20 +351,29 @@ struct MobilePlayer: View {
         }.multilineTextAlignment(.center).buttonStyle(Press())
     }
 
-    private func actionFace(primary: Bool, progress: CGFloat, spread: CGFloat = 1) -> some View {
+    private func actionFace(primary: Bool, progress: CGFloat, path: PlayerActionPath? = nil) -> some View {
         let label = primary ? session.toggleLabel : session.finishLabel
-        let reveal = min(spread, max(0, (progress - 0.4) / 0.4))
+        let contents: PlayerPart = primary ? .pauseContents : .finishContents
         let icon = TransportIcon(symbol: primary ? session.toggleSymbol : session.finishSymbol, primary: primary)
-        let width = flight?.frame(primary ? .pause : .finish, full: true).map { max(1, $0.width - 47) }
+        let expanded = flight?.frame(primary ? .pause : .finish, full: true)
+        let width = expanded.map { max(1, $0.width - 47) }
+        let reveal: CGFloat
+        if let path, let expanded, let required = flight?.frame(contents, full: true) {
+            reveal = path.reveal(progress, required: required.size, expanded: expanded.width,
+                                 current: primary ? path.pause : path.finish)
+        } else {
+            reveal = progress == 1 ? 1 : 0
+        }
         return HStack(spacing: 7 * reveal) {
             icon.fixedSize()
             if reveal > 0 {
                 ActionLabelReveal(fraction: reveal, finalWidth: width) {
                     Text(label).font(Design.actionLabel).multilineTextAlignment(.center)
                         .scaleEffect(reveal)
-                }.opacity(Double(max(0, (reveal - 0.3) / 0.7)))
+                }.opacity(Double(reveal))
             }
         }
+        .playerPart(contents, full: progress == 1)
         .playerContent()
         .padding(.horizontal, 10 * progress)
         .frame(maxWidth: .infinity, minHeight: Design.mobileTarget, maxHeight: .infinity)
@@ -388,7 +415,7 @@ struct MobilePlayer: View {
                         Image(systemName: "chevron.up").controlSymbol().foregroundStyle(signal)
                             .frame(width: 24, height: Design.mobileTarget).accessibilityHidden(true)
                             .playerPart(.chevron, full: false)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(spacing: 2) {
                             phaseLabel.playerPart(.phase, full: false)
                             title(0).lineLimit(!stacked && typeSize >= .xxxLarge ? 2 : 1).playerPart(.title, full: false)
                             if !store.hideTime {
@@ -402,7 +429,7 @@ struct MobilePlayer: View {
                             if !store.hideTime && !session.countUp {
                                 progressBar.frame(height: 2).playerPart(.progress, full: false)
                             }
-                        }
+                        }.frame(maxWidth: .infinity)
                     }.frame(maxWidth: .infinity, minHeight: Design.mobileTarget, alignment: .leading)
                         .contentShape(Rectangle())
                 }.buttonStyle(Press(scale: 1)).accessibilityHint(Design.expandTimer)
@@ -516,20 +543,24 @@ struct MobilePlayer: View {
         if let surface = flight.rect(.surface) {
             let backdrop = PlayerSurface(style: session.style, opening: p)
             ZStack {
-                backdrop
-                    .frame(width: surface.width, height: surface.height)
-                    .position(x: surface.midX, y: surface.midY)
-                Design.canvas(scheme).opacity(Double(p))
+                // The live compact material yields to an opaque moving surface.
+                // The planner's scrim must never tint the readout.
+                if p == 0 {
+                    backdrop.frame(width: surface.width, height: surface.height)
+                        .position(x: surface.midX, y: surface.midY)
+                } else {
+                    session.style.field(scheme).toward(Design.canvas(scheme), by: p)
+                }
                 movingTitle(flight, path: path)
                 if let rect = flight.rect(.phase) {
-                    place(phaseLabel, in: rect, flight)
+                    place(phaseLabel, in: path?.textFrame(rect, rtl: flight.reading == .rightToLeft) ?? rect, flight)
                 }
                 movingTime(flight, path: path)
                 if let rect = path?.pause ?? flight.rect(.pause) {
-                    place(actionFace(primary: true, progress: p, spread: path?.spread ?? p), in: rect, flight)
+                    place(actionFace(primary: true, progress: p, path: path), in: rect, flight)
                 }
                 if let rect = path?.finish ?? flight.rect(.finish) {
-                    place(actionFace(primary: false, progress: p, spread: path?.spread ?? p), in: rect, flight)
+                    place(actionFace(primary: false, progress: p, path: path), in: rect, flight)
                 }
                 if let rect = flight.rect(.chevron) {
                     place(Image(systemName: "chevron.up").controlSymbol()
