@@ -181,7 +181,7 @@ struct LeaveOffNote: View {
                     let available = viewportHeight - captionHeight - 12
                     let editorHeight = max(min(96, max(80, viewportHeight)), available)
                     ScrollViewReader { reader in
-                        ScrollSheet(spacing: 12, viewportHeight: $viewportHeight) {
+                        ScrollSheet(spacing: 12, viewportHeight: $viewportHeight, allowsScrollingHeader: true) {
                             if inlineHeading { HStack { Spacer(); cancel } }
                             else { header }
                         } footer: {

@@ -12,32 +12,53 @@ final class ResumeNoteUITests: XCTestCase {
         if enlarged { app.launchArguments.append("-enlarged") }
         app.launch()
 
-        func wait(_ message: String, line: UInt = #line, until ready: () -> Bool) {
-            let end = ProcessInfo.processInfo.systemUptime + 10
+        func wait(_ message: String, timeout: TimeInterval = 10, line: UInt = #line, until ready: () -> Bool) {
+            let end = ProcessInfo.processInfo.systemUptime + timeout
             repeat {
                 if ready() { return }
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
             } while ProcessInfo.processInfo.systemUptime < end
             XCTFail(message, line: line)
         }
-        func button(_ name: String) -> XCUIElement {
-            let matches = app.buttons.matching(NSPredicate(format: "label == %@ AND isEnabled == YES", name))
-            var previous: CGRect?
-            wait("Missing \(name)") {
-                let candidate = matches.firstMatch
-                guard candidate.exists, candidate.isHittable else { previous = nil; return false }
-                let frame = candidate.frame
-                defer { previous = frame }
-                return !frame.isEmpty && frame == previous
+        let screen = app.frame
+        func onScreen(_ frame: CGRect) -> Bool {
+            !frame.isEmpty && !frame.isInfinite && frame.midX.isFinite && frame.midY.isFinite && screen.contains(frame)
+        }
+        func settled(_ name: String, roles: [XCUIElement.ElementType], timeout: TimeInterval = 10,
+                     line: UInt = #line) -> XCUIElement {
+            let enabled = NSPredicate(format: "label == %@ AND isEnabled == YES", name)
+            let queries = roles.map { app.descendants(matching: $0).matching(enabled) }
+            var previous: [(XCUIElement.ElementType, CGRect)] = []
+            var target: XCUIElement?
+            wait("Missing \(name)", timeout: timeout, line: line) {
+                let last = previous
+                previous.removeAll()
+                for (role, query) in zip(roles, queries) {
+                    for candidate in query.allElementsBoundByIndex {
+                        // During menu presentation XCTest can fail the test just
+                        // by asking a transient wrapper for its activation point.
+                        let frame = candidate.frame
+                        guard onScreen(frame), candidate.elementType == role else { continue }
+                        previous.append((role, frame))
+                        guard last.contains(where: { $0.0 == role && $0.1 == frame }),
+                              candidate.isHittable else { continue }
+                        target = candidate
+                        return true
+                    }
+                    if !previous.isEmpty { break }
+                }
+                return false
             }
-            return matches.firstMatch
+            return target ?? queries[0].firstMatch
+        }
+        func button(_ name: String, menuItem: Bool = false, line: UInt = #line) -> XCUIElement {
+            settled(name, roles: menuItem ? [.button, .menuItem, .staticText] : [.button],
+                    timeout: menuItem ? 20 : 10, line: line)
         }
         func open(_ action: String) -> XCUIElement {
             button("Timer options").tap()
-            button(action).tap()
-            let note = app.textViews["Resume note"]
-            wait("Missing note editor") { note.exists && note.isHittable }
-            return note
+            button(action, menuItem: true).tap()
+            return settled("Resume note", roles: [.textView])
         }
         func checkActions() {
             let save = button("Save").frame
@@ -58,8 +79,7 @@ final class ResumeNoteUITests: XCTestCase {
         }
 
         let title = "Read report"
-        let entry = app.textFields["Add task"]
-        wait("Missing capture") { entry.exists && entry.isHittable }
+        let entry = settled("Add task", roles: [.textField])
         entry.tap()
         wait("Capture did not take focus") { !app.buttons["Open Today"].exists }
         app.typeText(title)
@@ -91,12 +111,25 @@ final class ResumeNoteUITests: XCTestCase {
         let restart = app.buttons["Start \(title)"]
         wait("The session did not end") { restart.exists && !app.buttons["Timer options"].exists }
         XCTAssertTrue(app.buttons["Complete \(title)"].exists)
-        // At enlarged type the whole saved note appears above the play button.
-        if enlarged && !restart.isHittable {
-            let center = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            center.press(forDuration: 0.05, thenDragTo: center.withOffset(CGVector(dx: 0, dy: -155)))
+        // The notice temporarily covers the list and changes its scroll range.
+        // Start each drag inside the list, clear of both floating controls.
+        let notice = app.staticTexts["Session ended. Task left open."]
+        let capture = app.otherElements["capture.entry"]
+        wait("Plan did not settle after ending focus") { capture.exists && !notice.exists }
+        for _ in 0..<4 {
+            let bottom = capture.frame.minY
+            let frame = restart.frame
+            let overflow = frame.maxY - bottom
+            // Let button() check hittability once scrolling has settled.
+            if overflow <= 1 && onScreen(frame) { break }
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+                .withOffset(CGVector(dx: 0, dy: bottom - app.frame.minY - 24))
+            let distance = min(200, max(80, overflow + 16))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -distance)))
         }
-        button("Start \(title)").tap()
+        let play = button("Start \(title)")
+        XCTAssertLessThanOrEqual(play.frame.maxY, capture.frame.minY + 1)
+        play.tap()
         _ = button("Back to plan")
         XCTAssertEqual(open("Edit resume note").value as? String, revised)
     }
