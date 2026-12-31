@@ -131,6 +131,9 @@ def quick(name):
     type_title("Hh")
     snap(name+"-typed")
     tap("Save task")
+    if name=="large":
+        shell("input","swipe",320,870,320,290,380)
+        time.sleep(.75)
     find("Complete Hh")
     snap(name+"-saved")
 
