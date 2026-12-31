@@ -197,8 +197,16 @@ struct TaskSeparator: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
 
+    private var color: Color {
+        #if os(iOS)
+        Design.divider(scheme)
+        #else
+        Design.taskSeparator(scheme)
+        #endif
+    }
+
     var body: some View {
-        Rectangle().fill(Design.taskSeparator(scheme), style: FillStyle(antialiased: false))
+        Rectangle().fill(color, style: FillStyle(antialiased: false))
             .frame(height: 1 / displayScale)
             .padding(.leading, titleInset).padding(.trailing, Design.groupInset)
             .offset(y: gap / 2)
