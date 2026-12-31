@@ -1182,7 +1182,11 @@ def long_agenda():
                     clear = end.crop((left, y1 - dy, right, y2 - dy)).convert("L")
                     low, high = clear.getextrema()
                     assert high - low > 100, (name, low, high)
-                    assert ImageChops.difference(gap, clear).getextrema()[1] <= 2, name
+                    # Text rasterization can round edge coverage differently
+                    # at a new scroll position. A tint would shift the whole crop.
+                    delta = ImageChops.difference(gap, clear)
+                    error = sum(i * n for i, n in enumerate(delta.histogram()))
+                    assert delta.getextrema()[1] <= 6 and error < gap.width * gap.height, (name, delta.getextrema())
                     # The last 15dp after the tab hit target are dock padding
                     # and a clear gap. Only the actual system inset fades.
                     start = dock[3] + round(15 * dp)
