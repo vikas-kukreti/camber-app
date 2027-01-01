@@ -1,8 +1,8 @@
-# Camber 0.10.43 · cross-platform design checklist
+# Camber cross-platform design checklist
 
 ## P0 · Safe actions and accessibility
 
-- [x] Keep phone footer gaps clear, clip live blur to each control and fade to canvas through the system inset. Check the opaque fallback.
+- [x] Keep phone footer gaps transparent, clip live blur to each control and fade to canvas only through the bottom system inset. Check the opaque fallback. Keep the header free of gradients.
 - [x] Show safe Android Recents previews and defer update prompts during focus, date selection and editing.
 - [x] Prioritize Pause and Resume in Windows compact and expanded timers. Keep Finish task and End session distinct.
 - [x] Offer Move to today with immediate Undo on every client. Preserve dates, repeat details and history, and protect intervening edits.
@@ -18,14 +18,14 @@
 - [x] On phones, show completed rows after the last task and retain Pip and All done when history is toggled.
 - [x] Identify projected repeat previews in Upcoming.
 - [x] Make capture destinations explicit, including tomorrow on populated Upcoming. Preserve per-destination drafts.
-- [x] Keep Today on the local date. Open Upcoming as a grouped list and show the calendar on request. Preserve the selection, capture destination and draft when paging. Review new past-dated tasks before saving.
+- [x] Keep Today on the local date. Open Upcoming on tomorrow’s week on phones and as a grouped list on desktop. Preserve the selection, capture destination and draft when paging. Review new past-dated tasks before saving.
 - [x] Keep active timers available in Progress and remove idle capture there. Test return from Open day and search results.
 
 ## P2 · Polish
 
 - [x] Align heading, task and metadata hierarchy and accommodate enlarged text.
 - [x] Keep tab selections legible through reversible swipes, direct jumps and reduced motion.
-- [x] Separate transparent task rows with faint inset lines, keeping existing gaps and quiet play controls. Keep Up next solid and show duration in its caption.
+- [x] Separate Android task fills with a narrow canvas gap alone. Keep faint inset lines for iPhone and desktop. Keep Up next solid and show duration in its caption.
 - [x] Keep moving content legible under the fixed phone controls with backdrop filtering and opaque fallbacks.
 
 ## Release gate
