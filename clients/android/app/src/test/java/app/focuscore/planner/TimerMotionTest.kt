@@ -226,8 +226,8 @@ class TimerMotionTest {
                 val rail = ink("session-rail")
                 assertTrue("phase $phase, title $caption, clock $digits, rail $rail at $percent%",
                     phase.bottom < caption.top && caption.bottom < digits.top && digits.bottom < rail.top)
-                for (part in listOf(phase, caption, digits)) {
-                    assertEquals("$part and $rail at $percent%", rail.exactCenterX(), part.exactCenterX(), host.dp(4).toFloat())
+                for ((key, part) in listOf("session-phase" to phase, "session-caption" to caption, "session-clock" to digits)) {
+                    assertLineTravel(player, panel, key, part, host.dp(4).toFloat())
                 }
                 assertTrue("title lost full ink at $percent%", (caption.top until caption.bottom).any { y ->
                     (caption.left until caption.right).any { x -> pixels[y * width + x] == host.ink }
@@ -247,19 +247,36 @@ class TimerMotionTest {
         }
     }
 
-    private fun changedPixels(pixels: IntArray, base: IntArray, width: Int): Rect {
+    private fun changedPixels(pixels: IntArray, base: IntArray, width: Int, area: Rect? = null): Rect {
         val rect = Rect()
         for (i in pixels.indices) if (base[i] != pixels[i]) {
             val x = i % width
             val y = i / width
-            rect.union(x, y, x + 1, y + 1)
+            if (area == null || area.contains(x, y)) rect.union(x, y, x + 1, y + 1)
         }
         return rect
     }
 
+    private fun assertLineTravel(player: TimerHandle, panel: TimerPanel, key: String, ink: Rect, tolerance: Float) {
+        val line = player.findViewWithTag<TextView>(key)
+        val compact = Rect(0, 0, line.width, line.height)
+        player.offsetDescendantRectToMyCoords(line, compact)
+        val half = line.layout.getLineWidth(0) * .5f
+        val start = if (line.layoutDirection == View.LAYOUT_DIRECTION_RTL) compact.right - half else compact.left + half
+        val end = panel.width * .5f
+        assertEquals("$key at ${panel.opening}: $ink", start + (end - start) * panel.opening,
+            ink.exactCenterX(), tolerance)
+    }
+
     @Test @Config(qualifiers = "w360dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortTaskHasOneReadoutAxisOnLiftAndReturnEvenWithHiddenTime() {
+    fun shortTaskTravelsFromStartToCenterEvenWithHiddenTime() = checkReadout(View.LAYOUT_DIRECTION_LTR)
+
+    @Test @Config(qualifiers = "ldrtl-w360dp-h780dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun rtlReadoutMirrorsThePathAndKeepsDigitsInOrder() = checkReadout(View.LAYOUT_DIRECTION_RTL)
+
+    private fun checkReadout(direction: Int) {
         val controller = Robolectric.buildActivity(Agenda::class.java).setup()
         val host = controller.get()
         val task = JSONObject().put("id", "a").put("title", "DSA")
@@ -275,6 +292,8 @@ class TimerMotionTest {
                 host.focusPrefs.edit().putBoolean(hideFocusDigits, hidden).apply()
                 val player = TimerHandle(host, {}, { _, _ -> })
                 val panel = TimerPanel(host, player).apply { setBackgroundColor(host.paper) }
+                player.layoutDirection = direction
+                panel.layoutDirection = direction
                 player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
                 player.measure(exact(360), View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
                 player.layout(0, 0, 360, player.measuredHeight)
@@ -287,8 +306,12 @@ class TimerMotionTest {
                 if (hidden) {
                     assertNull(panel.findViewWithTag<View>("session-clock"))
                     assertNull(panel.findViewWithTag<View>("session-rail"))
-                } else parts.addAll(listOf("session-clock", "session-rail"))
+                } else {
+                    assertEquals(View.TEXT_DIRECTION_LTR, player.findViewWithTag<SessionClock>("session-clock").textDirection)
+                    parts.addAll(listOf("session-clock", "session-rail"))
+                }
                 fun draw(output: IntArray) {
+                    bitmap.eraseColor(Color.TRANSPARENT)
                     panel.draw(canvas)
                     bitmap.getPixels(output, 0, 360, 0, 0, 360, 780)
                 }
@@ -308,12 +331,14 @@ class TimerMotionTest {
                 val required = toggle.glyph.width + toggle.caption.width +
                     (toggle.caption.layoutParams as LinearLayout.LayoutParams).marginStart +
                     toggle.paddingLeft + toggle.paddingRight
-                val samples = listOf(.03f, .12f, .25f, .36f, .4f, .5f, .62f, .7f, .75f, .88f, .96f, .99f)
-                for (p in samples + samples.reversed()) {
+                val samples = listOf(0f, .001f, .03f, .06f, .12f, .25f, .36f, .4f, .5f, .62f, .7f, .75f, .88f, .96f, .99f, 1f)
+                for (p in samples + samples.dropLast(1).reversed()) {
                     panel.place(p)
                     draw(pixels)
-                    assertTrue("phase tint at $p", Color.green(pixels[0]) > Color.red(pixels[0]))
+                    if (host.dark && p > 0f && p < 1f)
+                        assertTrue("phase tint at $p", Color.green(pixels[0]) > Color.red(pixels[0]))
                     for ((button, full) in verbs) {
+                        if (p == 0f || p == 1f) continue
                         val ink = verb(button)
                         val name = "${button.caption.text} at $p: $ink vs $full"
                         if (p >= if (button === toggle) .62f else .75f) assertFalse(name, ink.isEmpty)
@@ -322,18 +347,27 @@ class TimerMotionTest {
                         assertEquals(name, full.height().toFloat(), ink.height().toFloat(), 2f)
                     }
                     val frames = parts.map { part ->
-                        val view = panel.findViewWithTag<View>(part)
+                        val root = if (p == 0f) player else panel
+                        val view = root.findViewWithTag<View>(part)
+                        // At rest native sibling display lists can refresh too.
+                        // Only measure this line's ink inside its own slot.
+                        val slot = if (p == 0f || p == 1f) Rect(0, 0, view.width, view.height).also {
+                            root.offsetDescendantRectToMyCoords(view, it)
+                        } else null
                         view.alpha = 0f
                         draw(base)
                         view.alpha = 1f
-                        changedPixels(pixels, base, 360).also { assertFalse("$part at $p", it.isEmpty) }
+                        changedPixels(pixels, base, 360, slot).also {
+                            assertFalse("$part at $p", it.isEmpty)
+                            if (part != "session-rail") assertLineTravel(player, panel, part, it, 3f)
+                        }
                     }
                     val info = "hidden=$hidden at $p: $frames"
                     for ((a, b) in frames.zipWithNext()) {
                         assertTrue(info, a.bottom < b.top)
-                        assertEquals(info, a.exactCenterX(), b.exactCenterX(), 3f)
                     }
                     assertEquals(info, path.getOrPut(p) { frames }, frames)
+                    if (p == 0f || p == 1f) continue
                     toggle.glyph.imageAlpha = 0
                     toggle.caption.alpha = 0f
                     draw(base)
@@ -355,6 +389,79 @@ class TimerMotionTest {
             }
         } finally {
             host.focusPrefs.edit().remove(hideFocusDigits).apply()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test @Config(qualifiers = "w360dp-h780dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun rewrappedTitleKeepsBothLinesInsideTheMovingCard() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val image = Bitmap.createBitmap(360, 780, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        val pixels = IntArray(360 * 780)
+        val base = IntArray(pixels.size)
+        fun exact(n: Int) = View.MeasureSpec.makeMeasureSpec(n, View.MeasureSpec.EXACTLY)
+        try {
+            // The short suffix wraps on the card. In fullscreen the second
+            // line instead contains a wide phrase from the next paragraph.
+            val title = "Review the draft now\nWrite the conclusion"
+            val task = JSONObject().put("id", "a").put("title", title)
+            session.put("task", "a").put("title", title).put("pause", now)
+            state.getJSONArray("tasks").put(task)
+            for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
+                val player = TimerHandle(host, {}, { _, _ -> }).apply { layoutDirection = direction }
+                val panel = TimerPanel(host, player).apply {
+                    layoutDirection = direction
+                    setBackgroundColor(host.paper)
+                }
+                player.addView(host.currentTask(task, session, SessionClock(host, state, session), {}, {}, {}))
+                player.measure(exact(360), View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.AT_MOST))
+                player.layout(0, 0, 360, player.measuredHeight)
+                panel.addView(host.focusScreen(state, session, title) {})
+                panel.measure(exact(360), exact(780))
+                panel.layout(0, 0, 360, 780)
+                val compact = player.findViewWithTag<TextView>("session-caption")
+                val expanded = panel.findViewWithTag<TextView>("session-caption")
+                assertEquals(2, compact.lineCount)
+                assertEquals(2, expanded.lineCount)
+                assertTrue(compact.layout.getLineWidth(1) < expanded.layout.getLineWidth(1) * .4f)
+                fun draw(output: IntArray) {
+                    image.eraseColor(Color.TRANSPARENT)
+                    panel.draw(canvas)
+                    image.getPixels(output, 0, 360, 0, 0, 360, 780)
+                }
+                val path = mutableMapOf<Float, Rect>()
+                val samples = listOf(0f, .001f, .03f, .12f, .20f, .25f, .35f, .5f, .99f, 1f)
+                for (p in samples + samples.reversed()) {
+                    panel.place(p)
+                    draw(pixels)
+                    compact.alpha = 0f
+                    expanded.alpha = 0f
+                    draw(base)
+                    compact.alpha = 1f
+                    expanded.alpha = 1f
+                    val ink = changedPixels(pixels, base, 360)
+                    val info = "direction=$direction p=$p: $ink"
+                    assertTrue(info, ink.left >= 17 && ink.right <= 343 && ink.height() > compact.lineHeight)
+                    if (p == .001f) {
+                        val start = path.getValue(0f)
+                        assertEquals(info, start.left.toFloat(), ink.left.toFloat(), 1f)
+                        assertEquals(info, start.right.toFloat(), ink.right.toFloat(), 1f)
+                    }
+                    assertEquals(info, path.getOrPut(p) { ink }, ink)
+                }
+                // A text update can invalidate the layout between gesture frames.
+                panel.place(.5f)
+                expanded.text = ""
+                draw(pixels)
+                expanded.text = title
+                expanded.textSize += 1f
+                assertNull(expanded.layout)
+                draw(pixels)
+            }
+        } finally {
             controller.pause().stop().destroy()
         }
     }
@@ -479,9 +586,8 @@ class TimerMotionTest {
             edge(start.bottom, end.bottom, track.bottom)
             assertFalse("phase and digits overlap: $ink", Rect.intersects(label, reading))
             assertTrue("vertical gap: $ink", label.bottom + host.dp(4) <= reading.top)
-            for (part in listOf(label, reading)) {
-                assertEquals(ink, track.exactCenterX(), part.exactCenterX(), host.dp(4).toFloat())
-            }
+            assertLineTravel(player, panel, "session-phase", label, host.dp(4).toFloat())
+            assertLineTravel(player, panel, "session-clock", reading, host.dp(4).toFloat())
             assertTrue("text hits progress: $ink", maxOf(label.bottom, reading.bottom) < track.top)
         }
         try {

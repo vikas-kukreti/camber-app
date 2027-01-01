@@ -154,7 +154,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
             widened = turn + .75f * (1f - turn)
             spread = smooth((opening - turn) / (widened - turn))
             // In landscape both columns stay beside one another. In portrait
-            // the whole readout shares one axis, even with time hidden.
+            // wait for the controls to clear before widening the track.
             readout = when {
                 room <= 0 -> spread
                 start >= 0 -> opening
@@ -285,8 +285,16 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 canvas.part(target, cx - target.width * .5f, cy - target.height * .5f, 1f, 1f, target.alpha)
                 continue
             }
+            val compact = source.layout ?: continue
+            val expanded = target.layout ?: continue
+            if (compact.lineCount == 0 || expanded.lineCount == 0 || source.text.isEmpty() || target.text.isEmpty()) continue
             val growth = if (target is SessionClock) p * smooth(range(0f, .52f)) else p
             val size = mix(source.textSize, target.textSize, growth)
+            // The views fill the column, but the compact lines start at its
+            // leading edge. Follow each rendered line, including in RTL.
+            fun TextView.lineCenter(line: Int): Float = compoundPaddingLeft +
+                (layout.getLineLeft(line) + layout.getLineRight(line)) * .5f
+            fun lineX(line: Int) = mix(dx + a.left + source.lineCenter(line), b.exactCenterX())
             fun singleLine(text: CharSequence, opacity: Float, bold: Float) {
                 if (opacity <= 0f) return
                 // Draw one run. Blending the compact and expanded layouts
@@ -302,7 +310,7 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                     lettering.strokeWidth = size * .04f * bold
                 }
                 val baseline = mix((a.top + source.baseline).toFloat(), (b.top + target.baseline).toFloat())
-                canvas.drawText(text, 0, text.length, cx, baseline, lettering)
+                canvas.drawText(text, 0, text.length, lineX(0), baseline, lettering)
             }
             if (target is SessionClock) {
                 // One live reading throughout. The preparation clock may use a
@@ -316,15 +324,36 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 }
                 continue
             }
+            val rewrap = compact.lineCount != expanded.lineCount || (0 until compact.lineCount).any {
+                compact.getLineEnd(it) != expanded.getLineEnd(it) ||
+                    compact.getEllipsisCount(it) != expanded.getEllipsisCount(it)
+            }
             fun draw(view: TextView, alpha: Float) {
                 if (alpha <= 0f) return
                 val scale = size / view.textSize
-                canvas.part(view, cx - view.width * .5f * scale, cy - view.height * .5f * scale,
-                    scale, scale, alpha * view.alpha)
+                val top = cy - view.height * .5f * scale
+                val y = top + view.totalPaddingTop * scale
+                for (line in 0 until view.lineCount) {
+                    val center = if (rewrap && view === target) {
+                        // A new line may be much wider than the one it replaces.
+                        // Project its own width back to the compact start edge.
+                        val half = (expanded.getLineRight(line) - expanded.getLineLeft(line)) *
+                            .5f * source.textSize / target.textSize
+                        val start = if (source.layoutDirection == LAYOUT_DIRECTION_RTL) a.right - half else a.left + half
+                        mix(dx + start, b.exactCenterX())
+                    } else lineX(line)
+                    val save = canvas.save()
+                    canvas.clipRect(0f, y + view.layout.getLineTop(line) * scale,
+                        width.toFloat(), y + view.layout.getLineBottom(line) * scale)
+                    canvas.part(view, center - view.lineCenter(line) * scale, top,
+                        scale, scale, alpha * view.alpha)
+                    canvas.restoreToCount(save)
+                }
             }
-            val rewrap = source.lineCount > 1 || target.lineCount > 1 || source.layout?.getEllipsisCount(0) != 0
             if (rewrap && p < .17f) draw(source, 1f - range(.02f, .15f))
             else if (rewrap) draw(target, range(.17f, .16f))
+            else if (expanded.lineCount > 1 || expanded.getEllipsisCount(0) != 0 ||
+                expanded.isRtlCharAt(0)) draw(target, 1f)
             else singleLine(target.text, target.alpha, 1f - range(.02f, .20f))
         }
         if (p > .55f) {
