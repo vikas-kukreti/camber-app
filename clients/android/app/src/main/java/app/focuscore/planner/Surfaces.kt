@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.Dialog
+import android.app.UiModeManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -13,7 +14,9 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
+import android.provider.Settings
 import android.view.*
+import android.view.accessibility.AccessibilityManager
 import android.widget.*
 import java.time.LocalDate
 
@@ -97,6 +100,14 @@ abstract class Surfaces : Activity() {
     val edge by lazy { Design.edge(dark) }
     val secondary by lazy { Design.selection(dark) }
     val accent by lazy { Design.focusSignal(dark) }
+    // Mix in sRGB once so the outline stays opaque over moving rows and blur.
+    // Mint needs less weight than forest green to clear 3:1 on the controls.
+    internal val focusBorder by lazy {
+        val weight = if (dark) 65 else 75
+        fun channel(signal: Int, canvas: Int) = (signal * weight + canvas * (100 - weight) + 50) / 100
+        Color.rgb(channel(Color.red(accent), Color.red(paper)), channel(Color.green(accent), Color.green(paper)),
+            channel(Color.blue(accent), Color.blue(paper)))
+    }
     val actionFill by lazy { Design.actionFill(dark) }
     val danger by lazy { Design.danger(dark) }
     val compactHeight get() = resources.configuration.screenHeightDp < 480
@@ -273,12 +284,34 @@ abstract class Surfaces : Activity() {
         }
     }
 
+    internal fun increasedContrast(): Boolean {
+        if (Build.VERSION.SDK_INT >= 34 && getSystemService(UiModeManager::class.java).contrast > 0f) return true
+        if (Build.VERSION.SDK_INT >= 36) return getSystemService(AccessibilityManager::class.java).isHighContrastTextEnabled
+        // Until API 36 there was no public AccessibilityManager getter.
+        return try {
+            Settings.Secure.getInt(contentResolver, "high_text_contrast_enabled", 0) != 0
+        } catch (_: SecurityException) {
+            true
+        }
+    }
+
+    internal fun focusShape(fill: Int, radius: Int, tint: Int = accent, stateful: Boolean = false) =
+        shape(fill, radius).apply {
+            // Keep the contrasting inner rings on solid actions and in increased contrast.
+            val quiet = tint == accent && !increasedContrast()
+            val width = dp(if (quiet) 1 else 2)
+            val color = if (quiet) focusBorder else tint
+            if (stateful) setStroke(width, ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()), intArrayOf(color, Color.TRANSPARENT)))
+            else setStroke(width, color)
+        }
+
     // Compact buttons inset the painted face within the full hit target.
     // Leave a band of that face on both sides of the contrasting stroke.
     fun focusOutline(color: Int, radius: Int, inset: Int = 3, face: InsetDrawable? = null): InsetDrawable {
         val edges = Rect()
         face?.getPadding(edges)
-        val outline = shape(Color.TRANSPARENT, radius - inset).apply { setStroke(dp(2), color) }
+        val outline = focusShape(Color.TRANSPARENT, radius - inset, color)
         val gap = dp(inset)
         return InsetDrawable(outline, edges.left + gap, edges.top + gap, edges.right + gap, edges.bottom + gap)
     }
@@ -293,11 +326,6 @@ abstract class Surfaces : Activity() {
         }
     }
 
-    private val keyboardStroke by lazy {
-        ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-            intArrayOf(accent, Color.TRANSPARENT))
-    }
-
     internal fun CheckBox.checkFocus() {
         // Keep the native check and its animation. Frame its leading square,
         // independent of label wrapping, layout direction and checked state.
@@ -308,9 +336,8 @@ abstract class Surfaces : Activity() {
         val side = buttonDrawable?.intrinsicWidth?.takeIf { it > 0 } ?: dp(32)
         val gap = dp(2)
         foregroundGravity = Gravity.START or Gravity.CENTER_VERTICAL
-        foreground = InsetDrawable(shape(Color.TRANSPARENT, 7).apply {
+        foreground = InsetDrawable(focusShape(Color.TRANSPARENT, 7, stateful = true).apply {
             setSize(side - 2 * gap, side - 2 * gap)
-            setStroke(dp(2), keyboardStroke)
         }, gap)
     }
 
@@ -376,7 +403,7 @@ abstract class Surfaces : Activity() {
             isSoundEffectsEnabled = false
             // ListView moves its selector with the keyboard cursor, separately
             // from the radio button for the committed choice.
-            selector = shape(secondary, 12).apply { setStroke(dp(2), keyboardStroke) }
+            selector = focusShape(secondary, 12, stateful = true)
             dialogEdges()
         }
         dialog.findViewById<TextView>(android.R.id.message)?.apply {

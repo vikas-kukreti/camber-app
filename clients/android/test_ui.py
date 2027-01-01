@@ -1436,6 +1436,15 @@ def check_capture_submit():
     capture("quick-capture")
     with Image.open(out / "quick-capture.png") as image:
         button = image.crop(save).convert("RGB")
+        # The focused entry spans the full height of the submit target. Check
+        # the straight edges away from its rounded ends and from the caret.
+        x = (field[0] + field[2]) // 2
+        stroke = int(scale + .5)
+        border = (77, 133, 108)
+        for d in range(stroke + 1):
+            for y in (save[1] + d, save[3] - 1 - d):
+                color = image.getpixel((x, y))[:3]
+                assert (color == border) == (d < stroke), (x, y, color, stroke)
     w, h = button.size
     assert min(w, h) >= round(48 * scale), (save, scale)
     # Sample the green disk at the cardinal points, outside the white arrow.

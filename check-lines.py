@@ -210,9 +210,81 @@ def previews():
     time.sleep(.4)
     snap("preview-touch")
     revealed("System Design",False)
+    time.sleep(2.8)
+    snap('flash-finished-'+shell('cmd','uimode','night').split()[-1])
     shell("input","keyevent","BACK")
     find(label,role="android.widget.Button")
     snap('preview-back')
+    seed(True,True)
+    tap("Open Upcoming")
+    find("Complete Schedule a demo")
+    find(".*System Design.*Daily preview.*")
+    snap("mixed-previews")
+
+def dark_previews():
+    seed(stretch=True)
+    find('Open Today',max_bottom=1500)
+    snap("dark-preview-before")
+    assert not u.device(description="Complete System Design").exists
+    tap("Open Upcoming")
+    label=".*DSA.*Daily preview.*"
+    box=find(label,role="android.widget.Button")
+    snap("dark-preview-unfocused")
+    tree=ET.fromstring(u.device.dump_hierarchy())
+    for task in ['DSA','System Design']:
+        entries=[v for v in tree.iter("node") if re.fullmatch(".*"+task+".*Daily preview.*",v.get("content-desc",""))]
+        assert len(entries)==1 and entries[0].get("clickable")=="true" and entries[0].get("focusable")=="true",task
+        assert not any(v.get("focusable")=="true" or v.get("clickable")=="true" for v in entries[0] if v.get("package")==package)
+    # Touch the physical gap where the next Later row is occluded.
+    add=find("Add to tomorrow")
+    dock=find("Open Today")
+    shell("input","tap",300,add[3]+6)
+    time.sleep(.5)
+    assert box==find(label)
+    snap("dark-preview-gap-tap")
+    for i in range(36):
+        shell("input","keyevent","TAB")
+        tree=ET.fromstring(u.device.dump_hierarchy())
+        current=next((v for v in tree.iter('node') if v.get('focused')=='true'),None)
+        if current is None:continue
+        print("Focus",current.get('content-desc'),current.get('text'),flush=True)
+        if re.fullmatch(label,current.get('content-desc','')):break
+    else:raise AssertionError('Did not reach DSA with Tab')
+    snap('dark-preview-keyboard')
+    shell("input","keyevent","ENTER")
+    find("Complete DSA")
+    # Await the destination's keyboard focus after the outgoing pane leaves.
+    find('.*',role='android.widget.Button',focused=True)
+    time.sleep(.35)
+    snap("dark-preview-activated")
+    def revealed(task,keyboard):
+        tree=ET.fromstring(u.device.dump_hierarchy())
+        target=next(v for v in tree.iter("node") if v.get('class')=='android.widget.Button' and
+            any(n.get('text')==task for n in v.iter('node')))
+        print("revealed",task,target.get("bounds"),target.get("focused"),flush=True)
+        if keyboard:assert target.get("focused")=="true"
+        left,top,right,bottom=find("Complete "+task)
+        assert top>find("Search open tasks")[3] and bottom<find("Add task")[1]
+        y=find(task,("text",))
+        assert y[1]>find("Search open tasks")[3] and y[3]<find("Add task")[1]
+    revealed("DSA",True)
+    shell("input","keyevent","ENTER")
+    find("DSA",role="android.widget.EditText")
+    snap('dark-preview-keyboard-editor')
+    tap('Cancel')
+    find("Complete DSA")
+    time.sleep(.3)
+    tap("Open Upcoming")
+    tap(".*System Design.*Daily preview.*")
+    find("Complete System Design")
+    time.sleep(.4)
+    snap("dark-preview-touch")
+    revealed("System Design",False)
+    time.sleep(2.8)
+    snap('flash-finished-'+shell('cmd','uimode','night').split()[-1])
+    shell("input","keyevent","BACK")
+    find(label,role="android.widget.Button")
+    snap('dark-preview-back')
     seed(True,True)
     tap("Open Upcoming")
     find("Complete Schedule a demo")
@@ -286,6 +358,8 @@ def main():
         find("Switch focus to DSA")
         snap(name+"-switched")
     previews()
+    shell('cmd','uimode','night','yes')
+    dark_previews()
     size(640,1420,2)
     shell("cmd","uimode","night","yes")
     populate()

@@ -251,6 +251,8 @@ internal fun Surfaces.bindTaskPlay(
     val dx = dp((targetWidth - face) / 2)
     val dy = dp((targetHeight - face) / 2)
     play.background = InsetDrawable(oval, dx, dy, dx, dy)
+    // Rebind after the face changes so a focused cached button keeps the right inset.
+    play.buttonFocus(if (primary) tint else accent)
     play.scaleType = ImageView.ScaleType.FIT_CENTER
     val glyph = if (large && !dense) 24 else 20
     play.pad((targetWidth - glyph) / 2, (targetHeight - glyph) / 2)

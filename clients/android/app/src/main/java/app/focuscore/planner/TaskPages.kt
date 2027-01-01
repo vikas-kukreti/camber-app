@@ -141,7 +141,7 @@ internal fun Agenda.quickDuration(
         background = null
         pad(0, 2)
         setOnFocusChangeListener { _, focused ->
-            background = if (focused) shape(paper, Design.fieldRadius, accent) else null
+            background = if (focused) focusShape(paper, Design.fieldRadius) else null
         }
     }
     val validation = validationFor(input).apply {
