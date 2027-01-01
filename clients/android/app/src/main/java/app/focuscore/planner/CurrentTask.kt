@@ -161,12 +161,12 @@ internal fun Agenda.compactPlayer(
     val status = session.phaseLabel(clock.hideDigits)
     val phase = label(status, Design.metadata, tint).apply {
         tag = "session-phase"
-        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         if (phaseChanged) accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
     val caption = label(title, Design.taskTitle).apply {
         tag = "session-caption"
-        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         contentDescription = "$status · $title"
         maxLines = if (compactHeight) 1 else 2
         ellipsize = TextUtils.TruncateAt.END
@@ -195,8 +195,8 @@ internal fun Agenda.compactPlayer(
                     AccessibilityNodeInfo.AccessibilityAction.ACTION_CONTEXT_CLICK.id, resumeNoteLabel(note.isNotBlank())))
             }
         }
-        // Keep the readout in the same order around a single axis at both ends.
-        // A change in the phase's width can no longer move the clock or title.
+        // Follow the track's start edge even when a line's text direction
+        // differs from the card's (in particular, the LTR clock in RTL).
         clipChildren = false
         add(phase)
         add(caption, gap = lineGap)
@@ -205,12 +205,14 @@ internal fun Agenda.compactPlayer(
             addView(clock, LinearLayout.LayoutParams(0, 0))
         } else {
             clock.textDirection = View.TEXT_DIRECTION_LTR
+            clock.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             clock.textSize = (if (compactHeight) Design.summaryTitle else Design.mobileClock).toFloat()
             clock.paint.isFakeBoldText = true
             add(clock, gap = lineGap)
         }
         if (!compactHeight && contextLine.isNotBlank()) add(label(contextLine, Design.metadata, muted).apply {
             tag = "session-context"
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             maxLines = if (note.isNotBlank()) 2 else 1
             ellipsize = TextUtils.TruncateAt.END
             if (note.isNotBlank()) {
