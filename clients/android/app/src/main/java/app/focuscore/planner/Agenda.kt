@@ -174,7 +174,6 @@ class Agenda : Surfaces() {
         // A new list can be taller than its predecessor. ScrollView clamps to
         // the old height until the next layout, including after rotation.
         var pendingScroll: Int? = scrollPositions.getInt(destination.name)
-        var pendingReveal: (() -> Unit)? = null
         val position get() = pendingScroll ?: scroll.scrollY
 
         init {
@@ -182,11 +181,6 @@ class Agenda : Surfaces() {
                 pendingScroll?.let {
                     pendingScroll = null
                     scroll.scrollTo(0, it)
-                }
-                // Reveal only after the new rows and both overlay insets have been laid out.
-                pendingReveal?.let {
-                    pendingReveal = null
-                    if (destination == tab) it()
                 }
             }
         }
@@ -733,6 +727,7 @@ class Agenda : Surfaces() {
     override fun onUserInteraction() {
         super.onUserInteraction()
         interaction++
+        clearHighlight?.invoke()
         scheduleUpdate()
     }
 
@@ -1104,7 +1099,7 @@ class Agenda : Surfaces() {
         if (expanded) captureThought(initial) else edit(initialName = initial)
     }
 
-    private fun revealTask(task: JSONObject): View? {
+    private fun revealTask(task: JSONObject) {
         val source = location()
         val day = task.getString("day")
         if (day.isEmpty()) {
@@ -1121,25 +1116,17 @@ class Agenda : Surfaces() {
         val id = task.getString("id")
         // The running task lives in the player instead of the agenda.
         val row = plan.current.day.list.findViewWithTag<ViewGroup>(id)
-            ?: plan.player.findViewWithTag<ViewGroup>(id) ?: return null
+            ?: plan.player.findViewWithTag<ViewGroup>(id) ?: return
         val body = row.findViewWithTag<View>(TimerAction.Expand) ?: row.getChildAt(1)
         highlight(row, body)
-        return body
     }
 
     private fun findTask(saved: Bundle? = null) {
-        var destination: View? = null
-        val page = TaskSearch(this, saved, addLabel(tab)) { task ->
-            destination = revealTask(task)
-        }
+        val page = TaskSearch(this, saved, addLabel(tab), ::revealTask)
         search = page
         page.onClosed = {
             if (search === page) search = null
             page.newTaskName?.let { edit(initialName = it) }
-            // The plan only accepts focus once its page is visible again.
-            destination?.let { body ->
-                if (!body.isInTouchMode) body.requestFocus()
-            }
         }
         page.show()
     }
@@ -1148,21 +1135,43 @@ class Agenda : Surfaces() {
 
     private fun highlight(row: View, body: View? = null) {
         val pane = plan.current
-        pane.pendingReveal = reveal@{
-            if (!row.isAttachedToWindow || expanded) return@reveal
-            row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
-            if (currentPage == null && !row.isInTouchMode) body?.requestFocus()
-            clearHighlight?.invoke()
-            val outline = focusOutline(accent, Design.cardRadius)
-            row.foreground = outline
-            val clear: () -> Unit = { if (row.foreground === outline) row.foreground = null }
-            clearHighlight = clear
-            row.postDelayed({
-                clear()
-                if (clearHighlight === clear) clearHighlight = null
-            }, 2500)
-        }
+        val started = interaction
+        val observer = plan.root.viewTreeObserver
+        observer.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            private var scrolled = false
+
+            override fun onPreDraw(): Boolean {
+                if (started != interaction || pane !== plan.current || !row.isAttachedToWindow || expanded ||
+                    currentPage != null && currentPage !== search) {
+                    observer.removeOnPreDrawListener(this)
+                    return true
+                }
+                // Scroll with the final insets before the first visible frame. Focus must
+                // wait for ancestor layout, the outgoing pane and any search sheet.
+                if (!scrolled) {
+                    row.requestRectangleOnScreen(android.graphics.Rect(0, 0, row.width, row.height), true)
+                    scrolled = true
+                }
+                if (plan.pager.childCount > 1 || currentPage != null) return true
+                observer.removeOnPreDrawListener(this)
+                clearHighlight?.invoke()
+                if (!row.isInTouchMode && body?.requestFocus() == true) return true
+                if (!row.hasFocus()) flashRow(row)
+                return true
+            }
+        })
         pane.scroll.requestLayout()
+    }
+
+    private fun flashRow(row: View) {
+        val outline = focusOutline(accent, Design.cardRadius)
+        row.foreground = outline
+        val clear: () -> Unit = {
+            if (row.foreground === outline) row.foreground = null
+            clearHighlight = null
+        }
+        clearHighlight = clear
+        row.postDelayed({ if (clearHighlight === clear) clear() }, 2500)
     }
 
     private fun searchButton() = iconButton(R.drawable.search, Design.searchTasks) {
@@ -2089,7 +2098,7 @@ class Agenda : Surfaces() {
                 resume?.setTextColor(if (primary) detail else muted)
                 completion?.ring?.setTint(if (primary) detail else muted)
                 completion?.buttonFocus(outline)
-                (title.parent as View).buttonFocus(outline, 12)
+                (title.parent as View).buttonFocus(outline, radius = 8, inset = 0)
                 play.buttonFocus(outline)
             }
             val minutes = when (mode) {
@@ -2185,7 +2194,6 @@ class Agenda : Surfaces() {
                     if (work != null && metadata == null) add(work, gap = 4)
                 },
                 1f,
-                gap = 4,
             )
             if (preview) {
                 square(disclosure().apply { scaleType = ImageView.ScaleType.CENTER_INSIDE }, Design.mobileTarget, 4)
