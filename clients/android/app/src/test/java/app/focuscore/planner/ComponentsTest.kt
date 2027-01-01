@@ -76,7 +76,7 @@ class ComponentsTest {
                 }
                 val line = taskLine(title).apply {
                     square(check, Design.mobileTarget)
-                    add(body, 1f, gap = 4)
+                    add(body, 1f)
                 }
                 line.place(dp(240))
                 assertTrue(title.lineCount > 1)
@@ -127,7 +127,7 @@ class ComponentsTest {
             val task = row().apply {
                 pad(4)
                 square(View(host), Design.mobileTarget)
-                add(taskBody("Read", preview = false, dense = true) {}.apply { add(title) }, 1f, gap = 4)
+                add(taskBody("Read", preview = false, dense = true) {}.apply { add(title) }, 1f)
                 minimumHeight = taskRowHeight(false)
             }
             val width = dp(320 - 2 * Design.mobileGutter)
@@ -170,9 +170,10 @@ class ComponentsTest {
         val summary = "Yesterday · 1 hr · Daily"
         val spoken = "Overdue · Dec 30, 2026 · 1 hr · Daily"
         val metadata = TaskMetadata(host).apply { contentDescription = spoken; bind(summary) }
+        val slot = host.column().apply { addView(metadata, LinearLayout.LayoutParams(-1, -2)) }
         // The overdue actions leave 116dp on a 320dp phone and 171dp at 375dp.
         for (width in listOf(171, 116, 171)) {
-            metadata.place(host.dp(width))
+            slot.place(host.dp(width))
             val expected = if (width == 116) "Yesterday\n1 hr · Daily" else summary
             assertEquals(expected, metadata.text.toString())
             assertEquals(expected.lines().size, metadata.lineCount)
