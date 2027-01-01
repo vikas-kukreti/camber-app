@@ -285,17 +285,16 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 canvas.part(target, cx - target.width * .5f, cy - target.height * .5f, 1f, 1f, target.alpha)
                 continue
             }
+            val compact = source.layout ?: continue
+            val expanded = target.layout ?: continue
+            if (compact.lineCount == 0 || expanded.lineCount == 0 || source.text.isEmpty() || target.text.isEmpty()) continue
             val growth = if (target is SessionClock) p * smooth(range(0f, .52f)) else p
             val size = mix(source.textSize, target.textSize, growth)
             // The views fill the column, but the compact lines start at its
             // leading edge. Follow each rendered line, including in RTL.
             fun TextView.lineCenter(line: Int): Float = compoundPaddingLeft +
                 (layout.getLineLeft(line) + layout.getLineRight(line)) * .5f
-            fun lineX(line: Int): Float {
-                val from = if (line < source.lineCount) source.lineCenter(line) else source.width * .5f
-                val to = if (line < target.lineCount) target.lineCenter(line) else target.width * .5f
-                return mix(dx + a.left + from, b.left + to)
-            }
+            fun lineX(line: Int) = mix(dx + a.left + source.lineCenter(line), b.exactCenterX())
             fun singleLine(text: CharSequence, opacity: Float, bold: Float) {
                 if (opacity <= 0f) return
                 // Draw one run. Blending the compact and expanded layouts
@@ -325,28 +324,36 @@ internal class TimerPanel(private val host: Agenda, private val player: TimerHan
                 }
                 continue
             }
+            val rewrap = compact.lineCount != expanded.lineCount || (0 until compact.lineCount).any {
+                compact.getLineEnd(it) != expanded.getLineEnd(it) ||
+                    compact.getEllipsisCount(it) != expanded.getEllipsisCount(it)
+            }
             fun draw(view: TextView, alpha: Float) {
                 if (alpha <= 0f) return
                 val scale = size / view.textSize
                 val top = cy - view.height * .5f * scale
+                val y = top + view.totalPaddingTop * scale
                 for (line in 0 until view.lineCount) {
+                    val center = if (rewrap && view === target) {
+                        // A new line may be much wider than the one it replaces.
+                        // Project its own width back to the compact start edge.
+                        val half = (expanded.getLineRight(line) - expanded.getLineLeft(line)) *
+                            .5f * source.textSize / target.textSize
+                        val start = if (source.layoutDirection == LAYOUT_DIRECTION_RTL) a.right - half else a.left + half
+                        mix(dx + start, b.exactCenterX())
+                    } else lineX(line)
                     val save = canvas.save()
-                    val y = top + view.totalPaddingTop * scale
                     canvas.clipRect(0f, y + view.layout.getLineTop(line) * scale,
                         width.toFloat(), y + view.layout.getLineBottom(line) * scale)
-                    canvas.part(view, lineX(line) - view.lineCenter(line) * scale, top,
+                    canvas.part(view, center - view.lineCenter(line) * scale, top,
                         scale, scale, alpha * view.alpha)
                     canvas.restoreToCount(save)
                 }
             }
-            val rewrap = source.lineCount != target.lineCount || (0 until source.lineCount).any {
-                source.layout.getLineEnd(it) != target.layout.getLineEnd(it) ||
-                    source.layout.getEllipsisCount(it) != target.layout.getEllipsisCount(it)
-            }
             if (rewrap && p < .17f) draw(source, 1f - range(.02f, .15f))
             else if (rewrap) draw(target, range(.17f, .16f))
-            else if (target.lineCount > 1 || target.layout.getEllipsisCount(0) != 0 ||
-                target.layout.isRtlCharAt(0)) draw(target, 1f)
+            else if (expanded.lineCount > 1 || expanded.getEllipsisCount(0) != 0 ||
+                expanded.isRtlCharAt(0)) draw(target, 1f)
             else singleLine(target.text, target.alpha, 1f - range(.02f, .20f))
         }
         if (p > .55f) {
