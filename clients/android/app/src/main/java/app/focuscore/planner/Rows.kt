@@ -58,7 +58,7 @@ internal class PairedCaption(host: Surfaces, color: Int, size: Int = Design.meta
     }
 }
 
-/** Search and Suggestions keep the native gap and selector. Each task draws its own inset line. */
+/** Search and Suggestions keep the native gap and selector. */
 internal fun Surfaces.resultList() = ListView(this).apply {
     divider = ColorDrawable(Color.TRANSPARENT)
     dividerHeight = dp(1)
@@ -111,9 +111,8 @@ internal class ActionRow(private val host: Surfaces) : LinearLayout(host) {
         }
     }
 
-    fun bind(title: String, details: String, action: String, icon: Int, last: Boolean) {
+    fun bind(title: String, details: String, action: String, icon: Int) {
         labels.bind(title, details)
-        bindTaskSeparator(host, labels.titleLabel, last)
         glyph.setImageDrawable(host.icon(icon, host.accent))
         contentDescription = "$action: $title, $details"
     }
