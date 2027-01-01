@@ -2,7 +2,6 @@ package app.focuscore.planner
 
 import android.annotation.TargetApi
 import android.app.ActivityManager
-import android.app.UiModeManager
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -12,9 +11,7 @@ import android.graphics.RenderNode
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.provider.Settings
 import android.view.View
-import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 
 /** Draw the shared filtered list inside each control's own display list. The
@@ -60,17 +57,8 @@ internal fun Agenda.floatingSurface(fill: Int, radius: Int, opacity: Int = 153) 
         setStroke(dp(1), (ink and 0xffffff) or 0x0d000000)
     }
 
-internal fun Agenda.allowPlanFrost(): Boolean {
-    if (Build.VERSION.SDK_INT < 31 || getSystemService(ActivityManager::class.java).isLowRamDevice) return false
-    if (Build.VERSION.SDK_INT >= 34 && getSystemService(UiModeManager::class.java).contrast > 0f) return false
-    if (Build.VERSION.SDK_INT >= 36) return !getSystemService(AccessibilityManager::class.java).isHighContrastTextEnabled
-    // Until API 36 there was no public AccessibilityManager getter.
-    return try {
-        Settings.Secure.getInt(contentResolver, "high_text_contrast_enabled", 0) == 0
-    } catch (_: SecurityException) {
-        false
-    }
-}
+internal fun Agenda.allowPlanFrost() = Build.VERSION.SDK_INT >= 31 &&
+    !getSystemService(ActivityManager::class.java).isLowRamDevice && !increasedContrast()
 
 /** Filter only the scrolling child, then draw the controls at full resolution. */
 internal abstract class BarFrame(
