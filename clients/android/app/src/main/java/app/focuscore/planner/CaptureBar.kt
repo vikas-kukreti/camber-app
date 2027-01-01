@@ -57,7 +57,7 @@ internal class CaptureBar(
     }
     private val send = host.iconButton(R.drawable.submit, "Save task", host.actionFill, Color.WHITE, ::submit).apply {
         // The 48dp target stays flush with the end of the field. Inset only
-        // the painted circle, leaving 4dp clear of the 2dp focus stroke.
+        // the painted circle, leaving at least 4dp clear of the focus stroke.
         background = InsetDrawable(background, host.dp(2) + host.dp(4))
     }
     private val hint = host.textButton("") { destination?.let(::openEditor) }.apply {

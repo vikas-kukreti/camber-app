@@ -240,7 +240,7 @@ class AgendaTest {
                     assertEquals(prompt, if (rtl) title.right else title.left)
                     assertEquals(end.toFloat(), play.exactCenterX(), 1f)
                     assertTrue(play.width() >= host.dp(48) && play.height() >= host.dp(48))
-                    // Ordinary and Up next bodies both keep the 2dp stroke outside the text.
+                    // Ordinary and Up next bodies both keep the stroke outside the text.
                     val body = label.parent as View
                     assertTrue(body.requestFocusFromTouch())
                     assertNull(row.foreground)
@@ -1241,8 +1241,11 @@ class AgendaTest {
             for (view in listOf(cancel, start, skip)) {
                 assertTrue(view.width >= host.dp(48) && view.height >= host.dp(48))
             }
-            for (surface in listOf(host.card, host.secondary, host.paper)) {
-                val a = Color.luminance(host.accent) + .05f
+            assertEquals(if (night) 0xff558a6c.toInt() else 0xff4d856c.toInt(), host.focusBorder)
+            for (surface in listOf(host.card, host.secondary, host.paper, host.edge,
+                Design.taskField(night), Design.taskPlay(night), Design.featuredField(night),
+                Design.focusField(night), Design.pauseField(night), Design.breakField(night))) {
+                val a = Color.luminance(host.focusBorder) + .05f
                 val b = Color.luminance(surface) + .05f
                 assertTrue(maxOf(a, b) / minOf(a, b) >= 3f)
             }
@@ -1262,7 +1265,10 @@ class AgendaTest {
                 val image = skip.render()
                 val square = checkNotNull(skip.buttonDrawable).bounds
                 assertEquals(square, checkNotNull(skip.foreground).bounds)
-                assertEquals(host.accent, image.getPixel(square.left + host.dp(3), square.centerY()))
+                val left = square.left + host.dp(2)
+                assertEquals(host.focusBorder, image.getPixel(left, square.centerY()))
+                assertEquals(host.focusBorder, image.getPixel(left + 1, square.centerY()))
+                assertFalse(host.focusBorder == image.getPixel(left + host.dp(1), square.centerY()))
                 assertEquals(checked, skip.createAccessibilityNodeInfo().isChecked)
             }
             for ((button, glyph) in listOf(cancel to host.muted, start to host.paper)) {
@@ -1280,14 +1286,14 @@ class AgendaTest {
                 ring.getPixels(inside, 0, ink.width(), ink.left, ink.top, ink.width(), ink.height())
                 assertTrue("Ring touches $ink", inside.all { Color.alpha(it) == 0 })
                 val center = button.height / 2
-                val inset = host.dp(if (button === start) 4 else 1)
-                val color = if (button === start) host.paper else host.accent
+                val inset = if (button === start) host.dp(4) else host.dp(1) / 2
+                val color = if (button === start) host.paper else host.focusBorder
                 assertEquals(color, ring.getPixel(inset, center))
                 assertEquals(color, ring.getPixel(button.width - 1 - inset, center))
             }
             val square = checkNotNull(skip.buttonDrawable).bounds
             assertEquals(0, Color.alpha(skip.render(foregroundOnly = true)
-                .getPixel(square.left + host.dp(3), square.centerY())))
+                .getPixel(square.left + host.dp(2), square.centerY())))
             val primary = start.render()
             for (x in host.dp(24) until primary.width - host.dp(24)) {
                 for (y in listOf(host.dp(7), primary.height - 1 - host.dp(7))) {
@@ -1338,10 +1344,10 @@ class AgendaTest {
             val box = selector.copyBounds()
             assertFalse("Missing picker highlight", box.isEmpty)
             val y = box.centerY()
-            assertEquals(host.accent, row.getPixel(box.left + host.dp(1), y))
-            assertEquals(host.secondary, row.getPixel(box.left + host.dp(8), y))
+            assertEquals(host.focusBorder, row.getPixel(box.left, y))
+            assertEquals(host.secondary, row.getPixel(box.left + host.dp(1), y))
             assertTrue(dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocusFromTouch())
-            assertFalse(host.accent == list.render().getPixel(box.left + host.dp(1), y))
+            assertFalse(host.focusBorder == list.render().getPixel(box.left, y))
             dialog.cancel()
         } finally {
             controller.pause().stop().destroy()

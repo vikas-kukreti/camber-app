@@ -2090,15 +2090,11 @@ class Agenda : Surfaces() {
             // suggestion changes. Restore every foreground on the same views.
             if (primary != (previous?.mode != null)) {
                 val detail = if (primary) Design.featuredDetail(dark) else Design.taskDetail(dark)
-                val outline = if (primary) Design.featuredSignal(dark) else accent
                 title.setTextColor(if (primary) Design.featuredInk(dark) else ink)
                 metadata?.setTextColor(detail)
                 work?.setTextColor(detail)
                 resume?.setTextColor(if (primary) detail else muted)
                 completion?.ring?.setTint(if (primary) detail else muted)
-                completion?.buttonFocus(outline)
-                (title.parent as View).buttonFocus(outline, radius = 8, inset = 0)
-                play.buttonFocus(outline)
             }
             val minutes = when (mode) {
                 null, FocusDefault.CountUp -> 0
