@@ -28,7 +28,7 @@ internal fun Surfaces.field(hintText: String, value: String = "") = EditText(thi
     setTextColor(ink)
     setHintTextColor(muted)
     background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_focused), shape(paper, Design.fieldRadius, accent))
+        addState(intArrayOf(android.R.attr.state_focused), focusShape(paper, Design.fieldRadius))
         addState(intArrayOf(), shape(paper, Design.fieldRadius, edge))
     }
     pad(12, Design.controlGap)

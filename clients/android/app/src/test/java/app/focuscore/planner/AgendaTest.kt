@@ -12,7 +12,6 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.VectorDrawable
 import android.os.Looper
 import android.view.KeyEvent
@@ -141,7 +140,7 @@ class AgendaTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w390dp-h780dp-night-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun planFeathersScrollingRowsAndClearsEveryGapThroughTheBottomEdge() {
+    fun planTintsOnlyHeaderAndControlsAndFadesOnlyTheSystemInset() {
         // Keep the native graphics sandbox independent of the plan engine.
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         val dock = PlanDock(host) {}
@@ -161,10 +160,10 @@ class AgendaTest {
         pixels.eraseColor(sample)
         page.drawControlBackdrop(canvas)
         assertEquals(0xff485460.toInt(), pixels.getPixel(0, 0)) // 25% black
-        for (keyboard in listOf(0, 260, 0)) {
+        for ((inset, keyboard) in listOf(24 to 0, 24 to 260, 24 to 0, 48 to 0, 0 to 0)) {
             page.dispatchApplyWindowInsets(WindowInsets.Builder()
                 .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard)).build())
-            page.applyInsets(0, 40, 0, maxOf(24, keyboard))
+            page.applyInsets(0, 40, 0, maxOf(inset, keyboard))
             page.measure(View.MeasureSpec.makeMeasureSpec(pixels.width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(pixels.height, View.MeasureSpec.EXACTLY))
             page.layout(0, 0, pixels.width, pixels.height)
@@ -185,27 +184,14 @@ class AgendaTest {
                     fun solid(range: IntRange, color: Int) {
                         for (y in range) assertEquals("Bar at $x,$y", color, pixels.getPixel(x, y))
                     }
-                    fun feather(towardsCanvas: IntProgression, initial: Int) {
-                        val levels = towardsCanvas.map { Color.blue(pixels.getPixel(x, it)) }
-                        assertTrue(levels.first() >= initial - 5 && levels.last() <= 5)
-                        assertTrue(levels[levels.size / 2] in initial / 3..2 * initial / 3)
-                        for ((a, b) in levels.zipWithNext()) {
-                            assertTrue("Abrupt fade at $x: $levels", a - b in 0..14)
-                        }
-                    }
                     val top = header.bottom
-                    val bottom = page.footerTop
-                    if (blurred) {
-                        solid(0 until top - 8, 0xff303840.toInt()) // 50% black
-                        feather(top - 8 until top, 64)
-                        feather(top + 15 downTo top, 128)
-                        solid(top + 16 until bottom - Design.mobileGutter, sample)
-                        feather(bottom - Design.mobileGutter until bottom, 128)
-                    } else {
-                        solid(0 until top, host.paper)
-                        solid(top until bottom, sample)
+                    solid(0 until top, if (blurred) 0xff303840.toInt() else host.paper)
+                    solid(top until page.height - maxOf(inset, keyboard), sample)
+                    if (keyboard > 0) solid(page.backdropBottom until page.height, host.paper)
+                    else for (d in 0 until inset) {
+                        val pixel = pixels.getPixel(x, page.height - 1 - d)
+                        assertEquals(128 * d / (inset - .5), Color.blue(pixel).toDouble(), 1.0)
                     }
-                    solid(bottom until page.height, host.paper)
                 }
             }
         }
@@ -254,7 +240,7 @@ class AgendaTest {
                     assertEquals(prompt, if (rtl) title.right else title.left)
                     assertEquals(end.toFloat(), play.exactCenterX(), 1f)
                     assertTrue(play.width() >= host.dp(48) && play.height() >= host.dp(48))
-                    // Ordinary and Up next bodies both keep the 2dp stroke outside the text.
+                    // Ordinary and Up next bodies both keep the stroke outside the text.
                     val body = label.parent as View
                     assertTrue(body.requestFocusFromTouch())
                     assertNull(row.foreground)
@@ -1255,8 +1241,11 @@ class AgendaTest {
             for (view in listOf(cancel, start, skip)) {
                 assertTrue(view.width >= host.dp(48) && view.height >= host.dp(48))
             }
-            for (surface in listOf(host.card, host.secondary, host.paper)) {
-                val a = Color.luminance(host.accent) + .05f
+            assertEquals(if (night) 0xff558a6c.toInt() else 0xff4d856c.toInt(), host.focusBorder)
+            for (surface in listOf(host.card, host.secondary, host.paper, host.edge,
+                Design.taskField(night), Design.taskPlay(night), Design.featuredField(night),
+                Design.focusField(night), Design.pauseField(night), Design.breakField(night))) {
+                val a = Color.luminance(host.focusBorder) + .05f
                 val b = Color.luminance(surface) + .05f
                 assertTrue(maxOf(a, b) / minOf(a, b) >= 3f)
             }
@@ -1276,7 +1265,10 @@ class AgendaTest {
                 val image = skip.render()
                 val square = checkNotNull(skip.buttonDrawable).bounds
                 assertEquals(square, checkNotNull(skip.foreground).bounds)
-                assertEquals(host.accent, image.getPixel(square.left + host.dp(3), square.centerY()))
+                val left = square.left + host.dp(2)
+                assertEquals(host.focusBorder, image.getPixel(left, square.centerY()))
+                assertEquals(host.focusBorder, image.getPixel(left + 1, square.centerY()))
+                assertFalse(host.focusBorder == image.getPixel(left + host.dp(1), square.centerY()))
                 assertEquals(checked, skip.createAccessibilityNodeInfo().isChecked)
             }
             for ((button, glyph) in listOf(cancel to host.muted, start to host.paper)) {
@@ -1294,14 +1286,14 @@ class AgendaTest {
                 ring.getPixels(inside, 0, ink.width(), ink.left, ink.top, ink.width(), ink.height())
                 assertTrue("Ring touches $ink", inside.all { Color.alpha(it) == 0 })
                 val center = button.height / 2
-                val inset = host.dp(if (button === start) 4 else 1)
-                val color = if (button === start) host.paper else host.accent
+                val inset = if (button === start) host.dp(4) else host.dp(1) / 2
+                val color = if (button === start) host.paper else host.focusBorder
                 assertEquals(color, ring.getPixel(inset, center))
                 assertEquals(color, ring.getPixel(button.width - 1 - inset, center))
             }
             val square = checkNotNull(skip.buttonDrawable).bounds
             assertEquals(0, Color.alpha(skip.render(foregroundOnly = true)
-                .getPixel(square.left + host.dp(3), square.centerY())))
+                .getPixel(square.left + host.dp(2), square.centerY())))
             val primary = start.render()
             for (x in host.dp(24) until primary.width - host.dp(24)) {
                 for (y in listOf(host.dp(7), primary.height - 1 - host.dp(7))) {
@@ -1352,10 +1344,10 @@ class AgendaTest {
             val box = selector.copyBounds()
             assertFalse("Missing picker highlight", box.isEmpty)
             val y = box.centerY()
-            assertEquals(host.accent, row.getPixel(box.left + host.dp(1), y))
-            assertEquals(host.secondary, row.getPixel(box.left + host.dp(8), y))
+            assertEquals(host.focusBorder, row.getPixel(box.left, y))
+            assertEquals(host.secondary, row.getPixel(box.left + host.dp(1), y))
             assertTrue(dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocusFromTouch())
-            assertFalse(host.accent == list.render().getPixel(box.left + host.dp(1), y))
+            assertFalse(host.focusBorder == list.render().getPixel(box.left, y))
             dialog.cancel()
         } finally {
             controller.pause().stop().destroy()
@@ -1752,12 +1744,7 @@ class AgendaTest {
     }
 
     private fun checkTaskSurface(host: Agenda, row: View, first: Boolean, last: Boolean) {
-        val fill = if (last) row.background as GradientDrawable else {
-            val layers = row.background as LayerDrawable
-            assertEquals(2, layers.numberOfLayers)
-            assertTrue(layers.getDrawable(1) is TaskSeparator)
-            layers.getDrawable(0) as GradientDrawable
-        }
+        val fill = row.background as GradientDrawable
         assertEquals(Design.taskField(host.dark), fill.color!!.defaultColor)
         val radii = checkNotNull(fill.cornerRadii)
         for (i in radii.indices) {
@@ -3766,7 +3753,7 @@ class AgendaTest {
         val toggle = nodes.filterIsInstance<TextView>().first { it.text == Design.chooseAnother }
         toggle.performClick()
         assertTrue(visibleInTree(timed))
-        assertTrue(nodes.single { it.contentDescription?.startsWith("Start Timed task,") == true }.background is TaskSeparator)
+        assertNull(nodes.single { it.contentDescription?.startsWith("Start Timed task,") == true }.background)
         assertNull(nodes.single { it.contentDescription?.startsWith("Start Later task,") == true }.background)
         assertEquals(Design.hideOtherTasks, toggle.text.toString())
         toggle.performClick()

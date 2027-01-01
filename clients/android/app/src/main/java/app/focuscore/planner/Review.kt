@@ -128,7 +128,7 @@ internal class UpcomingList(private val host: Agenda, private val open: (LocalDa
             val vertical = dp(if (compactHeight) 6 else 10)
             val start = if (preview) dp(4) else dp(4) * 2 + dp(Design.mobileTarget)
             setPaddingRelative(start, vertical, dp(Design.groupInset), vertical)
-            bindTaskSurface(host, labels.titleLabel, first, last)
+            background = taskSurface(first, last)
         }
     }
 }
