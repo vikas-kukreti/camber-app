@@ -2080,8 +2080,7 @@ class Agenda : Surfaces() {
             val previous = style
             style = next
             val feature = primary && !compactHeight
-            if (primary) view.background = featuredSurface()
-            else view.bindTaskSurface(this@Agenda, title, first, last)
+            view.background = if (primary) featuredSurface() else taskSurface(first, last)
             view.minimumHeight = if (feature) dp(if (denseRows) 92 else 108)
                 else taskRowHeight(metadata != null || work != null || task.optString("resumeNote").isNotBlank())
             if (play == null) return

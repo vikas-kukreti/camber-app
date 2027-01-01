@@ -120,7 +120,7 @@ class ComponentsTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun taskSurfaceKeepsOneDpDividerInsideTheUpperRowAndClearsItOnReuse() {
+    fun taskSurfaceKeepsItsFillToTheEdgeAndRoundsTheLastRowOnReuse() {
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         with(host) {
             val title = label("Read", Design.mobileTaskTitle)
@@ -133,25 +133,18 @@ class ComponentsTest {
             val width = dp(320 - 2 * Design.mobileGutter)
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 task.layoutDirection = direction
-                task.bindTaskSurface(host, title, first = true, last = false)
+                task.background = taskSurface(first = true, last = false)
                 task.place(width)
                 assertEquals(taskRowHeight(false), task.height)
                 val image = Bitmap.createBitmap(width, task.height, Bitmap.Config.ARGB_8888)
                 task.draw(Canvas(image))
-                val rtl = direction == View.LAYOUT_DIRECTION_RTL
-                val start = dp(4) + dp(Design.mobileTarget) + dp(4)
-                val left = if (rtl) dp(16) else start
-                val right = width - if (rtl) start else dp(16)
                 val field = Design.taskField(dark)
-                assertEquals(2, dp(1))
                 assertEquals(Color.TRANSPARENT, image.getPixel(0, 0))
                 assertEquals(field, image.getPixel(0, task.height / 2))
                 for (x in dp(Design.rowInner) until width - dp(Design.rowInner)) {
-                    val expected = if (x in left until right) Design.divider(dark) else field
-                    for (i in 1..dp(1)) assertEquals(expected, image.getPixel(x, task.height - i))
-                    assertEquals(field, image.getPixel(x, task.height - dp(1) - 1))
+                    for (i in 1..task.paddingBottom) assertEquals(field, image.getPixel(x, task.height - i))
                 }
-                task.bindTaskSurface(host, title, first = true, last = true)
+                task.background = taskSurface(first = true, last = true)
                 task.place(width)
                 image.eraseColor(Color.TRANSPARENT)
                 task.draw(Canvas(image))

@@ -1,22 +1,14 @@
 package app.focuscore.planner
 
 import android.content.res.ColorStateList
-import android.graphics.Canvas
-import android.graphics.ColorFilter
-import android.graphics.Paint
-import android.graphics.PixelFormat
-import android.graphics.Rect
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -25,42 +17,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.ceil
 
-/** Draw inside the row so the divider follows its motion and never consumes layout space. */
-internal class TaskSeparator(host: Surfaces, private val row: ViewGroup, private val title: TextView) : Drawable() {
-    private val paint = Paint(0).apply { color = Design.divider(host.dark) }
-    private val thickness = host.dp(1).coerceAtLeast(1)
-    private val end = host.dp(Design.groupInset)
-    private val slot = Rect()
-
-    override fun draw(canvas: Canvas) {
-        title.getDrawingRect(slot)
-        row.offsetDescendantRectToMyCoords(title, slot)
-        val rtl = row.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val left = if (rtl) end else slot.left + title.compoundPaddingLeft
-        val right = if (rtl) slot.right - title.compoundPaddingRight else bounds.width() - end
-        if (right > left) canvas.drawRect((bounds.left + left).toFloat(), (bounds.bottom - thickness).toFloat(),
-            (bounds.left + right).toFloat(), bounds.bottom.toFloat(), paint)
-    }
-
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
-    override fun setColorFilter(filter: ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
-    override fun getOpacity() = PixelFormat.TRANSLUCENT
-}
-
-internal fun ViewGroup.bindTaskSeparator(host: Surfaces, title: TextView, last: Boolean) {
-    if (last) background = null
-    else if (background !is TaskSeparator) background = TaskSeparator(host, this, title)
-}
-
-/** The two-dp gap belongs to the list; the title-aligned rule stays inside the upper row. */
-internal fun ViewGroup.bindTaskSurface(host: Surfaces, title: TextView, first: Boolean, last: Boolean) {
-    val top = host.dp(if (first) Design.rowOuter else Design.rowInner).toFloat()
-    val bottom = host.dp(if (last) Design.rowOuter else Design.rowInner).toFloat()
-    val fill = GradientDrawable().apply {
-        setColor(Design.taskField(host.dark))
-        cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
-    }
-    background = if (last) fill else LayerDrawable(arrayOf(fill, TaskSeparator(host, this, title)))
+/** The list's two-dp canvas gap separates adjacent fills. */
+internal fun Surfaces.taskSurface(first: Boolean, last: Boolean) = GradientDrawable().apply {
+    val top = dp(if (first) Design.rowOuter else Design.rowInner).toFloat()
+    val bottom = dp(if (last) Design.rowOuter else Design.rowInner).toFloat()
+    setColor(Design.taskField(dark))
+    cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
 }
 
 internal fun Surfaces.taskRowHeight(details: Boolean) = dp(if (details) 66 else 58)
