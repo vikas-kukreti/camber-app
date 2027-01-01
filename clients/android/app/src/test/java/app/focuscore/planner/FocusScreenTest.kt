@@ -17,6 +17,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -32,6 +33,44 @@ class FocusScreenTest {
         yield(this@nodes)
         if (this@nodes is ViewGroup)
             for (i in 0 until childCount) yieldAll(getChildAt(i).nodes())
+    }
+
+    @Test fun repeatedToggleClicksSubmitOnceButTheNewVerbAndFailedRetriesRemainAvailable() {
+        val controller = Robolectric.buildActivity(Agenda::class.java).setup()
+        val host = controller.get()
+        val app = host.app
+        fun settle() {
+            val limit = System.nanoTime() + 5_000_000_000L
+            while ((app.view == null || app.pendingCommands != 0) && System.nanoTime() < limit) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.yield()
+            }
+            assertNotNull(app.view)
+            assertEquals(0, app.pendingCommands)
+        }
+        try {
+            settle()
+            // Keep the main looper paused between clicks. A stale target exercises
+            // the real error path without modifying the shared native plan.
+            val session = JSONObject().put("id", "replaced-session")
+            val pause = host.pauseButton(session)
+            val resume = host.pauseButton(JSONObject(session.toString()).put("pause", 1234))
+            for ((index, button) in listOf(pause, resume).withIndex()) {
+                assertEquals(if (index == 0) "Pause" else "Resume", button.contentDescription)
+                assertTrue(button.performClick())
+                assertTrue(button.performAccessibilityAction(
+                    android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK, null))
+                assertTrue(button.isEnabled && button.isFocusable)
+                assertEquals(index + 1, app.pendingCommands)
+            }
+            settle()
+            assertTrue(ShadowToast.getTextOfLatestToast().startsWith("The plan changed"))
+            pause.performClick()
+            assertEquals(1, app.pendingCommands)
+            settle()
+        } finally {
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test fun stopwatchStartsAtZeroCountsFullSecondsAndKeepsSyncedPauseTime() {
@@ -314,7 +353,8 @@ class FocusScreenTest {
         assertEquals(listOf("Paused", "Write project brief", "1:00:00"), lines.map { it.text.toString() })
         assertEquals("Paused · Write project brief", lines[1].contentDescription)
         assertTrue(lines.all { it.lineCount == 1 && it.layout.getLineWidth(0) <= it.width + 1 })
-        assertEquals(Design.pauseSignal(host.dark), lines.last().currentTextColor)
+        assertEquals(Design.pauseSignal(host.dark), lines.first().currentTextColor)
+        assertEquals(host.ink, lines.last().currentTextColor)
         assertNotNull(timer.findViewWithTag<View>("session-rail"))
         run {
             fun fullscreen() = host.focusScreen(state, session, "Write project brief") {}.also {

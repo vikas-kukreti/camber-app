@@ -297,10 +297,14 @@ def cancel_back(label, axis, name, direction=1, *, stationary=()):
         # and the first MOVE can exceed System UI's gesture recognition window.
         try:
             shell("""cmd input motionevent DOWN 1 950
-                for x in 72 108 144 180 216 252 288 324 360 396 432 468 504; do
+                for x in 72 108 144 180 216 252 288 324 360 396 432 468; do
                     cmd input motionevent MOVE "$x" 950
                 done""")
-            time.sleep(.45)
+            # System UI may defer the callback until an in-flight window
+            # transition settles. Keep the drag moving through that handoff.
+            time.sleep(.25)
+            shell("cmd", "input", "motionevent", "MOVE", 504, 950)
+            time.sleep(.2)
             during = find(label)
             moved = (during[axis] - before[axis]) * direction > 10
             print("Back progress:", label, before, during, flush=True)
@@ -624,7 +628,7 @@ def check_gesture_backdrop():
     # and dock. Sample left of the system gesture handle, at two scroll offsets.
     timer = find("Expand timer")
     tap("Open Upcoming")
-    find("View next open Idle deadline")
+    find(".*Idle deadline.*Daily preview.*", ("content-desc",), role="android.widget.Button")
     later = find("Open .*: Idle deadline")
     width, height = device.window_size()
     _, top, _, bottom = find("Open Progress")
@@ -633,33 +637,26 @@ def check_gesture_backdrop():
     sample_top = bottom + round(7 * dp)
     inset = height - bottom - round(15 * dp)
     assert inset > 12
-    samples = []
+    positions = []
     for name in ("safe-area", "safe-area-scrolled"):
-        if samples:
+        if positions:
             shell("input", "swipe", width // 2, height // 2, width // 2, height * 42 // 100, 700)
         capture(name)
         assert find("Expand timer") == timer
+        positions.append(find("Open .*: Idle deadline")[1])
         with Image.open(out / f"{name}.png") as image:
             band = image.crop((width // 5, sample_top, width * 3 // 10, height)).convert("L")
-            samples.append(band)
-            # Rows stay sharp. Even the strongest stroke must approach the
-            # canvas as it passes under the gesture handle.
+            # The list still moves, but no task text should reach the gesture area.
             canvas = 255 if image.convert("L").getpixel((2, height // 2)) > 128 else 0
+            assert band.getextrema() == (canvas, canvas), (name, band.getextrema())
             if name == "safe-area":
-                # Each day contains just one preview. The area beyond its
-                # short text should be clear all the way to the row's bottom.
                 left, top, right, bottom = later
                 assert abs(bottom - top - 66 * dp) <= 1
-                clear = image.crop((right - (right - left) // 4, top, right, bottom)).convert("RGB")
-                assert clear.getextrema() == ((canvas, canvas),) * 3, (name, later, clear.getextrema())
-            for d in range(inset):
-                line = band.crop((0, band.height - d - 1, band.width, band.height - d))
-                limit = 255 * d / (inset - 2) + 2
-                assert max(abs(value - canvas) for value in line.getextrema()) <= limit, (name, d)
-    delta = ImageChops.difference(*samples)
-    edge = delta.crop((0, delta.height - inset, delta.width, delta.height))
-    # Require moving text in the inset; a faint separator alone can't pass.
-    assert sum(edge.histogram()[32:]) >= round(dp * dp), "No scrolling text in gesture inset"
+                middle = (top + bottom) // 2
+                clear = image.crop((right - (right - left) // 4, middle - 2, right - round(16 * dp), middle + 2))
+                fill = (246, 246, 247) if canvas else (20, 20, 20)
+                assert clear.convert("RGB").getextrema() == tuple((c, c) for c in fill), name
+    assert positions[0] - positions[1] > 12 * dp, positions
     # Move the first task behind the heading as well as the bottom controls.
     shell("input", "swipe", width // 2, height // 2, width // 2, height // 4, 950)
     capture("safe-area-header")
@@ -1182,22 +1179,13 @@ def long_agenda():
                     clear = end.crop((left, y1 - dy, right, y2 - dy)).convert("L")
                     low, high = clear.getextrema()
                     assert high - low > 100, (name, low, high)
-                    # Text rasterization can round edge coverage differently
-                    # at a new scroll position. A tint would shift the whole crop.
-                    delta = ImageChops.difference(gap, clear)
-                    error = sum(i * n for i, n in enumerate(delta.histogram()))
-                    assert delta.getextrema()[1] <= 6 and error < gap.width * gap.height, (name, delta.getextrema())
-                    # The last 15dp after the tab hit target are dock padding
-                    # and a clear gap. Only the actual system inset fades.
-                    start = dock[3] + round(15 * dp)
+                    # Strong strokes in the source must disappear between
+                    # controls and stay hidden through the navigation inset.
                     canvas = 0 if theme == "dark" else 255
-                    for y in range(start - 8, height):
-                        fraction = max(0, (y + .5 - start) / (height - start - .5))
-                        for x in range(width * 30 // 100, width * 35 // 100, 3):
-                            raw = end.getpixel((x, y - dy))[0]
-                            expected = raw + (canvas - raw) * fraction
-                            actual = live.getpixel((x, y))[0]
-                            assert abs(actual - expected) < 4, (name, x, y, raw, actual, expected)
+                    assert max(abs(v - canvas) for v in gap.getextrema()) <= 5, (name, gap.getextrema())
+                    inset = live.crop((width * 30 // 100, dock[3] + round(7 * dp),
+                                       width * 35 // 100, height)).convert("L")
+                    assert inset.getextrema() == (canvas, canvas), (name, inset.getextrema())
     finally:
         for key, value in saved.items():
             if value == "null":
@@ -1417,6 +1405,29 @@ def check_add_alignment(name, inbox=False):
         assert min(left, right) >= w * .06 and abs(left - right) < w * .04, (name, left, right, w)
 
 
+def check_capture_submit():
+    """Check the focused inline composer separately from the New task sheet."""
+    save = find("Save task", role="android.widget.ImageButton")
+    field = find(".*", role="android.widget.EditText", focused=True)
+    assert field[2] <= save[0], (field, save)
+    scale = int(shell("wm", "density").split()[-1]) / 160
+    capture("quick-capture")
+    with Image.open(out / "quick-capture.png") as image:
+        button = image.crop(save).convert("RGB")
+    w, h = button.size
+    assert min(w, h) >= round(48 * scale), (save, scale)
+    # Sample the green disk at the cardinal points, outside the white arrow.
+    # The old 48dp disk reached the target edges and crossed the focus outline.
+    fill = (17, 107, 70)
+    xs = [x for x in range(w) if button.getpixel((x, h // 2)) == fill]
+    ys = [y for y in range(h) if button.getpixel((w // 2, y)) == fill]
+    assert xs and ys, save
+    for pixels, length in ((xs, w), (ys, h)):
+        diameter = pixels[-1] - pixels[0] + 1
+        assert 34 * scale <= diameter <= 39 * scale, (save, diameter)
+        assert min(pixels[0], length - 1 - pixels[-1]) >= 4 * scale, save
+
+
 def inbox_focus():
     title = "Plan summer trip"
     schedule = f"Schedule {title} for Today"
@@ -1526,10 +1537,46 @@ def inbox_details():
     find("Complete Plan summer trip")
 
 
+def check_repeat_preview():
+    """The repeat, title and disclosure share a single accessible row action."""
+    pattern = ".*Plan summer trip.*45 min.*Weekly preview.*"
+    row = find(pattern, ("content-desc",), role="android.widget.Button")
+    tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
+    left, top, right, bottom = row
+    targets = []
+    for node in tree.iter("node"):
+        if node.get("package") != package or node.get("clickable") != "true":
+            continue
+        x, y, r, b = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        if left <= x < r <= right and top <= y < b <= bottom:
+            targets.append(node)
+    assert len(targets) == 1 and targets[0].get("focusable") == "true", row
+    scale = int(shell("wm", "density").split()[-1]) / 160
+    capture("09-repeat-preview")
+    with Image.open(out / "09-repeat-preview.png") as screen:
+        assert left == screen.width - right == round(18 * scale), row
+        assert abs(bottom - top - 66 * scale) <= 2, row
+        image = screen.crop(row).convert("RGB")
+    # Check separate ink for the repeat symbol, title and disclosure without
+    # relying on decorative children being present in the accessibility tree.
+    field = (246, 246, 247)
+    inset = round(4 * scale)
+    edge = inset + round(48 * scale)
+    mid = image.height // 2
+    assert image.getpixel((inset * 2, mid)) == field
+    ink = image.convert("L").point(lambda c: 255 if c < 180 else 0)
+    icon = ink.crop((0, 0, edge, image.height)).getbbox()
+    title = ink.crop((edge, 0, image.width - edge, mid)).getbbox()
+    arrow = ink.crop((image.width - edge, 0, image.width, image.height)).getbbox()
+    assert icon and title and arrow and title[0] >= 3 * scale, (icon, title, arrow)
+    assert edge + title[0] - icon[2] >= 8 * scale, (icon, title)
+    shell("input", "tap", right - round(28 * scale), top + mid)
+
+
 def check_task_group(name, tasks, *, night=False, featured=None):
     """Check a complete group or a visible suffix ending at its last task."""
     tree = ET.fromstring(device.dump_hierarchy(root_in_active=True))
-    actions = {verb + task: task for task in tasks for verb in ("Complete ", "View next open ")}
+    actions = {"Complete " + task: task for task in tasks}
     rows = {actions[child.get("content-desc")]: row for row in tree.iter("node") for child in row
             if child.get("content-desc") in actions}
     assert rows.keys() == set(tasks), (name, rows.keys(), tasks)
@@ -1542,7 +1589,7 @@ def check_task_group(name, tasks, *, night=False, featured=None):
         return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
 
     # Allow one RGB level for compositor rounding. The position, width
-    # and single physical pixel height must still match exactly.
+    # and density-rounded thickness must still match exactly.
     def check_pixels(task, box, expected=None):
         actual = image.crop(box)
         if expected is None:
@@ -1552,6 +1599,7 @@ def check_task_group(name, tasks, *, night=False, featured=None):
         assert mismatch is None, (name, task, box, mismatch, delta.getextrema())
 
     canvas = (0, 0, 0) if night else (255, 255, 255)
+    field = (20, 20, 20) if night else (246, 246, 247)
     separator = (48, 48, 52) if night else (218, 220, 224)
     with Image.open(out / f"{name}.png") as screen:
         image = screen.convert("RGB")
@@ -1575,14 +1623,20 @@ def check_task_group(name, tasks, *, night=False, featured=None):
                 check_pixels(task, (left, previous, right, top))
         minimum = px(66 if len(body) > 1 else 58)
         assert bottom - top == max(minimum, bounds(body)[3] - bounds(body)[1] + 2 * px(4)), (name, task, bounds(row))
-        # Check the clear column beside the title, then every pixel across
-        # the bottom padding and 2dp gap, including after the final task.
-        check_pixels(task, (text_end + 1, top, text_end + 2, bottom - 1))
+        # Exclude the curved ends. The entire straight edge should be field,
+        # title-aligned rule, then 2dp of canvas even after the last task.
+        check_pixels(task, (text_end + 1, top, text_end + 2, bottom - px(1)),
+                     Image.new("RGB", (1, bottom - top - px(1)), field))
         pad = px(4)
-        expected = Image.new("RGB", (right - left, pad + px(2)), canvas)
+        x1, x2 = left + px(16), right - px(16)
+        expected = Image.new("RGB", (x2 - x1, pad + px(2)), canvas)
+        expected.paste(field, (0, 0, x2 - x1, pad))
         if i < len(rows) - 1:
-            expected.paste(separator, (start - left, pad - 1, right - left - px(16), pad))
-        check_pixels(task, (left, bottom - pad, right, bottom + px(2)), expected)
+            expected.paste(separator, (start - x1, pad - px(1), x2 - x1, pad))
+            check_pixels(task, (x2, bottom - px(1), right - px(4), bottom),
+                         Image.new("RGB", (right - px(4) - x2, px(1)), field))
+        check_pixels(task, (x1, bottom - pad, x2, bottom + px(2)), expected)
+        check_pixels(task, (left, bottom, right, bottom + px(2)))
         previous = bottom
 
 
@@ -1598,7 +1652,7 @@ def check_agenda(name):
         right = image.width - settings[0] - ink[2]
         assert abs(title[0] - right) <= 3, (name, title[0], right)
         night = name == "10-night"
-        surface = (0, 0, 0) if night else (255, 255, 255)
+        surface = (20, 20, 20) if night else (246, 246, 247)
         controls = [find("Open " + label, ("content-desc",)) for label in ("Today", "Inbox.*", "Upcoming", "Progress")]
         inset = (controls[0][3] - controls[0][1]) * 5 / 48
         assert abs(controls[0][0] - title[0] - inset) <= 2, (controls, title)
@@ -1822,6 +1876,7 @@ def scenario():
         device.click((left + right) // 2, (top + bottom) // 2)
         type_title(title)
         if title == "Review design notes":
+            check_capture_submit()
             shell("input", "keyevent", "BACK")
             expect_field(False)
             check_tab("Today")
@@ -2059,17 +2114,8 @@ def scenario():
     if not device(description=date_label(7)).exists:
         tap("Next week")
     tap(date_label(7))
-    repeat = find("View next open Plan summer trip")
-    find(".*Weekly preview.*")
     find("Add to .*", role="android.widget.ImageButton")
-    title = find("Plan summer trip", ("text",))
-    assert title[0] - repeat[2] >= 6, (repeat, title)
-    capture("09-repeat-preview")
-    check_task_group("09-repeat-preview", ("Plan summer trip",))
-    with Image.open(out / "09-repeat-preview.png") as image:
-        icon = image.crop(repeat)
-        assert icon.convert("RGB").getpixel((icon.width // 8, icon.height // 2)) == (255, 255, 255)
-    tap("View task")
+    check_repeat_preview()
     find("Complete Plan summer trip")
     tap("Plan summer trip")
     find("Repeat: Weekly")

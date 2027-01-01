@@ -78,7 +78,8 @@ internal abstract class BarFrame(
     protected abstract val headerBottom: Int
     internal abstract val footerTop: Int
     internal open val backdropBottom get() = height
-    protected abstract val bottomInset: Int
+    protected open val bottomInset get() = 0
+    protected open val headerFeather get() = 0
     protected open val hasFloatingControls = false
     private var frost: PlanFrost? = null
     protected val filtering get() = frost != null
@@ -91,6 +92,21 @@ internal abstract class BarFrame(
     }
     private val fade = Paint()
     private var fadeHeight = 0
+    private val feather = Paint().apply {
+        // Ease both ends and keep the same canvas RGB through transparent stops.
+        val rgb = fill and 0xffffff
+        shader = LinearGradient(0f, 0f, 0f, 1f, intArrayOf(rgb, rgb or 0x28000000,
+            rgb or (128 shl 24), rgb or (215 shl 24), fill), null, Shader.TileMode.CLAMP)
+    }
+
+    private fun fadeToCanvas(canvas: Canvas, from: Int, to: Int) {
+        if (from == to) return
+        val save = canvas.save()
+        canvas.translate(0f, from.toFloat())
+        canvas.scale(1f, (to - from).toFloat())
+        canvas.drawRect(0f, 0f, width.toFloat(), 1f, feather)
+        canvas.restoreToCount(save)
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -145,9 +161,20 @@ internal abstract class BarFrame(
         // Use the active page's fill so empty bars blend into the page, including
         // neutral sheets. Keep the keyboard and unfiltered fallback opaque.
         canvas.drawRect(0f, 0f, width.toFloat(), headerBottom.toFloat(), if (blurred) headerCanvas else opaqueCanvas)
-        val cover = if (blurred) backdropBottom else minOf(footerTop, backdropBottom)
+        val cover = if (blurred && !hasFloatingControls) backdropBottom else minOf(footerTop, backdropBottom)
         if (cover < height)
             canvas.drawRect(0f, cover.toFloat(), width.toFloat(), height.toFloat(), opaqueCanvas)
+        if (blurred && hasFloatingControls) {
+            // Join the tinted blur and sharp content at the same canvas color.
+            // Keep the fade within the last row's measured resting clearance.
+            val extent = headerFeather
+            fadeToCanvas(canvas, headerBottom - extent / 2, headerBottom)
+            fadeToCanvas(canvas, headerBottom + extent, headerBottom)
+            fadeToCanvas(canvas, cover - host.dp(Design.mobileGutter), cover)
+            // Only the sharp copy is covered through the physical edge. Each
+            // capsule still samples the original, unmasked scrolling display list.
+            return
+        }
         if (!blurred || bottomInset <= 0 || backdropBottom < height) return
         if (fadeHeight != bottomInset) {
             fadeHeight = bottomInset

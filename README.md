@@ -41,7 +41,9 @@ On an empty day, use the start button to focus without a task.
   open a dated group or use **Choose date**. **All upcoming** returns to the desktop list.
   New tasks go to the selected date, or to tomorrow by default. Paging through
   the calendar leaves that destination unchanged.
-  A repeat marked **preview** links to its next open occurrence.
+  A repeat preview links to its next open occurrence. On Android, tap the
+  row with the repeat symbol and arrow to bring that task into view. Back
+  returns to the date you were viewing.
   Tap the date and duration in the new task to change the day, time, focus
   duration or repeat schedule. Existing tasks open with all details visible.
 - **Suggestions.** Open **Suggestions** in the desktop sidebar or **… → Suggestions**
@@ -50,6 +52,8 @@ On an empty day, use the start button to focus without a task.
   you're having trouble starting.
 - **Overdue.** Unfinished tasks from previous days stay expanded on Today,
   just below **Up next**. The red count and dates show what’s still pending.
+  On Android, a **Today** heading separates the current day's tasks from overdue
+  work when there's only one group of current tasks.
   Start, complete or reschedule a task right from its row. Choose **Undo**
   after **Move to today** to restore its original date.
 - **Anytime reminder.** At 9 AM local time, Camber sends one notification
