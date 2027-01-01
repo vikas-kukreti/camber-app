@@ -638,6 +638,7 @@ def check_gesture_backdrop():
     inset = height - bottom - round(15 * dp)
     assert inset > 12
     positions = []
+    samples = []
     for name in ("safe-area", "safe-area-scrolled"):
         if positions:
             shell("input", "swipe", width // 2, height // 2, width // 2, height * 42 // 100, 700)
@@ -646,9 +647,13 @@ def check_gesture_backdrop():
         positions.append(find("Open .*: Idle deadline")[1])
         with Image.open(out / f"{name}.png") as image:
             band = image.crop((width // 5, sample_top, width * 3 // 10, height)).convert("L")
-            # The list still moves, but no task text should reach the gesture area.
+            samples.append(band)
+            # Even the strongest stroke approaches canvas through the system inset.
             canvas = 255 if image.convert("L").getpixel((2, height // 2)) > 128 else 0
-            assert band.getextrema() == (canvas, canvas), (name, band.getextrema())
+            for d in range(inset):
+                line = band.crop((0, band.height - d - 1, band.width, band.height - d))
+                limit = 255 * d / (inset - 2) + 2
+                assert max(abs(value - canvas) for value in line.getextrema()) <= limit, (name, d)
             if name == "safe-area":
                 left, top, right, bottom = later
                 assert abs(bottom - top - 66 * dp) <= 1
@@ -657,6 +662,9 @@ def check_gesture_backdrop():
                 fill = (246, 246, 247) if canvas else (20, 20, 20)
                 assert clear.convert("RGB").getextrema() == tuple((c, c) for c in fill), name
     assert positions[0] - positions[1] > 12 * dp, positions
+    delta = ImageChops.difference(*samples)
+    edge = delta.crop((0, delta.height - inset, delta.width, delta.height))
+    assert sum(edge.histogram()[32:]) >= round(dp * dp), "No scrolling text in gesture inset"
     # Move the first task behind the heading as well as the bottom controls.
     shell("input", "swipe", width // 2, height // 2, width // 2, height // 4, 950)
     capture("safe-area-header")
@@ -1123,9 +1131,14 @@ def long_agenda():
             assert check_tab("Today") == heading and find("Open Progress") == dock
             with Image.open(out / f"{name}.png") as image:
                 if high:
-                    check_bars(image, True)
+                    # Keep the status area and each floating plate opaque, but
+                    # allow the list to show through the gap between controls.
+                    assert image.getpixel((width // 3, 3))[:3] == (0, 0, 0), name
                     gap = image.crop((width // 4, add[3] + 2, width // 2, dock[1] - round(5 * dp) - 2))
-                    assert gap.convert("L").getextrema() == (0, 0), "High contrast left the control gap clear"
+                    assert gap.convert("L").getextrema()[1] >= 19, "High contrast masked the control gap"
+                    plate = image.crop((width * 2 // 5, add[1] + 8, width * 3 // 5, add[3] - 8)).convert("L")
+                    low, high_value = plate.getextrema()
+                    assert 16 <= low <= high_value <= 19, (name, low, high_value)
                 else:
                     # Sample away from status icons, the camera and the gesture handle.
                     pixels = image.convert("RGB")
@@ -1179,13 +1192,22 @@ def long_agenda():
                     clear = end.crop((left, y1 - dy, right, y2 - dy)).convert("L")
                     low, high = clear.getextrema()
                     assert high - low > 100, (name, low, high)
-                    # Strong strokes in the source must disappear between
-                    # controls and stay hidden through the navigation inset.
+                    # Text rasterization can round edge coverage differently
+                    # at a new scroll position. A tint would shift the whole crop.
+                    delta = ImageChops.difference(gap, clear)
+                    error = sum(i * n for i, n in enumerate(delta.histogram()))
+                    assert delta.getextrema()[1] <= 6 and error < gap.width * gap.height, (name, delta.getextrema())
+                    # The last 15dp after the tab hit target are dock padding
+                    # and a clear gap. Only the actual system inset fades.
+                    start = dock[3] + round(15 * dp)
                     canvas = 0 if theme == "dark" else 255
-                    assert max(abs(v - canvas) for v in gap.getextrema()) <= 5, (name, gap.getextrema())
-                    inset = live.crop((width * 30 // 100, dock[3] + round(7 * dp),
-                                       width * 35 // 100, height)).convert("L")
-                    assert inset.getextrema() == (canvas, canvas), (name, inset.getextrema())
+                    for y in range(start - 8, height):
+                        fraction = max(0, (y + .5 - start) / (height - start - .5))
+                        for x in range(width * 30 // 100, width * 35 // 100, 3):
+                            raw = end.getpixel((x, y - dy))[0]
+                            expected = raw + (canvas - raw) * fraction
+                            actual = live.getpixel((x, y))[0]
+                            assert abs(actual - expected) < 4, (name, x, y, raw, actual, expected)
     finally:
         for key, value in saved.items():
             if value == "null":
@@ -1414,6 +1436,15 @@ def check_capture_submit():
     capture("quick-capture")
     with Image.open(out / "quick-capture.png") as image:
         button = image.crop(save).convert("RGB")
+        # The focused entry spans the full height of the submit target. Check
+        # the straight edges away from its rounded ends and from the caret.
+        x = (field[0] + field[2]) // 2
+        stroke = int(scale + .5)
+        border = (77, 133, 108)
+        for d in range(stroke + 1):
+            for y in (save[1] + d, save[3] - 1 - d):
+                color = image.getpixel((x, y))[:3]
+                assert (color == border) == (d < stroke), (x, y, color, stroke)
     w, h = button.size
     assert min(w, h) >= round(48 * scale), (save, scale)
     # Sample the green disk at the cardinal points, outside the white arrow.
@@ -1589,7 +1620,7 @@ def check_task_group(name, tasks, *, night=False, featured=None):
         return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
 
     # Allow one RGB level for compositor rounding. The position, width
-    # and density-rounded thickness must still match exactly.
+    # and density-rounded gap must still match exactly.
     def check_pixels(task, box, expected=None):
         actual = image.crop(box)
         if expected is None:
@@ -1600,7 +1631,6 @@ def check_task_group(name, tasks, *, night=False, featured=None):
 
     canvas = (0, 0, 0) if night else (255, 255, 255)
     field = (20, 20, 20) if night else (246, 246, 247)
-    separator = (48, 48, 52) if night else (218, 220, 224)
     with Image.open(out / f"{name}.png") as screen:
         image = screen.convert("RGB")
     previous = None
@@ -1623,19 +1653,13 @@ def check_task_group(name, tasks, *, night=False, featured=None):
                 check_pixels(task, (left, previous, right, top))
         minimum = px(66 if len(body) > 1 else 58)
         assert bottom - top == max(minimum, bounds(body)[3] - bounds(body)[1] + 2 * px(4)), (name, task, bounds(row))
-        # Exclude the curved ends. The entire straight edge should be field,
-        # title-aligned rule, then 2dp of canvas even after the last task.
-        check_pixels(task, (text_end + 1, top, text_end + 2, bottom - px(1)),
-                     Image.new("RGB", (1, bottom - top - px(1)), field))
+        # The fill reaches the straight edge. Only the 2dp canvas gap divides rows.
+        check_pixels(task, (text_end + 1, top, text_end + 2, bottom),
+                     Image.new("RGB", (1, bottom - top), field))
         pad = px(4)
-        x1, x2 = left + px(16), right - px(16)
-        expected = Image.new("RGB", (x2 - x1, pad + px(2)), canvas)
-        expected.paste(field, (0, 0, x2 - x1, pad))
-        if i < len(rows) - 1:
-            expected.paste(separator, (start - x1, pad - px(1), x2 - x1, pad))
-            check_pixels(task, (x2, bottom - px(1), right - px(4), bottom),
-                         Image.new("RGB", (right - px(4) - x2, px(1)), field))
-        check_pixels(task, (x1, bottom - pad, x2, bottom + px(2)), expected)
+        radius = px(16 if i == len(rows) - 1 else 3)
+        x1, x2 = left + radius, right - radius
+        check_pixels(task, (x1, bottom - pad, x2, bottom), Image.new("RGB", (x2 - x1, pad), field))
         check_pixels(task, (left, bottom, right, bottom + px(2)))
         previous = bottom
 

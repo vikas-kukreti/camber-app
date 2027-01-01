@@ -120,7 +120,49 @@ class ComponentsTest {
     @Test
     @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun taskSurfaceKeepsOneDpDividerInsideTheUpperRowAndClearsItOnReuse() {
+    fun fieldTaskAndCalendarShareTheFocusStrokeAndRespectIncreasedContrast() {
+        val host = Robolectric.buildActivity(Agenda::class.java).get()
+        val key = "high_text_contrast_enabled"
+        val resolver = host.contentResolver
+        val saved = android.provider.Settings.Secure.getString(resolver, key)
+        try {
+            for (high in listOf(false, true, false)) {
+                android.provider.Settings.Secure.putInt(resolver, key, if (high) 1 else 0)
+                val color = if (high) host.accent else host.focusBorder
+                val stroke = host.dp(if (high) 2 else 1)
+                fun check(drawable: android.graphics.drawable.Drawable, inset: Int, fill: Int = Color.TRANSPARENT) {
+                    val size = host.dp(Design.mobileTarget)
+                    val image = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                    drawable.setBounds(0, 0, size, size)
+                    drawable.draw(Canvas(image))
+                    val start = host.dp(inset)
+                    for (x in 0..start + stroke) {
+                        val expected = if (x in start until start + stroke) color else fill
+                        assertEquals("high=$high x=$x", expected, image.getPixel(x, size / 2))
+                    }
+                }
+                val field = host.field("Name")
+                assertTrue(field.requestFocus())
+                check(field.background, 0, host.paper)
+                val body = host.taskBody("Read", preview = false, dense = false) {}
+                assertTrue(body.requestFocusFromTouch())
+                check(body.foreground, 0)
+                check(host.focusOutline(host.accent, Design.cardRadius), 3)
+                val day = LocalDate.now()
+                val calendar = WeekStrip(host, day, emptySet(), false, {}, day, {}) {}
+                calendar.place(7 * host.dp(Design.mobileTarget))
+                assertTrue(calendar.focusSelection())
+                check(calendar.findFocus().foreground, 3)
+            }
+        } finally {
+            android.provider.Settings.Secure.putString(resolver, key, saved)
+        }
+    }
+
+    @Test
+    @Config(application = android.app.Application::class, qualifiers = "w375dp-h817dp-night-307dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun taskSurfaceKeepsItsFillToTheEdgeAndRoundsTheLastRowOnReuse() {
         val host = Robolectric.buildActivity(Agenda::class.java).get()
         with(host) {
             val title = label("Read", Design.mobileTaskTitle)
@@ -133,25 +175,18 @@ class ComponentsTest {
             val width = dp(320 - 2 * Design.mobileGutter)
             for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                 task.layoutDirection = direction
-                task.bindTaskSurface(host, title, first = true, last = false)
+                task.background = taskSurface(first = true, last = false)
                 task.place(width)
                 assertEquals(taskRowHeight(false), task.height)
                 val image = Bitmap.createBitmap(width, task.height, Bitmap.Config.ARGB_8888)
                 task.draw(Canvas(image))
-                val rtl = direction == View.LAYOUT_DIRECTION_RTL
-                val start = dp(4) + dp(Design.mobileTarget) + dp(4)
-                val left = if (rtl) dp(16) else start
-                val right = width - if (rtl) start else dp(16)
                 val field = Design.taskField(dark)
-                assertEquals(2, dp(1))
                 assertEquals(Color.TRANSPARENT, image.getPixel(0, 0))
                 assertEquals(field, image.getPixel(0, task.height / 2))
                 for (x in dp(Design.rowInner) until width - dp(Design.rowInner)) {
-                    val expected = if (x in left until right) Design.divider(dark) else field
-                    for (i in 1..dp(1)) assertEquals(expected, image.getPixel(x, task.height - i))
-                    assertEquals(field, image.getPixel(x, task.height - dp(1) - 1))
+                    for (i in 1..task.paddingBottom) assertEquals(field, image.getPixel(x, task.height - i))
                 }
-                task.bindTaskSurface(host, title, first = true, last = true)
+                task.background = taskSurface(first = true, last = true)
                 task.place(width)
                 image.eraseColor(Color.TRANSPARENT)
                 task.draw(Canvas(image))
