@@ -46,7 +46,6 @@ internal class TaskSearch(
             }
             val item = getItem(position)
             row.bind(item.getString("title"), taskDetails(item, showDay = true))
-            row.bindTaskSeparator(agenda, row.titleLabel, last = position == matches.lastIndex)
             row
         }
     }

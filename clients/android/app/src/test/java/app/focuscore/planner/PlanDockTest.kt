@@ -245,18 +245,21 @@ class PlanDockTest {
             }
             plan.applyInsets(0, 32, 0, 24)
             for (underlay in listOf(host.paper, Color.MAGENTA)) {
-                // The opaque fallback must conceal even a bright row. Only the
-                // rounded backplate should change the canvas around the tabs.
+                // The opaque fallback conceals a bright row inside the rounded
+                // plate while leaving the surrounding gaps and corners clear.
                 pager.setBackgroundColor(underlay)
                 val image = render(plan)
                 dock.checkBackplate(host)
-                for (y in listOf(0, 31, dock.top - 1, dock.bottom, 615, 616, 639))
-                    image.checkLine(y, host.paper)
+                for (y in listOf(0, 31, 639)) image.checkLine(y, host.paper)
+                for (y in listOf(dock.top - 1, dock.bottom, 615)) image.checkLine(y, underlay)
                 for (y in listOf(dock.top + 2, dock.bottom - 3)) {
                     for (x in listOf(0, dock.left, dock.right - 1, image.width - 1))
-                        assertEquals(host.paper, image.getPixel(x, y))
-                    val gray = Color.red(image.getPixel(image.width / 2, y))
-                    assertEquals(.6 * Color.red(host.card) + .4 * Color.red(host.paper), gray.toDouble(), 1.0)
+                        assertEquals(underlay, image.getPixel(x, y))
+                    val plate = image.getPixel(image.width / 2, y)
+                    for (shift in listOf(0, 8, 16)) {
+                        fun channel(color: Int) = (color shr shift) and 255
+                        assertEquals(.6 * channel(host.card) + .4 * channel(host.paper), channel(plate).toDouble(), 1.0)
+                    }
                 }
                 assertEquals(underlay, image.getPixel(0, 320))
             }

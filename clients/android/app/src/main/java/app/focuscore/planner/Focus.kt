@@ -361,7 +361,6 @@ fun Agenda.nextTask(
             val titleLabel = label(title, if (suggested) Design.summaryTitle else Design.taskTitle,
                 if (suggested) paper else ink)
             if (suggested) controlSurface(accent, Design.cardRadius)
-            else bindTaskSeparator(this@nextTask, titleLabel, last = index == tasks.lastIndex)
             actionTarget(if (suggested) paper else accent, Design.cardRadius) { start(task) }
             val retained = suggested && task.getString("id") == state.optString("continueTask")
             contentDescription = if (retained) "Continue this task: $title, $details"
