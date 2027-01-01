@@ -247,12 +247,24 @@ class AgendaTest {
                 val end = if (rtl) host.dp(50) else frame.width - host.dp(50)
                 for (name in names) {
                     val row = frame.findViewWithTag<View>(name)
-                    val title = rect(row.tree().filterIsInstance<TextView>().single { it.text.toString() == name })
+                    val label = row.tree().filterIsInstance<TextView>().single { it.text.toString() == name }
+                    val title = rect(label)
                     val play = button("Start $name")
                     assertEquals(plus.centerX(), button("Complete $name").centerX())
                     assertEquals(prompt, if (rtl) title.right else title.left)
                     assertEquals(end.toFloat(), play.exactCenterX(), 1f)
                     assertTrue(play.width() >= host.dp(48) && play.height() >= host.dp(48))
+                    // Ordinary and Up next bodies both keep the 2dp stroke outside the text.
+                    val body = label.parent as View
+                    assertTrue(body.requestFocusFromTouch())
+                    assertNull(row.foreground)
+                    val ring = body.foreground as InsetDrawable
+                    ring.setBounds(0, 0, body.width, body.height)
+                    val stroke = ring.drawable as GradientDrawable
+                    assertEquals(host.dp(8).toFloat(), stroke.cornerRadius, 0f)
+                    assertEquals(host.dp(4), label.left - stroke.bounds.left)
+                    assertEquals(host.dp(4), stroke.bounds.right - label.right)
+                    assertEquals(title, rect(label))
                 }
                 assertTrue(frame.tree().filterIsInstance<TextView>().any { it.text.toString() == "1 hr · Daily" })
             }
@@ -519,8 +531,10 @@ class AgendaTest {
             assertTrue(root.tree().any { it.isShown && it.contentDescription == "Complete Walk" })
             assertTrue(root.tree().any { it.isShown && it.contentDescription == "Start Walk" })
             val actual = root.findViewWithTag<ViewGroup>("Walk")
-            assertTrue(actual.foreground is InsetDrawable)
-            assertEquals(!actual.isInTouchMode, actual.getChildAt(1).isFocused)
+            val body = actual.getChildAt(1)
+            assertEquals(!actual.isInTouchMode, body.isFocused)
+            assertEquals(actual.isInTouchMode, actual.foreground is InsetDrawable)
+            assertEquals(!actual.isInTouchMode, body.foreground is InsetDrawable)
         }
         try {
             render(walk, read)
@@ -608,9 +622,10 @@ class AgendaTest {
                 host.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
                 settle()
                 val actual = row(id)
-                assertTrue(actual.foreground is InsetDrawable)
+                assertNull(actual.foreground)
                 assertTrue(actual.getChildAt(0) is CompletionButton)
                 assertEquals(actual.getChildAt(1), root.findFocus())
+                assertTrue(actual.getChildAt(1).foreground is InsetDrawable)
                 val rect = bounds(actual)
                 assertTrue(rect.top >= scroll().getChildAt(0).paddingTop && rect.bottom <= frame.footerTop)
                 if (id == "past") {
