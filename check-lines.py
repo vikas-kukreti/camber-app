@@ -225,7 +225,7 @@ def previews():
 def travel(key):
     shell('cmd','input','motionevent','DOWN',607,860)
     try:
-        for n in (15,32,51,68,76,-68,-51,-32,-15):
+        for n in (5,10,15,32,51,68,76,-68,-51,-32,-15,-10,-5):
             shell('cmd','input','motionevent','MOVE',607-15-round(720*abs(n)/100),860)
             time.sleep(.12)
             shell('cmd','input','motionevent','MOVE',607-15-round(720*abs(n)/100),860)
@@ -260,7 +260,7 @@ try:
             time.sleep(.55)
             real(name,xml)
         snap=slow
-        lift(theme+'-lift',[10,25,50,75,92,-75,-50,-25,-10])
+        lift(theme+'-lift',[3,6,8,10,12,25,50,75,92,-75,-50,-25,-12,-10,-8,-6,-3])
         snap=real
 except Exception:
     snap('failure')
