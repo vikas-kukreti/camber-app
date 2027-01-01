@@ -60,6 +60,10 @@ class CompactPlayerTest {
                 assertTrue(phase.textSize < title.textSize && title.textSize < clock.textSize)
                 assertEquals(host.ink, clock.currentTextColor)
                 assertTrue(bounds(grip).bottom + host.dp(5) <= readout.first().top)
+                for (line in listOf(phase, title, clock)) {
+                    assertEquals(line.text.toString(), bounds(rail).left.toFloat(),
+                        bounds(line).left + line.layout.getLineLeft(0), 1f)
+                }
                 for ((a, b) in readout.zipWithNext()) {
                     assertEquals(a.centerX(), b.centerX())
                     assertTrue(a.bottom + host.dp(3) <= b.top)
