@@ -153,6 +153,7 @@ def quick(name):
 
 def previews():
     seed(stretch=True)
+    find('Open Today',max_bottom=1500)
     snap("preview-before")
     assert not u.device(description="Complete System Design").exists
     tap("Open Upcoming")
@@ -182,7 +183,9 @@ def previews():
     snap('preview-keyboard')
     shell("input","keyevent","ENTER")
     find("Complete DSA")
-    time.sleep(.4)
+    # Await the destination's keyboard focus after the outgoing pane leaves.
+    find('.*',role='android.widget.Button',focused=True)
+    time.sleep(.35)
     snap("preview-activated")
     def revealed(task,keyboard):
         tree=ET.fromstring(u.device.dump_hierarchy())
@@ -200,12 +203,16 @@ def previews():
     snap('preview-keyboard-editor')
     tap('Cancel')
     find("Complete DSA")
+    time.sleep(.3)
     tap("Open Upcoming")
     tap(".*System Design.*Daily preview.*")
     find("Complete System Design")
     time.sleep(.4)
     snap("preview-touch")
     revealed("System Design",False)
+    shell("input","keyevent","BACK")
+    find(label,role="android.widget.Button")
+    snap('preview-back')
     seed(True,True)
     tap("Open Upcoming")
     find("Complete Schedule a demo")

@@ -205,13 +205,15 @@ internal class CompletionButton(host: Surfaces, title: String, done: Boolean, ac
 /** Keep metadata readable as the label changes between ordinary, overdue and featured rows. */
 internal fun Surfaces.taskBody(title: String, preview: Boolean, dense: Boolean, action: () -> Unit) =
     column().apply {
+        minimumWidth = dp(Design.mobileTarget)
+        minimumHeight = dp(Design.mobileTarget)
         if (preview) {
             // The whole preview is one button. Keep the same text slot as an editable task.
-            minimumWidth = dp(Design.mobileTarget)
-            minimumHeight = dp(Design.mobileTarget)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         } else {
-            actionTarget(radius = 12, action = action)
+            buttonFocus(accent, radius = 8, inset = 0)
+            isFocusable = true
+            setOnClickListener { action() }
             accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                     buttonRole.onInitializeAccessibilityNodeInfo(host, info)
@@ -221,7 +223,8 @@ internal fun Surfaces.taskBody(title: String, preview: Boolean, dense: Boolean, 
             }
         }
         val inset = dp(if (dense) 3 else 6)
-        setPaddingRelative(0, inset, dp(4), inset)
+        // Keep the title gutter inside the focus ring on both sides.
+        setPaddingRelative(dp(4), inset, dp(4), inset)
         gravity = Gravity.CENTER_VERTICAL
     }
 
