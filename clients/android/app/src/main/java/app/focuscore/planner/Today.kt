@@ -94,8 +94,7 @@ internal class Suggestions(private val host: Agenda) : PlannerPage(host, Present
             }
             val row = convertView as? ActionRow ?: ActionRow(host)
             val details = "$context · ${taskDetails(task, day.isNotEmpty() && !focus)}"
-            row.bind(title, details, action, if (focus) R.drawable.play_solid else R.drawable.schedule,
-                last = position == choices.lastIndex)
+            row.bind(title, details, action, if (focus) R.drawable.play_solid else R.drawable.schedule)
             row.tag = task
             row
         }
