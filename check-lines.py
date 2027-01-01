@@ -45,6 +45,7 @@ def lift(name,steps):
         for p in steps:
             dy=round((top-12)*abs(p)/100)
             shell("cmd","input","motionevent","MOVE",x,y-dy)
+            time.sleep(.68)
             snap(name+"-"+str(p),False)
     finally:
         shell("cmd","input","motionevent","MOVE",x,y-1)
@@ -220,10 +221,11 @@ def previews():
     snap("mixed-previews")
 
 def swipe_back(name):
-    shell('cmd','input','motionevent','DOWN',665,810)
+    shell('cmd','input','motionevent','DOWN',607,810)
     try:
         for k in (22,51,79,-51,-22):
-            shell('cmd','input','motionevent','MOVE',665-15-round(720*abs(k)/100),810)
+            shell('cmd','input','motionevent','MOVE',607-15-round(720*abs(k)/100),810)
+            time.sleep(.55)
             snap(name+'-'+str(k),False)
     finally:
         shell('cmd','input','motionevent','CANCEL',500,810)

@@ -82,8 +82,8 @@ class CaptureBarTest {
         field.setText("A")
         assertTrue(field.requestFocus())
         assertTrue(send.isClickable && send.isFocusable)
-        val stroke = host.dp(2)
-        val inset = stroke + host.dp(4)
+        val stroke = host.dp(1)
+        val inset = host.dp(2) + host.dp(4)
         for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
             entry.layoutDirection = direction
             entry.place(width - 2 * host.dp(Design.mobileGutter))
@@ -102,12 +102,16 @@ class CaptureBarTest {
                 val samples = listOf(image.getPixel(x, d), image.getPixel(x, entry.height - 1 - d),
                     image.getPixel(if (rtl) d else entry.width - 1 - d, y))
                 for (color in samples) when {
-                    d == stroke / 2 -> assertEquals(host.accent, color)
+                    d == stroke / 2 -> assertEquals(host.focusBorder, color)
                     d in stroke until inset -> {
-                        assertTrue(color != host.accent && color != host.actionFill)
+                        assertTrue(color != host.focusBorder && color != host.accent && color != host.actionFill)
                     }
                     d == inset + 2 -> assertEquals(host.actionFill, color)
                 }
+            }
+            for (d in 0..stroke) {
+                val color = image.getPixel(entry.width / 2, d)
+                assertEquals(d < stroke, color == host.focusBorder)
             }
         }
     }
