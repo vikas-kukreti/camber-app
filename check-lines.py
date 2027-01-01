@@ -185,6 +185,7 @@ try:
         snap(mode+"-browse")
         find("Complete Review presentation slides")
         tap("Open Upcoming")
+        if not u.device(description=date_label(2)).exists:tap("Next week")
         tap(date_label(2))
         find("No tasks scheduled")
         snap(mode+"-empty")
